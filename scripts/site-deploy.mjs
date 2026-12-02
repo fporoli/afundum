@@ -15,11 +15,13 @@
 import { spawnSync } from 'node:child_process';
 
 const TARGETS = {
+  // No afundum API runs for the website yet, and afundum is only self-hosted (no app to log in to):
+  // empty addresses build the site without the contact form, newsletter, news feed or "Log in".
   site: {
     environment: 'prod',
     domain: 'afundum.com',
-    app_url: 'https://app.afundum.com',
-    contact_url: 'https://api.afundum.com/api/v1/public/contact',
+    app_url: '',
+    contact_url: '',
   },
   sitepp: {
     environment: 'preprod',
