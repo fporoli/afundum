@@ -435,7 +435,7 @@ export class ImportExportService {
   }
 
   /** Formats generic payroll overview CSV. */
-  formatGenericCsv(month: string, rows: PayrollRow[]): string {
+  formatGenericCsv(month: string, rows: PayrollRow[], extraTime = true): string {
     const header = [
       'Personalnummer',
       'Name',
@@ -474,11 +474,14 @@ export class ImportExportService {
       ...PAYROLL_ITEMS.map((i) => r.items[i.key]?.amount ?? 0),
     ]);
 
-    return buildCsv(header, lines);
+    // The Überzeit column only where the organization's country has statutory extra time.
+    const legal = header.indexOf('Ueberzeit_ArG');
+    const keep = <T,>(cells: T[]): T[] => (extraTime ? cells : cells.filter((_, k) => k !== legal));
+    return buildCsv(keep(header), lines.map(keep));
   }
 
   /** Builds an Excel (.xlsx) package with rich formatting. */
-  formatGenericXlsx(month: string, rows: PayrollRow[]): Uint8Array<ArrayBuffer> {
+  formatGenericXlsx(month: string, rows: PayrollRow[], extraTime = true): Uint8Array<ArrayBuffer> {
     const columns: SheetColumn[] = [
       { header: 'Personal-Nr', kind: 'text', width: 14 },
       { header: 'Name', kind: 'text', width: 22 },
@@ -533,7 +536,10 @@ export class ImportExportService {
       ...PAYROLL_ITEMS.map((i) => Math.round(rows.reduce((s, r) => s + (r.items[i.key]?.amount ?? 0), 0) * 100) / 100),
     ];
 
-    return buildXlsx(`Payroll_${month}`, columns, lines, totals);
+    // The Überzeit column only where the organization's country has statutory extra time.
+    const legal = columns.findIndex((c) => c.header === 'Überzeit ArG (h)');
+    const keep = <T,>(cells: T[]): T[] => (extraTime ? cells : cells.filter((_, k) => k !== legal));
+    return buildXlsx(`Payroll_${month}`, keep(columns), lines.map(keep), keep(totals));
   }
 
   /**

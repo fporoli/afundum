@@ -3,9 +3,9 @@
 
 import { CH } from './ch.ts';
 import { COUNTRY_CODES } from './codes.ts';
-import type { CountryPack, Lang, Texts } from './types.ts';
+import type { CountryPack, ExtraTimeRules, Lang, Texts } from './types.ts';
 
-export type { BuiltInHoliday, CountryPack, Lang, Texts } from './types.ts';
+export type { BuiltInHoliday, CountryPack, ExtraTimeRules, LaborLaw, Lang, Texts } from './types.ts';
 export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 export { COUNTRY_CODES } from './codes.ts';
 
@@ -45,4 +45,14 @@ export function regionName(pack: CountryPack, region: string, lang: string): str
 /** A pack's text in a language, English when the language has none. */
 export function packText(texts: Texts, lang: string): string {
   return texts[lang as Lang] ?? texts.en;
+}
+
+/** The country's statutory extra time (Überzeit), or null when it has none. */
+export function extraTimeRules(country: unknown): ExtraTimeRules | null {
+  return countryPack(country)?.laborLaw?.extraTime ?? null;
+}
+
+/** Whether the country's pack checks attendance against its working-time law (the report `workingTimeAct`). */
+export function hasWorkingTimeChecks(country: unknown): boolean {
+  return countryPack(country)?.laborLaw?.workingTimeChecks === true;
 }

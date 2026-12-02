@@ -120,7 +120,10 @@ export interface YearBalances {
     /** carryOver + entitlement + adjustments − taken − planned. */
     remaining: number;
   };
-  /** Überzeit, a share of the overtime balance above. */
+  /**
+   * Statutory extra time (CH: Überzeit), a share of the overtime balance above; null where the organization's
+   * country has none (docs/dev/COUNTRIES.md): nothing of it is counted or shown.
+   */
   legalOvertime: {
     opening: number;
     closing: number;
@@ -129,7 +132,7 @@ export interface YearBalances {
     adjustments: number;
     yearLimitMinutes: number;
     maxWeeklyMinutes: number;
-  };
+  } | null;
 }
 
 export interface BalanceInputs {
@@ -268,6 +271,8 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
       .filter((a) => a.balance === balance && (from === rangeStart ? a.effectiveDate < to : a.effectiveDate >= from && a.effectiveDate < to))
       .reduce((s, a) => s + a.amount, 0);
   const legalMax = settings.legalMaxWeeklyMinutes;
+  // No statutory extra time in the country: none counted, and its adjustments ignored.
+  const legalBetween = (from: string, to: string) => (legalMax === null ? 0 : legalOvertimeBetween(attendance, from, to, legalMax));
   let legalRunning = opening?.legalOvertime ?? 0;
   let legalOpening = legalRunning;
 
@@ -286,14 +291,14 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
       legalOpening = legalRunning;
     }
     const adjustmentMinutes = adjustmentIn('overtime', m, next);
-    const legalAdjustments = adjustmentIn('legal_overtime', m, next);
+    const legalAdjustments = legalMax === null ? 0 : adjustmentIn('legal_overtime', m, next);
     let legal = 0;
     const closed = closedByMonth.get(m);
     let row: MonthBalance;
     if (closed) {
       row = { ...closed.summary, month: m, status: 'closed', closedAt: closed.closedAt, monthTarget: closed.summary.target, plannedVacationDays: 0, adjustmentMinutes, ...NO_RUNNING };
       if (m <= today) booked += closed.summary.delta;
-      legal = closed.legalOvertime ?? legalOvertimeBetween(attendance, m > start ? m : start, next, legalMax);
+      legal = legalMax === null ? 0 : closed.legalOvertime ?? legalBetween(m > start ? m : start, next);
     } else if (next <= start) {
       row = { ...EMPTY_SUMMARY, absenceByType: {}, month: m, status: 'before-start', closedAt: null, monthTarget: 0, plannedVacationDays: 0, adjustmentMinutes, ...NO_RUNNING };
     } else if (input.until && m >= input.until) {
@@ -328,7 +333,7 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
         ...NO_RUNNING,
       };
       if (from < pastEnd) {
-        legal = legalOvertimeBetween(attendance, from, pastEnd, legalMax);
+        legal = legalBetween(from, pastEnd);
         pending += past.delta;
         pendingSince ??= from;
       }
@@ -345,7 +350,7 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
   }
   const months = all.filter((r) => r.month >= yearStart && r.month < yearEnd);
   const closing = months.length ? months[months.length - 1].overtimeBalance : overtimeOpening;
-  const legalOvertime = {
+  const legalOvertime = legalMax === null ? null : {
     opening: legalOpening,
     closing: months.length ? months[months.length - 1].legalOvertimeBalance : legalOpening,
     accrued: months.reduce((s, r) => s + r.legalOvertimeMinutes, 0),
@@ -544,7 +549,7 @@ export class BalancesService {
     ]);
     const attended = recordedAttendance(allAttended, schedules, defaultSchedule(settings.fullTimeWeeklyMinutes));
     const s = summarizeDays(targets, attended, settings.fullTimeWeeklyMinutes);
-    const legal = legalOvertimeBetween(attended, from, to, settings.legalMaxWeeklyMinutes);
+    const legal = settings.legalMaxWeeklyMinutes === null ? 0 : legalOvertimeBetween(attended, from, to, settings.legalMaxWeeklyMinutes);
     const values = {
       organization_id: orgId,
       user_id: userId,
@@ -742,7 +747,7 @@ export class BalancesService {
     const { balances: b, today, closings } = await this.calculateYear(db, orgId, userId, year, now, context, timeZone);
     const yearStart = `${year}-01-01`;
     const startYear = Number(b.start.slice(0, 4));
-    const values = { overtime: b.overtime.closing, legalOvertime: b.legalOvertime.closing, vacation: b.vacation.remaining };
+    const values = { overtime: b.overtime.closing, legalOvertime: b.legalOvertime?.closing ?? 0, vacation: b.vacation.remaining };
     const openMonths = b.months.filter((m) => m.month >= yearStart && m.status !== 'closed' && m.status !== 'before-start' && m.status !== 'after-end' && m.status !== 'not-recorded').map((m) => m.month);
     const previousOpen = year - 1 >= startYear && !closings.some((c) => c.year === year - 1);
     return {

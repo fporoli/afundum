@@ -480,17 +480,9 @@ export function vacationEntitlement(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Überzeit (legal overtime, Swiss ArG art. 9, 12, 13): attendance beyond the legal weekly
-// maximum, 45 h for office, technical and large-retail staff, 50 h for everyone else. At most
-// 170 h (45 h week) or 140 h (50 h week) a year. Counted on actual attendance per calendar week
-// (Monday to Sunday); a day's share is what it adds beyond the maximum.
-
-export const DEFAULT_LEGAL_MAX_WEEKLY_MINUTES = 45 * 60;
-
-/** The yearly limit the law sets for a weekly maximum: 170 h at 45 h, 140 h at 50 h. */
-export function defaultLegalOvertimeYearLimit(legalMaxWeeklyMinutes: number): number {
-  return (legalMaxWeeklyMinutes <= 45 * 60 ? 170 : 140) * 60;
-}
+// Statutory extra time (Switzerland: Überzeit, ArG art. 9, 12, 13): attendance beyond the weekly maximum a
+// country's law sets (its pack's `laborLaw.extraTime`, country/), counted on actual attendance per calendar week
+// (Monday to Sunday); a day's share is what it adds beyond the maximum. Where the country has none, none is counted.
 
 /** Monday of the date's week. */
 export function weekStart(date: string): string {

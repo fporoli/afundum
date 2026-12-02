@@ -351,6 +351,10 @@ test('validateAdjustment', () => {
   assert.equal(validateAdjustment({ ...ok, effectiveDate: '2026-11-31' }), 'invalid-date');
   assert.equal(validateAdjustment({ ...ok, amount: 0 }), 'invalid-amount');
   assert.equal(validateAdjustment({ ...ok, balance: 'vacation', amount: 2000 }), 'invalid-amount');
+  // Überzeit only where the organization's country has statutory extra time.
+  assert.equal(validateAdjustment({ ...ok, balance: 'legal_overtime' }), null);
+  assert.equal(validateAdjustment({ ...ok, balance: 'legal_overtime' }, false), 'invalid-balance');
+  assert.equal(validateAdjustment(ok, false), null);
 });
 
 function sqlText(query: any): string {

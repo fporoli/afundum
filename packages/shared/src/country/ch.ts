@@ -3,7 +3,7 @@
 
 import { addDays } from '../dates.ts';
 import { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
-import type { BuiltInHoliday, CountryPack, Texts } from './types.ts';
+import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
 export const CANTONS = [
   'AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GE', 'GL', 'GR', 'JU', 'LU', 'NE',
@@ -101,6 +101,28 @@ export function cantonHolidays(year: number, canton: Canton): BuiltInHoliday[] {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * The Working Hours Act (ArG): Überzeit beyond 45 h a week (office, technical and large-retail staff) or 50 h
+ * (everyone else), art. 9; at most 170 h a year at 45 h, 140 h at 50 h, art. 12. The checks of rest, breaks, day
+ * span, night and Sunday work are apps/api/src/working-time-act.ts.
+ */
+export const CH_LABOR_LAW: LaborLaw = {
+  extraTime: {
+    weeklyMaximums: [
+      { minutes: 45 * 60, label: { en: '45 h (office, technical, large retail)', de: '45 Std (Büro, technische Angestellte, Grossbetriebe des Detailhandels)', fr: '45 h (bureau, personnel technique, grandes entreprises du commerce de détail)', it: '45 h (ufficio, personale tecnico, grandi imprese del commercio al dettaglio)' } },
+      { minutes: 50 * 60, label: { en: '50 h (all other workers)', de: '50 Std (übrige Arbeitnehmende)', fr: '50 h (autres travailleurs)', it: '50 h (altri lavoratori)' } },
+    ],
+    yearlyLimit: (max) => (max <= 45 * 60 ? 170 : 140) * 60,
+    texts: {
+      maximum: { en: 'Legal weekly maximum', de: 'Wöchentliche Höchstarbeitszeit', fr: 'Durée maximale hebdomadaire', it: 'Durata massima settimanale' },
+      maximumHelp: { en: 'Attendance beyond it is legal overtime (Labour Act art. 9)', de: 'Präsenzzeit darüber ist Überzeit (ArG Art. 9)', fr: 'Le temps de présence au-delà est du travail supplémentaire (LTr art. 9)', it: 'La presenza oltre questo limite è lavoro straordinario (LL art. 9)' },
+      yearlyLimit: { en: 'Legal overtime per year (hours)', de: 'Überzeit pro Jahr (Stunden)', fr: 'Travail supplémentaire par année (heures)', it: "Lavoro straordinario all'anno (ore)" },
+      yearlyLimitHelp: { en: 'By law 170 h at 45 h, 140 h at 50 h a week', de: 'Gesetzlich 170 Std bei 45 Std, 140 Std bei 50 Std pro Woche', fr: 'Selon la loi 170 h à 45 h, 140 h à 50 h par semaine', it: 'Per legge 170 h a 45 h, 140 h a 50 h settimanali' },
+    },
+  },
+  workingTimeChecks: true,
+};
+
 export const CH: CountryPack = {
   code: 'CH',
   name: { en: 'Switzerland', de: 'Schweiz', fr: 'Suisse', it: 'Svizzera' },
@@ -108,5 +130,6 @@ export const CH: CountryPack = {
   regions: CANTONS,
   holidays: (year, region) => (isCanton(region) ? cantonHolidays(year, region) : []),
   holidayNames: HOLIDAY_NAMES,
+  laborLaw: CH_LABOR_LAW,
   defaults: { currency: 'CHF', timeZone: 'Europe/Zurich' },
 };

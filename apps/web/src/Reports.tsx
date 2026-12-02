@@ -31,6 +31,7 @@ import { Button } from './Button';
 import { BarChart } from '@mui/x-charts/BarChart';
 import { REPORTS, reportById, type ReportDefinition, type ReportId, type ReportMeasure, type ReportRow, type SavedReportSettings } from '@worktime3/shared/reports';
 import { buildCsv, buildXlsx } from '@worktime3/shared/xlsx';
+import { hasWorkingTimeChecks } from '@worktime3/shared/country';
 import { PRESETS, buildReportTable, detailsShown, formatMeasure, labelFor, periodText, presetRange, sortRows, staticDataLabelsOf, type Preset, type StaticLabels } from '@worktime3/shared/reportTable';
 import { useI18n } from './i18n';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
@@ -81,6 +82,26 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const theme = useTheme();
   const [reportId, setReportId] = useState<ReportId>('projectHours');
+  // The organization's country: a report that needs a rule of its pack (`requires`) is offered only with it.
+  const [country, setCountry] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const org = await (await fetch(`${API}/organizations/${orgId}`, { headers: await authHeaders() })).json();
+        if (!cancelled) setCountry(org?.country ?? null);
+      } catch {
+        if (!cancelled) setCountry(null);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId]);
+  const reports = useMemo(() => REPORTS.filter((r) => !r.requires || (country !== undefined && hasWorkingTimeChecks(country))), [country]);
+  // A report not offered here (e.g. a saved one of another country's rule): the first one instead.
+  useEffect(() => {
+    if (country !== undefined && !reports.some((r) => r.id === reportId)) setReportId(reports[0].id);
+  }, [country, reports, reportId]);
   const def = reportById(reportId) as ReportDefinition;
   const [preset, setPreset] = useState<Preset>('thisYear');
   const [custom, setCustom] = useState<[string, string]>(() => presetRange('thisYear'));
@@ -543,7 +564,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
       {notice && <Alert severity={notice.severity} onClose={() => setNotice(null)}>{notice.text}</Alert>}
 
       <Tabs value={reportId} onChange={(_, v) => { setSavedId(''); setReportId(v); }}>
-        {REPORTS.map((r) => <Tab key={r.id} value={r.id} icon={REPORT_ICONS[r.id]} label={t(`reports.report.${r.id}`)} />)}
+        {reports.map((r) => <Tab key={r.id} value={r.id} icon={REPORT_ICONS[r.id]} label={t(`reports.report.${r.id}`)} />)}
       </Tabs>
       <Typography variant="body2" color="text.secondary" sx={{ mt: -1 }}>{t(`reports.report.${reportId}.description`)}</Typography>
 

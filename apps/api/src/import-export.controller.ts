@@ -5,6 +5,8 @@ import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { ImportExportService, payrollItems, type RawEmployeeImportRow } from './import-export.service';
 import { clock } from './clock';
+import { extraTimeRules } from '@worktime3/shared/country';
+import { orgCountry } from './country';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -113,7 +115,7 @@ export class ImportExportController {
 
     const selectedMonth = month && MONTH_RE.test(month) ? month : clock.now().toISOString().slice(0, 7);
     const rows = await this.importExport.getPayrollData(db, orgId, selectedMonth);
-    const csv = this.importExport.formatGenericCsv(selectedMonth, rows);
+    const csv = this.importExport.formatGenericCsv(selectedMonth, rows, extraTimeRules(await orgCountry(db, orgId)) !== null);
 
     res.set({
       'Content-Type': 'text/csv; charset=utf-8',
@@ -139,7 +141,7 @@ export class ImportExportController {
 
     const selectedMonth = month && MONTH_RE.test(month) ? month : clock.now().toISOString().slice(0, 7);
     const rows = await this.importExport.getPayrollData(db, orgId, selectedMonth);
-    const xlsxBuffer = this.importExport.formatGenericXlsx(selectedMonth, rows);
+    const xlsxBuffer = this.importExport.formatGenericXlsx(selectedMonth, rows, extraTimeRules(await orgCountry(db, orgId)) !== null);
 
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

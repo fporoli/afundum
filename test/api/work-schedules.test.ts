@@ -77,6 +77,8 @@ test('organization settings and holidays need Organization settings edit', async
   assert.deepEqual(await admin.controller.setOrgSettings('org-1', { overtimeAlertMinutes: 1.5 }, admin.req), { ok: false, error: 'invalid-alert' });
   assert.deepEqual(await admin.controller.setOrgSettings('org-1', { balancesStartDate: '2026-13-01' }, admin.req), { ok: false, error: 'invalid-start-date' });
   assert.deepEqual(await admin.controller.setOrgSettings('org-1', { legalMaxWeeklyMinutes: 1000 }, admin.req), { ok: false, error: 'invalid-legal-max' });
+  // Only a weekly maximum the country's law knows (CH: 45 h or 50 h).
+  assert.deepEqual(await admin.controller.setOrgSettings('org-1', { legalMaxWeeklyMinutes: 48 * 60 }, admin.req), { ok: false, error: 'invalid-legal-max' });
   assert.deepEqual(await admin.controller.setOrgSettings('org-1', { legalOvertimeYearLimitMinutes: -5 }, admin.req), { ok: false, error: 'invalid-legal-limit' });
   assert.deepEqual(await admin.controller.saveHoliday('org-1', { date: '2026-02-30' }, admin.req), { ok: false, error: 'invalid-date' });
   assert.deepEqual(await admin.controller.saveHoliday('org-1', { date: '2026-12-24', fraction: 0.3 }, admin.req), { ok: false, error: 'invalid-fraction' });
@@ -132,6 +134,10 @@ test('parseWorkTimeSettings applies defaults and ignores bad values', () => {
   assert.equal(parseWorkTimeSettings({ holidayRegion: 'ZH' }, null).holidayRegion, 'ZH', 'no country = the default, CH');
   assert.deepEqual(parseWorkTimeSettings({ holidayRegion: 'ZH' }, 'US'), { ...parseWorkTimeSettings({}, 'US'), holidayRegion: null });
   assert.equal(parseWorkTimeSettings({}, 'US').country, 'US');
+  // No statutory extra time where the country has none: no weekly maximum, no yearly limit, whatever is stored.
+  const us = parseWorkTimeSettings({ legalMaxWeeklyMinutes: 2700, legalOvertimeYearLimitMinutes: 6000 }, 'US');
+  assert.deepEqual([us.legalMaxWeeklyMinutes, us.legalOvertimeYearLimitMinutes], [null, 0]);
+  assert.deepEqual([parseWorkTimeSettings({}, 'CH').legalMaxWeeklyMinutes, parseWorkTimeSettings({}, 'CH').legalOvertimeYearLimitMinutes], [2700, 10200]);
   assert.equal(parseWorkTimeSettings({ vacationDaysPerYear: -1 }).vacationDaysPerYear, 25);
   assert.equal(parseWorkTimeSettings({ balancesStartDate: '2026-02-30' }).balancesStartDate, null);
 });

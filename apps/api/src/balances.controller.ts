@@ -1,3 +1,5 @@
+import { extraTimeRules } from '@worktime3/shared/country';
+import { orgCountry } from './country';
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { DbService } from './db.service';
 import { ADJUSTMENT_KINDS, BALANCE_KINDS, BalancesService, employedFrom, type AdjustmentKind, type BalanceKind } from './balances.service';
@@ -85,7 +87,7 @@ export class BalancesController {
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId) return { ok: false, error: 'unauthenticated' };
     if (!body.userId || !(await canEditBeyondOwn(db, orgId, callerId, OBJECT, body.userId))) return { ok: false, error: 'forbidden' };
-    const error = validateAdjustment(body);
+    const error = validateAdjustment(body, body.balance !== 'legal_overtime' || extraTimeRules(await orgCountry(db, orgId)) !== null);
     if (error) return { ok: false, error };
     // A closed year is not changed: a correction goes into the next open year, or the year is reopened.
     if (await isYearClosed(db, orgId, body.userId, Number((body.effectiveDate as string).slice(0, 4)))) return { ok: false, error: 'year-closed' };
@@ -170,7 +172,8 @@ export class BalancesController {
       const canEdit = (editable.allActive && p.membershipStatus === 'active') || editable.others.has(p.id);
       return [{ userId: p.id, displayName: p.name, email: p.email, ...status, canEdit }];
     });
-    return { ok: true, year, rows };
+    // Whether the country has statutory extra time (Überzeit): the page shows its column only then.
+    return { ok: true, year, rows, extraTime: extraTimeRules(await orgCountry(db, orgId)) !== null };
   }
 
   /**
@@ -260,9 +263,10 @@ export class BalancesController {
   }
 }
 
-/** Error code for an invalid adjustment, or null. */
-export function validateAdjustment(body: { balance?: string; kind?: string; effectiveDate?: string; amount?: number }): string | null {
+/** Error code for an invalid adjustment, or null; `legal_overtime` only where the country has statutory extra time. */
+export function validateAdjustment(body: { balance?: string; kind?: string; effectiveDate?: string; amount?: number }, extraTime = true): string | null {
   if (!(BALANCE_KINDS as readonly string[]).includes(body.balance ?? '')) return 'invalid-balance';
+  if (body.balance === 'legal_overtime' && !extraTime) return 'invalid-balance';
   if (!(ADJUSTMENT_KINDS as readonly string[]).includes(body.kind ?? '')) return 'invalid-kind';
   if (!isIsoDate(body.effectiveDate)) return 'invalid-date';
   const amount = body.amount;

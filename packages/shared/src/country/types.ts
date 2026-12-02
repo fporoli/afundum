@@ -18,6 +18,30 @@ export interface BuiltInHoliday {
   fraction: number;
 }
 
+/**
+ * Statutory extra time (Switzerland: Überzeit): attendance beyond a weekly maximum the law sets, counted per
+ * calendar week, kept as its own share of the overtime balance, with a yearly limit. Where a pack has none, the
+ * core counts none and shows none (balances, year-end closing, exports, alerts).
+ */
+export interface ExtraTimeRules {
+  /** The weekly maximums the law knows, in minutes, each with its label; the first is the default. */
+  weeklyMaximums: readonly { minutes: number; label: Texts }[];
+  /** The yearly limit the law sets for a weekly maximum, in minutes (an organization may set its own). */
+  yearlyLimit(weeklyMaximumMinutes: number): number;
+  /** The settings' labels and help, naming the law. */
+  texts: { maximum: Texts; maximumHelp: Texts; yearlyLimit: Texts; yearlyLimitHelp: Texts };
+}
+
+/** A country's working-time law, as far as the core applies it. */
+export interface LaborLaw {
+  extraTime?: ExtraTimeRules;
+  /**
+   * The country's checks of recorded attendance against its working-time law (rest, breaks, day span, night and
+   * Sunday work), offered as the report `workingTimeAct` (Switzerland's: apps/api/src/working-time-act.ts).
+   */
+  workingTimeChecks?: boolean;
+}
+
 export interface CountryPack {
   /** ISO 3166-1 alpha-2, upper case (`CH`). */
   code: string;
@@ -36,6 +60,8 @@ export interface CountryPack {
   holidays(year: number, region: string): BuiltInHoliday[];
   /** Every key `holidays` can return, each with its name in every language. */
   holidayNames: Readonly<Record<string, Texts>>;
+  /** The country's working-time law; absent = none of it applies. */
+  laborLaw?: LaborLaw;
   /** What a new organization in the country starts with. */
   defaults: { currency: string; timeZone: string };
 }

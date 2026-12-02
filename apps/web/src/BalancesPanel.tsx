@@ -88,7 +88,8 @@ interface YearBalances {
   overtime: { opening: number; closing: number; bookedMinutes: number; pendingMinutes: number };
   vacation: {
     carryOver: number; entitlement: number; entitlementOverridden: boolean; entitlementCalculated?: number; unpaidLeaveDays?: number; unpaidLeaveCut?: number; basis?: Basis | null; adjustments: number; taken: number; planned: number; remaining: number };
-  legalOvertime: { opening: number; closing: number; accrued: number; adjustments: number; yearLimitMinutes: number; maxWeeklyMinutes: number };
+  /** Statutory extra time (CH: Überzeit); null where the organization's country has none: nothing of it is shown. */
+  legalOvertime: { opening: number; closing: number; accrued: number; adjustments: number; yearLimitMinutes: number; maxWeeklyMinutes: number } | null;
   adjustments: Adjustment[];
   canEdit: boolean;
   /** The year's year-end closing, when it has one: its balances are frozen and nothing in it changes. */
@@ -255,14 +256,16 @@ export function BalancesPanel({
               <Typography variant="body2" color="text.secondary">
                 {t('balances.overtimeOpening', { value: formatSignedMinutes(data.overtime.opening) })}
               </Typography>
-              <Typography variant="body2" color={data.legalOvertime.accrued > data.legalOvertime.yearLimitMinutes ? 'error.main' : 'text.secondary'}>
-                {t('balances.legalLine', {
-                  value: formatSignedMinutes(data.legalOvertime.closing),
-                  accrued: formatDurationMinutes(data.legalOvertime.accrued),
-                  limit: formatDurationMinutes(data.legalOvertime.yearLimitMinutes),
-                  max: formatDurationMinutes(data.legalOvertime.maxWeeklyMinutes),
-                })}
-              </Typography>
+              {data.legalOvertime && (
+                <Typography variant="body2" color={data.legalOvertime.accrued > data.legalOvertime.yearLimitMinutes ? 'error.main' : 'text.secondary'}>
+                  {t('balances.legalLine', {
+                    value: formatSignedMinutes(data.legalOvertime.closing),
+                    accrued: formatDurationMinutes(data.legalOvertime.accrued),
+                    limit: formatDurationMinutes(data.legalOvertime.yearLimitMinutes),
+                    max: formatDurationMinutes(data.legalOvertime.maxWeeklyMinutes),
+                  })}
+                </Typography>
+              )}
             </Paper>
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Box sx={{ display: 'flex', alignItems: 'center' }}>
@@ -316,7 +319,7 @@ export function BalancesPanel({
                   <TableCell align="right">{t('balances.holidays')}</TableCell>
                   <TableCell align="right">{t('balances.absences')}</TableCell>
                   <TableCell align="right">{t('balances.difference')}</TableCell>
-                  <TableCell align="right">{t('balances.type.legal_overtime')}</TableCell>
+                  {data.legalOvertime && <TableCell align="right">{t('balances.type.legal_overtime')}</TableCell>}
                   <TableCell align="right">{t('balances.balance')}</TableCell>
                   <TableCell align="right">{t('balances.vacationDays')}</TableCell>
                   <TableCell align="right">{t('balanceReport.vacationLeft')}</TableCell>
@@ -358,12 +361,14 @@ export function BalancesPanel({
                           </Tooltip>
                         )}
                       </TableCell>
-                      <TableCell align="right">
-                        {m.legalOvertimeMinutes ? formatDurationMinutes(m.legalOvertimeMinutes) : '—'}
-                        {m.legalOvertimeAdjustments !== 0 && (
-                          <Typography component="span" variant="caption" color="text.secondary"> ({formatSignedMinutes(m.legalOvertimeAdjustments)})</Typography>
-                        )}
-                      </TableCell>
+                      {data.legalOvertime && (
+                        <TableCell align="right">
+                          {m.legalOvertimeMinutes ? formatDurationMinutes(m.legalOvertimeMinutes) : '—'}
+                          {m.legalOvertimeAdjustments !== 0 && (
+                            <Typography component="span" variant="caption" color="text.secondary"> ({formatSignedMinutes(m.legalOvertimeAdjustments)})</Typography>
+                          )}
+                        </TableCell>
+                      )}
                       <TableCell align="right" sx={{ fontWeight: 600, color: m.overtimeBalance < 0 ? 'error.main' : undefined }}>
                         {m.status === 'future' ? '—' : formatSignedMinutes(m.overtimeBalance)}
                       </TableCell>
@@ -390,7 +395,7 @@ export function BalancesPanel({
                   );
                 })}
                 {visibleMonths.length === 0 && (
-                  <TableEmptyRow colSpan={11} icon={<AccountBalanceWalletIcon fontSize="inherit" />} title={t('balances.noMonths')} />
+                  <TableEmptyRow colSpan={data.legalOvertime ? 11 : 10} icon={<AccountBalanceWalletIcon fontSize="inherit" />} title={t('balances.noMonths')} />
                 )}
               </TableBody>
             </Table>
@@ -447,6 +452,7 @@ export function BalancesPanel({
           orgId={orgId}
           userId={targetUserId}
           year={year}
+          extraTime={!!data?.legalOvertime}
           authHeaders={authHeaders}
           onClose={() => setAdjustOpen(false)}
           onSaved={async () => {
@@ -483,6 +489,7 @@ function AdjustmentDialog({
   orgId,
   userId,
   year,
+  extraTime,
   authHeaders,
   onClose,
   onSaved,
@@ -491,6 +498,8 @@ function AdjustmentDialog({
   orgId: string;
   userId: string;
   year: number;
+  /** The country has statutory extra time (Überzeit): its balance can be adjusted. */
+  extraTime: boolean;
   authHeaders: () => Promise<Record<string, string>>;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
@@ -546,7 +555,7 @@ function AdjustmentDialog({
         <TextField select label={t('balances.account')} value={balance} onChange={(e) => setBalance(e.target.value as BalanceAccount)} size="small">
           <MenuItem value="overtime">{t('balances.type.overtime')}</MenuItem>
           <MenuItem value="vacation">{t('balances.type.vacation')}</MenuItem>
-          <MenuItem value="legal_overtime">{t('balances.type.legal_overtime')}</MenuItem>
+          {extraTime && <MenuItem value="legal_overtime">{t('balances.type.legal_overtime')}</MenuItem>}
         </TextField>
         <TextField select label={t('balances.kind')} value={kind} onChange={(e) => setKind(e.target.value as 'opening' | 'correction' | 'payout')} size="small">
           <MenuItem value="opening">{t('balances.kind.opening')}</MenuItem>

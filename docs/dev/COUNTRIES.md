@@ -15,6 +15,9 @@ Switzerland is the first pack; a country without a pack still works, with none o
   The region is the person's location's (`locations.canton`, 087; 151 widened it to 1-3 letters or digits and made it optional), else the organization's `settings.holidayRegion`; both must be regions of the organization's country (`parseWorkTimeSettings(settings, country)`, `checkLocation(body, country)`: required where the country has a pack, none where it has none; `invalid-canton`, `invalid-region`).\
   Another country later: its pack's regions apply from then on; a region of the former country gives no built-in days until it is changed.\
   The setup checklist's step "holidays" is done once a region is chosen, or at once where the country has no pack.
+- Labour law (`laborLaw`): `extraTime` is the country's statutory extra time (Switzerland: Überzeit, ArG art. 9, 12): its weekly maximums with their labels (the first the default), the yearly limit for a maximum, and the settings' texts naming the law; `workingTimeChecks` offers the report `workingTimeAct` and the day editor's hints (Switzerland's checks of rest, breaks, day span, night and Sunday work: `apps/api/src/working-time-act.ts`).\
+  Where the pack has no `extraTime` (or the country no pack), `parseWorkTimeSettings` gives `legalMaxWeeklyMinutes: null` and a limit of 0: the balances count none (`legalOvertime: null` in `GET balances/year`, `extraTime: false` in `GET balance-years`), the `legal_overtime` adjustment is refused (`invalid-balance`), the settings take no maximum or limit (`invalid-legal-max`, `invalid-legal-limit`; with one, only a maximum the pack lists), the generic payroll exports leave the Überzeit column out, and the web shows none of it (Organization settings, Balances, the overview, year-end closing).\
+  Without `workingTimeChecks` the report is not offered (`ReportDefinition.requires`, `hasWorkingTimeChecks`) and the API returns no findings.
 - The web takes the regions, their label and names from the pack (`WorkTimeSettings.tsx`, its locations editor) and the country's name from the browser (`countryName` in `localeFormat.ts`, `Intl.DisplayNames`); without a pack it says that there are no built-in holidays yet and offers the organization's own days.
 - Demo data: Acme and Social are in Switzerland (Zurich); Globx is in the US, without a pack, with three days of its own (docs/dev/DEMO_DATA.md).
 
@@ -29,8 +32,7 @@ Switzerland is the first pack; a country without a pack still works, with none o
 
 These move into the pack one by one; until then they apply to every country:
 
-- Labour law: the weekly maximum (45/50 h) and the yearly limit of Überzeit (170/140 h) with its own balance (`legalOvertime`, ArG art. 9, 12), the ArG checker (`working-time-act.ts`: rest, day span, breaks, night) and its report, the reasons for not recording time (ArGV 1 art. 73a/b), the vacation minimum and probation (`vacation.ts`, CO art. 329a, 335b).\
-  Plan: a labour-law part of the pack; the core keeps a statutory-overtime account that stays empty, and its columns hidden, where the pack has none.
+- Labour law, the rest: the reasons for not recording time (ArGV 1 art. 73a/b, `EXEMPTION_REASONS`), the vacation minimum (`vacation.ts`, CO art. 329a); the ArG checker itself is still in the API (it needs the API's time-zone helpers), offered through the pack's `workingTimeChecks`.
 - Payroll exports: Abacus and Bexio (`import-export.service.ts`); the generic CSV/XLSX stays in the core.
 - Personal data: the AHV number and Swiss postcodes (`fields.ts` validators), the residence permits (static data `users`/`residence_permits`).
 - Formats and time: `swissLocale` (de-CH, fr-CH, it-CH and en-CH for every country), `Europe/Zurich` as the business date (`clock.ts`) and in several queries, CHF as the fallback currency.

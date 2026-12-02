@@ -65,6 +65,8 @@ export default function YearClosing({ orgId, authHeaders }: { orgId: string; aut
   const { t, locale } = useI18n();
   const [year, setYear] = useState(() => new Date().getFullYear() - 1);
   const [rows, setRows] = useState<YearRow[]>([]);
+  // Whether the organization's country has statutory extra time (Überzeit): its column only then.
+  const [extraTime, setExtraTime] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,6 +84,7 @@ export default function YearClosing({ orgId, authHeaders }: { orgId: string; aut
         if (body.ok === false) setError(t(`balances.error.${body.error}`));
         else {
           setRows(Array.isArray(body.rows) ? body.rows : []);
+          setExtraTime(body.extraTime !== false);
           setError(null);
         }
       } catch {
@@ -206,7 +209,7 @@ export default function YearClosing({ orgId, authHeaders }: { orgId: string; aut
               <TableCell>{t('balanceReport.person')}</TableCell>
               <TableCell>{t('balances.status')}</TableCell>
               <TableCell align="right">{t('yearClosing.overtime')}</TableCell>
-              <TableCell align="right">{t('yearClosing.legalOvertime')}</TableCell>
+              {extraTime && <TableCell align="right">{t('yearClosing.legalOvertime')}</TableCell>}
               <TableCell align="right">{t('yearClosing.vacation')}</TableCell>
               <TableCell align="right">{t('common.actions')}</TableCell>
             </TableRow>
@@ -238,7 +241,7 @@ export default function YearClosing({ orgId, authHeaders }: { orgId: string; aut
                   <TableCell align="right" sx={{ fontWeight: state === 'closed' ? 600 : undefined, color: r.values.overtime < 0 ? 'error.main' : undefined }}>
                     {formatSignedMinutes(r.values.overtime)}
                   </TableCell>
-                  <TableCell align="right">{r.values.legalOvertime ? formatSignedMinutes(r.values.legalOvertime) : '—'}</TableCell>
+                  {extraTime && <TableCell align="right">{r.values.legalOvertime ? formatSignedMinutes(r.values.legalOvertime) : '—'}</TableCell>}
                   <TableCell align="right" sx={{ color: r.values.vacation < 0 ? 'error.main' : undefined }}>
                     {t('balances.daysLeft', { value: formatDays(r.values.vacation, locale) })}
                   </TableCell>
@@ -257,7 +260,7 @@ export default function YearClosing({ orgId, authHeaders }: { orgId: string; aut
               );
             })}
             {!loading && rows.length === 0 && (
-              <TableEmptyRow colSpan={6} icon={<AccountBalanceWalletIcon fontSize="inherit" />} title={t('balanceReport.empty')} />
+              <TableEmptyRow colSpan={extraTime ? 6 : 5} icon={<AccountBalanceWalletIcon fontSize="inherit" />} title={t('balanceReport.empty')} />
             )}
           </TableBody>
         </Table>

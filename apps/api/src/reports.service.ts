@@ -3,6 +3,7 @@ import { and, asc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { DbService } from './db.service';
 import { BalancesService, type MonthBalance } from './balances.service';
 import { WorkTimeModelService } from './work-time-model.service';
+import { hasWorkingTimeChecks } from '@worktime3/shared/country';
 import { checkWorkingTimeAct } from './working-time-act';
 import { weekStart } from '@worktime3/shared/worktime';
 import { can, isOrgMember, listableUserIds } from './access';
@@ -219,6 +220,9 @@ export class ReportsService {
    */
   private async workingTimeActRows(db: Db, orgId: string, people: Array<{ id: string; name: string }>, first: string, last: string): Promise<ReportRow[]> {
     const settings = await this.workTime.settings(db, orgId);
+    // Only where the country's pack has these checks (the report requires `workingTimeChecks`).
+    const maxWeeklyMinutes = settings.legalMaxWeeklyMinutes;
+    if (!hasWorkingTimeChecks(settings.country) || maxWeeklyMinutes === null) return [];
     const from = `${first}-01`;
     const [ly, lm] = last.split('-').map(Number);
     const toExclusive = lm === 12 ? `${ly + 1}-01-01` : `${ly}-${String(lm + 1).padStart(2, '0')}-01`;
@@ -243,7 +247,7 @@ export class ReportsService {
         timeZone,
         from,
         toExclusive,
-        maxWeeklyMinutes: settings.legalMaxWeeklyMinutes,
+        maxWeeklyMinutes,
         yearLimitMinutes: settings.legalOvertimeYearLimitMinutes,
       });
       for (const f of findings) {

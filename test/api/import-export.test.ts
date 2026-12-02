@@ -72,6 +72,15 @@ test('formatGenericCsv generates comprehensive payroll summary', () => {
   assert.ok(csv.split('\n')[1].trim().endsWith(';0;0;42.5'));
 });
 
+test("the generic exports have the Überzeit column only where the country has statutory extra time", () => {
+  const swiss = svc.formatGenericCsv('2026-11', sampleRows).split('\n');
+  const other = svc.formatGenericCsv('2026-11', sampleRows, false).split('\n');
+  assert.ok(swiss[0].includes(';Ueberzeit_ArG;'));
+  assert.ok(!other[0].includes('Ueberzeit'));
+  assert.equal(other[0].split(';').length, swiss[0].split(';').length - 1);
+  assert.equal(other[1].split(';').length, swiss[1].split(';').length - 1, 'the rows lose the same column');
+});
+
 test('previewEmployeeImport identifies invalid emails and dates', async () => {
   const chain: any = Promise.resolve([]);
   chain.where = () => Promise.resolve([]);

@@ -7,7 +7,7 @@ import { VersionsService } from './versions.service';
 import { MAX_HOLIDAY_EVE_MINUTES, WorkTimeModelService, isHolidayEveId, localDate } from './work-time-model.service';
 import { locations, org_holidays, organizations, work_schedules } from './db/schema';
 import { addDays, forfeitedAttendance, isIsoDate, validateSchedule } from '@worktime3/shared/worktime';
-import { isRegionOf } from '@worktime3/shared/country';
+import { extraTimeRules, isRegionOf } from '@worktime3/shared/country';
 import { clock } from './clock';
 
 /** Whether a submitted or approved timesheet of this person ends after `date` (its target is settled). */
@@ -227,11 +227,16 @@ export class WorkSchedulesController {
       if (!Number.isInteger(v) || v < 0 || v > 100000 * 60) return { ok: false, error: 'invalid-alert' };
       patch[key] = v;
     }
+    // Statutory extra time only where the country has it, its weekly maximum one the law knows (the pack's).
+    const extraTime = body.legalMaxWeeklyMinutes !== undefined || body.legalOvertimeYearLimitMinutes !== undefined
+      ? extraTimeRules((await this.workTime.settings(db, orgId)).country)
+      : null;
     if (body.legalMaxWeeklyMinutes !== undefined) {
       const m = body.legalMaxWeeklyMinutes;
-      if (!Number.isInteger(m) || m < 40 * 60 || m > 60 * 60) return { ok: false, error: 'invalid-legal-max' };
+      if (!extraTime || !extraTime.weeklyMaximums.some((x) => x.minutes === m)) return { ok: false, error: 'invalid-legal-max' };
       patch.legalMaxWeeklyMinutes = m;
     }
+    if (body.legalOvertimeYearLimitMinutes !== undefined && !extraTime) return { ok: false, error: 'invalid-legal-limit' };
     if (body.legalOvertimeYearLimitMinutes !== undefined) {
       const l = body.legalOvertimeYearLimitMinutes;
       if (l === null) remove.push('legalOvertimeYearLimitMinutes');

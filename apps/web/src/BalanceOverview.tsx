@@ -10,7 +10,8 @@ const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 interface Overview {
   today: { date: string; worked: number; target: number } | null;
   overtime: { bookedMinutes: number; pendingMinutes: number; pendingSince: string | null };
-  legal: { closing: number; accrued: number; yearLimitMinutes: number };
+  /** Statutory extra time (CH: Überzeit); null where the country has none. */
+  legal: { closing: number; accrued: number; yearLimitMinutes: number } | null;
   vacation: { carryOver: number; entitlement: number; adjustments: number; taken: number; planned: number; remaining: number };
   year: number;
 }
@@ -101,7 +102,8 @@ export default function BalanceOverview({
         setData({
           today: today ? { date: today.date, worked: today.attended, target: today.target } : null,
           overtime: year.overtime,
-          legal: year.legalOvertime ?? { closing: 0, accrued: 0, yearLimitMinutes: 0 },
+          // null where the organization's country has no statutory extra time (Überzeit).
+          legal: year.legalOvertime ?? null,
           vacation: year.vacation,
           year: year.year,
         });
@@ -119,7 +121,7 @@ export default function BalanceOverview({
   const { today, overtime, vacation, legal } = data;
   const total = overtime.bookedMinutes + overtime.pendingMinutes;
   // Überzeit is a share of the balance; the rest is regular overtime (Überstunden).
-  const regular = total - legal.closing;
+  const regular = total - (legal?.closing ?? 0);
   const allowance = vacation.carryOver + vacation.entitlement + vacation.adjustments;
   const remainingNow = allowance - vacation.taken;
   const yearEnd = formatLocaleDate(`${data.year}-12-31`, locale);
@@ -139,16 +141,18 @@ export default function BalanceOverview({
 
       <Card title={t('overview.balance')} collapse={collapseKey ? { id: 'balance', storageKey: collapseKey, folded: foldedByDefault } : undefined}>
         <Line label={t('balances.type.overtime')} value={formatSignedMinutes(regular)} negative={regular < 0} />
-        <Line
-          label={t('balances.type.legal_overtime')}
-          value={formatSignedMinutes(legal.closing)}
-          negative={legal.accrued > legal.yearLimitMinutes}
-          hint={t('overview.legalHelp', {
-            year: String(data.year),
-            accrued: formatDurationMinutes(legal.accrued),
-            limit: formatDurationMinutes(legal.yearLimitMinutes),
-          })}
-        />
+        {legal && (
+          <Line
+            label={t('balances.type.legal_overtime')}
+            value={formatSignedMinutes(legal.closing)}
+            negative={legal.accrued > legal.yearLimitMinutes}
+            hint={t('overview.legalHelp', {
+              year: String(data.year),
+              accrued: formatDurationMinutes(legal.accrued),
+              limit: formatDurationMinutes(legal.yearLimitMinutes),
+            })}
+          />
+        )}
         <Line
           label={t('overview.total')}
           value={formatSignedMinutes(total)}

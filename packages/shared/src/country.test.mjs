@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTRY_CODES, COUNTRY_PACKS, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
+import { COUNTRY_CODES, COUNTRY_PACKS, extraTimeRules, hasWorkingTimeChecks, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
 
 test('an organization\'s country picks its pack; none set = the default, unknown = no pack', () => {
   assert.equal(DEFAULT_COUNTRY, 'CH');
@@ -42,4 +42,21 @@ test('every pack is complete: names, region label, holiday names in every langua
   }
   assert.equal(packText(COUNTRY_PACKS.CH.regionLabel, 'de'), 'Kanton');
   assert.equal(packText(COUNTRY_PACKS.CH.regionLabel, 'es'), 'Canton', 'English for a language the pack lacks');
+});
+
+test("labour law: Switzerland's Überzeit and checks; nothing for a country without a pack", () => {
+  const ch = extraTimeRules('CH');
+  assert.deepEqual(ch.weeklyMaximums.map((m) => m.minutes), [2700, 3000], 'the first is the default');
+  assert.equal(ch.yearlyLimit(2700), 170 * 60);
+  assert.equal(hasWorkingTimeChecks(null), true, 'the default country');
+  assert.equal(extraTimeRules('US'), null);
+  assert.equal(hasWorkingTimeChecks('US'), false);
+  for (const pack of Object.values(COUNTRY_PACKS)) {
+    const x = pack.laborLaw?.extraTime;
+    if (!x) continue;
+    for (const lang of ['en', 'de', 'fr', 'it']) {
+      for (const t of Object.values(x.texts)) assert.ok(t[lang], `${pack.code} ${lang}`);
+      for (const m of x.weeklyMaximums) assert.ok(m.label[lang], `${pack.code} ${m.minutes} ${lang}`);
+    }
+  }
 });

@@ -19,7 +19,7 @@ import {
 } from '@mui/material';
 import { Button } from './Button';
 import { holidayEveId, holidayName, type Holiday, type OrgHolidayRow } from '@worktime3/shared/worktime';
-import { countryPack, packText, regionName, type CountryPack } from '@worktime3/shared/country';
+import { countryPack, extraTimeRules, packText, regionName, type CountryPack } from '@worktime3/shared/country';
 import { useI18n } from './i18n';
 import { countryName, formatLocaleDate, swissLocale } from './localeFormat';
 import { formatHm } from './WorkSchedulePanel';
@@ -38,7 +38,8 @@ interface Settings {
   overtimeAlertMinutes: number;
   undertimeAlertMinutes: number;
   balancesStartDate: string | null;
-  legalMaxWeeklyMinutes: number;
+  /** null = the country has no statutory extra time (Überzeit): its fields are not shown. */
+  legalMaxWeeklyMinutes: number | null;
   legalOvertimeYearLimitMinutes: number;
   homeOffice: boolean;
   holidayEveMinutes: number;
@@ -46,7 +47,6 @@ interface Settings {
 }
 
 /** The Swiss legal yearly Überzeit limit for a weekly maximum (mirrors the shared worktime rule). */
-const legalDefaultLimitHours = (maxMinutes: number) => (maxMinutes <= 45 * 60 ? 170 : 140);
 
 /** Whole hours ("50") as minutes; null when not a whole number. */
 function parseHours(text: string): number | null {
@@ -96,6 +96,9 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
   const [region, setRegion] = useState('');
   const [country, setCountry] = useState<string | undefined>(undefined);
   const pack = countryPack(country);
+  // The country's statutory extra time (Switzerland: Überzeit), null where it has none.
+  const extraTime = extraTimeRules(country);
+  const legalDefaultLimitHours = (maxMinutes: number) => (extraTime ? Math.round(extraTime.yearlyLimit(maxMinutes) / 60) : 0);
   const [tolerance, setTolerance] = useState('15');
   // Minutes given on the last working day before each holiday (0 = none), and the holidays left out.
   const [eveMinutes, setEveMinutes] = useState('0');
@@ -133,7 +136,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
         setOvertimeAlert(String(Math.round(s.overtimeAlertMinutes / 60)));
         setUndertimeAlert(String(Math.round(s.undertimeAlertMinutes / 60)));
         setBalancesStart(s.balancesStartDate ?? '');
-        setLegalMax(s.legalMaxWeeklyMinutes);
+        if (s.legalMaxWeeklyMinutes !== null) setLegalMax(s.legalMaxWeeklyMinutes);
         setLegalLimit(String(Math.round(s.legalOvertimeYearLimitMinutes / 60)));
       }
       setHolidays(data.holidays ?? []);
@@ -208,7 +211,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
     toleranceMinutes !== null &&
     overtimeAlertMinutes !== null &&
     undertimeAlertMinutes !== null &&
-    legalLimitMinutes !== null &&
+    (!extraTime || legalLimitMinutes !== null) &&
     eveMinutesValue !== null &&
     startValid;
 
@@ -239,9 +242,11 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
               balancesStartDate: balancesStart || null,
               homeOffice,
               holidayEveMinutes: eveMinutesValue,
-              legalMaxWeeklyMinutes: legalMax,
-              // The law's value is stored as "default", so it follows a change of the weekly maximum.
-              legalOvertimeYearLimitMinutes: legalLimitMinutes === legalDefaultLimitHours(legalMax) * 60 ? null : legalLimitMinutes,
+              // Only where the country has statutory extra time; the law's limit is stored as "default", so it follows
+              // a change of the weekly maximum.
+              ...(extraTime
+                ? { legalMaxWeeklyMinutes: legalMax, legalOvertimeYearLimitMinutes: legalLimitMinutes === legalDefaultLimitHours(legalMax) * 60 ? null : legalLimitMinutes }
+                : {}),
             });
           }
         }}
@@ -314,34 +319,37 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
           disabled={!canEdit}
           sx={{ width: 220 }}
         />
-        <TextField
-          select
-          size="small"
-          label={t('workTimeSettings.legalMax')}
-          value={legalMax}
-          onChange={(e) => {
-            const next = Number(e.target.value);
-            // Follow the law's limit when it was still the default for the old maximum.
-            if (legalLimitMinutes === legalDefaultLimitHours(legalMax) * 60) setLegalLimit(String(legalDefaultLimitHours(next)));
-            setLegalMax(next);
-          }}
-          helperText={t('workTimeSettings.legalMaxHelper')}
-          disabled={!canEdit}
-          sx={{ width: 300 }}
-        >
-          <MenuItem value={45 * 60}>{t('workTimeSettings.legalMax45')}</MenuItem>
-          <MenuItem value={50 * 60}>{t('workTimeSettings.legalMax50')}</MenuItem>
-        </TextField>
-        <TextField
-          size="small"
-          label={t('workTimeSettings.legalLimit')}
-          value={legalLimit}
-          onChange={(e) => setLegalLimit(e.target.value)}
-          error={legalLimitMinutes === null}
-          helperText={t('workTimeSettings.legalLimitHelper')}
-          disabled={!canEdit}
-          sx={{ width: 260 }}
-        />
+        {extraTime && (
+          <>
+            <TextField
+              select
+              size="small"
+              label={packText(extraTime.texts.maximum, locale)}
+              value={legalMax}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                // Follow the law's limit when it was still the default for the old maximum.
+                if (legalLimitMinutes === legalDefaultLimitHours(legalMax) * 60) setLegalLimit(String(legalDefaultLimitHours(next)));
+                setLegalMax(next);
+              }}
+              helperText={packText(extraTime.texts.maximumHelp, locale)}
+              disabled={!canEdit}
+              sx={{ width: 300 }}
+            >
+              {extraTime.weeklyMaximums.map((m) => <MenuItem key={m.minutes} value={m.minutes}>{packText(m.label, locale)}</MenuItem>)}
+            </TextField>
+            <TextField
+              size="small"
+              label={packText(extraTime.texts.yearlyLimit, locale)}
+              value={legalLimit}
+              onChange={(e) => setLegalLimit(e.target.value)}
+              error={legalLimitMinutes === null}
+              helperText={packText(extraTime.texts.yearlyLimitHelp, locale)}
+              disabled={!canEdit}
+              sx={{ width: 260 }}
+            />
+          </>
+        )}
         <TextField
           size="small"
           type="date"

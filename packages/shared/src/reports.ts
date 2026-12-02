@@ -39,6 +39,8 @@ export interface ReportDefinition {
   id: ReportId;
   /** The page whose rule decides whose data the report shows (listableUserIds). */
   object: string;
+  /** Offered only where the organization's country pack has this rule (country/ `laborLaw`). */
+  requires?: 'workingTimeChecks';
   dimensions: readonly string[];
   defaultGroupBy: readonly string[];
   measures: readonly ReportMeasure[];
@@ -113,6 +115,8 @@ export const REPORTS: ReportDefinition[] = [
     // one raw row per finding, `check` naming the rule, `date` the day concerned.
     id: 'workingTimeAct',
     object: 'nav.workTime',
+    // Only where the organization's country pack checks attendance (country/: `laborLaw.workingTimeChecks`).
+    requires: 'workingTimeChecks',
     dimensions: ['person', 'check', 'month', 'date'],
     defaultGroupBy: ['person', 'check'],
     labels: { check: { textPrefix: 'reports.check.' } },

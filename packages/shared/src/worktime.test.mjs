@@ -1,3 +1,4 @@
+import { CH } from './country/ch.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -6,7 +7,6 @@ import {
   forfeitedAttendance,
   datesBetween,
   CANTONS,
-  defaultLegalOvertimeYearLimit,
   legalOvertimeByDay,
   weekStart,
   HOLIDAY_KEYS,
@@ -231,9 +231,9 @@ test('legalOvertimeByDay: the excess lands on the day the week passes its maximu
   assert.equal(weekStart('2026-10-11'), '2026-10-05');
 });
 
-test('defaultLegalOvertimeYearLimit: 170 h at 45 h a week, 140 h at 50 h', () => {
-  assert.equal(defaultLegalOvertimeYearLimit(2700), 170 * 60);
-  assert.equal(defaultLegalOvertimeYearLimit(3000), 140 * 60);
+test("Switzerland's Überzeit limit: 170 h at 45 h a week, 140 h at 50 h", () => {
+  assert.equal(CH.laborLaw.extraTime.yearlyLimit(2700), 170 * 60);
+  assert.equal(CH.laborLaw.extraTime.yearlyLimit(3000), 140 * 60);
 });
 
 test('a published shift plan sets the target of its days; absence days keep the schedule', async () => {

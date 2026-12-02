@@ -9,9 +9,7 @@ import { absences, employee_assignments, locations, org_holidays, organizations,
 import {
   DEFAULT_FULL_TIME_WEEKLY_MINUTES,
   DEFAULT_PROJECT_TIME_TOLERANCE_MINUTES,
-  DEFAULT_LEGAL_MAX_WEEKLY_MINUTES,
   DEFAULT_VACATION_DAYS_PER_YEAR,
-  defaultLegalOvertimeYearLimit,
   isIsoDate,
   addDays,
   dayTargets,
@@ -26,7 +24,7 @@ import {
   type WorkSchedule,
   type WorkTimeModel,
 } from '@worktime3/shared/worktime';
-import { countryOf, isRegionOf } from '@worktime3/shared/country';
+import { countryOf, extraTimeRules, isRegionOf } from '@worktime3/shared/country';
 import { sqlNow } from './clock';
 import { noOvertimeAbsenceTypes, overtimeAbsenceTypes, resolveAbsenceTypes } from './absence-types';
 
@@ -47,9 +45,12 @@ export interface WorkTimeSettings {
   undertimeAlertMinutes: number;
   /** Balances count from this date; null = from each person's first recorded activity. */
   balancesStartDate: string | null;
-  /** Legal weekly maximum (ArG art. 9): attendance beyond it is Überzeit. 45 h or 50 h. */
-  legalMaxWeeklyMinutes: number;
-  /** Überzeit allowed per year (ArG art. 12): 170 h at a 45 h maximum, 140 h at 50 h, unless set. */
+  /**
+   * The weekly maximum of the country's statutory extra time (its pack's `laborLaw.extraTime`; Switzerland: ArG
+   * art. 9, Überzeit beyond 45 h or 50 h); null = the country has none, so none is counted or shown.
+   */
+  legalMaxWeeklyMinutes: number | null;
+  /** Statutory extra time allowed per year, by the country's rule unless set (CH: 170 h at 45 h, 140 h at 50 h); 0 without. */
   legalOvertimeYearLimitMinutes: number;
   /** Sessions can be marked as home office (check-in and entry form); off by default. */
   homeOffice: boolean;
@@ -82,7 +83,8 @@ export function parseWorkTimeSettings(settings: unknown, orgCountry?: unknown): 
   const weekly = s.fullTimeWeeklyMinutes;
   const tolerance = s.projectTimeToleranceMinutes;
   const nonNegative = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback);
-  const legalMax = typeof s.legalMaxWeeklyMinutes === 'number' && s.legalMaxWeeklyMinutes > 0 ? s.legalMaxWeeklyMinutes : DEFAULT_LEGAL_MAX_WEEKLY_MINUTES;
+  const extraTime = extraTimeRules(country);
+  const legalMax = !extraTime ? null : typeof s.legalMaxWeeklyMinutes === 'number' && s.legalMaxWeeklyMinutes > 0 ? s.legalMaxWeeklyMinutes : extraTime.weeklyMaximums[0].minutes;
   return {
     fullTimeWeeklyMinutes: typeof weekly === 'number' && weekly > 0 ? weekly : DEFAULT_FULL_TIME_WEEKLY_MINUTES,
     country,
@@ -93,7 +95,7 @@ export function parseWorkTimeSettings(settings: unknown, orgCountry?: unknown): 
     undertimeAlertMinutes: nonNegative(s.undertimeAlertMinutes, DEFAULT_UNDERTIME_ALERT_MINUTES),
     balancesStartDate: isIsoDate(s.balancesStartDate) ? s.balancesStartDate : null,
     legalMaxWeeklyMinutes: legalMax,
-    legalOvertimeYearLimitMinutes: nonNegative(s.legalOvertimeYearLimitMinutes, defaultLegalOvertimeYearLimit(legalMax)),
+    legalOvertimeYearLimitMinutes: extraTime && legalMax !== null ? nonNegative(s.legalOvertimeYearLimitMinutes, extraTime.yearlyLimit(legalMax)) : 0,
     homeOffice: s.homeOffice === true,
     simplifiedRecording: s.simplifiedRecording === true,
     holidayEveMinutes: typeof s.holidayEveMinutes === 'number' && Number.isInteger(s.holidayEveMinutes) && s.holidayEveMinutes > 0 && s.holidayEveMinutes <= MAX_HOLIDAY_EVE_MINUTES ? s.holidayEveMinutes : 0,
