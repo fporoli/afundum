@@ -17,6 +17,7 @@ export const CONTACT_MAX_LINKS = 3;
 /** The website form's topics (apps/site CONTACT_TOPICS), named in the subject for mail filters. */
 export const CONTACT_TOPICS: Record<string, string> = {
   general: 'Allgemeine Frage',
+  modules: 'Module für afundum',
   partner: 'Partnerschaft / Länderpaket',
 };
 const HOUR = 60 * 60 * 1000;

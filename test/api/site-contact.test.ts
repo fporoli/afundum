@@ -69,6 +69,7 @@ test('a mail failure sends the visitor to the error page', async () => {
 
 test('the topic from the form names the subject; unknown topics count as general', () => {
   assert.equal(contactMail({ ...form, topic: 'partner' }, 'x@y.ch')!.subject, '[Website] Partnerschaft / Länderpaket: Anna Muster');
+  assert.equal(contactMail({ ...form, topic: 'modules' }, 'x@y.ch')!.subject, '[Website] Module für afundum: Anna Muster');
   assert.equal(contactMail({ ...form, topic: 'constructor' }, 'x@y.ch')!.subject, '[Website] Allgemeine Frage: Anna Muster');
 });
 

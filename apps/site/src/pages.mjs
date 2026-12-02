@@ -69,7 +69,7 @@ export function phoneReveal(ctx) {
 }
 
 /** What a contact message is about: the form's dropdown, preselected by `?topic=` (contact.js). */
-export const CONTACT_TOPICS = ['general', 'partner'];
+export const CONTACT_TOPICS = ['general', 'modules', 'partner'];
 
 const checklist = (items) => `<ul class="checklist">${items.map((i) => `<li>${icon('check')}<span>${i}</span></li>`).join('')}</ul>`;
 
@@ -167,6 +167,7 @@ export function home(ctx) {
     ${items('modular', MODULAR)}
     <pre class="code">${esc(PLUGIN_COMMANDS.join('\n'))}</pre>
     <p><a href="${link('opensource')}#plugin">${t('home.modular.link')}</a></p>
+    <p>${t('home.apensum.text')} <a href="${ctx.contactLink('modules')}">${t('home.apensum.link')}</a></p>
 
     <h2>${t('countries.home.eyebrow')}</h2>
     <p>${t('countries.home.lead')}</p>

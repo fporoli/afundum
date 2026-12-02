@@ -498,8 +498,8 @@ export default {
   'opensource.title': "Run afundum yourself",
   'opensource.lead': "afundum is a monorepo: a NestJS API, a React web app, shared TypeScript and Liquibase changelogs for Postgres. These steps take you from a clone to a running app with demo data, and on to your own server.",
   'opensource.faqTitle': "Frequently asked questions",
-  'opensource.faq.q': ["Is afundum free?", "May I run afundum myself?", "Does afundum help with the duty to record working time?", "Is afundum only for Switzerland?", "Where is my data?", "Do I have to publish my changes?"],
-  'opensource.faq.a': ["Yes. afundum is free under the AGPL-3.0. It costs nothing, and there is nothing to buy.", "Yes. The AGPL-3.0 lets you run, adapt and pass on afundum. If you offer a changed version to others as a service, you publish your changes.", "afundum records the start and end of working time and breaks, marks late entries with a reason and keeps a history of every change. With a country pack it also counts statutory extra time and checks rest, breaks and night and Sunday work by that country’s law. It does not judge whether an exception or permit applies.", "No. An organization chooses its country; today there are country packs for Switzerland and Germany. In any other country afundum works with your own holidays and without country rules.", "On your own servers, in the country you choose: afundum runs where you install it.", "Not for your own use. If you offer a changed version to others – customers, clients, companies of your group – the AGPL-3.0 requires publishing its code."],
+  'opensource.faq.q': ["Is afundum free?", "May I run afundum myself?", "Does afundum help with the duty to record working time?", "Is afundum only for Switzerland?", "Where is my data?", "Do I have to publish my changes?", "Are there more modules?"],
+  'opensource.faq.a': ["Yes. afundum is free under the AGPL-3.0. afundum itself costs nothing.", "Yes. The AGPL-3.0 lets you run, adapt and pass on afundum. If you offer a changed version to others as a service, you publish your changes.", "afundum records the start and end of working time and breaks, marks late entries with a reason and keeps a history of every change. With a country pack it also counts statutory extra time and checks rest, breaks and night and Sunday work by that country’s law. It does not judge whether an exception or permit applies.", "No. An organization chooses its country; today there are country packs for Switzerland and Germany. In any other country afundum works with your own holidays and without country rules.", "On your own servers, in the country you choose: afundum runs where you install it.", "Not for your own use. If you offer a changed version to others – customers, clients, companies of your group – the AGPL-3.0 requires publishing its code.", "apensum is a product built on afundum, with modules of its own. If you need a module afundum doesn't have, get in touch: we can work it out together – or write it yourself as a plugin."],
 
   // afundum: country packs, the Countries page, the home page's new tiles and the contact topics.
   'slug.countries': 'countries',
@@ -518,6 +518,7 @@ export default {
   'security.countries.title': 'Recording rules per country',
   'security.countries.text': "Who has to record time, how late entries are handled and how long records are kept: set by the organization's country pack.",
   'security.countries.link': 'Countries',
+  'contact.topic.modules': 'Modules for afundum',
   'contact.topic.partner': 'Partnership / a country pack',
   'countries.meta.title': 'Countries – public holidays, extra time and record keeping per country | afundum',
   'countries.meta.description': "afundum's country packs: public holidays per region, statutory extra time, working-time checks and record keeping for Switzerland and Germany, and how a country is added.",
@@ -607,5 +608,7 @@ export default {
   'modular.plugins.text': "A plugin lives in plugins/<id>, usually in a repository of its own, and brings pages, API endpoints, its own Postgres schema, permissions, settings, flows, reports and texts. It talks to the core only through a versioned plugin contract, so the core can be updated under it.",
   'modular.countries.title': "Country packs",
   'modular.countries.text': "What differs between countries – regions and their holidays, statutory extra time, record keeping – is one file per country, shared by API and web.",
+  'home.apensum.text': "apensum is a product built on afundum, with modules of its own. Need a module afundum doesn't have?",
+  'home.apensum.link': "Get in touch",
   'home.license.title': "Licence",
 };

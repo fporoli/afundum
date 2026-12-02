@@ -14,8 +14,10 @@ const read = (out, path) => readFileSync(join(out, path, 'index.html'), 'utf8');
 test('the website is in English; every text is there, and none of apensum\'s topics', () => {
   assert.deepEqual(LANGS, ['en']);
   for (const [key, value] of Object.entries(DICTS.en)) assert.ok(JSON.stringify(value).trim().length > 2, `${key}: empty`);
-  // afundum offers no modules, prices, hosting, demo or chatbot, and is not apensum.
-  assert.doesNotMatch(JSON.stringify(DICTS.en), /apensum|appdemo|expense|assessment|roster|invoic|billing|whistle|brochure|chatbot|\bprice|(?<!self-)\bhosted\b/i);
+  // afundum sells no modules, prices, hosting, demo or chatbot; apensum is named only as the product built on it.
+  const named = Object.entries(DICTS.en).filter(([, v]) => /apensum/i.test(JSON.stringify(v))).map(([k]) => k).sort();
+  assert.deepEqual(named, ['home.apensum.text', 'opensource.faq.a']);
+  assert.doesNotMatch(JSON.stringify(DICTS.en), /appdemo|expense|assessment|roster|invoic|billing|whistle|brochure|chatbot|\bprice|(?<!self-)\bhosted\b/i);
 });
 
 test('slugs are unique and URL-safe', () => {
@@ -63,6 +65,7 @@ test('builds every page; internal links resolve; nothing loads from third partie
     // A modular framework: modules, plugins (with the command that makes one) and country packs.
     assert.match(home, /modular, open-source framework/);
     assert.match(home, /node scripts\/plugins\.mjs new /);
+    assert.match(home, /apensum is a product built on afundum[^<]*<a href="\/en\/contact\/\?topic=modules#contact-form">/);
     assert.match(read(out, 'en/get-started'), /id="plugin"/);
     assert.match(home, new RegExp(`class="header-github" href="${fullConfig.sourceUrl}" rel="noopener">`));
     // A technical site: no call-to-action band, no tiles.
@@ -110,7 +113,7 @@ test('builds every page; internal links resolve; nothing loads from third partie
     assert.match(contact, /<input type="hidden" name="ok" value="\/en\/contact\/thanks\/">/);
     assert.match(contact, /<input type="hidden" name="fail" value="\/en\/contact\/error\/">/);
     assert.match(contact, /<label class="hp" aria-hidden="true">[^<]*<input name="website" tabindex="-1"/);
-    assert.match(contact, /<select name="topic"><option value="general">[^<]+<\/option><option value="partner">[^<]+<\/option><\/select>/);
+    assert.match(contact, /<select name="topic"><option value="general">[^<]+<\/option><option value="modules">Modules for afundum<\/option><option value="partner">[^<]+<\/option><\/select>/);
     assert.match(contact, /<script src="\/assets\/contact\.js\?v=[0-9a-f]{10}" defer><\/script>/);
     assert.doesNotMatch(home, /contact\.js|chat\.js/);
     for (const page of ['en/contact/thanks', 'en/contact/error']) assert.match(read(out, page), /<meta name="robots" content="noindex">/, page);
