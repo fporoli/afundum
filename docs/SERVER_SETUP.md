@@ -50,7 +50,7 @@ Check from your computer that `ssh -i afundum-vps ubuntu@<server>` works before 
 Then, optionally, turn off password and root logins over SSH:
 
 ```sh
-sudo tee /etc/ssh/sshd_config.d/90-apensum.conf <<'EOF'
+sudo tee /etc/ssh/sshd_config.d/90-afundum.conf <<'EOF'
 PasswordAuthentication no
 PermitRootLogin no
 EOF

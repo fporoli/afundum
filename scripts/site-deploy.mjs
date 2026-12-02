@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 // Deploys the website (apps/site) by dispatching the `site` GitHub workflow and waiting for it:
 //
-//   npm run site:deploy -- [site|sitepp|all] [--remove]
+//   npm run site:deploy -- [site] [--remove]
 //
-//   site    afundum.com on the prod server, linked to app/api.afundum.com
-//   sitepp  wwwpp.afundum.com (noindex preview) on the preprod server, linked to apppp/apipp
-//   all     both (the default)
+//   site    afundum.com, on the server of the `demo` environment (afundum has no prod instance)
 //   --remove  take the site down instead of deploying it
 //
 // The workflow builds what is pushed to GitHub (the default branch), not the working tree: commit
@@ -18,16 +16,10 @@ const TARGETS = {
   // No afundum API runs for the website yet, and afundum is only self-hosted (no app to log in to):
   // empty addresses build the site without the contact form, newsletter, news feed or "Log in".
   site: {
-    environment: 'prod',
+    environment: 'demo',
     domain: 'afundum.com',
     app_url: '',
     contact_url: '',
-  },
-  sitepp: {
-    environment: 'preprod',
-    domain: 'wwwpp.afundum.com',
-    app_url: 'https://apppp.afundum.com',
-    contact_url: 'https://apipp.afundum.com/api/v1/public/contact',
   },
 };
 
@@ -36,7 +28,7 @@ const action = args.includes('--remove') ? 'remove' : 'deploy';
 const which = args.find((a) => !a.startsWith('--')) ?? 'all';
 const names = which === 'all' ? Object.keys(TARGETS) : [which];
 if (!names.every((n) => n in TARGETS)) {
-  console.error(`Unknown target "${which}". Use: site, sitepp or all.`);
+  console.error(`Unknown target "${which}". Use: site.`);
   process.exit(1);
 }
 

@@ -358,7 +358,8 @@ Deploy with the `site` workflow (Actions -> site -> Run workflow): `environment`
 For the main domain (`afundum.com`) `infra/site/remote.sh` installs it at `/opt/edge/afundum-site` as its own Caddy container (`afundum-site`) and adds `afundum-site.caddy` to the edge, which gets the certificates for the domain and `www.` (both DNS records must point at the server).\
 Any other host is a preview that runs next to it as `afundum-site-<first label>`, without `www.` and sent with `X-Robots-Tag: noindex`.\
 For preprod: `domain` `wwwpp.afundum.com`, `app_url` `https://apppp.afundum.com`, `contact_url` `https://apipp.afundum.com/api/v1/public/contact`, and the preprod variable `CONTACT_SITE_ORIGINS` `https://wwwpp.afundum.com` (the API accepts only listed origins; its mail goes to preprod's Mailpit).\
-`npm run site:deploy -- site` deploys afundum.com with `app_url` and `contact_url` empty for now (`scripts/site-deploy.mjs`): no afundum API runs for the website yet and afundum is only self-hosted, so the site has no contact form, newsletter, news feed or "Log in"; the contact page shows the address.\
+`npm run site:deploy -- site` deploys afundum.com to the server of the `demo` environment (afundum has no prod instance), with `app_url` and `contact_url` empty for now (`scripts/site-deploy.mjs`): no afundum API runs for the website yet and afundum is only self-hosted, so the site has no contact form, newsletter, news feed or "Log in"; the contact page shows the address.\
+Its Demo link goes to `https://appdemo.afundum.com` (`site.config.mjs` `demoUrl`; `SITE_DEMO_URL=''` builds without it).\
 Each deploy is a new release in `www/releases/`, switched atomically via `www/current`; `remove` takes it down.
 
 ### Azure environment

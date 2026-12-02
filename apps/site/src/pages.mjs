@@ -143,6 +143,7 @@ export function home(ctx) {
     </ul>`;
   const links = [
     [link('opensource'), t('nav.opensource')],
+    ...(config.demoUrl ? [[esc(config.demoUrl), t('cta.demo')]] : []),
     [link('features'), t('nav.features')],
     [link('countries'), t('nav.countries')],
     [link('security'), t('nav.security')],

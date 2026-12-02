@@ -8,7 +8,8 @@ export default {
    * The live demo (sample data, demo accounts on its login page): every "Demo" button. Empty (no demo instance yet):
    * the buttons say "Get started" and lead to the open-source page's section on running afundum.
    */
-  demoUrl: process.env.SITE_DEMO_URL || '',
+  // The public demo (the vps workflow's `demo` instance, reset every two hours); SITE_DEMO_URL='' builds without it.
+  demoUrl: process.env.SITE_DEMO_URL ?? 'https://appdemo.afundum.com',
   /** The app's web address for the "Log in" button; empty hides the button. */
   appUrl: process.env.SITE_APP_URL || '',
   /**
