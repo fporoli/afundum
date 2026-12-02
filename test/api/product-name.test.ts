@@ -17,7 +17,12 @@ function files(path: string): string[] {
   return readdirSync(full).flatMap((f) => (f === 'node_modules' || f === 'dist' ? [] : files(join(path, f))));
 }
 
-test('the core names the product only through product.ts', () => {
+// The core's technical namespace (the manifests' `apensum` key, storage keys, lock names, the sealed fields' key salt) is
+// apensum, the name of the product it came from; those never change. In that product the test cannot tell them from the
+// product's name, so it runs where the product has another name (afundum's CI).
+const NAMESPACE = 'apensum';
+
+test('the core names the product only through product.ts', { skip: PRODUCT.slug === NAMESPACE && 'the product is named as the core\'s namespace' }, () => {
   const name = new RegExp(`\\b${PRODUCT.name}\\b|${PRODUCT.domain.replace(/\./g, '\\.')}`, 'i');
   const found: string[] = [];
   for (const path of SCANNED.flatMap(files)) {
