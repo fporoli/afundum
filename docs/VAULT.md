@@ -40,9 +40,10 @@ The core's routes (`vault.controller.ts`, `organizations/:orgId/vault/...`) stor
 - `objects/:kind/:id/keys`: who holds the key and the caller's own copy, empty for someone who may not see the object.
 - `objects/:kind/:id/keys/:userId` (PUT): the first key is made by someone who may edit the object, for themselves; after that a holder gives one to a member who may see it and has a key pair, never replacing someone else's.
 - `objects/:kind/:id/candidates`: who may be given the key, for a sharing dialog.
+- `settings` (GET, PUT): read or update `organizations.settings.vault.idleMinutes`.
 
 Removing a holder replaces the object's key: the module re-seals its own rows and swaps the keys with `VaultService.replaceKeys` in the same transaction.\
-A module reads and writes keys only through `VaultService` (plugin contract: `keyRecord`, `holders`, `wrappedFor`, `grant`, `replaceKeys`), never the tables (`test/api/plugin-boundaries.test.ts`).
+A module reads and writes keys only through `VaultService` (plugin contract: `keyRecord`, `holders`, `wrappedFor`, `grant`, `replaceKeys`, `withKeys`, `escrow`, `escrowed`, `standardAvailable`), never the tables (`test/api/plugin-boundaries.test.ts`).
 
 ## In the browser
 

@@ -1,3 +1,5 @@
+> **Historical Note:** This file preserves the initial architectural prompt. Several implementation details evolved since: `dev` runs Postgres/Mailpit in Docker with host API/Web while `local` containerizes everything behind Caddy ([README.md](../README.md)); pages are permission-gated (`object`) rather than role-gated; `organization_memberships.role_id`, `sso_configurations`, `team_members` manager, and `member_rates` were replaced/moved (`membership_roles`, `organizations.sso_config`, `employee_assignments`, and a billing plugin); `static_data` is org-scoped; system roles also include `hr`, `developer`, and `billing_admin`; and `access.ts` uses permission-based helpers (`can`, `canSeeUserData`, `isManagerOf`) rather than `isOrgManagerOrAdmin`.
+
 # Build: Worktime — enterprise + individual time tracking
 
 ## Elevator pitch

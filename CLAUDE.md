@@ -70,7 +70,7 @@ That looks like success but does nothing.
   `db:checkschema` (`apps/api/scripts/check-schema.mjs`) introspects into a scratch folder and compares, ignoring table/line order (which follows the database's history); `resetdb` runs it after migrating and CI fails on a mismatch.
 - `apps/api/src/db/schema.ts` and `relations.ts` are **generated**.\
   Never hand-edit them.\
-  `scripts/fix-introspected-schema.mjs` patches what drizzle-kit gets wrong after introspection (`citext` columns, truncated `COALESCE(... ::uuid)` index expressions); extend it rather than editing the output.
+  `apps/api/scripts/fix-introspected-schema.mjs` patches what drizzle-kit gets wrong after introspection (`citext` columns, truncated `COALESCE(... ::uuid)` index expressions); extend it rather than editing the output.
 - The seed (`infra/postgres/seeds/seed.sql`) is separate from migrations and must run cleanly on a freshly migrated database, which CI checks.\
   Insert parents before children (e.g. `users` before `organizations`, which references them), and use `ON CONFLICT DO NOTHING` for rows that migrations already insert (system roles, permissions, some `static_data`).
 - To reset a database, drop and recreate the `public` schema, then `db:migrate` and `db:seed` (`npm run dev:resetdb` / `local:resetdb` does all three, localhost only).\
@@ -86,7 +86,7 @@ That looks like success but does nothing.
 - **Every org-scoped handler authorizes itself**, using helpers from `access.ts`:
   1. `const db = this.db.getDb(); if (!db) return <offline/empty shape>;`
   2. `const userId = req.user ? await callerUserId(db, req.user) : null;` Never trust a user id from the body or query for the caller.
-  3. Gate with permissions (below) via `can` / `canSeeUserData` / `listableUserIds` / `reachesAll` / `canEditBeyondOwn` / `canEditUserData`, plus `isOrgMember`, `isManagerOf`, `isSuperDeveloper`.\
+  3. Gate with permissions (below) via `can` / `canSeeUserData` / `listableUserIds` / `reachesAll` / `canEditBeyondOwn` / `canEditUserData`, plus `isOrgMember`, `isManagerOf`, `isOperator`.\
      Projects & Teams uses `canManageItem` (scope `own` = teams you lead, projects you own).\
      Don't add checks on role names; `isOrgDeveloper` (form design) is the one left.
   4. Work-time and absence writes check `isPeriodLocked` (working-time timesheet month submitted/approved); project-time writes check `isProjectPeriodLocked` (that project's month in the project timesheet).
@@ -100,7 +100,8 @@ That looks like success but does nothing.
 ## Web conventions (`apps/web/src`)
 
 - Flat folder of PascalCase page components.\
-  Each page is an entry in `corePages.tsx` (section, hash, permission object, role fallback, navbar entry with optional parent and count, render), the same shape plugins use (`PluginPage`); `App.tsx` builds the navbar (`navigation.ts`), hashes and gating from the core's and the plugins' entries alike and owns session, org switcher and badges.
+  Each page is an entry in `corePages.tsx` (section, hash, permission object, role fallback, navbar entry with optional parent and count, render), the same shape plugins use (`PluginPage`); `App.tsx` builds the navbar (`navigation.ts`), hashes and gating from the core's and the plugins' entries alike and owns session, org switcher and badges.\
+  Home (`Home.tsx`, `HomeCustomizeDialog.tsx`, `packages/shared/src/homeLayout.ts`) supports per-user (`PUT users/me/home`) and per-org (`GET/PUT organizations/:id/home-layout`) widget visibility and ordering, including plugin `homeCards` (`title`, `slot`, `defaultHidden`).
 - Pages load through `useApi(url, authHeaders, { refreshMs, live })` (`useApi.ts`: data, loading, error code, `reload`, `clearError`; an answer that arrives after a newer request is dropped) and send with `apiRequest` (`apiRequest.ts`: `{ ok, data }` or `{ ok: false, error }`, network and HTTP failures as codes; both in the plugin contract).\
   A list of records others change (flows, absences, timesheets, reports) loads again live: `live: ['<source table>']`, or `useLive(reload, [...])` (`liveEvents.ts`), never by polling.\
   New pages use them; older pages still call `fetch(\`${API}/...\`, { headers: await authHeaders() })` themselves and move over when they are changed anyway (`Directory.tsx` and `AuditLog.tsx` show the pattern).\
@@ -170,13 +171,13 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 | File | What it covers |
 | --- | --- |
 | `README.md` | Overview, architecture, development, roles |
-| `docs/OPERATIONS.md` | Single sign-on, mail, monitoring, backups, two-step login, operators, deploys, VPS, Azure, the website's deploy |
-| `docs/dev/ACCESS.md` | Sign-in and sessions, SSO, two-step login, invitations, operators, the permission catalogue, roles, reporting lines |
+| `docs/OPERATIONS.md` | Single sign-on, mail, monitoring, backups, two-step login, sealed fields (Key Vault), operators, deploys, VPS, Azure, background jobs, cases interviews, the website's deploy |
+| `docs/dev/ACCESS.md` | Sign-in and sessions, SSO, linked logins, two-step login, invitations, operators, the permission catalogue, roles, reporting lines, sealed fields |
 | `docs/dev/FLOWS.md` | Domain terms, the workflow engine, configurable workflows, static data, Free Flows and flow types |
 | `docs/dev/TIME.md` | Work-time model, holidays, balances and year-end closing, vacation rules, the two timesheets, import/export |
 | `docs/dev/COUNTRIES.md` | Country packs: an organization's country, regions and their holidays, adding a country, what is still Swiss |
-| `docs/dev/FEATURES.md` | Field configuration, modules, news, documents, directory, avatars, mail forwarding, personnel file, reports, setup checklist, branding |
-| `docs/dev/MODULES.md` | The plugin system and the bundled plugins |
+| `docs/dev/FEATURES.md` | Field configuration, modules, customizable Home widgets, Termine (events), customers, e-signature, news, documents, directory, avatars, mail forwarding, personnel file, reports, record history, background jobs, setup checklist, branding |
+| `docs/dev/MODULES.md` | The plugin system, scaffolding (`scripts/plugins.mjs new`), and the bundled plugins |
 | `docs/dev/AI.md` | Azure OpenAI, the budget, the assistant and its tools |
 | `docs/dev/DEMO_DATA.md` | The seed's organizations, people and generated history |
 | `docs/dev/ENVIRONMENTS.md` | Compose files, VPS instances, the demo's reset, Keycloak |

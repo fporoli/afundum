@@ -44,8 +44,9 @@ The code quality across all workspaces is notably high: typed throughout, modula
   - A module's encrypted objects are sealed in the browser with the object's AES-256-GCM key; that key is wrapped to its holders' RSA public keys.
   - The user's RSA private key is wrapped under a key derived from their passphrase with PBKDF2; the server does not receive passphrases or unwrapped keys.
   - This protects stored content from database-only access, but does not make a compromised browser or delivery of malicious client code harmless.
-- **Identity & Access Control:**
-  - Integrated Keycloak OIDC authentication + local HS256 JWT fallback unified behind a single `jwt.guard.ts`.
+- **Identity, Vault & Sealed Fields:**
+  - Local HS256 JWT authentication via `jwt.guard.ts`; optional single sign-on (`SSO_PROVIDER`: `none`, `dex`, or `keycloak`) verifies the provider ID token once at `POST auth/sso/exchange`, plus optional two-step TOTP (`two-factor.controller.ts`), SCIM 2.0 provisioning (`134-scim-tokens.sql`, `scim.controller.ts`), and linked SSO logins (`linked-logins.controller.ts`).
+  - Core client-side **Vault** (`packages/shared/src/vault.ts`, `vault.controller.ts`) supports Confidential (per-holder wrapped keys) and Standard (escrow) levels for a module's encrypted objects, e.g. private Notes (`notes.note`), while server-side **Sealed Fields** (`key-store.ts`, `sealed.ts`, Azure Key Vault or `DOCUMENTS_KEY`) protect a module's sensitive values.
   - Granular RBAC permissions with scoped checks (`own`, `team`, `reports`, `all`).
 - **Audit Trail:** Security-sensitive actions and writes are audited, with metadata describing the event rather than storing sensitive values or notes.
   Row history is recorded separately through the versioning system.
@@ -66,7 +67,7 @@ The code quality across all workspaces is notably high: typed throughout, modula
 - **Review point:** Keep public product claims aligned with the modules available and licensed for each organization.
 
 ### 3.2 Performance & Technical Architecture of `apps/site`
-- **Zero-Hydration Static Generator:** Built with `build.mjs` and native Node.js. Generates 68 pre-rendered static HTML pages with zero client-side JavaScript bloat.
+- **Static Generator (`apps/site`):** Built with `build.mjs` and native Node.js. Generates 118–130 pre-rendered static HTML pages across 4 languages with small, focused enhancement scripts (`reveal.js`, `contact.js`, `news.js`, `zoom.js`, `hero.js`, `chat.js`) and no frontend runtime framework.
 - **Lighthouse Performance:** Near-instantaneous loading times (sub-100ms TTFB), optimal for SEO and mobile discovery.
 - **Multilingual Support:** High-quality translations across 4 languages (`de`, `en`, `fr`, `it`) adhering to Swiss orthography rules (no `ß`, correct quotation marks `«...»`).
 
@@ -76,7 +77,7 @@ The code quality across all workspaces is notably high: typed throughout, modula
 
 1. **Robust Build & CI Pipeline:** Fast builds across workspaces using Vite, Rolldown, and TypeScript. All tests run in milliseconds without heavyweight container overhead.
 2. **High Database Discipline:** Liquibase enforces immutable, verifiable changelogs; Drizzle provides typed SQL queries without the performance overhead of full-featured ORMs.
-3. **PWA Mobile-First Experience:** The web app functions as a native-feeling Progressive Web App with dedicated offline login support and 1-click mobile home-screen installation.
+3. **PWA Mobile-First Experience:** The web app functions as an installable Progressive Web App with app-shell asset caching (`sw.js`), 1-click mobile home-screen installation, and database-offline fallback behavior in development/offline runs.
 4. **Data Sovereignty:** Payroll and report exports as CSV and Excel; a whole organization's data comes from the operator's database dump.
 
 ---
@@ -85,14 +86,14 @@ The code quality across all workspaces is notably high: typed throughout, modula
 
 ### Short-Term (Completed & Validated)
 - [x] **Plugin Developer Page:** The website has the plugin guide.
-- [x] **Correct VPS Port Documentation:** Updated `README.md` to accurately document `5436` for Production, `5434` for Preprod, and `5437` for Demo.
+- [x] **Correct VPS Port Documentation:** Updated `README.md` (`compose/docker-compose.vps.yml` conventions: e.g. `5433` Production, `5434` Preprod, `5435` Test, configured per server via `PG_PORT`).
 - [x] **Plugin API Compatibility:** The current plugin API version is checked at API startup and web build, and core-only CI validates operation without plugins.
 
 ### Medium-Term (Feature & Architecture Improvements)
-- [ ] **Plugin CLI & Scaffolding Generator:** Add an `npm run plugin:create <name>` command that scaffolds a fully compliant plugin directory with manifest, sample controller, sample page, and test suite.
+- [x] **Plugin CLI & Scaffolding Generator:** `node scripts/plugins.mjs new <id>` (`scripts/plugin-template/`) scaffolds a plugin directory with manifest, sample controller, sample page, changelog, and test suite.
 - [ ] **Offline PWA Time Logging:** Allow employees to log clock-in/out and basic notes when completely offline (e.g. in remote alpine areas or underground facilities) with background sync when connectivity returns.
 - [ ] **WebHook / Event Dispatcher for Plugins:** Introduce an internal event bus allowing plugins to subscribe to core events (e.g., `user.created`, `timesheet.submitted`, `period.locked`).
 
 ### Long-Term (Ecosystem & Enterprise Scaling)
 - [ ] **Public / Private Plugin Marketplace:** Provide a registry for verified external plugins (e.g. customized industry calculators, billing integrations, ERP connectors).
-- [ ] **Enterprise SSO Provisioning (SCIM 2.0):** Implement SCIM endpoints to auto-provision and de-provision employees directly from Microsoft Entra ID (Azure AD) or Okta.
+- [x] **Enterprise SSO Provisioning (SCIM 2.0):** Implemented SCIM 2.0 endpoints (`134-scim-tokens.sql`, `apps/api/src/scim.controller.ts`, `scim.ts`) to provision/deactivate members and memberships.

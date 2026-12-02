@@ -173,7 +173,7 @@ On Super Admin -> Licenses, "All modules" grants every licensable module of the 
 Every change is in the organization's audit log.
 
 The operators (superusers) are the active members of one fixed organization, "afundum Admin" (`OPERATOR_ORG_ID` in `packages/shared/src/operator.ts`, changelogs 098 and 150).\
-In it they see only the Super Admin pages (`SuperAdmin.tsx`, API `operator/*` in `operator.controller.ts`): Instance (what runs and is configured, counts; no people's data), Licenses (every organization with its members, owners and licenses, granted, changed and removed), AI limits (each organization's monthly limit and this month's spend, the instance budget), Product news (written, published, sent to the newsletter; organizations only read it), Default lists (the static data every organization starts from: operators add values and lists and change translations, a migration's values stay; `operator-static-data.controller.ts`) and Superusers.\
+In it they see only the Super Admin pages (`SuperAdmin.tsx`, API `operator/*` in `operator.controller.ts`): Instance (what runs and is configured, counts; no people's data), Support (`SupportInbox.tsx`, `support.controller.ts`, website/assistant hand-overs), Licenses (every organization with its members, owners and licenses, granted, changed and removed), AI limits (each organization's monthly limit and this month's spend, the instance budget), Product news (written, published, sent to the newsletter; organizations only read it), Default lists (the static data every organization starts from: operators add values and lists and change translations, a migration's values stay; `operator-static-data.controller.ts`), Jobs (`SuperAdminJobs.tsx`, `jobs.controller.ts`) and Superusers.\
 The whole app has a thick red frame while the Admin organization is selected.\
 They have no right inside any other organization, and the pages never show people's data.\
 Nobody joins the Admin organization through registration, invitations or roles: only `operators grant` above or an operator on the Superusers page makes someone one (an existing account; the last one stays), and each change is in the Admin organization's audit log.\
@@ -207,12 +207,18 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | --- | --- |
 | `VPS_SSH_KEY` | Private key, no passphrase |
 | `POSTGRES_PASSWORD` | Hex only, it goes into a URL |
+| `OPERATOR_PASSWORD` | Optional, password (at least 8 chars) ensured for `OPERATOR_EMAIL` on every deploy/reset |
 | `KEYCLOAK_ADMIN_PASSWORD` | Only with `SSO_PROVIDER=keycloak` |
 | `DEX_CONNECTORS` | Optional, with `SSO_PROVIDER=dex`: Dex's connectors, a YAML list (see Single sign-on) |
 | `API_JWT_SECRET` | |
+| `DOCUMENTS_KEY`, `DOCUMENTS_KEY_PREVIOUS` | Encryption key at rest for uploaded documents (`DOCUMENTS_KEY_PREVIOUS` for key rotation) and fallback for sealed fields when Key Vault is unset |
+| `KEY_VAULT_URL`, `KEY_VAULT_TENANT_ID`, `KEY_VAULT_CLIENT_ID`, `KEY_VAULT_CLIENT_SECRET` | Optional, Azure Key Vault credentials for sealed fields' organization keys (else `DOCUMENTS_KEY`) |
 | `SMTP_PASSWORD` | Optional |
 | `IMAP_PASSWORD` | Optional, prod: the password of the mailbox answers to Termine are read from (with the variables `IMAP_HOST`, `IMAP_USER`). |
-| `NTFY_TOPIC_URL` | Optional, prod: the operator's phone gets a short hint through ntfy (`https://ntfy.sh/<long random topic>`, or the topic alone for one on ntfy.sh; the ntfy app subscribed to it; `apps/api/src/operator-push.ts`) on a message through the website's contact form, a registration, a finding of the API's monitor and a support conversation (tapped, it opens the conversation on Super Admin → Support). A secret: whoever knows a public topic reads and writes it. The push carries no personal data, only what happened (the public server is not in Switzerland). |
+| `AZURE_OPENAI_KEY` | Optional, Azure OpenAI in Switzerland (with the `AZURE_OPENAI_*` / `AI_*` variables) |
+| `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_AGE_KEY` | Optional, S3 credentials and `age` private key for the nightly backup and restore workflows |
+| `NTFY_TOPIC_URL` | Optional, prod: the operator's phone gets a short hint through ntfy (`https://ntfy.sh/<long random topic>`, or the topic alone for one on ntfy.sh; the ntfy app subscribed to it; `apps/api/src/operator-push.ts`) on a message through the website's contact form, a registration, a module trial/expiring license, unusual review access, a finding of the API's monitor and a support conversation (tapped, it opens the conversation on Super Admin → Support). A secret: whoever knows a public topic reads and writes it. The push carries no personal data, only what happened (the public server is not in Switzerland). |
+| `PLUGINS_TOKEN` | Optional repository secret: token to clone private repositories named in `PRIVATE_PLUGINS` during `build-push` |
 | `GHCR_TOKEN` | Optional, `read:packages`, only for private images |
 
 **Variables**
@@ -220,6 +226,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | Name | Notes |
 | --- | --- |
 | `VPS_HOST`, `VPS_USER` | Server and deploy user |
+| `OPERATOR_EMAIL` | Optional, operator account created/updated on deploy/reset (default `admin@admin.local`) |
 | `PG_PORT` | This instance's Postgres loopback port; unique per server, e.g. 5434/5435/5436 |
 | `DOMAIN` | e.g. `afundum.com` |
 | `WEB_SUB`, `API_SUB`, `AUTH_SUB` | e.g. `apppp`, `apipp`, `authpp` |
@@ -231,16 +238,18 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `HOSTED_SEAT_LIMIT` | Optional, the operator's hosted production only: an organization's free test allows that many active people (2 on prod: free for up to 2 people, the website's pricing); beyond them it needs the license `core` (the operator's, or a 30-day trial it takes itself; docs/dev/FEATURES.md "Licenses"). Unset: no limit (self-hosted, demo, test). Set it only once the website says so. |
 | `DEMO_POOL` | Optional, demo only: how many demo companies of their own the instance keeps ready for visitors (docs/dev/DEMO_DATA.md "Demo companies"); with it the instance never resets and the web shows the demo start page |
 | `RESET_BACKUP` | Optional, `false` skips the backup before `reset-seed` (set on demo, preprod, test; only prod is backed up) |
-| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_PATH`, `BACKUP_AGE_RECIPIENT` | Optional, the nightly backup (see Backups); secrets `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_AGE_KEY` |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_PATH`, `BACKUP_AGE_RECIPIENT` | Optional, the nightly backup (see Backups) |
 | `DEMO_RESET_EVERY_HOURS` | Optional, demo only (`2`): each deploy puts an entry into the deploy user's crontab that resets the instance every that many hours at minute 7 UTC, skipped within an hour of the last reset (`remote.sh` `demo_reset_timer`, log `/opt/<slug>-<env>/demo-reset.log`; without the variable the entry is removed), and the app warns before and waits through the reset; `demo-reset.yml` resets by hand |
 | `DEMO_AUTO_LOGIN` | Optional, demo and test (`ueli@acme.com`; dev and local use it too: `scripts/with-env.mjs` sets it unless the env file does, empty = off, and the VS Code API launch sets it): a visitor without a session is signed in as that account, and the login page and the user menu list the people of its organization (roles, department) to switch to; only accounts whose password is the demo seed's (`<name>@...` / `<name>`) are listed, and each switch is an ordinary sign-in (`demo-switch.ts`) |
 | `WORKFLOW_RECALL_DAYS` | Optional, every instance (empty = `5`, `0`..`365`): how many days a flow someone did a step of (approved, sent back, done) stays under Flows -> Done for them after it moved on to someone else or finished (`workflows.controller.ts` `workflowRecallDays`, from the flow's history) |
-| `GHCR_USERNAME` | Optional |
+| `PRIVATE_PLUGINS`, `GHCR_USERNAME` | Optional; repository variable `PRIVATE_PLUGINS` lists private plugins built into images (`GHCR_USERNAME` if pulling private GHCR images) |
 | `SMTP_HOST/PORT/FROM/USER/SECURE` | Optional |
-| `MAIL_SUB` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` |
+| `CONTACT_SITE_ORIGINS`, `CONTACT_EMAIL` | Optional, website contact form / newsletter allowed origins and recipient address |
+| `MAIL_SUB`, `MAILPIT_ADMIN_PASSWORD` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`, password `MAILPIT_ADMIN_PASSWORD` or default `admin`) |
 | `PORTAINER_SUB` | Optional, Portainer hostname `<PORTAINER_SUB>.<DOMAIN>`, default `portainer`. Set it per server when servers share a `DOMAIN`, e.g. `portainerpp`. |
 | `EVENTS_MAILBOX`, `EVENTS_INBOX` | Optional, Termine by e-mail (docs/dev/FEATURES.md "Events"): calendar invitations come from `<EVENTS_MAILBOX>` with the tag `+<instance>_<organization's slug>` (e.g. `info+prod_acme@afundum.com`; empty = `info@afundum.com`, `off` = no invitations and no reading), and calendars answer there. `EVENTS_INBOX=off` stops reading answers only. |
 | `IMAP_HOST`, `IMAP_USER`, `IMAP_PORT`, `IMAP_SECURE`, `IMAP_FOLDER`, `IMAP_DONE_FOLDER` | Optional, prod: the mailbox the answers to Termine are read from every minute (`event-inbox.service.ts`, with the secret `IMAP_PASSWORD`; port 993 and TLS by default, folder `INBOX`); only mails to this instance's tag (`+prod_`) are read, then moved to `IMAP_DONE_FOLDER` (default `Apensum`), so several instances can share one mailbox. Without IMAP an instance reads its own Mailpit instead, where no real answer arrives; `node scripts/event-reply.mjs` sends one there as a calendar would. |
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT`, `AI_MONTHLY_BUDGET_CHF`, `AI_AZURE_ENABLED`, `AZURE_TRANSCRIBE_CHF_PER_HOUR`, `AZURE_OPENAI_CHF_PER_1M_INPUT`, `AZURE_OPENAI_CHF_PER_1M_OUTPUT` | Optional, Azure OpenAI configuration, kill switch (`AI_AZURE_ENABLED`), monthly cap and unit prices |
 
 **Workflow actions.**\
 Run the `vps` workflow from `main`, naming the environment and an `image_tag` (prefer a `sha-` tag over `latest`):
@@ -252,7 +261,7 @@ Run the `vps` workflow from `main`, naming the environment and an `image_tag` (p
 | `portainer-remove` | Takes Portainer down and keeps its data volume. |
 | `destroy` | **Destructive.** Removes the instance (containers, its Postgres and volume, `/opt/<slug>-<env>`, its Caddy site, and its database on a leftover `edge-pg` if there is one). A last dump stays in the deploy user's home. The shared edge stack and other instances stay. Confirmation text: `DESTROY <environment>`. |
 | `seed` | Loads the demo data into a deployed instance, adding only what is missing: nothing is dropped, and demo data changed since (passwords, reporting lines) is kept. Use it after a release adds demo rows. It creates demo users with known passwords, so not for production. Confirmation text: `SEED <environment>`. |
-| `reset-seed` | **Destructive.** Backs up and recreates the `public` schema, migrates, loads the demo data and checks a demo login. Needs the confirmation text. A new instance has no users until you run it once. |
+| `reset-seed` | **Destructive.** Backs up and recreates the `public` schema, migrates, loads the demo data and checks a demo login. Confirmation text: `RESET worktime3 public schema`. A new instance has no users until you run it once. |
 | `deploy-reset` | **Destructive.** `deploy` and `reset-seed` in one run: the new images are pulled, the schemas dropped (backed up unless `RESET_BACKUP=false`), the new containers started (the migrations run once, on the empty database), then the demo data. Same confirmation text as `reset-seed`. The demo's scheduled reset takes its image from the newest `deploy` or `deploy-reset`. |
 
 **What `remote.sh` does.**\
@@ -352,10 +361,10 @@ Within the TTL everyone reaches the new server; Caddy fetches the certificates b
 
 The marketing website is `apps/site`: static pages in German, French, Italian and English, built by a dependency-free Node script (texts in `apps/site/src/i18n/<lang>.mjs`, templates in `src/pages.mjs`).\
 `npm run site:dev` previews it on http://localhost:3010 with rebuilds on save.\
-`apps/site/site.config.mjs` holds the demo link (`demoUrl`, every "Demo" button), the contact address and the operator for the legal notice: fill in its street and postcode/place before the first deploy, the deploy's strict build fails without them.\
-An optional portrait for the About page goes in `static/assets/` (`about.photo`).
+`apps/site/site.config.mjs` holds the demo link (`demoUrl`, every "Demo" button), the contact address (`CONTACT_EMAIL` on the API side for contact form delivery, plus public newsletter and support chatbot endpoints) and the operator for the legal notice (strict build checks that street and postcode/place are present).\
+An optional portrait for the About page goes in `static/assets/` (`about.photo`), and demo videos/screenshots/story media come from the `site-media` GitHub release (`npm run site:videos:publish`).
 
-Deploy with the `site` workflow (Actions -> site -> Run workflow): `environment` picks the server (that GitHub Environment's `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY`; it must already run an afundum instance, for the shared edge Caddy), `domain` the hostname, `app_url` the optional "Log in" target, `contact_url` the contact form's API.\
+Deploy with `npm run site:deploy -- [site|sitepp|all] [--remove]` (`scripts/site-deploy.mjs`) or the `site` workflow (Actions -> site -> Run workflow): `environment` picks the server (that GitHub Environment's `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY`; it must already run an afundum instance, for the shared edge Caddy), `domain` the hostname, `app_url` the optional "Log in" target, `contact_url` the contact form's API.\
 For the main domain (`afundum.com`) `infra/site/remote.sh` installs it at `/opt/edge/afundum-site` as its own Caddy container (`afundum-site`) and adds `afundum-site.caddy` to the edge, which gets the certificates for the domain and `www.` (both DNS records must point at the server).\
 Any other host is a preview that runs next to it as `afundum-site-<first label>`, without `www.` and sent with `X-Robots-Tag: noindex`.\
 For preprod: `domain` `wwwpp.afundum.com`, `app_url` `https://apppp.afundum.com`, `contact_url` `https://apipp.afundum.com/api/v1/public/contact`, and the preprod variable `CONTACT_SITE_ORIGINS` `https://wwwpp.afundum.com` (the API accepts only listed origins; its mail goes to preprod's Mailpit).\
@@ -379,7 +388,7 @@ Images built before any tag exists show as untagged; host builds as local.
 
 ### Azure Container Apps
 
-The apps run as Container Apps in a plain Consumption environment (no custom VNet, which would add an always-on load balancer): `worktime3-auth` (Keycloak), `worktime3-api`, `worktime3-web`, plus the `worktime3-migrate` and `worktime3-seed` jobs.\
+The apps run as Container Apps in a plain Consumption environment (no custom VNet, which would add an always-on load balancer): `worktime3-auth` (Keycloak), `worktime3-api`, `worktime3-web`, plus the `worktime3-migrate`, `worktime3-seed` and `worktime3-dbtools` jobs.\
 Postgres is an Azure Database for PostgreSQL Flexible Server (Burstable B1ms, public endpoint open only to Azure services, TLS required, `citext`/`uuid-ossp` allowlisted via `azure.extensions`).\
 `build-push` publishes the Azure-only `migrate`, `seed`, `dbtools` and `web-azure` images; `web-azure` has the API hostname baked in from the repo variable `AZURE_API_URL` (the single sign-on comes from the API).\
 The repository variable `AZURE_GITHUB_GENERATION_ENABLED` defaults to enabled; set it to `no` to skip these images on normal pushes, while the VPS `api` and `web` images still build.\

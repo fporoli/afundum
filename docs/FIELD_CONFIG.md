@@ -1,9 +1,11 @@
+> **Note:** Sections below up through "Data model" capture the original design proposal (draft names such as `is_superdeveloper`, `ADMIN_ONLY_KEYS`, and `030-*` changeset headers were updated during implementation as recorded in [Implementation steps](#implementation-steps)).
+
 # Configurable form fields
 
 Design for letting people change how edit-form fields look and behave without
 changing code: caption, tooltip, size, entry type, order, validation and the
 translations of every text. Changes are made in the app itself, in a side
-panel, by two new roles.
+panel, by the organization's `developer` role (instance operators come from `OPERATOR_ORG_ID`, changelog 098).
 
 Status: steps 1–6 built (registry, rendering, templates and their API, design
 mode, a plugin's form, custom fields).
@@ -34,7 +36,7 @@ layers, from least to most specific:
 
 | Layer | Stored in | Edited by | Applies to |
 | --- | --- | --- | --- |
-| Code defaults | `apps/web/src/fields.ts` and the API mirror | developers of this repo | everyone, always present |
+| Code defaults | `packages/shared/src/fields.ts` | developers of this repo | everyone, always present |
 | Global template | `field_config` rows with `organization_id IS NULL` | migrations only | every organization |
 | Org template | `field_config` rows with an `organization_id` | that org's developer | that organization only |
 
@@ -96,14 +98,14 @@ the normal read access to the record behind it.
 "Stricter only" means a template can add a requirement the code does not have,
 but never remove one the code sets. The code marks a property as locked by
 setting it in the registry with `locked: true`, for example
-`project_time.date` is always required.
+`basicdata.displayName` is always required.
 
 `hidden` only removes the field from the form. It never deletes stored values.
 
-`editableBy` follows the existing basic-data split between `ADMIN_ONLY_KEYS`
-and `SELF_SERVICE_KEYS`: `self` fields go through the HR change-request flow
+`editableBy` follows the existing basic-data split between `BASICDATA_HR_KEYS` (`ALL_KEYS`)
+and `BASICDATA_SELF_KEYS` (`SELF_SERVICE_KEYS` in `basicdata.controller.ts`): `self` fields go through the HR change-request flow
 when a user edits their own data; `hr` fields can only be changed by HR or
-admin.
+admin. (`birthDate` and `personnelNumber` are also org-scoped in `basicdata.orgs.<orgId>`.)
 
 ## Entry types and storage
 
@@ -179,10 +181,11 @@ Named validators, checked the same way in the browser and the API:
 | Validator | Checks | Normalizes |
 | --- | --- | --- |
 | `email` | address format | trims, lowercases the domain |
-| `phone` | international or Swiss format | removes spaces |
+| `phone` | international or Swiss format | strips `[\s\-./()]` |
 | `iban` | IBAN checksum | removes spaces, uppercases |
 | `postcode:CH` | four digits | trims |
 | `ahv` | Swiss social security number (756.xxxx.xxxx.xx) with checksum | formats with dots |
+| `currency` | decimal currency amount | trims, formats numeric |
 
 Validators are tied to a country, not a language: a Swiss postcode is checked
 the same way whether the form is in German or French.
@@ -227,7 +230,7 @@ one, only that org's section is applied (`keepOrgSection`).
 
 ## Data model
 
-New changelog, e.g. `030-field-config.sql`:
+Draft SQL (actual changelog `030-field-config.sql` uses `--changeset worktime:063-field-config`, `064-superdeveloper`, `065-developer-role`, and `098-operator.sql` later dropped `users.is_superdeveloper`):
 
 ```sql
 --changeset worktime:030-field-config
@@ -264,6 +267,7 @@ New `fields.controller.ts`, registered in `app.module.ts`:
 
 | Endpoint | Who | Returns / does |
 | --- | --- | --- |
+| `GET /organizations/:orgId/form-design-access` | any org member | `{ canDesign }` for showing Design Mode |
 | `GET /organizations/:orgId/forms/:formId` | any org member | the merged template for that org, ready to render |
 | `GET /organizations/:orgId/forms/:formId/layers` | developer of the org | code, global and org layers separately, so the panel can show where each value comes from |
 | `PUT /organizations/:orgId/forms/:formId/fields/:fieldKey` | developer of the org | sets the org layer for one field |
@@ -293,8 +297,7 @@ fetches it again after an org switch or after a save in design mode.
 **Rendering.** `<ConfigFieldGroup form={...} group="personalien" values={...} onChange={...} />`
 renders one group's fields from the template: order, new rows, widths,
 captions and tooltips in the current language. Pages that need special layout
-use `<ConfigField field={...} .../>` one at a time. Inline validation messages
-come with step 3.
+use `<ConfigField field={...} .../>` one at a time. Inline validation messages come from the shared validator rules.
 
 **Design mode.** The organization's developers get a *Design mode* switch in the user
 menu. When it is on:

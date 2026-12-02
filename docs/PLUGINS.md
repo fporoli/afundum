@@ -23,8 +23,8 @@ plugins/<id>/
   tsconfig.api.json   the build: api/ -> dist/api (against the core's built declarations)
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
-  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, workflows, documents, assistantTools, assistantHint, triggers, historySources, demoCompany })
-  web/index.tsx       export default defineWebPlugin({ id, texts, pages, navGroups, orgSettings, publicRoutes, workflowKinds, notificationSections, projectDialog })
+  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, payroll, workflows, forms, documents, assistantTools, assistantHint, triggers, permitReminders, billables, projectBilling, historySources, vaultObjects, esignSources, demoCompany })
+  web/index.tsx       export default defineWebPlugin({ id, texts, pages, navGroups, orgSettings, publicRoutes, workflowKinds, notificationSections, projectDialog, projectActions, customerCards, homeCards, stepActions, teamViews, documentCategories, reports })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
   test/*.test.ts      API tests (tsx, node:test), like test/api
@@ -126,13 +126,13 @@ A project action (`projectActions`: `{ id, render(ctx) }`, `ProjectActionContext
 A step action (`stepActions`: `{ id, render(ctx) }`, the id `<plugin>.<action>` as a flow step names it, `StepActionContext`: `orgId`, `authHeaders`, `flowId`, `action`, `data` = the flow's (its trigger's) data, `onDone`) is the button of a flow's step that names the action (a Vorlage's `then[].action`), shown instead of "Erledigt" to whoever does the step; it opens the plugin's screen, and the plugin's API marks the step done when the work is (`FlowsService.completeAction`).\
 A plugin whose record just became due for one of its Auslöser runs them at once with `triggerRunner()` (`enabledFor(db, orgId, event)`, `run(db, orgId, by)`; also `PluginCore.triggers`; null outside the API's process), so the flow opens without waiting for the hourly run.\
 A customer card (`customerCards`: `{ id, render(ctx) }`, `CustomerCardContext`: `orgId`, `authHeaders`, `customerId`) is a card on a customer's overview (the core's Customers page, `CustomerCards`), e.g. a module's records for that customer; it loads its data from the plugin's API part, which checks the caller's right, and renders nothing where it does not apply.\
-A Home card (`homeCards`: `{ id, object, render(ctx) }`, `HomeCardContext`: `orgId`, `userId`, `authHeaders`, `navigate`) is a card on Home (`HomeCards`), shown to whoever sees its permission object (the module on).\
+A Home card (`homeCards`: `{ id, title?, slot?, defaultHidden?, object, render(ctx) }`, `slot` `'top' | 'main' | 'side'` defaulting to `'top'`, `HomeCardContext`: `orgId`, `userId`, `authHeaders`, `navigate`) is a customizable card on Home (`HomeCards`), shown to whoever sees its permission object (the module on).\
 The customers are the core's (`customers`, `customer_contacts`, the projects' customer fields, docs/dev/FEATURES.md): a plugin reads them, opens `CustomerDialog`, and names them as the organization does with `useTermT` / `termKeyOf` (its texts' `.client` / `.principal` variants).\
 The API's `ProjectsService` (plugin contract) gives the customers with their projects and makes a customer project or a subproject (its customer reference and contact checked against the project's customer, recorded in the versions); the plugin authorizes first.\
 It renders nothing where it does not apply (its API refuses, the module is off), and registers with `onSave(fn)` what to save once the core saved the project (`fn({ projectId, subprojectId })` returns an error text or null, shown after the save; `onSave(null)` when it unmounts).
 
 A settings section (`orgSettings`) is a section of Organization settings of its own, or with
-`within: 'org.ai'` a part of the core's "AI and costs" (e.g. a module's AI providers).
+`within: 'org.ai' | 'org.vault'` a part of the core's "AI and costs" (e.g. a module's AI providers) or "Encryption" section.
 
 ## Reports
 
@@ -307,8 +307,8 @@ The web part may show the same panel (`FlowTriggers` in `@worktime3/web/plugin`)
 A plugin that changes someone's personal data does it through `BasicDataService` (in the contract), so the core keeps its history.
 
 Everything a plugin adds to the API is declared in `defineApiPlugin`, so its `api/index.ts` shows all of
-it; the core registers it at startup (`plugins.ts`, `plugin-registrar.ts`). A plugin calls no
-`register*` method itself.
+it; the core registers it at startup (`plugins.ts`, `plugin-registrar.ts`). A plugin calls no top-level
+`register*` helper itself (background jobs still call `jobs.register` inside `onModuleInit`).
 
 ## Database changes
 

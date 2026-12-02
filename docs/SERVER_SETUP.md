@@ -129,7 +129,8 @@ List only the instances this server will run.
 ## 7. Then, in GitHub and DNS
 
 1. Each instance's GitHub Environment: `VPS_HOST` (the server's address) and `VPS_USER` (`ubuntu`), and a `PG_PORT` no other instance on this server uses (docs/OPERATIONS.md, "Deploy → VPS").
-2. DNS A records of the instance's hostnames (`WEB_SUB`, `API_SUB`, ...) and `portainer` to the server.
+2. DNS A records of the instance's hostnames (`WEB_SUB`, `API_SUB`, optional `AUTH_SUB` / `MAIL_SUB`) and `PORTAINER_SUB` (default `portainer`) to the server.
 3. The `vps` workflow's `deploy`, then `portainer` once per server; create Portainer's admin within 5 minutes of its start.
+   If the instance uses Azure Key Vault for sealed fields (`KEY_VAULT_*`, docs/OPERATIONS.md "Sealed fields"), add the server's outbound IP to the Key Vault firewall rules (`az keyvault network-rule add`).
 4. A new instance: `reset-seed` for demo data, or `restore` of a backup (docs/OPERATIONS.md, "Moving an instance to another server").
 5. Prod: run the `backup` workflow by hand (`backup`, then `verify`) to check that backups reach the storage.
