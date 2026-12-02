@@ -8,6 +8,7 @@ export default defineApiPlugin({
   controllers: [NotesController],
   // The AI assistant may list, write and delete the caller's own notes, through the controller above.
   assistantTools: NOTES_ASSISTANT_TOOLS,
+  assistantHint: 'NOTES: the user\'s own private notes in this organization (notes_*); nobody else sees them.',
   // Private notes are end to end: only their author holds the key (the core's vault, docs/VAULT.md).
   vaultObjects: [{ kind: NOTE_KIND, module: 'notes', access: noteVaultAccess }],
 });

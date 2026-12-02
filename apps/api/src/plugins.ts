@@ -16,7 +16,7 @@ import type { ApiPlugin } from './plugin';
 import { registerApiReport } from './report-sources';
 import { registerTeamView } from './team-overview.controller';
 import { registerPayrollItem } from './import-export.service';
-import { registerAssistantTool } from './assistant-tools';
+import { registerAssistantHint, registerAssistantTool } from './assistant-tools';
 
 /**
  * Finds the plugins under <repo>/plugins/<id> (a folder with a package.json that has an `apensum`
@@ -170,6 +170,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       for (const source of plugin.historySources ?? []) registerHistorySource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       for (const form of plugin.forms ?? []) registerForm(form);
       for (const tool of plugin.assistantTools ?? []) registerAssistantTool(tool);
+      if (plugin.assistantHint) registerAssistantHint(`${manifest.id}_`, plugin.assistantHint);
     }
     loaded.ids.push(manifest.id);
   }

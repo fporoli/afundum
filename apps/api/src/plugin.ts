@@ -116,6 +116,12 @@ export interface ApiPlugin {
    */
   assistantTools?: AssistantTool[];
   /**
+   * One line for the assistant's instructions, telling the model what the plugin's tools are about and what not to mix
+   * up (e.g. "SHIFT PLAN (Dienstplan): ... A wish is a request to the planner, not a promise."). Given only while the
+   * caller is offered one of the plugin's tools (names `<id>_...`).
+   */
+  assistantHint?: string;
+  /**
    * Whether the plugin reminds of residence permits ending in this organization: the core's own reminder
    * (workflow-dues.service.ts, from My Data's `residencePermitValidUntil`) then stays silent there.
    * @deprecated the core's trigger event `permitExpires` (Auslöser) does it: an enabled trigger silences the reminder.

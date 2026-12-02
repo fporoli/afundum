@@ -9,7 +9,7 @@ import { can } from './access';
 import { users } from './db/schema';
 import { registerCoreAssistantTools } from './assistant-core-tools';
 import {
-  assistantTools, assistantZone, findOrgMember, findOrgProject, toolPayload, zonedInstant, zonedLocal,
+  assistantHints, assistantTools, assistantZone, findOrgMember, findOrgProject, toolPayload, zonedInstant, zonedLocal,
   type AssistantTool, type AssistantToolContext,
 } from './assistant-tools';
 import { clock } from './clock';
@@ -61,7 +61,8 @@ export function assistantSystemPrompt(input: { today: string; timeZone: string; 
     has('timesheet') ? '- MONTHLY REPORT (Monatsrapport): the month of WORKING TIME submitted to the manager; tools timesheet_*. The PROJECT TIMESHEET (Projektrapport) is the month of PROJECT TIME per project, submitted to each project\'s owner; tools project_timesheet_*. Submit only when the user asks.' : '',
     has('calendar') ? '- TEAM CALENDAR: who of the user\'s people is absent when (calendar_absences); the user\'s own absences are absences_list.' : '',
     has('directory') ? '- DIRECTORY: colleagues\' contact details, function, department and manager (directory_find).' : '',
-    has('notes') ? '- NOTES: the user\'s own private notes in this organization (notes_*); nobody else sees them.' : '',
+    // The plugins' lines (ApiPlugin.assistantHint), for those whose tools the user is offered.
+    ...assistantHints().filter((h) => has(h.prefix)).map((h) => `- ${h.text}`),
     'Work out dates yourself ("last Monday", "next week") from today and use them; say which dates you used.',
     'Every tool is checked on the server with the user\'s own rights: an error such as forbidden or period-locked (month already submitted or approved) is final, explain it plainly. ' +
       'Errors ending in -confirm are warnings: tell the user and resend with the confirm flag only after they agree.',

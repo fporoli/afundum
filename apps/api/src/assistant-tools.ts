@@ -71,6 +71,18 @@ export function assistantTools(): AssistantTool[] {
   return [...registry.values()];
 }
 
+const hints = new Map<string, string>();
+
+/** A plugin's line for the assistant's instructions (ApiPlugin.assistantHint), for the tools named `<prefix>...`. */
+export function registerAssistantHint(prefix: string, text: string): void {
+  hints.set(prefix, text.trim());
+}
+
+/** The plugins' lines, each with the tool-name prefix that brings it into the instructions. */
+export function assistantHints(): { prefix: string; text: string }[] {
+  return [...hints].map(([prefix, text]) => ({ prefix, text }));
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^(\d{1,2}):(\d{2})$/;
 

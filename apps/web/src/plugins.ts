@@ -8,6 +8,7 @@ import { registerProjectActions } from './ProjectActions';
 import { registerCustomerCards } from './CustomerCards';
 import { registerHomeCards } from './HomeCards';
 import { registerStepActions } from './StepActions';
+import { registerNavColor } from './colorful';
 import type { PluginCustomerCard, PluginDocumentCategory, PluginTeamView, PluginNavGroup, PluginPage, PluginProjectAction, PluginProjectDialog, PluginPublicRoute, PluginSettingsSection, PluginStepAction, PluginWorkflowKind, WebPlugin } from './plugin';
 
 /**
@@ -55,6 +56,7 @@ registerPermissionObjects(PLUGIN_PERMISSIONS);
 for (const report of WEB_PLUGINS.flatMap((p) => p.reports ?? [])) registerReport(report.definition);
 
 export const PLUGIN_PAGES: readonly PluginPage[] = WEB_PLUGINS.flatMap((p) => p.pages ?? []);
+for (const page of PLUGIN_PAGES) if (page.nav?.color) registerNavColor(page.section, page.nav.color);
 export const PLUGIN_NAV_GROUPS: readonly PluginNavGroup[] = WEB_PLUGINS.flatMap((p) => p.navGroups ?? []);
 export const PLUGIN_ORG_SETTINGS: readonly PluginSettingsSection[] = WEB_PLUGINS.flatMap((p) => p.orgSettings ?? []);
 export const PLUGIN_PROJECT_DIALOGS: readonly PluginProjectDialog[] = WEB_PLUGINS.flatMap((p) => p.projectDialog ?? []);

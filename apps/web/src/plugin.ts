@@ -51,6 +51,8 @@ export interface PageNav<R extends PluginRoles = PluginRoles> {
   /** i18n key of the label. */
   label: string;
   icon?: ReactNode;
+  /** The icon's color in the colorful look (e.g. '#eab308'); else one picked by the section's name. */
+  color?: string;
   /** At the end of its group, behind every other entry (the core's and the plugins'). */
   last?: boolean;
   /** The entry (section) it follows in its group, or among its parent's sub-entries; at the end when unknown. */
