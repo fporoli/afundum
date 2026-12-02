@@ -22,7 +22,8 @@ Schema is strictly versioned with **Liquibase** and typed against **Drizzle ORM*
 
 Run it locally in a few minutes (see [Dev and Local deployment](#dev-and-local-deployment)): `npm run dev:up`, `npm run dev:seed`, then `npm run dev:api` and `npm run dev:web`, and open http://localhost:3003.\
 The login page lists demo accounts (Admin, Manager, HR, User, Team Lead, Finance, Super, Verein) with seeded hours, absences and flows.\
-The web app is a Progressive Web App: install it from the browser on a phone or desktop.
+The web app is a Progressive Web App: install it from the browser on a phone or desktop.\
+To build your first plugin end to end with Claude (products, sales, and e-mail invoicing), follow [docs/TUTORIAL.md](docs/TUTORIAL.md).
 
 ## Architecture
 

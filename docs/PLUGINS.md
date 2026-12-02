@@ -12,7 +12,8 @@ plugin is a clone of its own repository in that folder.
 It has a page in the Organization group (a searchable, sortable table, an edit dialog, each row's history), its permission object `nav.<id>` and module (off by default), its schema and table with the permission rows and default grants, a controller whose handlers check the caller and record history, a background job, texts in the four languages and tests (the controller's checks, the changelog against the manifest, the texts).\
 The id is 2 to 30 lowercase letters and digits and must not be a module, a permission object or a plugin already there; `test/api/plugin-template.test.ts` keeps the template in step.\
 The folder is ignored by the core's repository (`plugins/*`): keep the plugin in a repository of its own, or bundle it by adding `!plugins/<id>` to `.gitignore`.\
-Then build and test it with the others (`node scripts/plugins.mjs build`, `test`), migrate (`npm run dev:migrate`) and switch the module on (its README says the steps).
+Then build and test it with the others (`node scripts/plugins.mjs build`, `test`), migrate (`npm run dev:migrate`) and switch the module on (its README says the steps).\
+For a complete step-by-step walkthrough with Claude from cloning the repo to sending invoices by e-mail, see [docs/TUTORIAL.md](TUTORIAL.md).
 
 ## Layout
 

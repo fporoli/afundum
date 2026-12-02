@@ -171,6 +171,7 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 | File | What it covers |
 | --- | --- |
 | `README.md` | Overview, architecture, development, roles |
+| `docs/TUTORIAL.md` | End-to-end walkthrough: clone, scaffold a plugin, prompt Claude, and email invoices |
 | `docs/OPERATIONS.md` | Single sign-on, mail, monitoring, backups, two-step login, sealed fields (Key Vault), operators, deploys, VPS, Azure, background jobs, cases interviews, the website's deploy |
 | `docs/dev/ACCESS.md` | Sign-in and sessions, SSO, linked logins, two-step login, invitations, operators, the permission catalogue, roles, reporting lines, sealed fields |
 | `docs/dev/FLOWS.md` | Domain terms, the workflow engine, configurable workflows, static data, Free Flows and flow types |
