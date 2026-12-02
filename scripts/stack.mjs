@@ -36,9 +36,10 @@
 // build-push.yml) with the gh CLI and wait for them; config stays in GitHub Environments.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { parseEnv } from 'node:util';
 
 const shell = process.platform === 'win32';
 const ORDER = ['push', 'build', 'reset', 'start', 'stop'];
@@ -185,6 +186,12 @@ function localBuild() {
   else compose('local', 'build');
 }
 
+/** A port of .env.dev / .env.local (WEB_PORT, API_PORT), for the messages; the stack itself reads the file through with-env.mjs. */
+function envPort(name, key) {
+  const file = join(import.meta.dirname, '..', `.env.${name}`);
+  return existsSync(file) ? parseEnv(readFileSync(file, 'utf8'))[key] ?? '?' : '?';
+}
+
 function localReset() {
   // The database container must run.
   if (env === 'dev') npm('run', 'dev:up');
@@ -195,11 +202,11 @@ function localReset() {
 async function localStart() {
   if (env === 'local') {
     npm('run', 'local:up');
-    console.log('\nLocal stack: web http://localhost:3002, API http://localhost:8002');
+    console.log(`\nLocal stack: web http://localhost:${envPort('local', 'WEB_PORT')}, API http://localhost:${envPort('local', 'API_PORT')}`);
     return;
   }
   npm('run', 'dev:up');
-  console.log('\nStarting API (:8001) and web (:3001); Ctrl-C stops both.');
+  console.log(`\nStarting API (:${envPort('dev', 'API_PORT')}) and web (:${envPort('dev', 'WEB_PORT')}); Ctrl-C stops both.`);
   const children = ['dev:api', 'dev:web'].map((script) => spawn('npm', ['run', script], { stdio: 'inherit', shell }));
   const stopAll = () => children.forEach((c) => c.exitCode === null && c.kill('SIGINT'));
   process.on('SIGINT', stopAll);

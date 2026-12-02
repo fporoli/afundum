@@ -2,12 +2,14 @@
 # collides with docker-compose.dev.yml (same directory => same default project name => Compose
 # would treat their same-named services, e.g. pg/mailpit, as one and recreate them).
 # pg data lives on the host under ../data-local (dev uses ../data-dev) so it survives
-# `docker compose down` and can be inspected directly.
+# `docker compose down` and can be inspected directly. The host ports come from .env.local (environment N=4: 5430+N pg,
+# 1024+N/8024+N Mailpit, Caddy on 3000+N web, 8000+N API, 8090+N Dex), the project name from its COMPOSE_PROJECT_NAME
+# (below the default), so apensum's and afundum's stacks run side by side.
 name: afundum-local
 services:
   pg:
     image: postgres:16
-    ports: ["5432:5432"]
+    ports: ["${POSTGRES_PORT:-5434}:5432"]
     environment:
       POSTGRES_DB: worktime
       POSTGRES_USER: worktime
@@ -36,30 +38,34 @@ services:
       pg: { condition: service_healthy }
   mailpit:
     image: axllent/mailpit
-    ports: ["1026:1025", "8026:8025"]
+    ports: ["${MAILPIT_SMTP_PORT:-1028}:1025", "${MAILPIT_UI_PORT:-8028}:8025"]
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: 1
       # Newer Mailpit refuses AUTH over a plaintext connection unless told this is
       # intentional. Fine here — this catcher never leaves the compose network.
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
-  # Optional single sign-on to try the SSO login (infra/dex/local.yaml, a test login without a password):
+  # Optional single sign-on to try the SSO login (infra/dex/test-login.yaml.tpl, a test login without a password):
   # COMPOSE_PROFILES=dex and SSO_PROVIDER=dex in .env.local. Off by default.
   dex:
     image: ghcr.io/dexidp/dex:v2.46.1
     profiles: [dex]
-    # No host port here — caddy is the single entrypoint, proxying :8092 to this container.
+    # No host port here — caddy is the single entrypoint, proxying DEX_PORT to this container.
     volumes:
       # DEX_CONFIG in .env.local: a private config with real connectors (infra/dex/private.example.yaml), else the test login.
       # A missing file is an error (not an empty folder Docker would create in its place).
       - type: bind
-        source: ${DEX_CONFIG:-../infra/dex/local.yaml}
-        target: /etc/dex/afundum.yaml
+        source: ${DEX_CONFIG:-../infra/dex/test-login.yaml.tpl}
+        # *.tpl: Dex's image renders it with gomplate (the ports below); a config without placeholders stays as it is.
+        target: /etc/dex/config.yaml.tpl
         read_only: true
         bind: { create_host_path: false }
-    command: ["dex", "serve", "/etc/dex/afundum.yaml"]
+    environment:
+      DEX_PORT: ${DEX_PORT:-8094}
+      WEB_PORT: ${WEB_PORT:-3004}
+    command: ["dex", "serve", "/etc/dex/config.yaml.tpl"]
   api:
     build: { context: .., dockerfile: apps/api/Dockerfile }
-    # No host port here — caddy is the single entrypoint, proxying :8002 to this container.
+    # No host port here — caddy is the single entrypoint, proxying API_PORT to this container.
     # SIGTERM on to Node, which ends cleanly (main.ts enableShutdownHooks), as on the VPS.
     init: true
     environment:
@@ -75,13 +81,13 @@ services:
       DOCUMENTS_KEY: ${DOCUMENTS_KEY:-}
       DOCUMENTS_KEY_PREVIOUS: ${DOCUMENTS_KEY_PREVIOUS:-}
       # Single sign-on (optional): SSO_PROVIDER=dex with the dex profile. Its tokens carry the browser's
-      # address (via caddy :8092); the API fetches the signing keys from the dex container directly,
+      # address (via caddy's DEX_PORT); the API fetches the signing keys from the dex container directly,
       # since localhost here is the API itself.
       SSO_PROVIDER: ${SSO_PROVIDER:-}
-      JWT_ISSUER: http://localhost:8092
+      JWT_ISSUER: http://localhost:${DEX_PORT:-8094}
       JWT_AUDIENCE: worktime-web
       JWT_JWKS_URL: http://dex:5556/keys
-      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3002}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3004}
       # As on the demo instance: no session = this account, the user menu switches people (scripts/with-env.mjs
       # sets ueli@acme.com unless .env.local says otherwise; empty = off).
       DEMO_AUTO_LOGIN: ${DEMO_AUTO_LOGIN:-}
@@ -118,12 +124,17 @@ services:
       # This runs in the browser, not in the Docker network — it must be a host-reachable URL
       # (caddy's), not the internal `api:8000` service address.
       args:
-        VITE_API_URL: http://localhost:8002/api/v1
-    # No host port here — caddy is the single entrypoint, proxying :3002 to this container.
+        VITE_API_URL: http://localhost:${API_PORT:-8004}/api/v1
+    # No host port here — caddy is the single entrypoint, proxying WEB_PORT to this container.
     depends_on: [api]
   caddy:
     image: caddy:2
-    ports: ["3002:3002", "8002:8002", "8092:8092"]
+    ports: ["${WEB_PORT:-3004}:${WEB_PORT:-3004}", "${API_PORT:-8004}:${API_PORT:-8004}", "${DEX_PORT:-8094}:${DEX_PORT:-8094}"]
+    # Caddyfile.local listens on these ports.
+    environment:
+      WEB_PORT: ${WEB_PORT:-3004}
+      API_PORT: ${API_PORT:-8004}
+      DEX_PORT: ${DEX_PORT:-8094}
     volumes:
       - ../infra/caddy/Caddyfile.local:/etc/caddy/Caddyfile:ro
     depends_on: [api, web]

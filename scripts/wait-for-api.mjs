@@ -2,8 +2,8 @@
 // Waits until an API started *after* this script answers on /health (its `startedAt`), so the
 // "Development Web" launch opens Chrome only once the freshly built API is up, never against a
 // leftover one. Gives up after the timeout without failing, so Chrome still opens.
-// Usage: node scripts/wait-for-api.mjs [url] [timeoutSeconds]
-const url = process.argv[2] ?? 'http://localhost:8001/api/v1/health';
+// Usage: node scripts/wait-for-api.mjs [url] [timeoutSeconds]   (default: the API on API_PORT, e.g. through scripts/with-env.mjs dev)
+const url = process.argv[2] || `http://localhost:${process.env.API_PORT || 8003}/api/v1/health`;
 const timeoutMs = Number(process.argv[3] ?? 240) * 1000;
 const since = Date.now() - 2000; // tolerate a little clock skew between the two processes
 

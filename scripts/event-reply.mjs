@@ -5,9 +5,9 @@
 // Mailpit's send API. Within a minute the API reads it (event-inbox.service.ts) and saves the answer.
 //
 //   node scripts/event-reply.mjs --as ueli@acme.com [--answer yes|no|maybe] [--comment "Ferien"]
-//                                [--title Training] [--mailpit http://localhost:8025]
+//                                [--title Training] [--mailpit http://localhost:8027]
 //
-// Mailpit: dev http://localhost:8025 (default), local http://localhost:8026, an instance's published inbox with its
+// Mailpit: dev http://localhost:8027 (default), local http://localhost:8028, an instance's published inbox with its
 // login in the URL, e.g. https://admin:<password>@maildemo.afundum.com.
 import { simpleParser } from 'mailparser';
 
@@ -20,7 +20,7 @@ const who = opt('as');
 const answer = opt('answer', 'yes');
 const comment = opt('comment', '');
 const title = opt('title', '');
-const url = new URL(opt('mailpit', 'http://localhost:8025'));
+const url = new URL(opt('mailpit', 'http://localhost:8027'));
 // Basic auth from the URL (fetch takes no credentials in it).
 const auth = url.username ? { Authorization: `Basic ${Buffer.from(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`).toString('base64')}` } : {};
 url.username = '';

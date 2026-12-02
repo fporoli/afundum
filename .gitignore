@@ -175,6 +175,7 @@ infra/postgres/seeds/plugins/*
 
 # Dex configs with real connectors' secrets (dev/local, infra/dex/private.example.yaml)
 infra/dex/*.private.yaml
+infra/dex/*.private.yaml.tpl
 
 # Claude Code: worktrees and runtime state (settings.json is shared)
 .claude/worktrees/

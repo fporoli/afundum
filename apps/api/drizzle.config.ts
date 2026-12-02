@@ -28,7 +28,7 @@ export default defineConfig({
   // schema.ts/relations.ts and discards the rest.
   out: './.drizzle-introspect',
   dbCredentials: {
-    url: process.env.DATABASE_URL ?? 'postgresql://worktime:worktime_dev_only@localhost:5431/worktime',
+    url: process.env.DATABASE_URL ?? 'postgresql://worktime:worktime_dev_only@localhost:5433/worktime',
   },
   introspect: {
     casing: 'preserve',

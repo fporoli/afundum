@@ -117,8 +117,8 @@ function quickStart(ctx) {
     'npm install',
     'npm run dev:up      # Postgres and Mailpit in Docker',
     'npm run dev:seed    # demo organizations and people',
-    'npm run dev:api     # API on http://localhost:8001',
-    'npm run dev:web     # web app on http://localhost:3001',
+    'npm run dev:api     # API on http://localhost:8003',
+    'npm run dev:web     # web app on http://localhost:3003',
   ].join('\n');
 }
 
@@ -407,7 +407,7 @@ export function opensource(ctx) {
     ['requirements', null],
     ['run', code(quickStart(ctx).split('\n'))],
     ['signin', code(['Admin      admin@acme.com / admin', 'Manager    marta@acme.com / marta', 'Employee   ueli@acme.com  / ueli'])],
-    ['docker', code(['cp env.example.local.cfg .env.local', 'npm run local:up      # API, web, Postgres, Mailpit behind Caddy', 'npm run local:seed    # web on http://localhost:3002'])],
+    ['docker', code(['cp env.example.local.cfg .env.local', 'npm run local:up      # API, web, Postgres, Mailpit behind Caddy', 'npm run local:seed    # web on http://localhost:3004'])],
     ['server', code(['compose/docker-compose.vps.yml   # one stack per instance', 'infra/vps/remote.sh              # what a deploy runs on the server', '.github/workflows/vps.yml        # deploy, seed, reset from GitHub'])],
     ['plugin', code(PLUGIN_COMMANDS)],
     ['country', code(['packages/shared/src/country/ch.ts   # Switzerland', 'packages/shared/src/country/de.ts   # Germany', 'packages/shared/src/country/<cc>.ts # yours'])],

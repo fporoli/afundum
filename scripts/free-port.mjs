@@ -2,12 +2,12 @@
 // Stops a leftover Node process listening on a port, e.g. an API from an earlier debug session that
 // outlived it (the "Development API: Debug" launch runs this first). Only Node processes are
 // stopped; anything else on the port is reported and the script fails, so it never kills, say, Docker.
-// Usage: node scripts/free-port.mjs <port>
+// Usage: node scripts/free-port.mjs [port]   (default: API_PORT, e.g. through scripts/with-env.mjs dev)
 import { execFileSync } from 'node:child_process';
 
-const port = Number(process.argv[2]);
+const port = Number(process.argv[2] ?? process.env.API_PORT);
 if (!Number.isInteger(port) || port <= 0) {
-  console.error('usage: node scripts/free-port.mjs <port>');
+  console.error('usage: node scripts/free-port.mjs [port]  (default: API_PORT)');
   process.exit(2);
 }
 

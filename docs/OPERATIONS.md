@@ -27,8 +27,8 @@ Without `DEX_CONNECTORS` Dex offers only its test login (no password; it signs i
 A connector Dex cannot open (wrong tenant, secret or address) stops Dex from starting: check `docker logs afundum-<env>-dex` after changing them.\
 Switching away from Keycloak removes its container; its `auth` schema stays in the database.
 
-On dev and local, `COMPOSE_PROFILES=dex` and `SSO_PROVIDER=dex` in `.env.dev` / `.env.local` start Dex with its test login (`infra/dex/dev.yaml`, `local.yaml`; on dev also `JWT_ISSUER=http://localhost:8091`).\
-For real Google or Microsoft logins there, `DEX_CONFIG` names a private copy of `infra/dex/private.example.yaml` with the keys (`infra/dex/*.private.yaml`, never committed), and the apps at Google and Microsoft list `http://localhost:8091/callback` (local `8092`) as a redirect URI.
+On dev and local, `COMPOSE_PROFILES=dex` and `SSO_PROVIDER=dex` in `.env.dev` / `.env.local` start Dex with its test login (`infra/dex/test-login.yaml.tpl`, a template Dex's image renders with the env file's `DEX_PORT` and `WEB_PORT`; on dev also `JWT_ISSUER=http://localhost:8093`).\
+For real Google or Microsoft logins there, `DEX_CONFIG` names a private copy of `infra/dex/private.example.yaml.tpl` with the keys (`infra/dex/*.private.yaml.tpl`, never committed), and the apps at Google and Microsoft list `http://localhost:8093/callback` (local `8094`; apensum's `8091`, `8092`) as a redirect URI.
 
 ## Email
 
@@ -37,8 +37,8 @@ Sends are best-effort: a missing or misconfigured server never fails a request.
 
 | Environment | Where mail goes |
 | --- | --- |
-| `dev` | Own [Mailpit](https://github.com/axllent/mailpit) catcher: SMTP `localhost:1025`, inbox UI `:8025`. The host-run API points at it via `.env.dev`. |
-| `local` | Own Mailpit: SMTP `:1026`, inbox UI `:8026` (offset so both can run at once). The `api` container is wired to it in the compose file. |
+| `dev` | Own [Mailpit](https://github.com/axllent/mailpit) catcher: SMTP `localhost:1027`, inbox UI `:8027` (`MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT`). The host-run API points at it via `.env.dev`. |
+| `local` | Own Mailpit: SMTP `:1028`, inbox UI `:8028` (offset so all four stacks, afundum's and apensum's, can run at once). The `api` container is wired to it in the compose file. |
 | `vps` | Without `SMTP_HOST`, the instance's own Mailpit (`afundum-<env>-mailpit`). Set `MAIL_SUB` to publish its inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`). |
 | `azure` | `SMTP_HOST` is unset by default, so mail silently no-ops. See below to use a real relay. |
 

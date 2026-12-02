@@ -20,7 +20,7 @@ Schema is strictly versioned with **Liquibase** and typed against **Drizzle ORM*
 
 ## Try it
 
-Run it locally in a few minutes (see [Dev and Local deployment](#dev-and-local-deployment)): `npm run dev:up`, `npm run dev:seed`, then `npm run dev:api` and `npm run dev:web`, and open http://localhost:3001.\
+Run it locally in a few minutes (see [Dev and Local deployment](#dev-and-local-deployment)): `npm run dev:up`, `npm run dev:seed`, then `npm run dev:api` and `npm run dev:web`, and open http://localhost:3003.\
 The login page lists demo accounts (Admin, Manager, HR, User, Team Lead) with seeded hours, absences and flows.\
 The web app is a Progressive Web App: install it from the browser on a phone or desktop.
 
@@ -221,12 +221,16 @@ Seed data (`infra/postgres/seeds/seed.sql`) is separate from schema migrations a
 It is additive and safe to re-run: it adds missing demo rows and keeps demo data changed since.\
 A deployed instance is never seeded by `deploy`: use the `vps` workflow's `seed` (additive) or `reset-seed` (clean slate), or the `azure` workflow's `seed` / `initdb`.
 
-## Host ports (8090+N single sign-on, 5430+N pg, 3000+N web, 8000+N api)
+## Host ports (5430+N pg, 3000+N web, 8000+N api, 8090+N single sign-on, 1024+N / 8024+N Mailpit)
 
-| Env | N | pg | Dex (profile `dex`) | web | api |
-|---|---|----|----------|-----|-----|
-| dev (pg in a container, api+web local) | 1 | 5431 | 8091 | 3001 | 8001 |
-| local (all dockerized) | 2 | 5432 | 8092 | 3002 | 8002 |
+Each environment has a number N, and its ports follow from it; they are set in its env file (`ENV_NUMBER`, `POSTGRES_PORT`, `WEB_PORT`, `API_PORT`, `DEX_PORT`, `MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT`), which the compose files, Caddy, Dex and Vite read.\
+afundum uses 3 and 4, apensum (afundum with its modules) 1 and 2, so both run side by side; `COMPOSE_PROJECT_NAME` names each Docker stack.
+
+| Env | N | Docker stack | pg | Dex (profile `dex`) | web | api | Mailpit SMTP / inbox |
+|---|---|---|----|----------|-----|-----|-----|
+| dev (pg in a container, api+web local) | 3 | `afundum-dev` | 5433 | 8093 | 3003 | 8003 | 1027 / 8027 |
+| local (all dockerized) | 4 | `afundum-local` | 5434 | 8094 | 3004 | 8004 | 1028 / 8028 |
+| apensum dev / local | 1 / 2 | `apensum-dev` / `apensum-local` | 5431 / 5432 | 8091 / 8092 | 3001 / 3002 | 8001 / 8002 | 1025 / 8025, 1026 / 8026 |
 | VPS instances (one stack each; only `pg` is published, on `127.0.0.1:PG_PORT`, reachable via SSH tunnel) | — | 5436 production, 5434 preprod, 5437 demo (configured per server) | edge | edge | edge |
 
 Azure uses Container Apps ingress, not host ports.\
@@ -234,7 +238,7 @@ On the VPS the shared edge proxy routes each instance's three hostnames (`WEB_SU
 
 ## Dev and Local deployment
 
-Each environment has its own env file: `.env.dev` (N=1) and `.env.local` (N=2), copied once from `env.example.dev.cfg` / `env.example.local.cfg`.\
+Each environment has its own env file: `.env.dev` (N=3) and `.env.local` (N=4), copied once from `env.example.dev.cfg` / `env.example.local.cfg`.\
 The `dev:*` and `local:*` npm scripts load that file for you (`scripts/with-env.mjs`; the file's values win over your shell's), on macOS, Linux and Windows alike.\
 The base scripts underneath (`db:migrate`, `db:seed`, `start`, …) read only the process environment; CI and the deploys call them with config from GitHub.\
 `db:seed` refuses to run without `DATABASE_URL`, and the API logs an OFFLINE warning at startup without it.
@@ -242,8 +246,8 @@ The base scripts underneath (`db:migrate`, `db:seed`, `start`, …) read only th
 | Script | Does |
 | --- | --- |
 | `dev:up` / `dev:down` / `dev:logs` | pg + migrate + Mailpit in Docker (Dex with `COMPOSE_PROFILES=dex`) |
-| `dev:api` | build and start the API (http://localhost:8001) |
-| `dev:web` | Vite (http://localhost:3001) |
+| `dev:api` | build and start the API (http://localhost:8003) |
+| `dev:web` | Vite (http://localhost:3003) |
 | `dev:migrate` / `dev:seed` / `dev:introspect` | database tasks against the dev database |
 | `dev:checkschema` / `local:checkschema` | check that the committed `schema.ts` / `relations.ts` match that database (`resetdb` and CI run it after migrating) |
 | `dev:status` / `local:status` | read-only Liquibase check: changesets pending, applied but missing from this checkout (database ahead or on another branch), or edited after they ran (checksum); exit 1 on any. `db:status` takes `DATABASE_URL`, so it works against any reachable database |
@@ -297,8 +301,8 @@ npm test
 Then run the API and web app on the host (separate terminals), or use the "Development Full Stack: API + Web" VS Code launch config:
 
 ```sh
-npm run dev:api    # http://localhost:8001
-npm run dev:web    # vite, http://localhost:3001
+npm run dev:api    # http://localhost:8003
+npm run dev:web    # vite, http://localhost:3003
 ```
 
 **local** (everything in Docker, behind Caddy):

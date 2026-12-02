@@ -4,8 +4,8 @@
 // answer and that nothing of the plugins (expenses, cases, notes) is left: no routes, no permissions,
 // no modules, no report, no team view, no payroll column.
 //
-//   API_URL (default http://localhost:8001/api/v1), ORG_ID (default the seed's Acme)
-const API = process.env.API_URL ?? 'http://localhost:8001/api/v1';
+//   API_URL (default http://localhost:8003/api/v1), ORG_ID (default the seed's Acme)
+const API = process.env.API_URL ?? 'http://localhost:8003/api/v1';
 const ORG = process.env.ORG_ID ?? 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const failures = [];
 const check = (ok, what) => {

@@ -151,7 +151,7 @@ interface MailpitSummary { ID: string; From?: { Name?: string; Address?: string 
 
 /** The instance's Mailpit API (`MAILPIT_URL`, e.g. http://apensum-demo-mailpit:8025), or null when it does not answer. */
 async function mailpit(path: string): Promise<any> {
-  const base = (process.env.MAILPIT_URL ?? 'http://localhost:8025').replace(/\/$/, '');
+  const base = (process.env.MAILPIT_URL ?? `http://localhost:${process.env.MAILPIT_UI_PORT || 8025}`).replace(/\/$/, '');
   try {
     const res = await fetch(`${base}/api/v1/${path}`, { signal: AbortSignal.timeout(5000) });
     return res.ok ? await res.json() : null;

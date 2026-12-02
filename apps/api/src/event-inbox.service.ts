@@ -28,7 +28,7 @@ export function inboxSource(env: NodeJS.ProcessEnv = process.env): InboxSource {
       user: env.IMAP_USER, pass: env.IMAP_PASSWORD, folder: env.IMAP_FOLDER || 'INBOX', done: env.IMAP_DONE_FOLDER || 'afundum',
     };
   }
-  const url = env.MAILPIT_URL || (instanceTag(env) === 'dev' ? 'http://localhost:8025' : '');
+  const url = env.MAILPIT_URL || (instanceTag(env) === 'dev' ? `http://localhost:${env.MAILPIT_UI_PORT || 8025}` : '');
   return url ? { kind: 'mailpit', url: url.replace(/\/$/, '') } : null;
 }
 

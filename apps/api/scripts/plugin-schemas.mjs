@@ -40,7 +40,7 @@ export function introspectPlugin(plugin) {
 export default defineConfig({
   dialect: 'postgresql',
   out: ${JSON.stringify(out)},
-  dbCredentials: { url: process.env.DATABASE_URL ?? 'postgresql://worktime:worktime_dev_only@localhost:5431/worktime' },
+  dbCredentials: { url: process.env.DATABASE_URL ?? 'postgresql://worktime:worktime_dev_only@localhost:5433/worktime' },
   introspect: { casing: 'preserve' },
   ${plugin.dbSchema ? `schemaFilter: [${JSON.stringify(plugin.dbSchema)}],` : `schemaFilter: ['public'],
   tablesFilter: ${JSON.stringify(plugin.tables)},`}

@@ -35,7 +35,7 @@ if (!['update', 'status'].includes(command)) {
 }
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
-  console.error('Set DATABASE_URL, e.g. postgresql://worktime:pw@localhost:5431/worktime');
+  console.error('Set DATABASE_URL, e.g. postgresql://worktime:pw@localhost:5433/worktime');
   process.exit(2);
 }
 

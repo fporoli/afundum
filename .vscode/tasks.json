@@ -3,9 +3,9 @@
   "tasks": [
     {
       "label": "api: prepare",
-      "detail": "Postgres/Mailpit up, stop a leftover API on 8001, build the API (one terminal).",
+      "detail": "Postgres/Mailpit up, stop a leftover API on API_PORT (.env.dev), build the API (one terminal).",
       "type": "shell",
-      "command": "npm run dev:up && node scripts/free-port.mjs 8001 && npm run build --workspace=@worktime3/api",
+      "command": "npm run dev:up && node scripts/with-env.mjs dev node scripts/free-port.mjs && npm run build --workspace=@worktime3/api",
       "problemMatcher": [
         "$tsc"
       ],
@@ -20,7 +20,7 @@
     {
       "label": "api: wait",
       "type": "shell",
-      "command": "node scripts/wait-for-api.mjs http://localhost:8001/api/v1/health",
+      "command": "node scripts/with-env.mjs dev node scripts/wait-for-api.mjs",
       "problemMatcher": [],
       "presentation": {
         "reveal": "never",
@@ -41,7 +41,7 @@
     {
       "label": "web: dev server",
       "type": "shell",
-      "command": "npm run dev --workspace=@worktime3/web",
+      "command": "npm run dev:web",
       "isBackground": true,
       "problemMatcher": {
         "pattern": {

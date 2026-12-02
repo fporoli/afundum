@@ -18,8 +18,8 @@ import { chromium } from 'playwright';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const MEDIA = join(ROOT, '..', 'media');
 const OUT = join(ROOT, 'out');
-const BASE = process.env.RECORD_BASE || 'http://localhost:3001';
-const API = process.env.RECORD_API || 'http://localhost:8001/api/v1';
+const BASE = process.env.RECORD_BASE || 'http://localhost:3003';
+const API = process.env.RECORD_API || 'http://localhost:8003/api/v1';
 const LANGS = ['de', 'fr', 'it', 'en'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

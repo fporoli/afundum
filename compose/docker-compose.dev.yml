@@ -1,10 +1,12 @@
 # `dev` profile: pg + Mailpit in Docker (Dex too with COMPOSE_PROFILES=dex), API and web on the host. Data lives under
-# ../data-dev (the `local` profile uses ../data-local).
+# ../data-dev (the `local` profile uses ../data-local). The host ports come from .env.dev (environment N=3: 5430+N pg,
+# 1024+N/8024+N Mailpit, 8090+N Dex; the host-run API 8000+N and web 3000+N), the project name from its
+# COMPOSE_PROJECT_NAME (below the default), so apensum's and afundum's stacks run side by side.
 name: afundum-dev
 services:
   pg:
     image: postgres:16
-    ports: ["5431:5432"]
+    ports: ["${POSTGRES_PORT:-5433}:5432"]
     environment:
       POSTGRES_DB: worktime
       POSTGRES_USER: worktime
@@ -38,24 +40,28 @@ services:
       pg: { condition: service_healthy }
   mailpit:
     image: axllent/mailpit
-    ports: ["1025:1025", "8025:8025"]
+    ports: ["${MAILPIT_SMTP_PORT:-1027}:1025", "${MAILPIT_UI_PORT:-8027}:8025"]
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: 1
       # Newer Mailpit refuses AUTH over a plaintext connection unless told this is
       # intentional. Fine here — this catcher never leaves localhost, no real mail.
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
-  # Optional single sign-on to try the SSO login (infra/dex/dev.yaml, a test login without a password):
+  # Optional single sign-on to try the SSO login (infra/dex/test-login.yaml.tpl, a test login without a password):
   # COMPOSE_PROFILES=dex and SSO_PROVIDER=dex in .env.dev. Off by default.
   dex:
     image: ghcr.io/dexidp/dex:v2.46.1
     profiles: [dex]
-    ports: ["8091:5556"]
+    ports: ["${DEX_PORT:-8093}:5556"]
     volumes:
       # DEX_CONFIG in .env.dev: a private config with real connectors (infra/dex/private.example.yaml), else the test login.
       # A missing file is an error (not an empty folder Docker would create in its place).
       - type: bind
-        source: ${DEX_CONFIG:-../infra/dex/dev.yaml}
-        target: /etc/dex/afundum.yaml
+        source: ${DEX_CONFIG:-../infra/dex/test-login.yaml.tpl}
+        # *.tpl: Dex's image renders it with gomplate (the ports below); a config without placeholders stays as it is.
+        target: /etc/dex/config.yaml.tpl
         read_only: true
         bind: { create_host_path: false }
-    command: ["dex", "serve", "/etc/dex/afundum.yaml"]
+    environment:
+      DEX_PORT: ${DEX_PORT:-8093}
+      WEB_PORT: ${WEB_PORT:-3003}
+    command: ["dex", "serve", "/etc/dex/config.yaml.tpl"]
