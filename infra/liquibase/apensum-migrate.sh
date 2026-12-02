@@ -39,6 +39,15 @@ plugin_masters() {
   return 0
 }
 
+# Every changeset runs with the context plugin-<id> of each plugin changelog this run carries (also a run of the core's
+# changelog alone, and on a fresh database before the plugins' own changesets), so a core changeset can stay out where
+# a module is installed (149-drop-module-leftovers). Changesets without a context run regardless. Set as an environment
+# variable, which the commands without a context filter (validate) ignore; a --context-filter given here still wins.
+if [[ -z "${LIQUIBASE_COMMAND_CONTEXT_FILTER:-}" && " $* " != *" --context-filter="* && " $* " != *" --contexts="* ]]; then
+  contexts=$(plugin_masters | sed -e 's#^/liquibase/plugins/##' -e 's#/.*##' -e 's#^#plugin-#' | paste -sd, -)
+  if [[ -n "$contexts" ]]; then export LIQUIBASE_COMMAND_CONTEXT_FILTER="$contexts"; fi
+fi
+
 # `update` of everything runs Liquibase once (one JVM start instead of one per changelog): a master in /tmp
 # includes the core's master and each plugin's through two search paths, so every changeset is recorded under
 # the same name as when they run one by one (the core's "NNN-name.sql", a plugin's "<id>/changelog/<file>").

@@ -309,6 +309,11 @@ changeset. Use the plugin id as changeset author.
   changelog, then each plugin's, in one `migrate` step: an `update` is a single Liquibase run over a master
   that includes them all. Everything shares `DATABASECHANGELOG`; a plugin's changesets are recorded as
   `<id>/changelog/<file>`, the same whether they run together or one by one.
+- **Contexts:** every run carries the Liquibase context `plugin-<id>` of each plugin changelog it
+  includes, also a run of the core's changelog alone.\
+  A core changeset that must not run where a module is installed names them negated
+  (`context:"!plugin-expenses and ..."`), plus a precondition on the module's rows in `DATABASECHANGELOG`
+  for a database migrated without the plugin's files; see `149-drop-module-leftovers.sql`.
 - **Where the files come from:** compose (dev, local) and `npm run dev:migrate` mount `plugins/`; the
   Azure and VPS workflows copy the changelogs into the image first (`node scripts/plugins.mjs
   stage-changelogs`, into `infra/liquibase/plugins`).
