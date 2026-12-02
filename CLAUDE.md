@@ -178,7 +178,7 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 | `docs/dev/AI.md` | Azure OpenAI, the budget, the assistant and its tools |
 | `docs/dev/DEMO_DATA.md` | The seed's organizations, people and generated history |
 | `docs/dev/ENVIRONMENTS.md` | Compose files, VPS instances, the demo's reset, Keycloak |
-| `docs/dev/WEBSITE.md` | afundum.com: pages, chatbot, contact form, newsletter |
+| `docs/dev/WEBSITE.md` | afundum.com: pages, country table, contact form, newsletter |
 
 Read the file of the area you change before changing it, and keep it up to date in the same commit.
 

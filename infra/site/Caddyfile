@@ -29,20 +29,9 @@
 	@pages not path /assets/* /favicon.svg
 	header @pages Cache-Control "public, max-age=300"
 
-	# / goes to the visitor's language (first entry of Accept-Language), German otherwise.
+	# / goes to the English site (the website is in English only).
 	@root path /
-	handle @root {
-		header Vary Accept-Language
-		@fr header_regexp Accept-Language ^\s*fr
-		@it header_regexp Accept-Language ^\s*it
-		@en header_regexp Accept-Language ^\s*en
-		route {
-			redir @fr /fr/ 302
-			redir @it /it/ 302
-			redir @en /en/ 302
-			redir * /de/ 302
-		}
-	}
+	redir @root /en/ 302
 
 	handle {
 		file_server

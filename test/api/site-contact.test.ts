@@ -68,9 +68,7 @@ test('a mail failure sends the visitor to the error page', async () => {
 });
 
 test('the topic from the form names the subject; unknown topics count as general', () => {
-  assert.equal(contactMail({ ...form, topic: 'pricing' }, 'x@y.ch')!.subject, '[Website] Anpassung / Offerte: Anna Muster');
-  assert.equal(contactMail({ ...form, topic: 'invest' }, 'x@y.ch')!.subject, '[Website] Investition / Partnerschaft: Anna Muster');
-  assert.equal(contactMail({ ...form, topic: 'pilot' }, 'x@y.ch')!.subject, '[Website] Erste Kunden / Pilot: Anna Muster');
+  assert.equal(contactMail({ ...form, topic: 'partner' }, 'x@y.ch')!.subject, '[Website] Partnerschaft / Länderpaket: Anna Muster');
   assert.equal(contactMail({ ...form, topic: 'constructor' }, 'x@y.ch')!.subject, '[Website] Allgemeine Frage: Anna Muster');
 });
 
@@ -89,8 +87,8 @@ test('a bot-like post gets the thank-you page and sends nothing', async () => {
   const { c, sent } = controller();
   assert.equal((await run(c, { ...form, elapsed: '500' })).location, 'https://afundum.com/de/kontakt/danke/');
   assert.equal(sent.length, 0);
-  await run(c, { ...form, elapsed: '20000', topic: 'demo' });
-  assert.equal(sent[0].subject, '[Website] Vorführung: Anna Muster');
+  await run(c, { ...form, elapsed: '20000', topic: 'partner' });
+  assert.equal(sent[0].subject, '[Website] Partnerschaft / Länderpaket: Anna Muster');
 });
 
 test('submit: the page script (Accept: application/json) gets a JSON result instead of a redirect', async () => {

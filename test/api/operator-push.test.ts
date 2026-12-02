@@ -35,8 +35,8 @@ test('nothing without NTFY_TOPIC_URL; a failing ntfy fails nothing', async () =>
 });
 
 test('a contact message\'s push names its topic only, never who wrote or what', () => {
-  assert.match(contactPush('pilot').message, /Erste Kunden \/ Pilot/);
+  assert.match(contactPush('partner').message, /Partnerschaft \/ Länderpaket/);
   assert.match(contactPush('<script>').message, /Allgemeine Frage/);
-  const text = JSON.stringify(contactPush('demo'));
+  const text = JSON.stringify(contactPush('partner'));
   assert.doesNotMatch(text, /@|Name/);
 });

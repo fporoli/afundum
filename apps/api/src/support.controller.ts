@@ -11,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Talking to a person (support.service.ts): `assistant/support*` for the signed-in person (their own conversations
  * in the organization they are in, nobody else's), `operator/support*` for the instance's operators (Super Admin ->
- * Support). The website's chatbot has its own public endpoints in SiteChatController.
+ * Support). Conversations of the channel `website` come from the former website chatbot (removed); they stay readable.
  *
  * From the assistant only what the person writes goes to the operators, never the assistant's conversation: it may
  * hold the organization's data, which operators do not see.

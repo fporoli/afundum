@@ -13,9 +13,9 @@ import { pushToOperator, type OperatorPush } from './operator-push';
 
 /**
  * Talking to a person (docs/dev/AI.md "Talking to a person", changeset 138): a question handed over to the instance's
- * operators from the website's chatbot (SiteChatController, `website`) or from the app's assistant (SupportController,
- * `assistant`). Operators answer on Super Admin -> Support; the answer shows in the chat (the visitor's tab asks for
- * it with its token) or in the assistant (live, and a notification), and goes by mail when the person is not there.
+ * operators from the app's assistant (SupportController, `assistant`; `website` are conversations of the former website
+ * chatbot, kept readable). Operators answer on Super Admin -> Support; the answer shows in the assistant (live, and a
+ * notification) and goes by mail when the person is not there.
  *
  * What leaves Switzerland: nothing. The push to the operator's phone (ntfy) says only that someone wrote, with a link
  * to the conversation on the operator page. A conversation is deleted SUPPORT_RETENTION_DAYS after its last message.

@@ -3,22 +3,23 @@
 // address: a `--strict` build (the deploy) fails while any of the required fields is empty.
 export default {
   /** Public hostname, without www (www redirects here). */
-  domain: process.env.SITE_DOMAIN || 'apensum.ch',
-  /** The live demo (sample data, demo accounts on its login page): every "Demo" button. */
-  demoUrl: process.env.SITE_DEMO_URL || 'https://appdemo.apensum.ch',
+  domain: process.env.SITE_DOMAIN || 'afundum.com',
+  /**
+   * The live demo (sample data, demo accounts on its login page): every "Demo" button. Empty (no demo instance yet):
+   * the buttons say "Get started" and lead to the open-source page's section on running afundum.
+   */
+  demoUrl: process.env.SITE_DEMO_URL || '',
   /** The app's web address for the "Log in" button; empty hides the button. */
   appUrl: process.env.SITE_APP_URL || '',
   /**
-   * The contact form's target: the Apensum API's `public/contact` (it mails the message to
+   * The contact form's target: the afundum API's `public/contact` (it mails the message to
    * CONTACT_EMAIL). Empty = no form, only the e-mail link.
    */
   contactUrl: process.env.SITE_CONTACT_URL || '',
   /** The public source code (AGPL-3.0): footer, home page and security page. Empty = not mentioned. */
-  sourceUrl: process.env.SITE_SOURCE_URL ?? 'https://github.com/fporoli/apensum',
-  /** SECO's page on working-time recording, the source the Working Hours Act page cites. */
-  lawSourceUrl: 'https://www.seco.admin.ch/de/arbeitszeiterfassung',
+  sourceUrl: process.env.SITE_SOURCE_URL ?? 'https://github.com/fporoli/afundum',
   /** Where contact mail goes (mailto links). */
-  email: process.env.SITE_EMAIL || 'info@apensum.ch',
+  email: process.env.SITE_EMAIL || 'info@afundum.com',
   /** Who runs the website (legal notice). A person for now: there is no company yet. */
   operator: {
     name: 'Fabio Poroli',

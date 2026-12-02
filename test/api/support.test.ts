@@ -5,7 +5,6 @@ import {
   cleanSupportText, cleanSupportToken, firstName, hashSupportToken, operatorNoticeTitle, supportLang, supportReplyMail, supportToken,
   MAX_SUPPORT_MESSAGE, SUPPORT_CONVERSATIONS_PER_HOUR,
 } from '../../apps/api/src/support.service';
-import { SiteChatController } from '../../apps/api/src/site-chat.controller';
 
 // Talking to a person: the website's chatbot and the app's assistant hand questions over to the operators, who answer
 // on Super Admin -> Support (support.service.ts, support.controller.ts).
@@ -127,38 +126,4 @@ test('only operators list, read, answer and close conversations', async () => {
   assert.deepEqual(calls[0], { method: 'operatorReplies', args: [CONV, 'op', 'Gerne helfe ich.'] });
   assert.deepEqual(await api.status(CONV, { status: 'gone' }, as('op')), { ok: false, error: 'invalid-status' });
   assert.deepEqual(await api.status(CONV, { status: 'closed' }, as('op')), { ok: true });
-});
-
-test('the website\'s hand-over keeps a conversation and gives the chat its token; the chat asks with it', async () => {
-  const budget = { orgMonthlyLimitChf: async () => 10, reserve: async () => 'u', finish: async () => {} };
-  const started: Record<string, unknown>[] = [];
-  const written: string[] = [];
-  const support = {
-    start: async (input: Record<string, unknown>) => { started.push(input); return { id: CONV, token: 'T'.repeat(32) }; },
-    byToken: async (token: string) => (token === 'T'.repeat(32) ? { id: CONV, status: 'open' } : null),
-    touchRequester: async () => {},
-    messages: async () => new Map([[CONV, [{ id: 'm1', author: 'operator', body: 'Gerne!', at: '2026-11-29T10:00:00Z', by: 'Fabio' }]]]),
-    requesterWrites: async (_id: string, body: string) => { written.push(body); return 'ok'; },
-  };
-  const c = new SiteChatController(budget as never, support as never);
-  const mails: { text: string }[] = [];
-  const pushes: unknown[] = [];
-  c.send = async (m) => { mails.push(m); };
-  c.push = async (p) => { pushes.push(p); return true; };
-  const req = { headers: { origin: 'https://afundum.com' }, ip: '1.2.3.4', socket: {} } as never;
-  process.env.CONTACT_SITE_ORIGINS = 'https://afundum.com';
-  const answer = await c.handover({ lang: 'de', name: 'Anna', email: 'anna@example.ch', message: 'Offerte bitte', messages: [{ role: 'user', content: 'Preis?' }] }, req);
-  assert.deepEqual(answer, { ok: true, token: 'T'.repeat(32) });
-  assert.deepEqual([started[0].channel, started[0].name, started[0].transcript], ['website', 'Anna', [{ role: 'user', content: 'Preis?' }]]);
-  assert.match(mails[0].text, /#\/super-admin\/support\?id=0f8fad5b/);
-  // SupportService pushes for a kept conversation; the controller does not push twice.
-  assert.equal(pushes.length, 0);
-  assert.deepEqual(await c.conversation({ token: 'x'.repeat(32) }, req), { ok: false, error: 'not-found' });
-  assert.deepEqual(await c.conversation({ token: 'T'.repeat(32) }, req), {
-    ok: true, status: 'open', messages: [{ id: 'm1', author: 'operator', body: 'Gerne!', at: '2026-11-29T10:00:00Z', by: 'Fabio' }],
-  });
-  assert.deepEqual(await c.write({ token: 'T'.repeat(32), body: 'Danke' }, req), { ok: true });
-  assert.deepEqual(written, ['Danke']);
-  const foreign = { headers: { origin: 'https://evil.example' }, ip: '1.2.3.4', socket: {} } as never;
-  assert.deepEqual(await c.conversation({ token: 'T'.repeat(32) }, foreign), { ok: false, error: 'forbidden' });
 });

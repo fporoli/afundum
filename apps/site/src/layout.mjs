@@ -1,11 +1,12 @@
 import { githubMark, icon, logoMark } from './icons.mjs';
 
-export const LANGS = ['de', 'fr', 'it', 'en'];
-export const DEFAULT_LANG = 'de';
+/** The website is in English (afundum is for developers); the app itself keeps its four languages. */
+export const LANGS = ['en'];
+export const DEFAULT_LANG = 'en';
 export const LOCALES = { de: 'de-CH', fr: 'fr-CH', it: 'it-CH', en: 'en-GB' };
 export const LANG_NAMES = { de: 'Deutsch', fr: 'Français', it: 'Italiano', en: 'English' };
 /** Pages per language; every page but home has a translated slug (`slug.<page>`). */
-export const PAGES = ['home', 'showcases', 'features', 'platform', 'opensource', 'cases', 'story', 'fixed', 'expenses', 'roster', 'clubs', 'hr', 'hrplus', 'billing', 'whistle', 'plugins', 'brochures', 'pricing', 'security', 'law', 'support', 'about', 'references', 'contact', 'news', 'impressum', 'privacy'];
+export const PAGES = ['home', 'features', 'countries', 'opensource', 'security', 'support', 'about', 'contact', 'news', 'impressum', 'privacy'];
 
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export function esc(value) {
@@ -63,7 +64,12 @@ export function context(dicts, lang, page, config, assets) {
     link: (p) => pagePath(dicts, lang, p),
     /** This page in another language (the language menu, hreflang, canonical). */
     pathIn: (l) => pagePath(dicts, l, page),
-    demo: esc(config.demoUrl),
+    /**
+     * Where the main button goes: the live demo when there is one (`demoUrl`), else how to run afundum (the open-source
+     * page's "Get started"); `demoLabel` says which.
+     */
+    demo: config.demoUrl ? esc(config.demoUrl) : `${pagePath(dicts, lang, 'opensource')}#start`,
+    demoLabel: t(config.demoUrl ? 'cta.demo' : 'cta.start'),
     number: (n, opts) => new Intl.NumberFormat(locale, opts).format(n),
     /** The contact page's form with a topic preselected (CONTACT_TOPICS); no mailto: links anywhere. */
     contactLink: (topic = 'general') => `${pagePath(dicts, lang, 'contact')}?topic=${topic}#contact-form`,
@@ -80,21 +86,10 @@ export function context(dicts, lang, page, config, assets) {
   };
 }
 
-/** The modules submenu: the optional modules, then how to build one's own. */
-export const MODULE_PAGES = ['cases', 'expenses', 'roster', 'clubs', 'hr', 'hrplus', 'billing', 'whistle', 'plugins'];
-
 function header(ctx) {
   const { t, link, lang, page, config } = ctx;
-  const item = (p) => `<a href="${link(p)}"${p === page || (p === 'security' && page === 'law') ? ' aria-current="page"' : ''}>${t(`nav.${p}`)}</a>`;
-  // "Modules" opens on hover or focus (CSS only, no JavaScript); in the small-screen menu its pages are listed below it.
-  const modules = `<div class="nav-sub">
-          <button type="button" class="nav-sub-label" aria-haspopup="true"${MODULE_PAGES.includes(page) ? ' aria-current="page"' : ''}>${t('nav.modules')}${icon('chevron')}</button>
-          <div class="nav-sub-menu">${MODULE_PAGES.map(item).join('')}</div>
-        </div>`;
-  // The Working Hours Act page lives under Security (its slug and its place in the menu).
-  // Praxisbeispiele first, in the accent colour (the story pages are part of it).
-  const showcases = `<a class="nav-accent" href="${link('showcases')}"${page === 'showcases' || page === 'story' || page === 'fixed' ? ' aria-current="page"' : ''}>${t('nav.showcases')}</a>`;
-  const nav = ['showcases', 'features', 'modules', 'pricing', 'references', 'security', 'support', 'about', 'contact'].map((p) => (p === 'modules' ? modules : p === 'showcases' ? showcases : item(p))).join('');
+  const item = (p) => `<a href="${link(p)}"${p === page ? ' aria-current="page"' : ''}>${t(`nav.${p}`)}</a>`;
+  const nav = ['opensource', 'features', 'countries', 'security'].map(item).join('');
   const langs = LANGS.map(
     (l) =>
       `<a href="${ctx.pathIn(l)}" hreflang="${l}" lang="${l}"${l === lang ? ' aria-current="true"' : ''}>${l.toUpperCase()}<span>${LANG_NAMES[l]}</span></a>`,
@@ -102,11 +97,13 @@ function header(ctx) {
   const login = config.appUrl ? `<a class="btn btn-ghost btn-sm" href="${esc(config.appUrl)}">${t('nav.login')}</a>` : '';
   // The same panel twice: a bar on wide screens, a <details> menu on small ones (no JavaScript).
   const panel = `<nav class="nav" aria-label="${t('nav.main')}">${nav}</nav>
-        <div class="langs" role="group" aria-label="${t('nav.language')}">${langs}</div>
-        <div class="header-actions">${login}<a class="btn btn-primary btn-sm" href="${ctx.demo}">${t('cta.demo')}</a></div>`;
+        ${LANGS.length > 1 ? `<div class="langs" role="group" aria-label="${t('nav.language')}">${langs}</div>` : ''}
+        <div class="header-actions">${login}${config.sourceUrl
+          ? `<a class="header-github" href="${esc(config.sourceUrl)}" rel="noopener">${githubMark()}GitHub</a>`
+          : `<a class="btn btn-primary btn-sm" href="${ctx.demo}">${ctx.demoLabel}</a>`}</div>`;
   return `<header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="${link('home')}" aria-label="Apensum – ${t('nav.home')}">${logoMark(30)}<span class="wordmark">a<b>pensum</b></span></a>
+    <a class="brand" href="${link('home')}" aria-label="afundum – ${t('nav.home')}">${logoMark(30)}<span class="wordmark">a<b>fundum</b></span></a>
     <div class="menu-panel bar">
         ${panel}
     </div>
@@ -157,39 +154,34 @@ function footer(ctx) {
   return `<footer class="site-footer">
   <div class="wrap footer-grid">
     <div>
-      <a class="brand" href="${link('home')}">${logoMark(26)}<span class="wordmark">a<b>pensum</b></span></a>
+      <a class="brand" href="${link('home')}">${logoMark(26)}<span class="wordmark">a<b>fundum</b></span></a>
       <p class="muted">${t('footer.tagline')}</p>
       ${newsletterForm(ctx, 'subscribe', true)}
     </div>
     <nav aria-label="${t('footer.product')}">
       <h2>${t('footer.product')}</h2>
       <a href="${link('features')}">${t('nav.features')}</a>
-      <a href="${link('platform')}">${t('nav.platform')}</a>
-      <a href="${link('pricing')}">${t('nav.pricing')}</a>
+      <a href="${link('countries')}">${t('nav.countries')}</a>
       <a href="${link('security')}">${t('nav.security')}</a>
-      <a href="${link('law')}">${t('nav.law')}</a>
-      <a href="${link('opensource')}">${t('nav.opensource')}</a>
-      <a href="${link('support')}">${t('nav.support')}</a>
-      <a href="${ctx.demo}">${t('cta.demo')}</a>
+      <a href="${ctx.demo}">${ctx.demoLabel}</a>
       ${config.appUrl ? `<a href="${esc(config.appUrl)}">${t('nav.login')}</a>` : ''}
-      ${config.sourceUrl ? `<a class="footer-github" href="${esc(config.sourceUrl)}" rel="noopener">${t('nav.source')}${githubMark()}</a>` : ''}
     </nav>
-    <nav aria-label="${t('nav.modules')}">
-      <h2>${t('nav.modules')}</h2>
-      ${MODULE_PAGES.map((p) => `<a href="${link(p)}">${t(`nav.${p}`)}</a>`).join('\n      ')}
-      <a href="${link('brochures')}">${t('nav.brochures')}</a>
+    <nav aria-label="${t('footer.developers')}">
+      <h2>${t('footer.developers')}</h2>
+      <a href="${link('opensource')}">${t('nav.opensource')}</a>
+      ${config.sourceUrl ? `<a class="footer-github" href="${esc(config.sourceUrl)}" rel="noopener">${t('nav.source')}${githubMark()}</a>` : ''}
     </nav>
     <nav aria-label="${t('footer.company')}">
       <h2>${t('footer.company')}</h2>
+      <a href="${link('support')}">${t('nav.support')}</a>
       <a href="${link('about')}">${t('nav.about')}</a>
-      <a href="${link('references')}">${t('nav.references')}</a>
       <a href="${link('contact')}">${t('nav.contact')}</a>
       <a href="${link('news')}">${t('nav.news')}</a>
       <a href="${link('impressum')}">${t('nav.impressum')}</a>
       <a href="${link('privacy')}">${t('nav.privacy')}</a>
     </nav>
   </div>
-  <div class="wrap footer-base muted">© ${year} Apensum · ${t('footer.madeIn')}${config.sourceUrl ? ` · ${t('footer.openSource')}` : ''}</div>
+  <div class="wrap footer-base muted">© ${year} afundum · ${t('footer.madeIn')}${config.sourceUrl ? ` · ${t('footer.openSource')}` : ''}</div>
 </footer>`;
 }
 
@@ -204,9 +196,9 @@ export function structuredData(ctx, description, faq = null) {
   const organization = {
     '@type': 'Organization',
     '@id': `${origin}/#organization`,
-    name: 'Apensum',
+    name: 'afundum',
     url: `${origin}/`,
-    logo: `${origin}/brand/apensum-logo-512.png`,
+    logo: `${origin}/brand/afundum-logo-512.png`,
     email: config.email,
     address: { '@type': 'PostalAddress', addressLocality: 'Stein am Rhein', addressRegion: 'SH', addressCountry: 'CH' },
     ...(config.sourceUrl ? { sameAs: [config.sourceUrl] } : {}),
@@ -216,21 +208,20 @@ export function structuredData(ctx, description, faq = null) {
     graph.push({
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
-      name: 'Apensum',
+      name: 'afundum',
       url: `${origin}/`,
       inLanguage: LANGS.map((l) => LOCALES[l]),
       publisher: { '@id': `${origin}/#organization` },
     });
     graph.push({
       '@type': 'SoftwareApplication',
-      name: 'Apensum',
+      name: 'afundum',
       url: `${origin}${ctx.pathIn(lang)}`,
       description,
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Web',
       inLanguage: LANGS.map((l) => LOCALES[l]),
       isAccessibleForFree: true,
-      offers: { '@type': 'Offer', price: '0', priceCurrency: 'CHF', description: t('pricing.lead') },
       ...(config.sourceUrl ? { license: 'https://www.gnu.org/licenses/agpl-3.0.html', codeRepository: config.sourceUrl } : {}),
       publisher: { '@id': `${origin}/#organization` },
     });
@@ -244,20 +235,6 @@ export function structuredData(ctx, description, faq = null) {
   }
   const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c');
   return `<script type="application/ld+json">${json}</script>`;
-}
-
-/**
- * The chatbot (static/assets/chat.js), on every page when the site has the API's address (SITE_CONTACT_URL): its
- * endpoint next to the contact form's, the language and its texts.
- */
-function chatScript(ctx) {
-  const { config, assets, t, lang } = ctx;
-  if (!config.contactUrl || !assets.chat) return '';
-  const api = config.contactUrl.replace(/\/public\/contact\/?$/, '/public/chat');
-  if (api === config.contactUrl) return '';
-  const keys = ['open', 'title', 'subtitle', 'greeting', 'placeholder', 'send', 'close', 'thinking', 'person', 'personIntro', 'name', 'email', 'phone', 'message', 'submit', 'back', 'handed', 'about', 'error_rate-limited', 'error_chat-unavailable', 'error_chat-failed', 'error_invalid', 'error_mail-failed', 'error_failed', 'personPlaceholder', 'toBot', 'toPerson', 'operator', 'newAnswer', 'error_not-found'];
-  const raw = Object.fromEntries(keys.map((k) => [k, t.raw(`chat.${k}`)]));
-  return `<script src="${assets.chat}" data-api="${esc(api)}" data-lang="${lang}" data-about="${ctx.link('support')}#chatbot" data-texts="${esc(JSON.stringify(raw))}" defer></script>`;
 }
 
 /** A full HTML document. `alternates` maps language -> path of this page. */
@@ -280,7 +257,7 @@ export function layout(ctx, { title, description, body, noindex = false, reveal 
   ${canonical}
   ${alternates}
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Apensum">
+  <meta property="og:site_name" content="afundum">
   <meta property="og:title" content="${title}">
   <meta property="og:description" content="${description}">
   <meta property="og:locale" content="${LOCALES[lang].replace('-', '_')}">
@@ -290,10 +267,8 @@ export function layout(ctx, { title, description, body, noindex = false, reveal 
   ${reveal && config.operator.phone ? `<script src="${assets.reveal}" defer></script>` : ''}
   ${form ? `<script src="${assets.contact}" defer></script>` : ''}
   ${news ? `<script src="${assets.news}" defer></script>` : ''}
-  ${body.includes('data-showcase') ? `<script src="${assets.hero}" defer></script>` : ''}
   ${news || body.includes('class="shot') ? `<script src="${assets.zoom}" data-close="${t('shot.close')}" defer></script>` : ''}
   ${noindex ? '' : structuredData(ctx, description, faq)}
-  ${chatScript(ctx)}
 </head>
 <body>
   <a class="skip" href="#main">${t('nav.skip')}</a>

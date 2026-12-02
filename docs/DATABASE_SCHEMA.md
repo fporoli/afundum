@@ -953,7 +953,7 @@ The core's `vault_user_keys`, `vault_object_keys` (130) and `vault_object_escrow
 
 ## Support (2 tables)
 
-- `support_conversations` (138): a question handed over to the operators, from the website's chatbot (`channel` `website`: `name`, `email`, `phone` typed in, `transcript` the chatbot conversation, `token_hash` the hash of the visitor's tab's token) or the assistant (`assistant`: `user_id`, `organization_id`); `status` open/closed, `last_message_at`, and when the operators and the person last read (`operator_read_at`, `requester_read_at`) and the chat last asked (`requester_seen_at`).\
+- `support_conversations` (138): a question handed over to the operators from the assistant (`assistant`: `user_id`, `organization_id`), or from the former website chatbot (`website`: `name`, `email`, `phone`, `transcript`, `token_hash`; removed in afundum, its rows stay readable); `status` open/closed, `last_message_at`, and when the operators and the person last read (`operator_read_at`, `requester_read_at`) and the chat last asked (`requester_seen_at`).\
   Deleted 30 days after the last message; real time.
 - `support_messages` (138): `author` requester or operator (`operator_user_id`), `body`, `created_at`.
 - A license ordered on Organization settings -> Modules is a conversation of `channel` `order` (141), from the signed-in person like `assistant`.

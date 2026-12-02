@@ -4,9 +4,6 @@ import {
   SITE_NEWS_SLUGS, newsletterIssue, newsUnsubscribeToken, publicPostHtml, sitePostUrl, verifyNewsUnsubscribeToken,
 } from '../../apps/api/src/news-newsletter';
 import { publicSummary } from '../../apps/api/src/public-news.controller';
-import de from '../../apps/site/src/i18n/de.mjs';
-import fr from '../../apps/site/src/i18n/fr.mjs';
-import it from '../../apps/site/src/i18n/it.mjs';
 import en from '../../apps/site/src/i18n/en.mjs';
 
 const POST = '11111111-2222-3333-4444-555555555555';
@@ -14,9 +11,9 @@ const DOC = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const API = 'https://api.afundum.com/api/v1';
 
 test('the post links match the website News page of each language', () => {
-  for (const [lang, dict] of Object.entries({ de, fr, it, en })) assert.equal(SITE_NEWS_SLUGS[lang], (dict as Record<string, string>)['slug.news'], lang);
-  assert.equal(sitePostUrl('https://afundum.com/', 'fr', POST), `https://afundum.com/fr/actualites/?post=${POST}`);
-  assert.equal(sitePostUrl('https://wwwpp.afundum.com', 'es', POST), `https://wwwpp.afundum.com/de/news/?post=${POST}`);
+  for (const [lang, dict] of Object.entries({ en })) assert.equal(SITE_NEWS_SLUGS[lang], (dict as Record<string, string>)['slug.news'], lang);
+  assert.equal(sitePostUrl('https://afundum.com/', 'fr', POST), `https://afundum.com/en/news/?post=${POST}`);
+  assert.equal(sitePostUrl('https://wwwpp.afundum.com', 'es', POST), `https://wwwpp.afundum.com/en/news/?post=${POST}`);
 });
 
 test('a public post as HTML: pictures from the public API, only its own document references, escaped', () => {
@@ -37,7 +34,7 @@ test('the unsubscribe token is signed and bound to the subscriber', () => {
 
 test('the newsletter mail: subscriber language, HTML and text, browser and unsubscribe links, one-click header', () => {
   const post = { id: POST, texts: { de: { title: 'Neu: Spesen', body: 'Text mit **fett**\n\n- eins\n- zwei' }, fr: { title: 'Nouveau : frais', body: 'Texte <script>' } } };
-  const links = { apiRoot: API, siteUrl: 'https://afundum.com/fr/actualites/?post=1', unsubscribeUrl: `${API}/public/newsletter/unsubscribe?t=abc` };
+  const links = { apiRoot: API, siteUrl: 'https://afundum.com/en/news/?post=1', unsubscribeUrl: `${API}/public/newsletter/unsubscribe?t=abc` };
   const fr = newsletterIssue(post, { lang: 'fr' }, links)!;
   assert.equal(fr.subject, 'Nouveau : frais');
   assert.match(fr.html, /<html lang="fr">/);

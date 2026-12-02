@@ -149,7 +149,6 @@ const SHOTS = {
     await p.locator('main .MuiListItemButton-root').filter({ hasText: /Absenz|Absence|Assenza/ }).first().click();
     await sleep(1200);
   } },
-  'expenses-1': { user: 'ueli', hash: '#/expenses' },
   'requests-1': { user: 'marco', hash: '#/flows', async go(p) {
     await p.locator('main .MuiListItemButton-root').filter({ hasText: 'Bürostuhl' }).first().click();
     await sleep(1200);
@@ -162,10 +161,6 @@ const SHOTS = {
   } },
   // The installed app on a phone: the whole screen, no clipping.
   'mobile-1': { user: 'ueli', hash: '#/home', phone: true },
-  'mobile-2': { user: 'ueli', hash: '#/expenses', phone: true, async go(p) {
-    // down to the receipt: its drop zone, with the camera button
-    await p.evaluate(() => document.querySelector('main input[type=file]')?.parentElement?.scrollIntoView({ block: 'center' }));
-  } },
   // Support: static data (the list, then a list's editor with its properties).
   'support-staticdata-1': { user: 'admin', hash: '#/admin' },
   'support-staticdata-2': { user: 'admin', hash: '#/admin', dialog: true, async go(p) {
@@ -187,14 +182,6 @@ const SHOTS = {
   // Support: notes (Ueli's: his task list and Marta's note shared with him, from the seed).
   'support-notes-1': { user: 'ueli', hash: '#/notes' },
   // Support: shift planning (shift types and demand, then a person's planning data).
-  'support-roster-1': { user: 'ulla', hash: '#/roster', tab: 1 },
-  'support-roster-2': { user: 'ulla', hash: '#/roster', dialog: true, async go(p) {
-    await p.locator('main').getByRole('tab').first().click(); // back to the plan (the shot before left the settings tab open)
-    await sleep(1200);
-    const row = p.getByRole('row').filter({ hasText: 'Marta' }).first();
-    await row.getByRole('button', { name: /^(Planungsdaten|Données de planification|Dati di pianificazione|Planning data)$/ }).click();
-    await p.getByRole('dialog').waitFor();
-  } },
   // Support: the operator's Super Admin pages (home with the red frame, licenses, instance).
   'support-operator-1': { user: 'operator', hash: '#/home', full: true },
   'support-operator-2': { user: 'operator', hash: '#/super-admin/licenses' },

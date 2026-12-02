@@ -75,7 +75,6 @@ import { FlowTriggersController } from './flow-triggers.controller';
 import { ProjectTimesheetsController } from './project-timesheets.controller';
 import { TimesheetsController } from './timesheets.controller';
 import { SiteContactController } from './site-contact.controller';
-import { SiteChatController } from './site-chat.controller';
 import { SupportController } from './support.controller';
 import { ModuleLicensesController } from './module-licenses.controller';
 import { LicenseRemindersService } from './license-reminders.service';
@@ -163,7 +162,6 @@ const plugins = loadApiPlugins();
     TimesheetsController,
     ProjectTimesheetsController,
     SiteContactController,
-    SiteChatController,
     SupportController,
     ModuleLicensesController,
     SiteNewsletterController,

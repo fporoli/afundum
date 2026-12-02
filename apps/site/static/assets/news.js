@@ -47,7 +47,7 @@
             body,
           ),
         );
-        document.title = `${post.title} – Apensum`;
+        document.title = `${post.title} – afundum`;
         // The language menu stays on this post.
         for (const a of document.querySelectorAll('.langs a')) a.search = `?post=${encodeURIComponent(post.id)}`;
       })

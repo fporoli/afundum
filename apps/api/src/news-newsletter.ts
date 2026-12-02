@@ -20,11 +20,12 @@ export function publicApiRoot(req: Pick<Request, 'headers'> & { protocol?: strin
 }
 
 /** The website's News page per language (apps/site/src/i18n/<lang>.mjs `slug.news`; a test keeps them equal). */
-export const SITE_NEWS_SLUGS: Record<string, string> = { de: 'news', fr: 'actualites', it: 'novita', en: 'news' };
+/** The website's News page per language; the site is English only (docs/dev/WEBSITE.md), so every post links there. */
+export const SITE_NEWS_SLUGS: Record<string, string> = { en: 'news' };
 
 /** A post on the website: its News page opens the post from `?post=`. */
 export function sitePostUrl(siteOrigin: string, lang: string, postId: string): string {
-  const l = SITE_NEWS_SLUGS[lang] ? lang : 'de';
+  const l = SITE_NEWS_SLUGS[lang] ? lang : 'en';
   return `${siteOrigin.replace(/\/$/, '')}/${l}/${SITE_NEWS_SLUGS[l]}/?post=${postId}`;
 }
 

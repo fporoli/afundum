@@ -1,4 +1,4 @@
-// Builds the Apensum website into dist/: every page in de/fr/it/en, a language chooser at /
+// Builds the afundum website into dist/: every page in de/fr/it/en, a language chooser at /
 // (the server redirects / by Accept-Language, infra/site/Caddyfile), 404, sitemap and robots.
 // No dependencies: templates are functions in src/, texts in src/i18n/<lang>.mjs.
 //   node build.mjs            build (warns about an incomplete legal notice)
@@ -11,13 +11,10 @@ import baseConfig, { REQUIRED_OPERATOR_FIELDS } from './site.config.mjs';
 import { LANGS, LANG_NAMES, NEWS_RESULTS, PAGES, context, esc, newsResultPath, pagePath, translator } from './src/layout.mjs';
 import { RENDER, contactResult, contactResultPath, newsResult } from './src/pages.mjs';
 import { logoMark } from './src/icons.mjs';
-import de from './src/i18n/de.mjs';
-import fr from './src/i18n/fr.mjs';
-import it from './src/i18n/it.mjs';
 import en from './src/i18n/en.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-export const DICTS = { de, fr, it, en };
+export const DICTS = { en };
 
 /** Width and height of a JPEG (its first SOF marker), for <img> sizes; null when unreadable. */
 export function jpegSize(data) {
@@ -80,7 +77,7 @@ export function build({
   cpSync(join(ROOT, 'static'), outDir, { recursive: true });
   // Assets are cached for a year (infra/site/Caddyfile): the ?v= content hash makes a change visible.
   const versioned = (name) => `/assets/${name}?v=${createHash('sha256').update(readFileSync(join(ROOT, 'static', 'assets', name))).digest('hex').slice(0, 10)}`;
-  const assets = { css: versioned('site.css'), reveal: versioned('reveal.js'), contact: versioned('contact.js'), news: versioned('news.js'), zoom: versioned('zoom.js'), chat: versioned('chat.js'), hero: versioned('hero.js'), media: {}, mediaSize: {} };
+  const assets = { css: versioned('site.css'), reveal: versioned('reveal.js'), contact: versioned('contact.js'), news: versioned('news.js'), zoom: versioned('zoom.js'), media: {}, mediaSize: {} };
   // Demo videos and posters (apps/site/media, not in git: recorded by videos/record.mjs, deployed
   // from the site-media release). Pages show only what is there.
   if (existsSync(mediaDir)) {
@@ -118,18 +115,18 @@ export function build({
     }
   }
 
-  // / : the server redirects by browser language; this is the fallback (and what crawlers see).
+  // / : the server redirects to /en/ (infra/site/Caddyfile, serve.mjs); this is the fallback (and what crawlers see).
   const choose = LANGS.map((l) => {
     const t = translator(DICTS[l], l);
     return `<a class="chooser-option" href="/${l}/" hreflang="${l}" lang="${l}"><strong>${LANG_NAMES[l]}</strong><span>${t('root.tagline')}</span></a>`;
   }).join('\n    ');
-  write('index.html', multilingual({ title: 'Apensum', assets, blocks: `<nav class="chooser-list" aria-label="Language / Sprache / Langue / Lingua">\n    ${choose}\n    </nav>` }));
+  write('index.html', multilingual({ title: 'afundum', assets, blocks: `<nav class="chooser-list" aria-label="Language / Sprache / Langue / Lingua">\n    ${choose}\n    </nav>` }));
 
   const notFound = LANGS.map((l) => {
     const t = translator(DICTS[l], l);
     return `<section lang="${l}"><h1>${t('notFound.title')}</h1><p>${t('notFound.text')}</p><a href="/${l}/">${t('notFound.home')}</a></section>`;
   }).join('\n    ');
-  write('404.html', multilingual({ title: 'Apensum – 404', assets, noindex: true, blocks: `<div class="not-found">${notFound}</div>` }));
+  write('404.html', multilingual({ title: 'afundum – 404', assets, noindex: true, blocks: `<div class="not-found">${notFound}</div>` }));
 
   const origin = `https://${config.domain}`;
   const entry = (pathOf) =>
