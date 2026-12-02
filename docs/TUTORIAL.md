@@ -38,8 +38,9 @@ npm run dev:api    # http://localhost:8003
 npm run dev:web    # http://localhost:3003
 ```
 
-Open http://localhost:3003 in your browser and verify you can sign in using one of the demo accounts on the login screen (for example `admin@acme.com` with password `admin`).
 * Or via Visual Studio Code launch configuration: `Development Full Stack: API + Web`
+
+Open http://localhost:3003 in your browser and verify you can sign in using one of the demo accounts on the login screen (for example `admin@acme.com` with password `admin`).
 
 ## 2. Scaffold a new plugin
 
