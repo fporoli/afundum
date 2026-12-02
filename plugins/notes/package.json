@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
   "private": true,
-  "description": "Notes: personal notes per organization, the example plugin to start a new module from (bundled Apensum plugin)",
+  "description": "Notes: personal notes per organization, the example plugin to start a new module from (bundled afundum plugin)",
   "apensum": {
     "id": "notes",
     "apensumApi": 3,

@@ -19,11 +19,9 @@ export const FLOW_STEPS_KIND = 'flows.flow';
 /** Who a request's step may go to. */
 const ASSIGNEES = [
   'manager', 'department', 'team', 'person',
-  'permission:nav.flows', 'permission:section.people.employment', 'permission:nav.expensePayout',
+  'permission:nav.flows', 'permission:section.people.employment',
   // Who keeps everyone's personal data (HR): e.g. a permit's renewal.
   'permission:section.basicdata.personalien',
-  // Who bills (Finance): billing's flows "Kundenrechnung" and "Zahlung überfällig" (its Auslöser' Vorlagen).
-  'permission:nav.billing',
 ];
 /** Work the person the flow is about does themselves (a permit to renew), or a mail to them; never a decision. */
 const WITH_ABOUT = [...ASSIGNEES, 'about'];

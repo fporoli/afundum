@@ -1,4 +1,4 @@
-# Apensum — Comprehensive System Review & Architecture Assessment
+# afundum — Comprehensive System Review & Architecture Assessment
 
 **Author:** Antigravity Engineering Review  
 **Date:** November 2026  
@@ -8,9 +8,9 @@
 
 ## 1. Executive Summary
 
-Apensum has matured from an enterprise time-tracking application into a **modular, extensible Swiss enterprise framework and business suite**. It solves two core enterprise pain points simultaneously:
+afundum has matured from an enterprise time-tracking application into a **modular, extensible, open-source (AGPL) enterprise framework and business suite**, with Switzerland's rules built in as the first country. It solves two core enterprise pain points simultaneously:
 1. **Strict Swiss Regulatory & Payroll Precision:** Uncompromising adherence to Swiss labor law (ArG — Arbeitsgesetz), cantonal public holidays (26 cantons), Pensum proration, and standard Swiss payroll exports (Abacus AbaSalary, Bexio).
-2. **Extensible Modular Architecture:** A clean plugin system (`plugins/<id>`) allowing organizations to add domain-specific business applications (e.g. legal/medical dossier assessments, expense management, project billing) without touching or destabilizing the core.
+2. **Extensible Modular Architecture:** A clean plugin system (`plugins/<id>`) allowing organizations to add domain-specific business applications without touching or destabilizing the core.
 
 The code quality across all workspaces is notably high: typed throughout, modularized, highly automated with Liquibase changelogs, and supported by fast, isolated unit and integration tests.
 
@@ -29,24 +29,21 @@ The code quality across all workspaces is notably high: typed throughout, modula
   Licensed modules also require an operator-granted license before an organization can enable them.
 - **Schema ownership:** A plugin can own a Postgres schema (`apensum.dbSchema`) or declare tables in `public` (`apensum.tables`).\
   Its Liquibase changelogs run after the core changelog, and declared tables are introspected into that plugin's `api/db/schema.ts`, not the core's generated schema.
-- **Deployment:** Standard product builds include the private plugin code; core-only CI is a separate check that Apensum also runs without plugins.\
-  A customer building from source needs the corresponding private plugin source trees or authorized repository access.\
+- **Deployment:** Builds include the bundled plugins and any configured private ones; core-only CI is a separate check that afundum also runs without plugins.\
+  Building from source with a private plugin needs its source tree or authorized repository access.\
   Installed code does not by itself enable a module or satisfy its license requirement.
 
 ### 2.2 Swiss Compliance & Business Logic
-- **ArG Überzeit vs. Flextime:** Apensum tracks Überzeit (statutory overtime beyond 45 or 50 hours per week) in a distinct account from regular flextime, honoring Swiss labor law requirements.
+- **ArG Überzeit vs. Flextime:** afundum tracks Überzeit (statutory overtime beyond 45 or 50 hours per week) in a distinct account from regular flextime, honoring Swiss labor law requirements.
 - **Cantonal Holiday Engine:** Evaluates floating and fixed holidays across all 26 Swiss cantons, respecting regional variations and part-time employee workload percentages.
 - **Payroll Interfaces:** Built-in payroll exports include Abacus wage types; other exports and plugin-provided payroll items are registered through the plugin API.
 - **Absence Calendar Feeds:** Implements compliant RFC 5545 iCalendar feeds (`personal`, `team`, `all`) with secure capability tokens, allowing employees and managers to subscribe via Apple Calendar, Outlook, and Google Calendar.
 
-### 2.3 Security, Privacy & Zero-Knowledge Dossier Encryption
-- **Client-Side Envelope Encryption (`plugins/cases`):**
-  - Encrypted case fields are sealed in the browser with the case's AES-256-GCM key; that key is wrapped to authorized members' RSA public keys.
-  - Each document or interview audio file uses its own random file key, sealed in the corresponding row.
+### 2.3 Security, Privacy & End-to-End Encryption
+- **Client-Side Envelope Encryption (the core's vault, `docs/VAULT.md`):**
+  - A module's encrypted objects are sealed in the browser with the object's AES-256-GCM key; that key is wrapped to its holders' RSA public keys.
   - The user's RSA private key is wrapped under a key derived from their passphrase with PBKDF2; the server does not receive passphrases or unwrapped keys.
-  - The server refuses plaintext writes to encrypted case records and does not index or process their stored fields.
-  - When an authorized user invokes AI or PDF computation, the browser sends decrypted content for that stateless request; the server does not persist that plaintext.
-  - This protects stored case content from database-only access, but does not make a compromised browser or delivery of malicious client code harmless.
+  - This protects stored content from database-only access, but does not make a compromised browser or delivery of malicious client code harmless.
 - **Identity & Access Control:**
   - Integrated Keycloak OIDC authentication + local HS256 JWT fallback unified behind a single `jwt.guard.ts`.
   - Granular RBAC permissions with scoped checks (`own`, `team`, `reports`, `all`).
@@ -56,20 +53,15 @@ The code quality across all workspaces is notably high: typed throughout, modula
 ### 2.4 AI Transcription & Synthesis Pipeline
 - **Swiss Provider Only:** Azure OpenAI in Switzerland for audio transcription (Whisper) and LLM inference; no other AI provider receives data.
 - **Cost & Budget Control:** Azure calls reserve and settle usage through the shared AI budget service, with instance and organization CHF limits, configurable prices, and a global kill switch.
-- **Case AI:** Organization settings control transcription, summaries and assessment drafts.
-  Drafts use a fixed grounding prompt, include documents and current interview material, and require evidence markers and source quotes for factual statements.\
-  Assessment guidance can influence focus and structure but is explicitly lower priority than source documents and interviews.
-- **Encrypted cases:** AI requests use a browser-decrypted, stateless compute path; the server stores neither the decrypted request content nor generated plaintext on the encrypted case.
 
 ---
 
 ## 3. Website & Product Positioning Review (`apps/site`)
 
 ### 3.1 Framework vs. Single App Narrative
-- The website now clearly positions Apensum as a **Modular Swiss Business Suite & Framework**:
+- The website now clearly positions afundum as a **Modular Business Suite & Framework**:
   - The core delivers time-tracking, ArG compliance, employee management, and payroll exports.
-  - The site has a Modules navigation group for Cases & Assessments, Expenses & Receipts, and the plugin developer guide.
-  - The standard product build includes private plugins for HR, HR Plus, roster planning, billing, whistleblowing and personal notes, alongside Cases and Expenses.
+  - The site has the plugin developer guide; afundum bundles the personal notes plugin.
   - Module settings and, for licensed modules, operator-granted licenses determine which organizations can use those installed features.
 - **Review point:** Keep public product claims aligned with the modules available and licensed for each organization.
 
@@ -92,7 +84,7 @@ The code quality across all workspaces is notably high: typed throughout, modula
 ## 5. Prioritized Roadmap & Recommendations
 
 ### Short-Term (Completed & Validated)
-- [x] **Website Modules Submenu & Plugin Developer Page:** Marketing navigation groups Cases, Expenses, and the plugin guide under Modules.
+- [x] **Plugin Developer Page:** The website has the plugin guide.
 - [x] **Correct VPS Port Documentation:** Updated `README.md` to accurately document `5436` for Production, `5434` for Preprod, and `5437` for Demo.
 - [x] **Plugin API Compatibility:** The current plugin API version is checked at API startup and web build, and core-only CI validates operation without plugins.
 

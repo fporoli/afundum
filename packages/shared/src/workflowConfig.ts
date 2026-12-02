@@ -6,8 +6,8 @@
  *
  *   { "version": 1, "steps": [
  *       { "key": "manager", "do": ["review"], "assignTo": "manager", "reject": "back" },
- *       { "key": "finance", "do": ["review"], "assignTo": "permission:nav.expensePayout", "when": { "total": { "gt": 500 } } },
- *       { "key": "pay", "do": ["pay"], "assignTo": "permission:nav.expenseProcessing" } ] }
+ *       { "key": "finance", "do": ["review"], "assignTo": "department:finance", "when": { "total": { "gt": 500 } } },
+ *       { "key": "order", "do": ["task"], "assignTo": "department:frontdesk" } ] }
  *
  * A step does one block (`do` holds exactly one: a list only so that the format stays as it was).
  *

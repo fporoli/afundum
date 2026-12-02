@@ -1,6 +1,6 @@
 # Setting up a fresh server
 
-How to prepare a new Linux server (Ubuntu 24.04 LTS) for Apensum instances, before the first `vps` deploy.\
+How to prepare a new Linux server (Ubuntu 24.04 LTS) for afundum instances, before the first `vps` deploy.\
 docs/OPERATIONS.md's "Deploy → VPS" covers the GitHub side (Environment, secrets, variables) and "Moving an instance to another server" what follows on a server that replaces another.\
 It takes 20–40 minutes.
 

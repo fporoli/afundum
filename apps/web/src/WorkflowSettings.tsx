@@ -57,7 +57,7 @@ function exampleOf(kind: KindInfo): string {
     return JSON.stringify({ key: 'order', do: ['task'], assignTo: 'department:frontdesk', when: { urgent: true }, reject: 'back', label: { de: 'Bestellen', en: 'Order' } }, null, 2);
   }
   return JSON.stringify({
-    key: 'finance', do: ['review'], assignTo: 'permission:nav.expensePayout',
+    key: 'finance', do: ['review'], assignTo: 'department:finance',
     when: { all: [{ total: { gt: 500 } }, { not: { 'requester.management': true } }] }, reject: 'back', label: { de: 'Prüfung Finanzen', en: 'Finance review' },
   }, null, 2);
 }

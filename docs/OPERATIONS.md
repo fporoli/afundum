@@ -1,6 +1,7 @@
 # Operations
 
-Running Apensum: single sign-on, e-mail, monitoring, backups, two-step login, the operator, deploys (VPS, moving an instance, the website, Azure, releases) and the cases interviews.\
+Running afundum: single sign-on, e-mail, monitoring, backups, two-step login, the operator and deploys (VPS, moving an instance, the website, Azure, releases).\
+The deployment names below (`/opt/apensum-<env>`, the apensum.ch hosts, the backup bucket) are still apensum's, as the workflows use them; they change together with the workflows.\
 Development, architecture and roles are in the [README](../README.md).
 
 ## Single sign-on
@@ -70,7 +71,7 @@ Inside: the API (`monitor.service.ts`, every hour, `MONITOR=off` disables it) re
 
 Background jobs (reminders, due flows, triggers, report schedules, mailboxes, the monitor, the modules' own) run in the API on the core's scheduler (`jobs.service.ts`, docs/dev/FEATURES.md "Background jobs"): each on one instance at a time, so a second instance of the API sends nothing twice.\
 Super Admin → Instance lists them with their last run, result and error, and starts one at once ("Run now").\
-`JOBS=off` switches every job off on an instance, `JOBS_OFF=core.monitor,billing.capWarnings` single ones by name; the older switches (`TRIGGERS=off`, `MONITOR=off`, `REQUEST_ALERTS=off`, ...) still work.
+`JOBS=off` switches every job off on an instance, `JOBS_OFF=core.monitor,<plugin>.<job>` single ones by name; the older switches (`TRIGGERS=off`, `MONITOR=off`, `REQUEST_ALERTS=off`, ...) still work.
 
 ## Backups
 
@@ -347,14 +348,14 @@ Within the TTL everyone reaches the new server; Caddy fetches the certificates b
 - The scheduled backups and `monitor.yml` follow by themselves (they use `VPS_HOST` and the public URLs).
 - If the old server comes back, stop its instance by hand (`docker compose -p apensum-<env> -f /opt/apensum-<env>/compose/docker-compose.vps.yml down`), so it sends no reminders or mails twice; the workflows reach only the new one now.
 
-### Website (apensum.ch)
+### Website
 
 The marketing website is `apps/site`: static pages in German, French, Italian and English, built by a dependency-free Node script (texts in `apps/site/src/i18n/<lang>.mjs`, templates in `src/pages.mjs`).\
 `npm run site:dev` previews it on http://localhost:3010 with rebuilds on save.\
 `apps/site/site.config.mjs` holds the demo link (`demoUrl`, every "Demo" button), the contact address and the operator for the legal notice: fill in its street and postcode/place before the first deploy, the deploy's strict build fails without them.\
 An optional portrait for the About page goes in `static/assets/` (`about.photo`).
 
-Deploy with the `site` workflow (Actions -> site -> Run workflow): `environment` picks the server (that GitHub Environment's `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY`; it must already run a Apensum instance, for the shared edge Caddy), `domain` the hostname, `app_url` the optional "Log in" target, `contact_url` the contact form's API.\
+Deploy with the `site` workflow (Actions -> site -> Run workflow): `environment` picks the server (that GitHub Environment's `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY`; it must already run an afundum instance, for the shared edge Caddy), `domain` the hostname, `app_url` the optional "Log in" target, `contact_url` the contact form's API.\
 For the main domain (`apensum.ch`) `infra/site/remote.sh` installs it at `/opt/edge/apensum-site` as its own Caddy container (`apensum-site`) and adds `apensum-site.caddy` to the edge, which gets the certificates for the domain and `www.` (both DNS records must point at the server).\
 Any other host is a preview that runs next to it as `apensum-site-<first label>`, without `www.` and sent with `X-Robots-Tag: noindex`.\
 For preprod: `domain` `wwwpp.apensum.ch`, `app_url` `https://apppp.apensum.ch`, `contact_url` `https://apipp.apensum.ch/api/v1/public/contact`, and the preprod variable `CONTACT_SITE_ORIGINS` `https://wwwpp.apensum.ch` (the API accepts only listed origins; its mail goes to preprod's Mailpit).\
@@ -363,7 +364,7 @@ Each deploy is a new release in `www/releases/`, switched atomically via `www/cu
 ### Azure environment
 
 The `azure` GitHub Environment uses the same names as `azure.yml` lists (`AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID`, `POSTGRES_PASSWORD`, …).\
-AI (assistant, Cases, receipts) is Azure OpenAI in Switzerland only: its key is repo-level, the budget and prices are Environment variables (`infra/azure/ai-provision.sh github`); they reach the API when `azure.yml` provisions the apps (`azure-deploy` only swaps images, so rerun the apps phase after changing them).\
+AI (the assistant) is Azure OpenAI in Switzerland only: its key is repo-level, the budget and prices are Environment variables (`infra/azure/ai-provision.sh github`); they reach the API when `azure.yml` provisions the apps (`azure-deploy` only swaps images, so rerun the apps phase after changing them).\
 Environment values override repo-level ones, so existing repo secrets keep working until you move them.
 
 ### Releases
@@ -425,33 +426,3 @@ az postgres flexible-server firewall-rule delete -g <rg> -n <server> -r laptop -
 ```
 
 Connect to `<server>.postgres.database.azure.com` as `worktime` with `POSTGRES_PASSWORD` and `sslmode=require`.
-
-## Cases interviews (local MVP)
-
-Enable **Cases** for the organization and use an account with case access.\
-An interview can be saved without audio or a transcript.\
-Attach or record up to 25 MB of WAV, MP3, M4A, WebM or Ogg audio, the most Azure OpenAI Whisper takes in one request (recording needs microphone permission and HTTPS or localhost; the recorder offers speech quality, 32 kbit/s for about 90 minutes, or high quality, 128 kbit/s for about 25 minutes).\
-Only users who can see that case can play its audio; only editors can replace it.\
-Audio uses the local DocumentsService store; set `DOCUMENTS_KEY` for encryption at rest.\
-Transcript and summary are stored in Postgres, not in the encrypted file store.\
-Back up the database and local audio store together.\
-With `local` Compose, audio persists in the `api-documents` volume; `docker compose down -v` removes it.
-
-A case document's text (used by the assessment drafts) is read on upload when the text field is left empty: plain text as is, a PDF's text layer with `unpdf` (pdf.js, `case-document-text.ts`).\
-A scanned PDF has no text layer and gives nothing (there is no OCR); the page then asks for the text by hand.
-
-Transcription is Azure OpenAI Whisper (Switzerland North, `azure-transcribe.ts`) and **on by default** wherever the instance has Azure configured (`AZURE_OPENAI_*`, `AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT`, `AI_MONTHLY_BUDGET_CHF` and the prices; `infra/azure/ai-provision.sh local` fills `.env.dev`).\
-Every call goes through the AI budget: the instance's monthly cap and the organization's limit.\
-Higher AI levels ("Gründlich", "Maximal") are offered only where their deployment and prices are set (`AZURE_OPENAI_DEPLOYMENT_ADVANCED`/`_MAX` and their `AZURE_OPENAI_CHF_PER_1M_*` and `AZURE_OPENAI_REASONING_*`, docs/dev/AI.md); leave them unset on dev, test, demo and preprod, which run on our budget.\
-On prod an operator sets per organization the highest level it may use (default "Schnell"); an organization that wants more can enter its own Azure OpenAI resource in Switzerland, billed to it directly.\
-Whoever edits Organization settings can switch it off (Organization settings -> AI and costs); without Azure on the instance the interview page says transcription is not set up.\
-There is no self-hosted transcription.
-
-Transcription runs only when an editor requests a draft.\
-Confirm or edit the draft before saving.\
-The independent summary action extracts passages from a saved, current transcript; it does not invent conclusions or use an LLM.\
-Review drafts for accuracy and context.\
-Replacing audio preserves existing text but flags it for review; changing the transcript flags its saved summary.\
-Stale text is not reused in new assessment drafts.\
-Existing assessments are not rewritten.\
-Email links to interviews are not part of this MVP.

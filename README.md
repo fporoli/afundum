@@ -1,7 +1,7 @@
-# Apensum — Modular Swiss Business Framework & Enterprise Suite
+# afundum — open-source work time, absences and flows
 
-**Apensum** is a modular enterprise business framework and application suite engineered specifically for Swiss labor law (ArG) and enterprise requirements.\
-It combines a robust time-tracking and organizational core with an extensible plugin architecture, business modules as plugins (Spesen/Expenses, Gutachten/Assessments and HR processes in private repositories; Notes, an open example plugin, bundled), and a high-performance marketing website.
+**afundum** is an open-source suite for organizations of any size: working time and absences, project time, monthly timesheets with approvals, Free Flows and configurable flows, people and personnel data, reports, news and dates.\
+It is built as a core with a plugin architecture, so organizations and partners can add modules of their own; Notes, a small example plugin, is bundled.
 
 Built with **NestJS** (API), **React 18 + MUI + Vite** (Web & PWA), **Postgres**, optional single sign-on through **Dex** or **Keycloak** (OIDC), and **Caddy** (edge reverse proxy).\
 Schema is strictly versioned with **Liquibase** and typed against **Drizzle ORM**.
@@ -10,22 +10,19 @@ Schema is strictly versioned with **Liquibase** and typed against **Drizzle ORM*
 
 - **Extensible Plugin Framework**: Clean separation between core operations and business modules (`plugins/<id>`).\
   Plugins contribute isolated DB schemas/tables, NestJS controllers, React pages, navigation entries, permission namespaces, and workflow hooks.
-- **Swiss Labor Law (ArG) Compliance**: Automatic holiday calendars for all 26 Swiss cantons, Pensum-prorated vacation calculations, and strict statutory Überzeit tracking (hours exceeding 45/50 h/week) segregated from flextime/overtime.
-- **Swiss Payroll Interfaces**: 1-click monthly payroll export for Abacus (AbaSalary wage types / Lohnarten CSV), Bexio, and formatted Excel (XLSX) / CSV.
-- **Zero-Knowledge Dossier Encryption (`plugins/cases`, private plugin)**: End-to-end envelope encryption (AES-256-GCM + PBKDF2/Argon2id) for sensitive case dossiers, medical/legal assessments, and audio recordings.
-- **Integrated AI Pipeline**: Audio transcription and drafts with Azure OpenAI in Switzerland only (Whisper, GPT), and automated draft synthesis for case interviews and assessments with strict per-instance and per-org monthly budget caps.
-- **Multi-Currency Expense Management (`plugins/expenses`, private plugin)**: Multi-currency receipts, OCR capture, approval chains, and payroll debiting.
+- **Work time and balances**: Check-in/out, work schedules, holidays per person, prorated vacation, overtime and statutory extra time kept apart, monthly and year-end closing.
+- **Flows**: Absences, timesheets and an organization's own flow types with set steps (Flow-Designer), Free Flows to a manager or a department, triggers that open flows on events.
+- **Country rules**: Switzerland's rules are built in today (holiday calendars of the 26 cantons, the Working Hours Act's weekly maximum and Überzeit, Abacus and Bexio payroll exports).\
+  They are moving into a country pack, so that other countries can be added the same way.
 - **Absence Calendar Feeds**: RFC 5545 iCalendar / WebCal live feeds for Apple Calendar, Microsoft Outlook, and Google Calendar with scoped capability tokens (`personal`, `team`, `all`).
 - **Bulk Employee Onboarding**: CSV employee onboarding with dry-run validation preview and automatic reporting line resolution.
+- **Optional AI assistant**: Azure OpenAI with per-instance and per-organization monthly budget caps; every tool runs with the caller's own rights.
 
-## Live PWA Demo (Installable on Mobile)
+## Try it
 
-Experience Apensum as a native-like Progressive Web App (PWA) on your smartphone or desktop: 👉 **[https://appdemo.apensum.ch](https://appdemo.apensum.ch)**
-
-- **Install on iOS (iPhone / iPad)**: Open [https://appdemo.apensum.ch](https://appdemo.apensum.ch) in Safari, tap the **Share** button (box with upward arrow), and select **"Add to Home Screen"**.
-- **Install on Android**: Open [https://appdemo.apensum.ch](https://appdemo.apensum.ch) in Chrome, tap the menu (three dots) or install prompt, and select **"Install app"** / **"Add to Home screen"**.
-- **Desktop (Chrome / Edge / macOS)**: Click the install icon in the URL address bar to run Apensum in its own dedicated, native-feeling window.
-- **Instant Demo Logins**: The login page provides 1-click logins for **Admin**, **Manager (Marta)**, and **Employee (Ulla)** with pre-seeded demo hours, absences, and expenses.
+Run it locally in a few minutes (see [Dev and Local deployment](#dev-and-local-deployment)): `npm run dev:up`, `npm run dev:seed`, then `npm run dev:api` and `npm run dev:web`, and open http://localhost:3001.\
+The login page lists demo accounts (Admin, Manager, HR, User, Team Lead) with seeded hours, absences and flows.\
+The web app is a Progressive Web App: install it from the browser on a phone or desktop.
 
 ## Architecture
 
@@ -47,13 +44,11 @@ directly.
 | --- | --- |
 | `apps/web` | React 18 + MUI + Vite. One PascalCase file per page, registered in `corePages.tsx` like a plugin page; `App.tsx` builds nav drawer, routing and gating from them. |
 | `apps/api` | NestJS API, one controller per resource. |
-| `apps/site` | Static marketing website and developer docs in 4 languages (de/en/fr/it). Built with modern zero-dependency generator (`build.mjs`). |
+| `apps/site` | Static website (afundum.com) in 4 languages (de/en/fr/it), built by a zero-dependency generator (`build.mjs`). |
 | `packages/shared` | Code shared by web and API: `permissions.ts` (permission catalogue), `fields.ts` (configurable form fields), `branding.ts`, `worktime.ts` (daily targets, holidays, month summaries, vacation entitlement), and `pluginApi.ts`. |
-| `plugins/cases` | Private plugin (`fporoli/apensum-assessment`, cloned here): Gutachten / Assessments with client-side zero-knowledge AES-256-GCM encryption, interview audio transcription, and AI draft synthesis. |
-| `plugins/expenses` | Private plugin (`fporoli/apensum-expenses`, cloned here): Multi-currency expense claims, receipt OCR, multi-tier approval workflow, and payroll exports. |
 | `plugins/notes` | Bundled example plugin: personal notes, the smallest complete plugin to start a new module from (see its README). |
 | `infra/liquibase` | The database schema's source of truth (see below). |
-| `infra/postgres/seeds` | `seed.sql`: demo orgs/users/projects/project times/expenses. Run manually, separate from schema migrations. |
+| `infra/postgres/seeds` | `seed.sql`: demo orgs/users/projects/project times/absences. Run manually, separate from schema migrations. |
 | `infra/keycloak` | Realm export (`realm-worktime.json`) imported on Keycloak startup (VPS instances with `SSO_PROVIDER=keycloak`, Azure). |
 | `infra/dex` | Dex configs for trying single sign-on on dev and local (Dex's test login); VPS instances get theirs from `remote.sh`. |
 | `infra/caddy` | Environment-specific Caddyfiles plus the shared VPS edge proxy configuration. |
@@ -76,7 +71,6 @@ directly.
 | Session and shell | `App.tsx` (session, org switcher, branding), `corePages.tsx` (pages and nav groups), `Login.tsx` (password, single sign-on, invite-accept), `Home`, `NotificationBell`, `UserMenu` |
 | My work | `WorkTime` (check-in/out), `Absences` (requests, approvals, calendar, RFC 5545 iCal/WebCal subscriptions), `Timesheet` (monthly working-time timesheet for the line manager), `MyData` (`BasicDataPanel`), `BalancesPanel` (overtime/vacation by month) |
 | Projects | `ProjectTime` (hours per project), `ProjectTimesheet` (monthly submission to each project's owner) |
-| Expenses | `Expenses`, `ExpenseReports`, `ExpenseProcessing` |
 | Organization | `Approvals`, `BalanceReport` (Time balances with alerts), `Management` (teams/projects/subprojects), `Users` (`WorkSchedulePanel`, `Invitations` nested in submenu), `ImportExport` (Payroll exports, employee CSV onboarding), `OrganizationSettings` (`WorkTimeSettings`, `BrandingSettings`) |
 | Admin | `AdminSettings` (static-data enums), `RolesPermissions`, `FormDesigner`, `AuditLog` |
 | Form fields | `ConfigField`, `designMode.tsx` (configurable forms, see `docs/FIELD_CONFIG.md`) |
@@ -90,7 +84,6 @@ directly.
 | Identity | `auth`, `users`, `basicdata`, `orgs`, `roles`, `permissions`, `fields` |
 | Organization | `teams`, `projects` (+ subprojects) |
 | Time | `work-time`, `absences`, `calendar-feed`, `work-schedules`, `timesheets`, `balances`, `project-time`, `project-timesheets` |
-| Expenses | `expenses`, `expense-reports` |
 | Cross-cutting | `workflows`, `import-export`, `static-data`, `audit`, `assistant`, `notifications` (+ WebSocket gateway) |
 
 | Module | Role |
@@ -148,7 +141,6 @@ The API keeps these concerns separate; each has its own controller/service and t
 | Calendar feeds | RFC 5545 iCalendar / WebCal live subscriptions (Apple, Outlook, Google) with capability tokens, scope filtering (`personal`, `team`, `all`) and cantonal holidays | `calendar-feed.*` |
 | Project time | Hours booked against projects and subprojects, independent of attendance | `project-time.*`, `projects.controller.ts` |
 | Project timesheet | Each person's monthly hours per project, approved by the project's owner (for billing) | `project-timesheets.controller.ts` |
-| Expenses | Expense items and expense reports (private plugin) | `plugins/expenses/api/*` |
 | Import & Export | Swiss payroll exports (Abacus AbaSalary Lohnarten CSV, Bexio, Generic XLSX) and dry-run bulk employee CSV import | `import-export.*` |
 | Basic data | Personal data with an HR change-request/approval history | `basicdata.*` |
 | Static data | Admin-editable dropdown vocabularies | `static-data.controller.ts` |
@@ -156,7 +148,7 @@ The API keeps these concerns separate; each has its own controller/service and t
 
 ### Approval workflows and notifications
 
-Timesheets, expense reports, absences, and timesheet reopen requests all go through `workflows.service.ts`.\
+Timesheets, absences, flows and timesheet reopen requests all go through `workflows.service.ts`.\
 A submission is routed to the requester's manager; a project timesheet goes to the project's owner instead (approved right away when the person owns the project or it has none).\
 Each state change creates a notification through `notifications.service.ts`.\
 That service persists the row and pushes it to connected clients over the WebSocket gateway at `/ws/notifications`, which the web app consumes via `useNotifications.ts` and `NotificationBell`.\
@@ -171,7 +163,7 @@ No list polls for this; one API process holds the sockets (a second one would ne
   - Integrates Swiss cantonal public holidays and organization-specific holidays directly into external calendar apps.
   - Native 1-click WebCal subscription or copyable URL directly in the Absences view.
 - **Swiss Payroll Export**:
-  - **Abacus (AbaSalary)**: Semicolon-delimited CSV mapped to Swiss standard wage types (Lohnarten: 1000 standard hours, 1010/1020 overtime & Überzeit, 1200 vacation days, 1210/1220 sick leave/unpaid leave, approved expenses).
+  - **Abacus (AbaSalary)**: Semicolon-delimited CSV mapped to Swiss standard wage types (Lohnarten: 1000 standard hours, 1010/1020 overtime & Überzeit, 1200 vacation days, 1210/1220 sick leave/unpaid leave).
   - **Bexio**: Compatible CSV export format for Swiss SME accounting.
   - **Generic Excel (XLSX) & CSV**: Full monthly payroll summaries with totals.
 - **No organization ZIP**: there is no export or restore of a whole organization.\
@@ -182,8 +174,8 @@ No list polls for this; one API process holds the sockets (a second one would ne
 
 ### AI assistant
 
-`assistant.service.ts` uses Azure OpenAI in Switzerland (the app's only AI provider), with tool-calling.\
-Each question is one reservation in the AI budget (`AiBudgetService`, kind `assistant`), like Cases and receipt recognition.\
+`assistant.service.ts` uses Azure OpenAI in Switzerland (the app's only AI provider, for now), with tool-calling.\
+Each question is one reservation in the AI budget (`AiBudgetService`, kind `assistant`), as every AI call.\
 Every tool runs the same authorization as its REST equivalent, using the caller's real identity, so the assistant can never see or do more than the user could through the UI.\
 Without Azure OpenAI (key, budget and prices) it returns `{ ok: false, error: 'assistant-not-configured' }`.
 
@@ -238,7 +230,7 @@ A deployed instance is never seeded by `deploy`: use the `vps` workflow's `seed`
 | VPS instances (one stack each; only `pg` is published, on `127.0.0.1:PG_PORT`, reachable via SSH tunnel) | — | 5436 production, 5434 preprod, 5437 demo (configured per server) | edge | edge | edge |
 
 Azure uses Container Apps ingress, not host ports.\
-On the VPS the shared edge proxy routes each instance's three hostnames (`WEB_SUB`, `API_SUB`, `AUTH_SUB` under `DOMAIN`; production uses `app`, `api`, `auth` under `apensum.ch`, the demo `appdemo`, `apidemo`, `authdemo`) to its web and API containers and, when it has single sign-on, to Dex or Keycloak.
+On the VPS the shared edge proxy routes each instance's three hostnames (`WEB_SUB`, `API_SUB`, `AUTH_SUB` under `DOMAIN`, e.g. `app`, `api`, `auth`, and `appdemo`, `apidemo`, `authdemo` for a demo) to its web and API containers and, when it has single sign-on, to Dex or Keycloak.
 
 ## Dev and Local deployment
 
@@ -319,15 +311,12 @@ npm run local:seed
 
 ### Demo accounts
 
-The live demo at [https://appdemo.apensum.ch](https://appdemo.apensum.ch) as well as local dev builds show a demo-account dropdown on the login screen with Admin, Manager (Marta), HR User (Ulla), User (Ueli) and Team Lead (Marco); picking one signs in.\
+Demo instances and local dev builds show a demo-account dropdown on the login screen with Admin, Manager (Marta), HR User (Ulla), User (Ueli) and Team Lead (Marco); picking one signs in.\
 Each seeded `<name>@acme.com` user's password is `<name>` (e.g. `admin@acme.com` / `admin`).\
 Its entries are global static data (entity `login`, enum `demo_accounts`; each value a JSON string `{"name","user","password"}`), served by the public `GET /api/v1/auth/demo-accounts`.\
 On the VPS the dropdown is controlled per instance by the `SHOW_DEMO_ACCOUNTS` variable (default `false`); the Azure image always shows them.\
 The accounts exist only after a seed (`reset-seed` on the VPS).\
 Otherwise accounts come from registering, invitations or single sign-on.\
-Cases is on for Acme with one encrypted demo case (KESB-2026-0142).\
-Everyone opens their keys with the Cases passphrase `<name>-cases-demo` (e.g. `marta-cases-demo`); `plugins/cases/seed.sql` is generated by `cd apps/api && NODE_PATH=./node_modules npx tsx --conditions=source ../../plugins/cases/scripts/generate-demo-seed.mts`.\
-Someone who set up their own Cases passphrase before keeps it, and the case stays locked for them until `reset-seed`.\
 Invite token `dev-invite-0001` accepts an invitation as `invited@acme.com`.
 
 ## Roles
@@ -351,18 +340,16 @@ Single sign-on, two-step login and the operator are described in [docs/OPERATION
 
 ## Operations
 
-Running and deploying an instance is in [docs/OPERATIONS.md](docs/OPERATIONS.md): single sign-on, e-mail, monitoring, backups, two-step login, the operator, deploys to a VPS, moving an instance, the website, Azure, releases, and the cases interviews.\
+Running and deploying an instance is in [docs/OPERATIONS.md](docs/OPERATIONS.md): single sign-on, e-mail, monitoring, backups, two-step login, the operator, deploys to a VPS, moving an instance, the website, Azure and releases.\
 Setting up a server is in [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md).
 
 ## License
 
-Apensum is free software under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).\
+afundum is free software under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).\
 You may use, change and run it, including as a hosted service; if you offer a changed version to users over a network, you must make that version's source code available to them under the same license.
 
 The core is also available under a commercial license (dual licensing), for those who cannot or will not meet the AGPL's conditions:\
-modules of their own that stay confidential while others use them (customers, clients, the companies of a group), Apensum run under another name (white label), or operation for third parties without publishing changes.\
-The commercial license comes with support and commitments on the plugin contract (`PLUGIN_API_VERSION`, [docs/PLUGINS.md](docs/PLUGINS.md)); ask through the [contact form](https://apensum.ch/de/kontakt/).
+modules of their own that stay confidential while others use them (customers, clients, the companies of a group), afundum run under another name (white label), or operation for third parties without publishing changes.\
+The commercial license comes with support and commitments on the plugin contract (`PLUGIN_API_VERSION`, [docs/PLUGINS.md](docs/PLUGINS.md)); ask at [info@afundum.com](mailto:info@afundum.com).
 
-The optional modules (Assessments, Expenses, HR, HR plus, Customer invoicing, Reporting office, Shift plan) are not part of this repository and not open source; they are licensed separately.
-
-Contributions to the core are welcome under the [Contributor License Agreement](docs/CLA.md), which keeps the dual licensing possible; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome under the [Contributor License Agreement](docs/CLA.md), which keeps the dual licensing possible; see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -6,7 +6,7 @@ translations of every text. Changes are made in the app itself, in a side
 panel, by two new roles.
 
 Status: steps 1–6 built (registry, rendering, templates and their API, design
-mode, the expense form, custom fields).
+mode, a plugin's form, custom fields).
 
 ## Scope of the first version
 
@@ -19,13 +19,12 @@ mode, the expense form, custom fields).
   example cases drive the design:
   - an org adds a *place of birth* field, stored in `users.basicdata`;
   - an org does not use *middle name* and hides it.
-- Expenses follow once basic data works. Other forms are migrated one at a time.
+- Other forms are migrated one at a time.
 
 ## Concepts
 
-**Form**: one edit form in the app, with a stable id such as `basicdata` or
-`expense`.\
-Some forms have no fields of their own, only the custom ones an organization adds: `flow` (the Flows page, values in `flows.custom`; a type's own fields are `flow.<type>`) and the Cases plugin's `cases.case` / `cases.assessment`; their values are checked as one object with `customValuesErrors` (`fields.ts`).
+**Form**: one edit form in the app, with a stable id such as `basicdata`.\
+Some forms have no fields of their own, only the custom ones an organization adds: `flow` (the Flows page, values in `flows.custom`; a type's own fields are `flow.<type>`); their values are checked as one object with `customValuesErrors` (`fields.ts`).
 
 **Field**: one input on a form, with a stable id inside that form such as
 `middleName` or `placeOfBirth`.
@@ -217,8 +216,8 @@ Retiring a custom field hides it from forms and makes the API stop accepting
 writes to it. Stored values stay, so history and the HR change-request records
 still show them.
 
-Expense rows belong to one organization, so expense custom fields are stored
-flat in `expenses.data.<key>`. A global custom key is refused while any org
+Rows that belong to one organization (e.g. `flows`) store custom fields
+flat in their form's `customStorage` column (`flows.custom.<key>`). A global custom key is refused while any org
 template defines a custom field with that key, so the two never collide.
 
 Basic-data reads (`get`, `versions`, the pending request, the HR review queue)
@@ -334,7 +333,7 @@ menu. When it is on:
 - Repeating groups (lists of sub-records).
 - Conditional rules, e.g. *required when nationality is not CH*.
 - Draft and publish.
-- JSON columns on other records (`expenses`, `project_times`, `absences`,
+- JSON columns on other records (`project_times`, `absences`,
   `projects`, `teams`), each added with its own changelog when needed.
 
 ## Implementation steps
@@ -369,15 +368,12 @@ menu. When it is on:
    hidden fields show faded. The draft logic is in `formDesign.ts`, tested
    by `formDesign.test.mjs`. Save sends one request per changed field; what
    fails stays in the draft with its reason.
-5. Done: the expense form (`EXPENSE_FORM` in `plugins/expenses/shared/form.ts`, registered by the
-   plugin through `ApiPlugin.forms` / `registerForm`, form id `expense`, sections
-   `expense` and `additional`) renders through `ConfigFieldGroup` on the
-   Expenses page, with design mode. Its field keys match the API body;
-   `plugins/expenses/api/expenses.controller.ts` validates create (all fields, so required ones are
-   checked) and update (the fields sent) against the org's template and maps
-   values to columns with `expenseColumns`. NOT NULL columns (date, category,
-   value, currency) are required and cannot be hidden. New validator
-   `currency` (three letters, upper-cased). `ConfigFieldGroup` takes
+5. Done: a plugin's form (`ApiPlugin.forms` / `registerForm`, docs/PLUGINS.md)
+   renders through `ConfigFieldGroup` on the plugin's page, with design mode;
+   its controller validates create (all fields, so required ones are checked)
+   and update (the fields sent) against the org's template. NOT NULL columns
+   are required and cannot be hidden. New validator `currency` (three letters,
+   upper-cased). `ConfigFieldGroup` takes
    `disabledKeys` for sub-choices whose parent is empty.
 6. Done: custom fields. A template layer defines them in `field_config` rows
    with `is_custom = TRUE`, whose config is the whole definition
@@ -387,7 +383,6 @@ menu. When it is on:
    check new keys and definitions; an org overrides a global custom field like
    a code field (`formWithCustom`). `PUT …/fields/:key` takes `{ config,
    custom: true }` to create one; `DELETE` retires it. Each form names its
-   JSON column in `FormDef.customStorage` (changelog `031-expense-data.sql`
-   adds `expenses.data`). The panel has *Add field* (caption, key, type,
+   JSON column in `FormDef.customStorage`. The panel has *Add field* (caption, key, type,
    section), *Changed by* for basic data, and Remove (unsaved) / Retire /
    Restore.

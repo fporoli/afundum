@@ -1,4 +1,4 @@
-# Notes (Apensum plugin `notes`): the example plugin
+# Notes (afundum plugin `notes`): the example plugin
 
 Personal notes per person and organization, in Markdown (shown formatted, the source on demand), visible to their author and to whom they share one with.\
 It is deliberately small: copy it to start a new module, and read it next to `docs/PLUGINS.md`.\

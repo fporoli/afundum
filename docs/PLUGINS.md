@@ -1,11 +1,10 @@
 # Plugins
 
-A plugin adds pages, API endpoints, settings and texts to Apensum without changing the core. It lives
+A plugin adds pages, API endpoints, settings and texts to afundum without changing the core. It lives
 in `plugins/<id>`; the core finds it there when it builds and starts. `plugins/notes` is the bundled
 example plugin (in this repository, see its README): the smallest complete plugin, to copy for a new
-module. Any other plugin is a clone of its own repository in that folder, e.g. the private `expenses`
-(`fporoli/apensum-expenses`), `hr` (`fporoli/apensum-hr`) and `cases` (Assessments,
-`fporoli/apensum-assessment`); the examples below that name their files are in those.
+module; `node scripts/plugins.mjs new <id>` makes a new one from the plugin template (below). Any other
+plugin is a clone of its own repository in that folder.
 
 ## A new plugin
 
@@ -34,15 +33,15 @@ plugins/<id>/
 
 ```json
 "apensum": {
-  "id": "expenses",
+  "id": "notes",
   "apensumApi": 3,
-  "legacyNames": true,
+  "dbSchema": "notes",
   "permissions": [
-    { "id": "nav.expenses", "kind": "nav", "scopes": ["own", "team", "reports", "all"], "caption": "nav.expenses" },
+    { "id": "nav.notes", "kind": "nav", "scopes": ["own"], "caption": "nav.notes" },
     ...
   ],
-  "module": { "id": "expenses", "caption": "modules.expenses", "defaultEnabled": true,
-              "objects": ["nav.expenses", "nav.expenseReports", "nav.expenseProcessing"] },
+  "module": { "id": "notes", "caption": "modules.notes", "defaultEnabled": true,
+              "objects": ["nav.notes"] },
   "api": "dist/api/index.js",
   "web": "web/index.tsx"
 }
@@ -53,8 +52,8 @@ plugins/<id>/
   `PLUGIN_API_VERSION`). The API's start, the web build and `scripts/plugins.mjs` refuse a plugin with
   none or another one. The core bumps it when a change can break a plugin built against the previous
   version (something removed or renamed, a type or behavior changed), not for additions.
-- A permission object may say `"owner": ["see", "edit"]` (with the scope `all`): the `owner` role, which has no rows, holds it on `all` (`ownerPermissions()`); only for what tells nothing about people, e.g. the cases plugin's archive register (case numbers and dates, restoring).
-- `requires` (optional) lists the ids of the plugins this one needs, e.g. Billing's `["expenses"]` (it bills expenses and reads their tables).\
+- A permission object may say `"owner": ["see", "edit"]` (with the scope `all`): the `owner` role, which has no rows, holds it on `all` (`ownerPermissions()`); only for what tells nothing about people, e.g. a register of record numbers and dates.
+- `requires` (optional) lists the ids of the plugins this one needs, e.g. `["notes"]`.\
   The plugin then loads, migrates and seeds after them (otherwise every step goes by id), and the API's start, the web build and `scripts/plugins.mjs` stop with a clear message when one is not installed or when plugins require each other in a circle (`pluginOrder` in `packages/shared/src/pluginApi.ts`).\
   The order reaches the migrate image and the VPS seeder as an `ORDER` file written by `stage-changelogs` / `stage-seeds`.\
   It is about installation, not about the module switch: a required plugin's module may still be off in an organization, so code that reads another plugin's data copes with none.
@@ -75,23 +74,23 @@ plugins/<id>/
 ## Names
 
 Every name a plugin adds starts with its id, so plugins never collide with each other or with the
-core. For a plugin `cases`:
+core. For a plugin `demo`:
 
 | What | Examples |
 |---|---|
-| tables (`apensum.tables`) | `cases`, `cases_documents` |
-| its own Postgres schema (`apensum.dbSchema`) | `cases`, `cases_archive` (its tables: any name) |
-| permission objects | `nav.cases`, `nav.casesTemplates`, `section.cases.notes` |
-| module, report, team view, payroll item, document category | `cases`, `casesArchive` |
-| workflow actions, source tables, record fields | `cases.approve`, `cases_reviews`, `cases_review` |
-| pages and nav groups (web) | `cases`, `casesTemplates` |
+| tables (`apensum.tables`) | `demo`, `demo_documents` |
+| its own Postgres schema (`apensum.dbSchema`) | `demo`, `demo_archive` (its tables: any name) |
+| permission objects | `nav.demo`, `nav.demoTemplates`, `section.demo.notes` |
+| module, report, team view, payroll item, document category | `demo`, `demoArchive` |
+| workflow actions, source tables, record fields | `demo.approve`, `demo_reviews`, `demo_review` |
+| pages and nav groups (web) | `demo`, `demoTemplates` |
 
 The id is followed by nothing, `.`, `_`, `-` or a capital letter. The API's start and the web app check
 it (`namespaceMismatch` in `packages/shared/src/pluginApi.ts`) and refuse a plugin that breaks it, naming
 each offending name. Text keys need no prefix but may not override a core text.
 
 `"legacyNames": true` turns the check off. It is only for a plugin carved out of the core that keeps
-the names it had there (the expenses plugin: `expense_reports`, `nav.expenseReports`, ...).
+the names it had there (e.g. tables in `public` and `nav.*` objects not named after its id).
 A new plugin never sets it.
 
 ## Pages and the navbar
@@ -101,44 +100,44 @@ hashes and who may open a page are built from the core's and the plugins' pages 
 
 ```tsx
 {
-  section: 'expenses',            // unique id
-  hash: '#/expenses',
-  object: 'nav.expenses',         // permission behind the page; none = everyone
+  section: 'notes',               // unique id
+  hash: '#/notes',
+  object: 'nav.notes',            // permission behind the page; none = everyone
   allowedByRole: (r) => r.isAdmin, // fallback until permissions load (or offline); default everyone
   nav: {
-    group: 'expenses',            // a core group or one of the plugin's navGroups
-    label: 'nav.expenses',        // i18n key
-    icon: <ReceiptLongIcon fontSize="small" />,
+    group: 'personal',            // a core group or one of the plugin's navGroups
+    label: 'nav.notes',           // i18n key
+    icon: <EditIcon fontSize="small" />,
     after: 'home',                // the entry it follows; at the end when unset/unknown
     parent: 'users',              // optional: a sub-entry of that page's entry
     showForChildren: true,        // optional: shown while one of its sub-entries is allowed
     ownOnly: { parent: 'myData', label: 'nav.myDashboard' }, // optional: where and how it shows for someone holding `object` only for themselves
     badge: async ({ orgId, authHeaders, permissions, roles }) => 3, // optional count, reloaded on notifications
   },
-  render: (ctx) => <Expenses orgId={ctx.orgId} ... />,
+  render: (ctx) => <Notes orgId={ctx.orgId} ... />,
 }
 ```
 
 Core groups: `myWork`, `projectTracking`, `organization`, `administration`, `personal`.
 
 A project dialog part (`projectDialog`: `{ id, render(ctx) }`) adds fields below the core's in the project and subproject dialogs of Projects & Teams (`ProjectDialogContext`: `orgId`, `authHeaders`, `kind`, `projectId`, `subprojectId`, `onSave`).\
-A project action (`projectActions`: `{ id, render(ctx) }`, `ProjectActionContext`: `orgId`, `authHeaders`, `projectId`, `subprojectId`) is a button wherever a page shows a project or subproject through the core's `ProjectActions` (a plugin's page too: the cases plugin's case card); it renders nothing where it does not apply (billing's "Rechnung erstellen" for whoever may edit billing, the project having a customer).\
-A step action (`stepActions`: `{ id, render(ctx) }`, the id `<plugin>.<action>` as a flow step names it, `StepActionContext`: `orgId`, `authHeaders`, `flowId`, `action`, `data` = the flow's (its trigger's) data, `onDone`) is the button of a flow's step that names the action (a Vorlage's `then[].action`), shown instead of "Erledigt" to whoever does the step; it opens the plugin's screen, and the plugin's API marks the step done when the work is (`FlowsService.completeAction`), e.g. billing's draft handed to Finance and invoice sent.\
-A plugin whose record just became due for one of its Auslöser runs them at once with `triggerRunner()` (`enabledFor(db, orgId, event)`, `run(db, orgId, by)`; also `PluginCore.triggers`; null outside the API's process), e.g. billing when work is reported ready to bill, so the flow opens without waiting for the hourly run.\
-A customer card (`customerCards`: `{ id, render(ctx) }`, `CustomerCardContext`: `orgId`, `authHeaders`, `customerId`) is a card on a customer's overview (the core's Customers page, `CustomerCards`), e.g. billing's invoices and the cases for it; it loads its data from the plugin's API part, which checks the caller's right, and renders nothing where it does not apply.\
-A Home card (`homeCards`: `{ id, object, render(ctx) }`, `HomeCardContext`: `orgId`, `userId`, `authHeaders`, `navigate`) is a card on Home (`HomeCards`), shown to whoever sees its permission object (the module on), e.g. the shift plan's next duties (roster's `RosterHomeCard`).\
+A project action (`projectActions`: `{ id, render(ctx) }`, `ProjectActionContext`: `orgId`, `authHeaders`, `projectId`, `subprojectId`) is a button wherever a page shows a project or subproject through the core's `ProjectActions` (a plugin's page too); it renders nothing where it does not apply (e.g. only for whoever may edit the plugin's records, the project having a customer).\
+A step action (`stepActions`: `{ id, render(ctx) }`, the id `<plugin>.<action>` as a flow step names it, `StepActionContext`: `orgId`, `authHeaders`, `flowId`, `action`, `data` = the flow's (its trigger's) data, `onDone`) is the button of a flow's step that names the action (a Vorlage's `then[].action`), shown instead of "Erledigt" to whoever does the step; it opens the plugin's screen, and the plugin's API marks the step done when the work is (`FlowsService.completeAction`).\
+A plugin whose record just became due for one of its Auslöser runs them at once with `triggerRunner()` (`enabledFor(db, orgId, event)`, `run(db, orgId, by)`; also `PluginCore.triggers`; null outside the API's process), so the flow opens without waiting for the hourly run.\
+A customer card (`customerCards`: `{ id, render(ctx) }`, `CustomerCardContext`: `orgId`, `authHeaders`, `customerId`) is a card on a customer's overview (the core's Customers page, `CustomerCards`), e.g. a module's records for that customer; it loads its data from the plugin's API part, which checks the caller's right, and renders nothing where it does not apply.\
+A Home card (`homeCards`: `{ id, object, render(ctx) }`, `HomeCardContext`: `orgId`, `userId`, `authHeaders`, `navigate`) is a card on Home (`HomeCards`), shown to whoever sees its permission object (the module on).\
 The customers are the core's (`customers`, `customer_contacts`, the projects' customer fields, docs/dev/FEATURES.md): a plugin reads them, opens `CustomerDialog`, and names them as the organization does with `useTermT` / `termKeyOf` (its texts' `.client` / `.principal` variants).\
-The API's `ProjectsService` (plugin contract) gives the customers with their projects and makes a customer project or a subproject (its customer reference and contact checked against the project's customer, recorded in the versions); the plugin authorizes first (the cases plugin: a case's time tracking).\
-It renders nothing where it does not apply (its API refuses, the module is off), and registers with `onSave(fn)` what to save once the core saved the project (`fn({ projectId, subprojectId })` returns an error text or null, shown after the save; `onSave(null)` when it unmounts); e.g. Billing's customer, rate and reference.
+The API's `ProjectsService` (plugin contract) gives the customers with their projects and makes a customer project or a subproject (its customer reference and contact checked against the project's customer, recorded in the versions); the plugin authorizes first.\
+It renders nothing where it does not apply (its API refuses, the module is off), and registers with `onSave(fn)` what to save once the core saved the project (`fn({ projectId, subprojectId })` returns an error text or null, shown after the save; `onSave(null)` when it unmounts).
 
 A settings section (`orgSettings`) is a section of Organization settings of its own, or with
-`within: 'org.ai'` a part of the core's "AI and costs" (the cases plugin's providers).
+`within: 'org.ai'` a part of the core's "AI and costs" (e.g. a module's AI providers).
 
 ## Reports
 
 A plugin adds reports to the Reports page (and so to saved and scheduled reports). Its definition and
-texts live in one file both parts import (`plugins/expenses/shared/report.ts`); the API part adds the
-rows (`plugins/expenses/api/expense-report.ts`):
+texts live in one file both parts import (`shared/report.ts`); the API part adds the
+rows:
 
 ```ts
 // shared/report.ts
@@ -163,7 +162,7 @@ defineWebPlugin({ ..., reports: [MY_REPORT] });
 
 ## Documents page
 
-A plugin's files that belong to a person (expenses: receipts) appear on that person's Documents page:
+A plugin's files that belong to a person (e.g. receipts) appear on that person's Documents page:
 
 - API: `documents: { '<category>': (db, orgId, userId) => ... }` in `defineApiPlugin` returns that
   person's own documents (`PersonalDocument`: document id, source id, file, date, context).
@@ -173,12 +172,11 @@ A plugin's files that belong to a person (expenses: receipts) appear on that per
 
 ## Static data properties
 
-A plugin's static data lists may map each key to properties instead of a label (labels then in the list's translations), as the expenses plugin's categories do (their expense account and default VAT type):
+A plugin's static data lists may map each key to properties instead of a label (labels then in the list's translations), e.g. a category's account and default VAT type:
 
 - Describe them in your changelog: add `"<entity>.<list>.<property>": { "type": "checkbox" | "radio" | "select" | "text", ... }` (radio: one value of the list) to the global list `static_data` / `properties` (core changeset 101) and their labels to its translations, in all four languages.\
   A `checkbox` may set `"default": true` (it is stored only when it differs), a `select` names the list its choices come from (`"list": "<entity>.<list>"`, a static data list of its own), a `text` may set a `pattern`; `"sort"` orders them.\
-  Admin settings → static data shows a control for each, with no code of the plugin's; the core describes absence and request types the same way, and the list describes its own fields, so the same editor edits it.\
-  The expenses plugin's changeset 010 is an example.
+  Admin settings → static data shows a control for each, with no code of the plugin's; the core describes absence and request types the same way, and the list describes its own fields, so the same editor edits it.
 - Read labels with `staticValueLabel` (a property object is never a label) and the properties from the values; check them where they are used, since an organization's copy holds whatever its admin saved.
 
 ## Notifications, mail and balances
@@ -189,7 +187,7 @@ The business clock comes from the contract too (`clock`, `sqlNow`, `sqlToday`, `
 
 Tasks for people go through the flows module (`FlowsService`, injected like the others): `openTask({ organizationId, source: '<id>', key: '<id>:...', section, departmentId, subject, message, dueDate, flowType?, aboutUserId?, data? })` opens one Free Flow per key to a department, or brings an open one up to date (with `flowType` naming a type that has its own steps, the task goes through them; `aboutUserId` is the person it is about, `data` the values of its steps' e-mail templates, see `docs/dev/FLOWS.md`); `closeTasks(db, orgId, '<id>', keepKeys, dueFrom)` resolves the open ones that no longer apply.\
 The flow shows the module's name (`modules.<id>`) as its sender and an "Open in" button for `section`; past its due date an open task mails its handlers once.\
-A task resolved or archived by a person is never opened again; `flows-off` means the organization has the flows module off (the HR plugin's tasks are the example).
+A task resolved or archived by a person is never opened again; `flows-off` means the organization has the flows module off.
 
 ## Team tab (TeamView)
 
@@ -207,13 +205,9 @@ A plugin page wrapped in `TeamView` (`kind` = its team view) gets the Team tab f
 - **Configurable forms** (docs/FIELD_CONFIG.md): `forms: [MY_FORM]` in `defineApiPlugin` registers the
   form (`registerForm`, checked by `formDefinitionProblems`), so its org templates (field_config) work as
   the core's; the web part renders it with `useFormTemplate(orgId, MY_FORM, ...)`. Keep the definition in
-  `shared/` (expenses: `shared/form.ts`).
+  `shared/` (e.g. `shared/form.ts`).
 - **Home quick action:** `homeAction: { label, icon, after }` on a page adds a button to the Home page for
   whoever may open the page (`after`: `time`, `absences`, `timesheet` or another page's section).
-
-## Expense list pagination
-
-The Expenses and Expense Reports pages request 25 records at a time. On the organization-scoped `GET expenses` and `GET expense-reports` routes, supply zero-based `page` and `pageSize` (1–100) for `{ entries, hasMore }`. Paginated entries are newest first with an ID tie-breaker; calls without either parameter retain the original response and order. An unfiltered single-person paginated report list returns the active editable `draft` separately from its history. The draft's expense picker uses `unmapped=true` to page only unattached expenses. HR Expense Processing is unchanged.
 
 ## Seed (demo data)
 
@@ -233,11 +227,9 @@ core's seed: fixed or md5-derived ids, `ON CONFLICT DO NOTHING`, re-runnable.
   adds an Abacus line (`abacus.wageType`, when above zero), a column in the Bexio CSV (before
   `Abteilung`), the generic CSV and the Excel file (at the end), and a preview column (`caption`).
 
-The expenses plugin's `api/import-export.ts` adds the expenses (wage type 3000).
-
 ## Target working time from a plan
 
-`modulesOf(db, orgId)` (plugin contract) tells which modules are on in an organization, e.g. whether it records working time (`workTime`), so a module shows no targets where there are none (roster: planned hours only).\
+`modulesOf(db, orgId)` (plugin contract) tells which modules are on in an organization, e.g. whether it records working time (`workTime`), so a module shows no targets where there are none (e.g. planned hours only).\
 `plannedMinutes(db, { orgId, userId, from, toExclusive })` in `defineApiPlugin` returns minutes per day that a plan sets for a person (e.g. a published shift plan; 0 = a day off).\
 Such a day's target is the plan's instead of the work schedule's, and a holiday doesn't reduce it (the plan decided who works it); a day with an approved absence keeps the schedule's, so vacation and sickness are credited and debited as before.\
 Days the plugin leaves out keep the schedule.\
@@ -246,11 +238,11 @@ Split a shift that passes midnight across both days, as attendance is.
 
 ## Calendar
 
-`calendarItems(db, { orgId, callerId, userIds, from, to })` in `defineApiPlugin` adds a module's entries to the Termine calendar (`calendar-items.ts`; e.g. the roster's published shifts): those of `userIds` (the caller, or the people picked in the calendar's filter) from `from` to `to` (local days), only what the caller may see by the module's own permission object.\
+`calendarItems(db, { orgId, callerId, userIds, from, to })` in `defineApiPlugin` adds a module's entries to the Termine calendar (`calendar-items.ts`; e.g. a plan's published shifts): those of `userIds` (the caller, or the people picked in the calendar's filter) from `from` to `to` (local days), only what the caller may see by the module's own permission object.\
 Each entry has an id, whose it is, title, start and end (or all day), a colour, the `hash` of the page its card links, and for answers `answerable` (the caller's own, still to come), `answer` and `reason`; the core asks only while the module is on, prefixes the ids with it and leaves out a source that fails (logged).\
-Termine shows them in its lists and its calendar; an answer (`POST organizations/:orgId/events/items/answer` `{id, answer, reason}`, or a mail calendar's REPLY to the module's invitation, read by the core's inbox) goes to the module's `calendarAnswers(db, { orgId, userId, answer, reason, via, itemId | uid }, { notifications })`, which checks the entry is that person's and still open (codes `unknown-item`, `item-past`); for a reply from an address that is no member's `userId` is null, and a module whose UIDs are per person may go by the UID alone (the roster does).\
-`calendarPeople(db, { orgId, callerId })` says whose entries the caller may see (`'all'` or ids, e.g. the roster's: everyone with "see all" of the shift plan); the calendar's filter by people offers them besides whom the caller may set dates for.\
-`CalendarMailService` (plugin contract) sends one person a calendar mail from the organization's mailbox (`mailbox`, `send`: iTIP REQUEST or CANCEL, `askResponse` for an answer, the module's texts in the person's language, `true` when it went out); the UID is `<module>-<uid>@apensum.ch`, so the inbox never takes an answer to it for a Termin's, and the module keeps what it sent (the roster's `calendar_mails`).
+Termine shows them in its lists and its calendar; an answer (`POST organizations/:orgId/events/items/answer` `{id, answer, reason}`, or a mail calendar's REPLY to the module's invitation, read by the core's inbox) goes to the module's `calendarAnswers(db, { orgId, userId, answer, reason, via, itemId | uid }, { notifications })`, which checks the entry is that person's and still open (codes `unknown-item`, `item-past`); for a reply from an address that is no member's `userId` is null, and a module whose UIDs are per person may go by the UID alone.\
+`calendarPeople(db, { orgId, callerId })` says whose entries the caller may see (`'all'` or ids, e.g. everyone for whoever has "see all" of the module); the calendar's filter by people offers them besides whom the caller may set dates for.\
+`CalendarMailService` (plugin contract) sends one person a calendar mail from the organization's mailbox (`mailbox`, `send`: iTIP REQUEST or CANCEL, `askResponse` for an answer, the module's texts in the person's language, `true` when it went out); the UID is `<module>-<uid>@apensum.ch`, so the inbox never takes an answer to it for a Termin's, and the module keeps what it sent.
 
 ## Approvals (Workflow page)
 
@@ -271,8 +263,8 @@ workflows: {
 ```
 
 Its web part's `workflowKinds` entry (same `recordField` as `records.field`) gives the item its label,
-title and Inspect dialog. `plugins/expenses/api/workflow.ts` and `web/ExpenseReportReview.tsx` do it.\
-A kind whose steps are done on the plugin's own page gives it as `page: { sourceTable, hash: (id) => ... }`: the notification of a step opens the record there instead of on the Flows page, and the item gets an "Open" button (the expenses plugin's payment runs, `#/expense-payout?id=`); with `ownOnly` (a page of one's own records, such as one's expense reports, `#/expense-reports?id=`) the button is on the items one submitted, and notifications stay on the Flows page.
+title and Inspect dialog.\
+A kind whose steps are done on the plugin's own page gives it as `page: { sourceTable, hash: (id) => ... }`: the notification of a step opens the record there instead of on the Flows page, and the item gets an "Open" button (e.g. `#/<id>?id=`); with `ownOnly` (a page of one's own records) the button is on the items one submitted, and notifications stay on the Flows page.
 
 ### Configurable workflows
 
@@ -281,24 +273,22 @@ A kind is a catalogue (`@worktime3/shared/workflowConfig`, `WorkflowKindCatalogu
 The organization's JSON only arranges what the catalogue offers; the checker (`validateWorkflowConfig`) refuses anything else, in the editor and in the API.\
 When the plugin's own page does a block's work, it calls `completeBlock(db, table, id, block, eventKey, callerId)`.\
 A kind can also have variants (`variants(db, orgId)`: one configuration each, e.g. per type of record; a variant without one has no workflow and `start` returns null), a catalogue per organization (`catalogueFor`, e.g. facts from the organization's form fields) and `onFinished(db, id, actorUserId)` when its last step is done.\
-Assignees name departments and teams by their code (`department:<code>`, `team:<code>`), if the block allows them.\
-`EXPENSE_REPORT_KIND` in `plugins/expenses/api/workflow.ts` is the example.
+Assignees name departments and teams by their code (`department:<code>`, `team:<code>`), if the block allows them.
 
 ## AI assistant tools
 
 `assistantTools: [{ name, description, parameters, object?, run(args, ctx) }]` gives the assistant
-(header sparkle button) tools for the plugin's data. Names start with the plugin's id (`expenses_add`).
+(header sparkle button) tools for the plugin's data. Names start with the plugin's id (`notes_add`).
 A tool is offered only to whoever may see `object` (a module switched off hides it). `run` calls the
 plugin's own controller method as the caller, `ctx.get(MyController).create(ctx.orgId, body, ctx.req)`,
 so the endpoint's checks run unchanged; it returns `{ data, action? }` (`data` goes to the model,
 `action` is a line in the "done" list). `ctx` also has `today`, `timeZone`, `instant(date, 'HH:MM')`,
 `local(iso)`, `findPerson(name)` and `findProject(name)`. Never read or write the database around the
-controller's checks. `plugins/notes/api/assistant-tools.ts` is the short example (list, add, delete one's notes);
-`plugins/expenses/api/assistant-tools.ts`, `roster`, `billing`, `hrplus` and `hr` have their own.
-Leave out what must not reach the model: the cases module (end-to-end encrypted) and the reporting office have no tools.
+controller's checks. `plugins/notes/api/assistant-tools.ts` is the example (list, add, delete one's notes).
+Leave out what must not reach the model: end-to-end encrypted data gets no tools.
 
 `triggers` (a `TriggerSource`, types in the contract): events for Auslöser, the core's triggers (docs/dev/FLOWS.md).\
-Its `events` have ids that start with the plugin's id (`hr.anniversary`), labels in four languages, the placeholders they give the flow types' e-mail templates, a default lead time (`false`: as soon as known), the section their flows link to (`?user=<id>`) and `sensitive` (a permission object: only who edits it for everyone sees and sets up their triggers).\
+Its `events` have ids that start with the plugin's id (`demo.anniversary`), labels in four languages, the placeholders they give the flow types' e-mail templates, a default lead time (`false`: as soon as known), the section their flows link to (`?user=<id>`) and `sensitive` (a permission object: only who edits it for everyone sees and sets up their triggers).\
 `templates` (optional, `TriggerTemplate` from `@worktime3/shared/triggerTemplates`) are Vorlagen for its own events: the Auslöser tab offers them while the module is on, and the core creates the flow type with its e-mail step and the trigger.\
 `due(db, orgId, today, horizons)` returns the occurrences of the events asked for (key, the person, date, optional due date and department, values, `text(lang)`); the core opens, updates and closes the flows, and runs a plugin's events only while its module (`triggers.module`, else the plugin's id) is on.\
 The web part may show the same panel (`FlowTriggers` in `@worktime3/web/plugin`), e.g. in its settings.\
@@ -327,17 +317,17 @@ changeset. Use the plugin id as changeset author.
 - **Permissions:** insert the `permissions` rows of the manifest's objects and the default grants on the
   global roles (`organization_id IS NULL`), with `ON CONFLICT DO NOTHING`; see
   `plugins/notes/changelog/001-notes.sql` and its test.
-- **Tables** may live in `public`. List them in the manifest (`"tables": ["expenses", ...]`):
+- **Tables** may live in `public`. List them in the manifest (`"tables": ["<id>", "<id>_items", ...]`):
   `npm run dev:introspect` then leaves them out of the core's `schema.ts` and writes them into the
   plugin's own `api/db/schema.ts` (generated, never edit; it imports the core's tables it refers to
   from `@worktime3/api/schema`). `db:checkschema` checks both. The plugin imports its tables from
   `./db/schema`, the core's from `@worktime3/api/schema`.
-- **Or a schema of its own** (`"dbSchema": "cases"`, instead of `tables`): the plugin's changelog creates
+- **Or a schema of its own** (`"dbSchema": "notes"`, instead of `tables`): the plugin's changelog creates
   the Postgres schema and its tables; introspection leaves the whole schema out of the core and writes it
-  into the plugin's `api/db/schema.ts` (`export const cases = pgSchema("cases")`, tables named
+  into the plugin's `api/db/schema.ts` (`export const notes = pgSchema("notes")`, tables named
   `<table>In<Schema>`). The schema's name starts with the plugin's id; its tables need no prefix.
   A plugin uses either `tables` or `dbSchema`, not both.
-- **Moving existing tables into a plugin** (as expenses did): the changesets that created them stay
+- **Moving existing tables into a plugin**: the changesets that created them stay
   in the core's changelog, since applied changesets cannot move; new changes go into the plugin's.
   A database without the plugin still has the (empty) tables.
 
@@ -347,8 +337,8 @@ A plugin that encrypts records end to end declares them in `vaultObjects` (`{ ki
 `access` says whether a person may see or edit one): the core's vault keeps the key pairs and each object's keys, lets a
 holder share them and lists who may be given one (docs/VAULT.md). The web part uses the contract's keyring
 (`objectKeyFor`, `newObjectKey`, `shareObjectKey`, ...) and `VaultControl`; the API uses `VaultService` (e.g. `grant` for
-an object's first key, `replaceKeys` in its rotation). The cases plugin is the example; the notes plugin's private notes
-are a small one (one holder, the author).
+an object's first key, `replaceKeys` in its rotation). The notes plugin's private notes are the example (one holder,
+the author).
 
 ## Sealed fields
 
@@ -356,8 +346,8 @@ A record's sensitive values that the server still has to read (for the people al
 not end to end: `sealValue(orgId, { table, id }, value)` gives an envelope to store in a JSONB column (null when the
 instance seals nothing: then store the value plain), `readValue(orgId, { table, id }, stored)` opens it after the
 handler's access check, or returns a plain value from before as it is. The organization's key never leaves the key store
-(docs/dev/ACCESS.md "Sealed fields"); a module seals its old plain rows in a background pass (the hr plugin's
-`review-readers.service.ts`, the whistle plugin's `seal.service.ts`). Sealed columns cannot be searched in SQL.
+(docs/dev/ACCESS.md "Sealed fields"); a module seals its old plain rows in a background pass. Sealed columns cannot be
+searched in SQL.
 
 ## E-signature
 
@@ -365,15 +355,14 @@ A plugin whose records can be signed electronically (the organization's own Skri
 It makes the PDF and starts a request itself, in its own route with its own checks (`EsignService.initiateSigning` with `sourceTable` = its kind, a `title` the app keeps and shows, and the provider's `documentTitle`).\
 The core keeps the request, follows the provider (on a sync, or when the provider's callback says something changed: the status is always asked of the provider, never taken from the callback) and asks the plugin instead of reading its tables: `access` who may see the requests and the signed PDF, `endToEnd` whether the signed PDF must stay off the server (then the browser fetches it through `signed-pdf` and keeps it itself), and `onSigned` once it is signed.\
 An end-to-end encrypted record gets a `title` that says nothing of it.\
-The web part uses the contract's `EsignDialog` (`endToEnd` asks the person to confirm the plain-text way to the provider; `onSignedPdf` adds a button that hands the signed PDF to the plugin).\
-The cases plugin is the example (`api/case-esign.ts`).
+The web part uses the contract's `EsignDialog` (`endToEnd` asks the person to confirm the plain-text way to the provider; `onSignedPdf` adds a button that hands the signed PDF to the plugin).
 
 ## Billables
 
 A plugin offers what may be billed to a customer (`billables: BillableSource[]` in its API plugin; `apps/api/src/billables.service.ts`):
-each source has a `kind` (named like the plugin, e.g. `expenses`), an optional `module` that must be on, `open` (what is ready
+each source has a `kind` (named like the plugin, `<id>`), an optional `module` that must be on, `open` (what is ready
 to bill on given projects, one subproject, up to a date) and `byIds` (its records by id, for what was billed or written off).\
-Whoever bills (the billing plugin) asks `BillablesService` (`open`, `byIds`, `kinds`), never the owner's tables; a source of a
+Whoever bills (a billing module) asks `BillablesService` (`open`, `byIds`, `kinds`), never the owner's tables; a source of a
 module switched off offers nothing, one that fails is logged and left out.\
 An item carries the project, the date, the text the customer may see (never an internal note), amount and currency, the person,
 and its receipt (a core `documents` id, read through `DocumentsService`).
@@ -381,7 +370,7 @@ and its receipt (a core `documents` id, read through `DocumentsService`).
 ## Billing state
 
 The module that bills (one at most, `projectBilling: ProjectBillingSource` in its API plugin; `apps/api/src/project-billing.service.ts`) says how far each subproject's work is billed: `nothing`, `open`, `partly`, `billed` or `paid`, and whether someone reported it ready to bill.\
-Any other module asks `ProjectBillingService` (`available`, `states`, `closed`) and never learns about invoices: the cases plugin shows the state on each case and filters "completed, not billed", and calls `closed` when a case is completed (the billing plugin then tells whoever bills when work is left).\
+Any other module asks `ProjectBillingService` (`available`, `states`, `closed`) and never learns about invoices: it may show the state on its records and filter "completed, not billed", and calls `closed` when its work is completed (the billing module then tells whoever bills when work is left).\
 Without such a module, or with it off in the organization, `available` is false and `states` answers nothing.
 
 ## Rules
@@ -425,9 +414,9 @@ What that means for a plugin of your own:
 - You may write, run and change plugins without asking and without paying, in a private repository too.
 - Run only by you for your own people, nothing has to be published; the people who use it may ask you for its source (AGPL section 13).
 - Offered to others over the network (customers, clients, the other companies of a group, a hosted service), the plugin's source goes to those users under the AGPL-3.0, like the core's.
-- Keeping a plugin confidential while others use it, running Apensum under another name, or operating it for third parties without publishing needs the commercial licence of the core (dual licensing, README "License").
+- Keeping a plugin confidential while others use it, running afundum under another name, or operating it for third parties without publishing needs the commercial licence of the core (dual licensing, README "License").
 
-A plugin's own `package.json` names its licence (`"license"`): `AGPL-3.0-only` for an open one; a confidential one under the commercial licence states its own (the private modules say `UNLICENSED`).\
+A plugin's own `package.json` names its licence (`"license"`): `AGPL-3.0-only` for an open one; a confidential one under the commercial licence states its own (e.g. `UNLICENSED`).\
 The core's licence never depends on the plugins installed: it runs without any (CI job `core-only`).
 
 ## Developing a private plugin locally
@@ -435,7 +424,7 @@ The core's licence never depends on the plugins installed: it runs without any (
 ```sh
 git clone git@github.com:<you>/<plugin-repo>.git plugins/<id>   # gitignored in the core repo
 npm run build --workspace=@worktime3/api    # builds the core API and every plugin's api/
-npm run dev:api                             # log: "Loaded plugins: expenses, <id>"
+npm run dev:api                             # log: "Loaded plugins: notes, <id>"
 npm run dev:web                             # Vite bundles plugins/*/web, with hot reload
 npm test                                    # core tests, then each plugin's test/
 ```
@@ -473,7 +462,7 @@ A plugin that does something every so often (reminders, reading a mailbox, a cle
 ```ts
 constructor(private readonly jobs: JobsService) {}
 onModuleInit() {
-  this.jobs.register({ name: 'hrplus.reminders', everyMs: 60 * 60_000, firstAfterMs: 120_000, envSwitch: 'HRPLUS_REMINDERS', run: () => this.runAll() });
+  this.jobs.register({ name: 'demo.count', everyMs: 60 * 60_000, firstAfterMs: 120_000, envSwitch: 'DEMO_JOBS', run: () => this.countInactive() });
 }
 ```
 
@@ -486,7 +475,7 @@ What `run` resolves to is shown as its result when it is a number, a short text 
 - The API image (`apps/api/Dockerfile`) and the web image (`apps/web/Dockerfile`) copy the repository,
   `plugins/` included, and build every plugin in it.
 - **Private plugins** are named in the repository variable `PRIVATE_PLUGINS`, separated by spaces or
-  new lines: `<id>=<owner>/<repo>[@<ref>]`, e.g. `hr=fporoli/apensum-hr`. The secret `PLUGINS_TOKEN`
+  new lines: `<id>=<owner>/<repo>[@<ref>]`, e.g. `demo=<owner>/<repo>@main`. The secret `PLUGINS_TOKEN`
   (a fine-grained token with read access to their contents) lets `.github/actions/private-plugins`
   clone them into `plugins/<id>`:
   - `build-push` before building, so they are in the api and web images and, when Azure image
@@ -495,10 +484,10 @@ What `run` resolves to is shown as its result when it is a number, a short text 
 
   CI (`ci.yml`) leaves them out: the core's CI tests the core and the bundled example plugin, and its logs
   are public. A private plugin has its own CI that checks the core out and itself into
-  `plugins/<id>` (e.g. the hr plugin's `.github/workflows/test.yml`).
-- The standard product build includes the configured private plugins.
-  A customer rebuilding from source needs the supplied plugin source trees or authorized access to their
-  private repositories; the public core checkout alone is not the complete product source.
+  `plugins/<id>` (its own `.github/workflows/test.yml`).
+- A build includes the configured private plugins.
+  Rebuilding it from source needs their source trees or authorized access to their private repositories;
+  the public core checkout alone is not that build's complete source.
 - An image that contains a private plugin contains its code, so its registry package must be
   **private**. `build-push` refuses to publish while one of the images it is building can be pulled anonymously.
   Make the GHCR packages `api`, `web`, `migrate`, `seed` and `web-azure` private (package settings),

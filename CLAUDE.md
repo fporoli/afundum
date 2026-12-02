@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-Modular Swiss Business Framework & Enterprise Suite: NestJS API (`apps/api`), React 18 + MUI + Vite web (`apps/web`), static marketing site (`apps/site`), extensible plugins (`plugins/<id>`, e.g. `cases`, `expenses`), Postgres, optional single sign-on through Dex or Keycloak (`SSO_PROVIDER`, none by default), Caddy edge proxy. npm workspaces, Node >= 24.\
-`README.md` covers architecture and development, `docs/OPERATIONS.md` operations and deploys, `docs/dev/` each area (see below); `docs/PLUGINS.md` covers plugin authoring; `docs/BUILD_PROMPT.md` holds the product spec and architectural rules; `docs/DATABASE_SCHEMA.md` describes the tables; `docs/CASES_ENCRYPTION.md` details the zero-knowledge dossier envelope encryption; `docs/VAULT.md` the core's vault it uses.
+afundum, an open-source suite for work time, absences and flows (international; Switzerland's rules built in for now, moving into a country pack): NestJS API (`apps/api`), React 18 + MUI + Vite web (`apps/web`), static marketing site (`apps/site`), extensible plugins (`plugins/<id>`, e.g. `notes`), Postgres, optional single sign-on through Dex or Keycloak (`SSO_PROVIDER`, none by default), Caddy edge proxy. npm workspaces, Node >= 24.\
+`README.md` covers architecture and development, `docs/OPERATIONS.md` operations and deploys, `docs/dev/` each area (see below); `docs/PLUGINS.md` covers plugin authoring; `docs/BUILD_PROMPT.md` holds the product spec and architectural rules; `docs/DATABASE_SCHEMA.md` describes the tables; `docs/VAULT.md` the core's end-to-end encryption for modules.
 
 ## Commands
 
@@ -30,7 +30,7 @@ node scripts/plugins.mjs test  # run all plugin test suites
 node scripts/plugins.mjs new <id>  # a new plugin in plugins/<id> from scripts/plugin-template (docs/PLUGINS.md "A new plugin")
 ```
 
-`npm run site:deploy -- [site|sitepp|all] [--remove]` (`scripts/site-deploy.mjs`) dispatches the `site` workflow for apensum.ch (prod) and/or the wwwpp.apensum.ch preview (preprod) and waits for it; it deploys what is pushed.\
+`npm run site:deploy -- [site|sitepp|all] [--remove]` (`scripts/site-deploy.mjs`) dispatches the `site` workflow for the website (prod) and/or its preview (preprod) and waits for it; it deploys what is pushed.\
 `scripts/stack.mjs` wraps the scripts above for dev/local and only dispatches/follows the GitHub workflows (`gh`) for VPS instances and Azure; keep deploy logic in the workflows.
 
 Single API test file: `cd apps/api && NODE_PATH=./node_modules npx tsx --conditions=source --test ../../test/api/orgs.test.ts` (`--conditions=source` makes `@worktime3/shared` resolve to its TypeScript sources).
@@ -105,7 +105,7 @@ That looks like success but does nothing.
   New pages use them; older pages still call `fetch(\`${API}/...\`, { headers: await authHeaders() })` themselves and move over when they are changed anyway (`Directory.tsx` and `AuditLog.tsx` show the pattern).\
   `const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1'` is declared per file.
 - Terms (one thing, one word, in the app, on the website, in the brochures and the support articles; new texts use only these):\
-  **Flow** (der Flow, die Flows; FR le flow, IT il flow) = everything someone starts and others work on (an absence, an expense report, a timesheet, a request of the organization's own type); never Anfrage, Anliegen, Workflow or Freigabe for the thing.\
+  **Flow** (der Flow, die Flows; FR le flow, IT il flow) = everything someone starts and others work on (an absence, a timesheet, a request of the organization's own type); never Anfrage, Anliegen, Workflow or Freigabe for the thing.\
   **Art** (type) = what kind of flow, an organization's own one is a **Flow-Art** (FR type de flow, IT tipo di flow, EN flow type), added and renamed in the Flow-Designer (`PUT organizations/:orgId/flow-types/:key`, `withFlowType`, into the organization's copy of static data `flows`/`flow_type`); **Free Flow** (so in every language) = one without set steps, to the manager or a department; **Schritt** (step), **Baustein** (block), **Verlauf** (history).\
   **Auslöser** (EN trigger, FR déclencheur, IT attivatore) = a rule that opens a flow when an event comes up (a permit expiring, an anniversary, an exit), on the Flow-Designer's tab and in HR-Prozesse's settings (`flow_triggers`, docs/dev/FLOWS.md).\
   **Flows** is the one page (`Flows.tsx`, `#/flows`, tabs Zu erledigen / Meine / Erledigt, "Neuer Flow" = a menu of the types with set steps, then a Free Flow to the manager or a department (`ComposePreset`); `#/approvals` and `#/requests?id=` open it); **Flow-Designer** is where the owner (or a role given `section.admin.workflows`) sets up the types and their steps (Admin settings).\
@@ -150,7 +150,7 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
   Sensitive values in rows (reviews, reports) are sealed with the organization's key (`sealValue`/`readValue`, docs/dev/ACCESS.md "Sealed fields") and opened only after the access check.\
   There is no ZIP export or restore of an organization: don't add one.
 - AI is Azure OpenAI in Switzerland only, every call through `AiBudgetService`; assistant tools call the controllers, so they check what the caller may do (`docs/dev/AI.md`).\
-  Cases data is end-to-end encrypted: never read, log or index an encrypted row's fields on the server, never store a passphrase or key (`docs/dev/CASES.md`, `docs/CASES_ENCRYPTION.md`).\
+  End-to-end encrypted data: never read, log or index an encrypted row's fields on the server, never store a passphrase or key.\
   End-to-end encryption is the core's vault (`docs/VAULT.md`): a module declares its objects (`vaultObjects`) and uses the vault's keyring and `VaultService`, never its own key crypto or the key tables.
 - Holidays are counted per person (their location's), never from the organization's region alone (`docs/dev/TIME.md`).
 - Business time comes from the clock (`clock.ts`): `clock.now()`, and `sqlNow()` / `sqlToday()` in SQL (Zurich's date), never `new Date()`, `now()` or `CURRENT_DATE`, and an insert writes its times itself instead of a column's `DEFAULT now()`.\
@@ -172,12 +172,11 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 | `docs/dev/FLOWS.md` | Domain terms, the workflow engine, configurable workflows, static data, Free Flows and flow types |
 | `docs/dev/TIME.md` | Work-time model, holidays, balances and year-end closing, vacation rules, the two timesheets, import/export |
 | `docs/dev/FEATURES.md` | Field configuration, modules, news, documents, directory, avatars, mail forwarding, personnel file, reports, setup checklist, branding |
-| `docs/dev/MODULES.md` | The plugin system and each plugin: billing, hrplus, whistle, notes, expenses |
+| `docs/dev/MODULES.md` | The plugin system and the bundled plugins |
 | `docs/dev/AI.md` | Azure OpenAI, the budget, the assistant and its tools |
-| `docs/dev/CASES.md` | The cases plugin and its encryption |
 | `docs/dev/DEMO_DATA.md` | The seed's organizations, people and generated history |
 | `docs/dev/ENVIRONMENTS.md` | Compose files, VPS instances, the demo's reset, Keycloak |
-| `docs/dev/WEBSITE.md` | apensum.ch: pages, chatbot, contact form, newsletter |
+| `docs/dev/WEBSITE.md` | afundum.com: pages, chatbot, contact form, newsletter |
 
 Read the file of the area you change before changing it, and keep it up to date in the same commit.
 

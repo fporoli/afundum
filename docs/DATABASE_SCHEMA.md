@@ -176,7 +176,7 @@ erDiagram
 > role requires being an org owner/admin, or being listed in that role's own
 > `admin_user_ids`. A member's manager is the `manager_user_id` of their
 > `employee_assignments` row in force (latest `valid_from` on or before the day):
-> who their timesheet, absence and expense submissions route to (see Timesheets
+> who their timesheet and absence submissions route to (see Timesheets
 > below); a change is a new dated row, so the history stays. An org admin can
 > always review/approve regardless of this chain.
 
@@ -435,10 +435,10 @@ erDiagram
 
 ## Documents (3 tables)
 
-Generic uploaded-file metadata (a doctor's note for an absence, a pay slip
-for an expense) — one table reused by any record that needs at most one
+Generic uploaded-file metadata (e.g. a doctor's note for an absence)
+— one table reused by any record that needs at most one
 evidence attachment, rather than a bespoke table per attachment kind. The
-owning record (`absences`, `expenses`) holds the relationship, via its own
+owning record (e.g. `absences`) holds the relationship, via its own
 nullable `document_id` FK into this table; access control is always
 checked through that owning row (its own owner/manager/admin rules), never
 through `documents` directly. The file itself lives on local disk under
@@ -484,7 +484,7 @@ person's projects that month, each with its approval status), identified by
 person and `period_start`. Approving or reopening a month issues a new
 version and sets `superseded_at` on the previous one, so at most one row per
 timesheet / person-month is current (partial unique indexes). The Documents
-page lists these with the person's absence and expense evidence, the
+page lists these with the person's absence evidence, the
 attachments of their flows and the personnel-file documents shared with
 them.
 
@@ -537,72 +537,6 @@ erDiagram
     USERS { uuid id PK }
     TIMESHEET_PERIODS { uuid id PK }
 ```
-
-## Expenses (5 tables; 3 diagrammed here)
-
-Employees log ad hoc expense line items and bundle a self-chosen subset into
-an expense report for approval — unlike `timesheet_periods` (an implicit
-date-range envelope), a report here is explicit, so `expense_report_items`
-links specific expenses to specific reports.
-
-```mermaid
-erDiagram
-    ORGANIZATIONS ||--o{ EXPENSES : "scopes"
-    USERS ||--o{ EXPENSES : "logs"
-    PROJECTS ||--o{ EXPENSES : "tags"
-    SUBPROJECTS ||--o{ EXPENSES : "tags"
-    ORGANIZATIONS ||--o{ EXPENSE_REPORTS : "scopes"
-    USERS ||--o{ EXPENSE_REPORTS : "owns"
-    USERS ||--o{ EXPENSE_REPORTS : "reviewed_by_user_id"
-    EXPENSE_REPORTS ||--o{ EXPENSE_REPORT_ITEMS : "bundles"
-    EXPENSES ||--o| EXPENSE_REPORT_ITEMS : "included as"
-    ORGANIZATIONS ||--o{ EXPENSE_REPORT_ITEMS : "scopes"
-
-    EXPENSES {
-        uuid id PK
-        uuid user_id FK
-        uuid organization_id FK
-        uuid project_id FK "nullable"
-        uuid subproject_id FK "nullable"
-        date expense_date
-        varchar category "static_data-backed picklist"
-        varchar sub_category "nullable, static_data-backed picklist"
-        numeric original_value "nullable, must be > 0"
-        char original_currency "nullable, ISO 4217"
-        char currency "ISO 4217"
-        numeric quantity "nullable, must be >= 0"
-        text comment "nullable"
-        numeric value "default 0 — org-currency amount, hand-entered"
-        uuid document_id FK "nullable -> documents; e.g. a pay slip"
-    }
-    EXPENSE_REPORTS {
-        uuid id PK
-        uuid organization_id FK
-        uuid user_id FK
-        text status "in_preparation / submitted / approved / rejected / submitted_processing / processing_finished / request_payment / finished — CHECK constraint, not a DB enum"
-        timestamptz date_submitted "nullable"
-        uuid reviewed_by_user_id FK "nullable"
-        text review_note "nullable"
-        jsonb data
-    }
-    EXPENSE_REPORT_ITEMS {
-        uuid id PK
-        uuid expense_report_id FK
-        uuid expense_id FK UK "one report per expense"
-        uuid organization_id FK
-    }
-    ORGANIZATIONS { uuid id PK }
-    USERS { uuid id PK }
-    PROJECTS { uuid id PK }
-    SUBPROJECTS { uuid id PK }
-```
-
-> `original_value`/`original_currency` capture exactly what the receipt says
-> and are both optional; `value` is the hand-entered amount in the org's
-> reporting currency (`currency`), defaulting to 0 until filled in.
-> `category`/`sub_category` are free-text picklists backed by `static_data`
-> (entity `expenses`), not DB enums or FKs; `currency` is a three-letter ISO code.
-> The expenses plugin owns these tables in `public` and declares them in `apensum.tables`; the two additional tables are listed in Plugin-owned data.
 
 ## Workflows & Notifications (3 tables)
 
@@ -928,9 +862,7 @@ erDiagram
 | `absence_status` | `pending`, `approved`, `rejected` |
 | `balance_entry_type` | `overtime`, `vacation` |
 
-`expense_reports.status` and `workflows.step`/`step_status` are plain `text`
-columns, not DB enums — the former is CHECK-constrained (see Expenses above),
-the latter is free-form.
+`workflows.step`/`step_status` are plain, free-form `text` columns, not DB enums.
 
 ## Saved reports
 
@@ -1007,29 +939,16 @@ erDiagram
 ## Plugin-owned data
 
 The plugin tables below are not part of the core Drizzle schema.\
-They are created by each plugin's Liquibase changelog and introspected into that plugin's `api/db/schema.ts`.\
-Standard product builds include the private plugin code; rebuilding from source requires the supplied plugin source trees or authorized access to their repositories.\
-These plugins own 39 tables: 34 in plugin schemas and 5 expenses tables in `public`; the tables exist in a database after their changelogs are migrated.\
+They are created by each plugin's Liquibase changelog and introspected into that plugin's `api/db/schema.ts`; the tables exist in a database after their changelogs are migrated.\
 Installing the code does not by itself enable a module or satisfy its license requirement.\
-Tables reference core records where appropriate, but polymorphic references such as `(source_table, source_id)` intentionally have no foreign key.
+Tables reference core records where appropriate, but polymorphic references such as `(source_table, source_id)` intentionally have no foreign key.\
+Core changeset 149 dropped the leftovers of the modules afundum does not ship (the expense tables in `public` and the `cases` schema).
 
 | Plugin / schema | Tables | Purpose |
 |---|---|---|
-| `billing` | `settings`, `customer_terms`, `project_rates`, `person_rates`, `invoices`, `invoice_lines`, `invoice_items`, `written_off` | Organization billing settings; each customer's payment term (the customers are the core's `customers`, 127); project and person rates; invoices and their lines; source-record links and write-offs. |
-| `cases` | `cases`, `case_documents`, `case_interviews`, `assessment_templates`, `assessments`, `user_keys`, `case_keys` | Confidential case dossiers, document and interview records, assessment templates and drafts, and the per-user/per-case key envelopes used by browser-side encryption. |
-| `expenses` (`public`) | `expenses`, `expense_reports`, `expense_report_items`, `expense_payruns`, `expense_vat_lines` | Expenses and approval reports; report membership; payout runs; per-expense VAT amounts and booking lines. |
-| `hr` | `work_permits`, `year_statements`, `exit_statements`, `reviews` | Work permits; issued year-end and exit balance statements; employee review records. |
-| `hrplus` | `settings`, `templates`, `checklists`, `certificates`, `items`, `loans` | Organization settings and onboarding/offboarding templates and checklists; employee certificates; tracked equipment and loans. |
 | `notes` | `notes` | Personal and organization notes, scoped by organization and user. |
-| `roster` | `shift_types`, `demand`, `profiles`, `assignments`, `published`, `wishes` | Shift definitions and staffing demand; roster profiles and assignments; published plans and employee shift wishes. |
-| `whistle` | `reports`, `messages` | Confidential whistleblowing reports and their reporter/handler message thread. |
 
-`cases.assessments` stores the section content, custom values, evidence and assessor guidance; for encrypted cases those sensitive fields are sealed in the `enc` envelope, and plaintext compute requests are not persisted.\
-The `cases.case_documents` and `cases.case_interviews` rows can also carry encrypted content; file bytes remain in the core document store.\
-The core's `vault_user_keys`, `vault_object_keys` (130) and `vault_object_escrow` (131, level Standard, sealed with the instance's master key) (docs/VAULT.md) store wrapped key material, never a passphrase or an unwrapped private or object key; `cases.user_keys` and `cases.case_keys` are their old copies (moved by the plugin's changeset 011), unused, to be dropped.\
-`billing.invoice_items` maps source records to invoice lines by `(source_table, source_id)`; `billing.written_off` records written-off expense sources. These polymorphic source ids intentionally have no FK.
-
-The HR and HR Plus plugins use different schemas (`hr` and `hrplus`), and their rows remain separate from the core's `users`, `organizations`, `documents` and `personnel_documents` tables.
+The core's `vault_user_keys`, `vault_object_keys` (130) and `vault_object_escrow` (131, level Standard, sealed with the instance's master key) (docs/VAULT.md) store wrapped key material, never a passphrase or an unwrapped private or object key.
 
 ## Support (2 tables)
 
