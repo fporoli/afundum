@@ -5,6 +5,8 @@
  * clock (`clock.at`): onboarding, personal data, departments, teams, projects with customers, work time and project
  * time, absences, monthly timesheets and project reports with their decisions, Free Flows, a change of personal data,
  * last year closed; at the end one person has given notice (Fido) and one permit is about to end (Marco).
+ * Each installed module adds its part (ApiPlugin.demoCompany, demo-company-part.ts): licensed and switched on, its
+ * settings, its records as the people would make them, its story in the last weeks.
  *
  * The same engine as the Whale simulation (test/simulation/life.cjs), for a small company with known people: each copy
  * (the demo instance's pool, `demo-pool.ts`) gets its own name (e.g. BlueBird9) and its own addresses
@@ -20,7 +22,8 @@ import type { Pool } from 'pg';
 import { cantonHolidays } from '@worktime3/shared/worktime';
 import { clock } from './clock';
 import { DbService } from './db.service';
-import { loadedPluginController } from './plugins';
+import { loadedDemoModules } from './plugins';
+import type { DemoBooking, DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import { mintResetToken } from './password-reset';
 import { purposeKey } from './jwt';
 import { AuthController } from './auth.controller';
@@ -44,6 +47,8 @@ import { FlowsController } from './flows.controller';
 import { WorkflowConfigsController } from './workflow-configs.controller';
 import { FlowTriggersController } from './flow-triggers.controller';
 import { EventsController } from './events.controller';
+import { StaticDataController } from './static-data.controller';
+import { VaultController } from './vault.controller';
 
 /** The names a copy gets: an attribute, an animal and a digit (BlueBird9); 4000 of them. */
 export const DEMO_ATTRIBUTES = ['Blue', 'Red', 'Yellow', 'Green', 'Silver', 'Golden', 'Swift', 'Brave', 'Quiet', 'Bright', 'Wild', 'Happy', 'Lucky', 'Clever', 'Gentle', 'Mighty', 'Sunny', 'Misty', 'Rapid', 'Noble'];
@@ -224,6 +229,8 @@ class DemoCompany {
   openFlows = new Map<string, { id: string; to: string; asker: Person; last: string; handler: Person | null }>();
   holidayCache = new Map<number, Set<string>>();
   log: (line: string) => void;
+  /** The installed modules' parts (ApiPlugin.demoCompany), made when the run starts. */
+  parts: DemoCompanyPart[] = [];
 
   constructor(readonly app: INestApplicationContext, readonly options: DemoCompanyOptions) {
     this.pool = app.get(DbService, { strict: false }).getPool() as Pool;
@@ -245,10 +252,60 @@ class DemoCompany {
     return this.app.get(cls as any, { strict: false }) as T;
   }
 
-  /** A plugin's controller (null when the plugin is not installed: that part is left out). */
-  p(name: string): any {
-    const cls = loadedPluginController(name);
-    return cls ? this.app.get(cls, { strict: false }) : null;
+  /** What a module's part sees of the simulation (demo-company-part.ts). */
+  context(): DemoCompanyContext {
+    const sim = this;
+    const founder = () => as(this.person('alice').userId);
+    return {
+      get orgId() { return sim.org; },
+      get name() { return sim.options.name; },
+      get today() { return sim.today; },
+      get current() { return sim.current; },
+      get projects() { return sim.projects; },
+      get customers() { return sim.customers; },
+      as,
+      get: (cls) => this.c(cls),
+      call: (label, fn) => this.call(label, fn),
+      log: (line) => this.log(line),
+      person: (key) => this.person(key),
+      hired: (key) => this.hired(key),
+      people: () => this.people.filter((p) => p.hired),
+      working: (d) => this.working(d),
+      hr: () => this.hr(),
+      hrFor: (p) => this.hrFor(this.person(p.key)),
+      random: () => this.random(),
+      chance: (p) => this.chance(p),
+      pick: (list) => this.pick(list),
+      between: (lo, hi) => this.between(lo, hi),
+      isWorkday: (d) => this.isWorkday(d),
+      workdayFrom: (d, n) => this.workdayFrom(d, n),
+      addDays,
+      shiftMonths,
+      monthEnd: (d) => monthEnd(Number(d.slice(0, 4)), Number(d.slice(5, 7))),
+      schedule: (d, fn, kind) => this.schedule(d, fn, kind),
+      decide: (table, id, rejectChance) => this.decide(table, id, rejectChance),
+      approver: async (table, id) => {
+        const [w] = await this.q(`SELECT assigned_to_user_id FROM workflows WHERE source_table = $1 AND source_table_uuid = $2 AND step_status = 'pending' ORDER BY workflow_started DESC LIMIT 1`, [table, id]);
+        return w?.assigned_to_user_id?.[0] ?? null;
+      },
+      addCustomer: async (key, body) => {
+        const r = await this.call('customers.create', () => (this.c(CustomersController) as any).create(this.org, founder(), body));
+        const c = r.customer ?? r;
+        if (c?.id) this.customers[key] = { id: c.id, contacts: (c.contacts ?? []).map((k: { id: string }) => k.id) };
+      },
+      newProject: (name, ownerKey, from, customer) => this.newProject(name, ownerKey, from, customer),
+      staticData: async (body) => { await this.call('staticData.create', () => (this.c(StaticDataController) as any).create(this.org, body, founder())); },
+      triggerTemplate: async (event, by) => { await this.call('triggers.template', () => (this.c(FlowTriggersController) as any).template(this.org, { event }, as(by))); },
+      vault: {
+        createMyKeys: (userId, record) => this.call('vault.createMyKeys', () => (this.c(VaultController) as any).createMyKeys(this.org, as(userId), record)),
+        grantKey: (kind, objectId, to, by, wrappedKey) => this.call('vault.grant', () => (this.c(VaultController) as any).grantKey(this.org, kind, objectId, to, as(by), { wrappedKey })),
+      },
+    };
+  }
+
+  /** Runs a hook of every module's part, one after another. */
+  async each(fn: (part: DemoCompanyPart) => Promise<unknown> | undefined): Promise<void> {
+    for (const part of this.parts) await fn(part);
   }
 
   person(key: string): Person {
@@ -330,6 +387,8 @@ class DemoCompany {
     const [{ n }] = await this.q(`SELECT count(*)::int AS n FROM organizations WHERE slug = $1`, [this.options.name.toLowerCase()]);
     if (n) throw new Error(`demo-company: ${this.options.name} exists already`);
     this.current = this.founded;
+    const ctx = this.context();
+    this.parts = loadedDemoModules().flatMap((m) => (m.demoCompany ? [m.demoCompany(ctx)] : []));
     await clock.at(new Date(`${this.founded}T07:00:00Z`), () => this.found());
     for (let d = this.founded; d < this.today; d = addDays(d, 1)) {
       this.current = d;
@@ -358,8 +417,12 @@ class DemoCompany {
     for (const r of ['owner', 'admin', 'hr']) await this.q(`INSERT INTO membership_roles (membership_id, role_id, granted_at) VALUES ($1, $2, $3)`, [m.id, this.roles[r], now]);
     const founder: Person = { ...alice, email, userId: u.id, membershipId: m.id, start: this.founded, hired: true };
     this.people.push(founder);
-    // SQL: a set-up company's settings (its rules written down as the defaults they are, so the setup checklist is
-    // done), as the demo seed has them.
+    // SQL: the installed modules' licences (the operator's: the demo shows them all), and a set-up company's settings (its
+    // rules written down as the defaults they are, so the setup checklist is done), as the demo seed has them.
+    const modules = loadedDemoModules().map((m) => m.module);
+    for (const mod of modules) {
+      await this.q(`INSERT INTO organization_licenses (organization_id, module_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [this.org, mod]);
+    }
     await this.q(`UPDATE organizations SET settings = COALESCE(settings, '{}'::jsonb) || $2::jsonb WHERE id = $1`, [this.org, JSON.stringify({
       fullTimeWeeklyMinutes: 2400, legalMaxWeeklyMinutes: 2700, projectTimeToleranceMinutes: 15, region: 'ZH', ai: { monthlyLimitChf: 1, maxLevel: 'standard' },
       demo: { name: this.options.name },
@@ -367,13 +430,13 @@ class DemoCompany {
 
     const orgs = this.c(OrgsController) as any;
     await this.must('org.update', () => orgs.update(this.org, { name: this.options.name, defaultCurrency: 'CHF' }, as(founder.userId)));
-    await this.call('org.setModules', () => orgs.setModules(this.org, { flows: true, notes: true, events: true }, as(founder.userId)));
+    await this.call('org.setModules', () => orgs.setModules(this.org, { flows: true, events: true, ...Object.fromEntries(modules.map((m) => [m, true])) }, as(founder.userId)));
     const employment = this.c(EmploymentController) as any;
 
     const finance = await this.must('roles.create', () => (this.c(OrgRolesController) as any).create(this.org, {
       name: 'finance', description: 'Kunden und Projektrapporte',
       translations: { de: 'Finanzen', en: 'Finance', fr: 'Finances', it: 'Finanze' },
-      permissions: ['nav.customers:see:all', 'nav.customers:edit:all', 'nav.projectTimesheet:see:all'],
+      permissions: ['nav.customers:see:all', 'nav.customers:edit:all', 'nav.projectTimesheet:see:all', ...this.parts.flatMap((x) => x.rolePermissions?.finance ?? [])],
     }, as(founder.userId)));
     this.roles.finance = finance.id ?? finance.role?.id;
 
@@ -405,6 +468,7 @@ class DemoCompany {
     await this.assign(founder, this.founded);
     await this.personalData(founder);
     await this.hardwareFlowType();
+    await this.each((x) => x.founded?.());
     this.planStory();
     this.log(`founded ${this.options.name} (${this.org}) on ${this.founded}`);
   }
@@ -469,6 +533,7 @@ class DemoCompany {
     // The first HR person takes over: the founder gives HR away.
     if (p.key === 'ulla') await this.call('org.revokeRole', () => orgs.revokeRole(this.org, alice.membershipId, this.roles.hr, as(alice.userId)));
     await this.structure(p);
+    await this.each((x) => x.hired?.(p));
     this.log(`  ${iso}: ${p.display} starts`);
   }
 
@@ -515,6 +580,8 @@ class DemoCompany {
       project.subprojects[s] = sub.id ?? sub.subproject?.id;
     }
     this.projects.push(project);
+    await this.each((x) => x.projectCreated?.(project, customer?.rate ?? null));
+    return project;
   }
 
   // ---------------------------------------------------------------- decisions
@@ -562,9 +629,11 @@ class DemoCompany {
         const lastDay = monthEnd(tm === 12 ? ty + 1 : ty, tm === 12 ? 1 : tm + 1);
         await this.call('employment.exitDate', () => (this.c(EmploymentController) as any).setExitDate(this.org, fido.userId, { lastDay }, as(this.hrFor(fido))));
         fido.exit = lastDay;
+        await this.each((x) => x.leaving?.(fido));
       }, 'org');
     }
     const prev = monthStart(m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1);
+    for (const part of this.parts) part.month?.(first, first > this.founded ? prev : null);
     if (first > this.founded) {
       this.schedule(this.workdayFrom(first, 15), () => this.followUp(prev), 'org');
       // The month before is handed in on the first working days; Ueli leaves the last one open (HR's reminder shows).
@@ -636,10 +705,11 @@ class DemoCompany {
         description: customer ? this.pick(booking.texts) : undefined, comment: customer ? undefined : this.pick(['Analyse', 'Entwicklung', 'Sitzungen', 'Dokumentation', 'Review']),
       }, as(p.userId)));
     }
+    await this.each((x) => x.workDay?.(p, d, booking));
   }
 
   /** What a person books on: R&D the relaunch (design first, then the implementation), Marta the M365 assessment, the rest internal. */
-  bookingFor(p: Person): { project: DemoCompany['projects'][number]; subprojectId: string | null; texts: string[] } | null {
+  bookingFor(p: Person): DemoBooking | null {
     const internal = this.projects.find((x) => !x.customer);
     const fifa = this.projects.find((x) => x.customer === 'fifa');
     const bank = this.projects.find((x) => x.customer === 'bank');
@@ -652,6 +722,10 @@ class DemoCompany {
     }
     if (bank && p.key === 'marta' && this.chance(0.6)) {
       return { project: bank, subprojectId: bank.subprojects['365 Status Assessment'] ?? null, texts: ['Interviews mit den Fachbereichen', 'Analyse der Lizenzen', 'Bericht Status Assessment', 'Präsentation beim Kunden'] };
+    }
+    for (const part of this.parts) {
+      const b = part.booking?.(p);
+      if (b) return b;
     }
     return internal ? { project: internal, subprojectId: null, texts: [] } : null;
   }
@@ -689,6 +763,7 @@ class DemoCompany {
         for (const r of await this.q(`SELECT id FROM project_time_periods WHERE organization_id = $1 AND user_id = $2 AND period_start = $3::date`, [this.org, p.userId, periodStart])) await this.decide('project_time_periods', r.id, 0.02);
       });
     }
+    await this.each((x) => x.handedIn?.(p, periodStart));
   }
 
   async complete(p: Person, periodStart: string, forgot: string[]) {
@@ -775,15 +850,14 @@ class DemoCompany {
   }
 
   /**
-   * What happens in the last weeks, by days before today: notes, the dates (Termine) and Marco's permit (the Auslöser).
+   * What happens in the last weeks, by days before today: the dates (Termine), Marco's permit (the Auslöser), and the
+   * modules' stories (notes, ...).
    */
   planStory() {
     const at = (daysAgo: number, fn: () => Promise<unknown>) => this.schedule(this.workdayFrom(addDays(this.today, -daysAgo)), fn, 'org');
-    at(70, () => this.note('alice', 'Ziele 2026', 'Umsatz mit den zwei Kunden halten, ein drittes Mandat gewinnen, Onboarding vereinfachen.'));
     at(21, () => this.events());
-    at(20, () => this.note('marta', 'Ideen Kundenanlass', 'Apéro im Frühling mit unseren Kunden; Einladung im Januar verschicken.'));
-    at(12, () => this.note('ulla', 'Feedback Onboarding Ueli', 'Badge kam spät, sonst alles gut. Checkliste anpassen.'));
     at(2, () => this.permitTrigger());
+    for (const part of this.parts) part.story?.(at);
   }
 
   /**
@@ -813,12 +887,6 @@ class DemoCompany {
       const p = this.hired(key);
       if (p) this.schedule(this.workdayFrom(addDays(this.current, after)), () => this.call('events.answer', () => ctrl.respond(this.org, id, { answer, reason }, as(p.userId))));
     }
-  }
-
-  async note(key: string, title: string, text: string) {
-    const notes = this.p('NotesController');
-    const p = this.hired(key);
-    if (notes && p) await this.call('notes.create', () => notes.create(this.org, { text: `${title}\n\n${text}` }, as(p.userId)));
   }
 
   /** The Auslöser for permits (HR's template "Bewilligung erneuern"): Marco's permit ends soon, so a flow opens for HR. */

@@ -23,7 +23,7 @@ plugins/<id>/
   tsconfig.api.json   the build: api/ -> dist/api (against the core's built declarations)
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
-  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, workflows, documents, assistantTools, assistantHint, triggers, historySources })
+  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, workflows, documents, assistantTools, assistantHint, triggers, historySources, demoCompany })
   web/index.tsx       export default defineWebPlugin({ id, texts, pages, navGroups, orgSettings, publicRoutes, workflowKinds, notificationSections, projectDialog })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
@@ -220,6 +220,14 @@ core's seed: fixed or md5-derived ids, `ON CONFLICT DO NOTHING`, re-runnable.
 - `npm run dev:seed` / `db:seed` (`infra/postgres/run-seed.mjs`) adds every plugin's seed.
 - The VPS and Azure seeders get them staged (`node scripts/plugins.mjs stage-seeds`, into
   `infra/postgres/seeds/plugins`) by the `vps` and `build-push` workflows.
+
+## Demo company
+
+`demoCompany: (ctx) => part` is the module's part in the simulated demo company (`apps/api/src/demo-company.ts`, docs/dev/DEMO_DATA.md "Demo companies"): the core plays the company's life day by day (people, customers, projects, time, absences, flows) and licenses and switches on every installed module.\
+The function is called once per company built (the part may keep its own state) with a context (`DemoCompanyContext`, `apps/api/src/demo-company-part.ts`): the cast by key (`person`, `hired`, `people`, `working`, `hr`, `hrFor`), the simulation's random numbers and days (`chance`, `pick`, `isWorkday`, `workdayFrom`, `schedule`), the customers and projects, `call(label, fn)` and `as(userId)` to call a controller as that person, `get(Class)` for the plugin's own controllers, and what a module may ask of the core (`decide`, `approver`, `addCustomer`, `newProject`, `staticData`, `triggerTemplate`, `vault`).\
+The part's hooks are all optional: `rolePermissions` (added to the company's own roles, e.g. `finance`), `founded`, `hired(p)`, `projectCreated(project, rate)`, `month(first, prev)`, `booking(p)` (where someone books a day), `workDay(p, date, booking)`, `handedIn(p, periodStart)`, `leaving(p)` and `story(at)` (the last weeks, `at(daysAgo, fn)`).\
+Everything goes through the controllers as the person who acts, so their checks run as in the app; the part reads only its own tables.\
+`plugins/notes/api/demo-company.ts` is the short example (three notes in the last weeks).
 
 ## Import/Export
 

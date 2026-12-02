@@ -118,18 +118,17 @@ export function pluginNames(manifest: PluginManifest, plugin: ApiPlugin | undefi
   return names;
 }
 
-/** The plugins loaded at startup (AppModule), for code that looks a plugin's controller up by name (demo-company.ts). */
-let LAST_LOADED: LoadedPlugins | null = null;
+/** The modules of the plugins loaded at startup (AppModule) and their parts in the demo company (demo-company.ts). */
+let DEMO_MODULES: { module: string; demoCompany?: ApiPlugin['demoCompany'] }[] = [];
 
-/** A loaded plugin's controller class by its name, or null (the plugin not installed): no import of plugin code. */
-export function loadedPluginController(name: string): Type<unknown> | null {
-  return LAST_LOADED?.controllers.find((c) => c.name === name) ?? null;
+export function loadedDemoModules(): readonly { module: string; demoCompany?: ApiPlugin['demoCompany'] }[] {
+  return DEMO_MODULES;
 }
 
 export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
   const logger = new Logger('Plugins');
   const loaded: LoadedPlugins = { ids: [], plugins: [], controllers: [], providers: [] };
-  LAST_LOADED = loaded;
+  DEMO_MODULES = [];
   for (const { dir: pluginDir, manifest } of readPluginManifests(dir)) {
     const mismatch = pluginApiMismatch(manifest.id, manifest.apensumApi);
     if (mismatch) throw new Error(mismatch);
@@ -171,6 +170,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       for (const form of plugin.forms ?? []) registerForm(form);
       for (const tool of plugin.assistantTools ?? []) registerAssistantTool(tool);
       if (plugin.assistantHint) registerAssistantHint(`${manifest.id}_`, plugin.assistantHint);
+      DEMO_MODULES.push({ module: manifest.module?.id ?? manifest.id, demoCompany: plugin.demoCompany });
     }
     loaded.ids.push(manifest.id);
   }

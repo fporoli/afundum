@@ -1,6 +1,7 @@
 import { defineApiPlugin } from '@worktime3/api/plugin';
 import { NOTE_KIND, NotesController, noteVaultAccess } from './notes.controller';
 import { NOTES_ASSISTANT_TOOLS } from './assistant-tools';
+import { notesDemoCompany } from './demo-company';
 
 // Everything the plugin adds to the API is declared here; the core registers it (docs/PLUGINS.md).
 export default defineApiPlugin({
@@ -11,4 +12,6 @@ export default defineApiPlugin({
   assistantHint: 'NOTES: the user\'s own private notes in this organization (notes_*); nobody else sees them.',
   // Private notes are end to end: only their author holds the key (the core's vault, docs/VAULT.md).
   vaultObjects: [{ kind: NOTE_KIND, module: 'notes', access: noteVaultAccess }],
+  // Its part in the demo company: a few notes in the last weeks.
+  demoCompany: notesDemoCompany,
 });

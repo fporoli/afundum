@@ -25,6 +25,7 @@ import type { PlannedMinutesSource } from './work-time-model.service';
 import type { CalendarAnswerHandler, CalendarItemSource, CalendarPeopleSource } from './calendar-items';
 import type { TriggerSource } from './triggers';
 import type { BillableSource } from './billables.service';
+import type { DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import type { VaultObjectSource } from './vault.service';
 import type { EsignSource } from './esign-sources';
 import type { ProjectBillingSource } from './project-billing.service';
@@ -160,11 +161,20 @@ export interface ApiPlugin {
    * the module that must be on is the plugin's (`module`, else its id) unless the source names another.
    */
   historySources?: HistorySource[];
+  /**
+   * The module's part in the simulated demo company (`cli demo-company`, the demo's pool): settings, its records as the
+   * company's people would make them, its story in the last weeks (docs/PLUGINS.md "Demo company"). Called once per
+   * company built, so the returned part may keep its own state.
+   */
+  demoCompany?: (ctx: DemoCompanyContext) => DemoCompanyPart;
 }
 
 export function defineApiPlugin(plugin: ApiPlugin): ApiPlugin {
   return plugin;
 }
+
+// The demo company
+export type { DemoBooking, DemoCompanyContext, DemoCompanyPart, DemoPerson, DemoProject } from './demo-company-part';
 
 // Assistant tools
 export type { AssistantTool, AssistantToolContext, AssistantToolResult } from './assistant-tools';
