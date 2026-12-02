@@ -19,6 +19,7 @@ import { formatDurationMinutes, formatLocaleDate, formatSignedMinutes, swissLoca
 import { ClockTimeField } from './TimeFields';
 import BalanceOverview from './BalanceOverview';
 import { CollapsibleCard } from './components';
+import { LateReasonDialog } from './LateReasonDialog';
 import { ExpandLessIcon, ExpandMoreIcon } from './icons';
 import { errorText } from './errorText';
 
@@ -127,6 +128,8 @@ export default function WeekReport({
   const [checkOut, setCheckOut] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmLong, setConfirmLong] = useState<string | null>(null);
+  // The API asked for the reason of a late session (record keeping): the days of the country's deadline.
+  const [lateAsk, setLateAsk] = useState<{ long: boolean; days: number } | null>(null);
   const [saved, setSaved] = useState(0);
 
   useEffect(() => {
@@ -181,7 +184,7 @@ export default function WeekReport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId, personId, day, saved, refreshKey]);
 
-  async function addSession(acknowledgeLongSession = false) {
+  async function addSession(acknowledgeLongSession = false, lateReason?: string) {
     if (!day || !checkIn || !checkOut) return;
     setSaveError(null);
     // "Gehen" before "Kommen" is the next morning (a night shift).
@@ -190,13 +193,17 @@ export default function WeekReport({
       const res = await fetch(`${API}/organizations/${orgId}/users/${personId}/work-time`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-        body: JSON.stringify({ checkIn: instant(day, checkIn), checkOut: end, acknowledgeLongSession: acknowledgeLongSession || undefined }),
+        body: JSON.stringify({ checkIn: instant(day, checkIn), checkOut: end, acknowledgeLongSession: acknowledgeLongSession || undefined, lateReason }),
       });
       const data = await res.json();
       if (data.ok === false) {
         if (data.error === 'long-session-confirm') {
           const minutes = Math.round((Date.parse(end) - Date.parse(instant(day, checkIn))) / 60000);
           setConfirmLong(t('workTime.longSession', { duration: formatDurationMinutes(minutes) }));
+          return;
+        }
+        if (data.error === 'late-reason-required') {
+          setLateAsk({ long: acknowledgeLongSession, days: data.lateAfterDays ?? 0 });
           return;
         }
         setConfirmLong(null);
@@ -421,6 +428,16 @@ export default function WeekReport({
                 <Button type="submit" variant="contained" size="small" sx={{ mt: 1 }} disabled={!checkIn || !checkOut}>
                   {t('weekReport.addSession')}
                 </Button>
+                <LateReasonDialog
+                  open={!!lateAsk}
+                  lateAfterDays={lateAsk?.days ?? 0}
+                  onCancel={() => setLateAsk(null)}
+                  onConfirm={(reason) => {
+                    const long = lateAsk?.long ?? false;
+                    setLateAsk(null);
+                    void addSession(long, reason);
+                  }}
+                />
               </Box>
             )}
           </>

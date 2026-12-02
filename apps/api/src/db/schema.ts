@@ -472,6 +472,7 @@ export const work_times = pgTable("work_times", {
 	comment: text(),
 	home_office: boolean().default(false).notNull(),
 	client_ip: varchar({ length: 64 }),
+	late_reason: text(),
 }, (table) => [
 	index("idx_work_times_org_check_in").using("btree", table.organization_id.asc().nullsLast(), table.check_in.asc().nullsLast()),
 	index("idx_work_times_user_check_in").using("btree", table.user_id.asc().nullsLast(), table.check_in.asc().nullsLast()),
@@ -487,6 +488,7 @@ export const work_times = pgTable("work_times", {
 			name: "work_times_organization_id_fkey"
 		}).onDelete("cascade"),
 	check("chk_work_time_order", sql`(check_out IS NULL) OR (check_out > check_in)`),
+	check("chk_work_times_late_reason", sql`(late_reason IS NULL) OR ((char_length(late_reason) >= 1) AND (char_length(late_reason) <= 500))`),
 ]);
 
 export const org_holidays = pgTable("org_holidays", {

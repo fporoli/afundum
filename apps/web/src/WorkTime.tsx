@@ -31,12 +31,14 @@ import BalanceOverview from './BalanceOverview';
 import { useI18n } from './i18n';
 import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatSignedMinutes, formatWeekdayDate, swissLocale } from './localeFormat';
 import { CollapsibleCard, ConfirmDialog, PageHeader, PersonPicker, TableEmptyRow } from './components';
+import { LateReasonDialog } from './LateReasonDialog';
 import { HoursByDayChart, WorkDaysChart } from './HoursByDayChart';
 import { bucket, entryDay, groupByDay, todayDate } from './aggregate';
 import { useApi } from './useApi';
 import { gapDays, workDayBars, type WorkDay } from './workDays';
 import { BalancesPanel, formatDays } from './BalancesPanel';
-import { AddIcon, ChevronLeftIcon, ChevronRightIcon, DeleteIcon, EditIcon, HomeIcon, PlayArrowIcon, StopIcon, TimerIcon, ScheduleIcon, AccountBalanceWalletIcon } from './icons';
+import { AddIcon, ChevronLeftIcon, ChevronRightIcon, DeleteIcon, EditIcon, HistoryIcon, HomeIcon, PlayArrowIcon, StopIcon, TimerIcon, ScheduleIcon, AccountBalanceWalletIcon } from './icons';
+import { SessionHistoryDialog } from './SessionHistoryDialog';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { ClockTimeField, DurationField } from './TimeFields';
@@ -56,6 +58,8 @@ interface Session {
   check_out: string | null;
   comment: string | null;
   home_office?: boolean;
+  /** Why it was added or changed after the country's deadline for entering time (152); null = in time. */
+  late_reason?: string | null;
   /** Its month is submitted/approved or its year closed (the list says): read-only until the month is reopened. */
   locked?: boolean;
 }
@@ -199,6 +203,8 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
   const [error, setError] = useState<string | null>(null);
   // A session over 16 hours (usually a forgotten check-out): confirmed before it is saved.
   const [longConfirm, setLongConfirm] = useState<{ kind: 'checkout' | 'save'; message: string } | null>(null);
+  // A save or delete the API answered late-reason-required (record keeping): asked for its reason, then sent again.
+  const [lateAsk, setLateAsk] = useState<{ kind: 'save'; long: boolean; days: number } | { kind: 'delete'; id: string; days: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [draft, setDraft] = useState<SessionDraft | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -217,6 +223,8 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
   const [timeRecorded, setTimeRecorded] = useState(true);
   // Whose sessions are shown: one's own, or (manager/HR) someone whose work time one may correct.
   const [personId, setPersonId] = useState(initialPersonId ?? userId);
+  // The change history of the person's sessions in the period shown (record keeping).
+  const [historyOpen, setHistoryOpen] = useState(false);
   const isSelf = personId === userId;
   // Higher up the reporting line than the direct manager: the person's records are read-only here.
   const [pickedEditable, setPickedEditable] = useState<boolean | null>(null);
@@ -402,11 +410,16 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
     }
   }
 
-  async function removeEntry(id: string) {
+  async function removeEntry(id: string, lateReason?: string) {
     setError(null);
     try {
-      const res = await fetch(`${API}/work-time/${id}`, { method: 'DELETE', headers: await authHeaders() });
+      const q = lateReason ? `?lateReason=${encodeURIComponent(lateReason)}` : '';
+      const res = await fetch(`${API}/work-time/${id}${q}`, { method: 'DELETE', headers: await authHeaders() });
       const data = await res.json();
+      if (data.error === 'late-reason-required') {
+        setLateAsk({ kind: 'delete', id, days: data.lateAfterDays ?? 0 });
+        return;
+      }
       if (!data.ok) {
         setError(failure('workTime.deleteFailed', data.error));
         return;
@@ -418,11 +431,12 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
     }
   }
 
-  async function saveDraft(acknowledgeLongSession = false) {
+  async function saveDraft(acknowledgeLongSession = false, lateReason?: string) {
     if (!draft || !draftSession) return;
     setError(null);
     const body = JSON.stringify({
       checkIn: draftSession.checkIn, checkOut: draftSession.checkOut, comment: draft.comment, acknowledgeLongSession,
+      ...(lateReason ? { lateReason } : {}),
       ...(homeOfficeEnabled ? { homeOffice: draft.homeOffice } : {}),
     });
     try {
@@ -442,6 +456,10 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
       if (data.error === 'long-session-confirm' && draftSession.checkOut) {
         const minutes = Math.round((new Date(draftSession.checkOut).getTime() - new Date(draftSession.checkIn).getTime()) / 60000);
         setLongConfirm({ kind: 'save', message: t('workTime.longSession', { duration: formatDurationMinutes(minutes) }) });
+        return;
+      }
+      if (data.error === 'late-reason-required') {
+        setLateAsk({ kind: 'save', long: acknowledgeLongSession, days: data.lateAfterDays ?? 0 });
         return;
       }
       if (!data.ok) {
@@ -506,6 +524,11 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
                             {homeOfficeEnabled && e.home_office && (
                               <Tooltip title={t('workTime.homeOffice')}>
                                 <HomeIcon fontSize="small" color="action" aria-label={t('workTime.homeOffice')} />
+                              </Tooltip>
+                            )}
+                            {e.late_reason && (
+                              <Tooltip title={t('workTime.late.reasonShown', { reason: e.late_reason })}>
+                                <Chip size="small" variant="outlined" color="warning" label={t('workTime.late.mark')} />
                               </Tooltip>
                             )}
                           </Box>
@@ -647,7 +670,9 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
               </Typography>
               <IconButton size="small" aria-label={t('time.next')} disabled={rangeOffset >= 0} onClick={() => setRangeOffset((o) => Math.min(0, o + 1))}><ChevronRightIcon fontSize="small" /></IconButton>
               {rangeOffset !== 0 && <Button size="small" onClick={() => setRangeOffset(0)}>{t('time.today')}</Button>}
+              <Button size="small" startIcon={<HistoryIcon fontSize="small" />} onClick={() => setHistoryOpen(true)}>{t('workTime.history.show')}</Button>
             </Box>
+            <SessionHistoryDialog open={historyOpen} orgId={orgId} userId={personId} from={dayRange.from} to={dayRange.to} authHeaders={authHeaders} onClose={() => setHistoryOpen(false)} />
             <Box sx={{ mb: 2 }}>
               <CollapsibleCard
                 variant="outlined"
@@ -845,6 +870,17 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
         </Box>
       </Dialog>
 
+      <LateReasonDialog
+        open={!!lateAsk}
+        lateAfterDays={lateAsk?.days ?? 0}
+        onCancel={() => setLateAsk(null)}
+        onConfirm={(reason) => {
+          const ask = lateAsk;
+          setLateAsk(null);
+          if (ask?.kind === 'save') void saveDraft(ask.long, reason);
+          else if (ask?.kind === 'delete') void removeEntry(ask.id, reason);
+        }}
+      />
       <ConfirmDialog
         open={!!longConfirm}
         title={t('workTime.longTitle')}

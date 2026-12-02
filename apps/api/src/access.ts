@@ -419,7 +419,12 @@ export async function isPeriodLocked(
  * query): the local days from `start` to `end` (exclusive; none = `start`'s day) touch a submitted/approved
  * working-time month or a closed year of that person.
  */
-export function periodLockedSql(organizationId: SQL | AnyColumn, userId: SQL | AnyColumn, start: SQL | AnyColumn, end: SQL | AnyColumn): SQL<boolean> {
+export function periodLockedSql(organizationIdArg: SQL | AnyColumn, userIdArg: SQL | AnyColumn, start: SQL | AnyColumn, end: SQL | AnyColumn): SQL<boolean> {
+  // In a fragment of their own: a column put straight into a select's field is written without its table, and inside
+  // the subqueries below `"organization_id"` / `"user_id"` would then name timesheet_periods' and balance_years' own
+  // columns (always equal: every person's closed month would lock everyone's sessions).
+  const organizationId = sql`${organizationIdArg}`;
+  const userId = sql`${userIdArg}`;
   const tz = sql`coalesce((SELECT timezone FROM users WHERE id = ${userId}), 'UTC')`;
   const first = sql`(${start} AT TIME ZONE ${tz})::date`;
   const last = sql`((CASE WHEN ${end} > ${start} THEN ${end} - interval '1 microsecond' ELSE ${start} END) AT TIME ZONE ${tz})::date`;

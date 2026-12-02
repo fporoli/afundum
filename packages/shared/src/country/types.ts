@@ -32,8 +32,36 @@ export interface ExtraTimeRules {
   texts: { maximum: Texts; maximumHelp: Texts; yearlyLimit: Texts; yearlyLimitHelp: Texts };
 }
 
+/** A reason a person need not record their working time, as the country's law allows it. */
+export interface TimeRecordingExemption {
+  /** Stored in the person's schedule (`exemptionReason`): `senior_executive`, `waiver`, … */
+  key: string;
+  label: Texts;
+  /** When it applies, naming the law. */
+  help: Texts;
+}
+
+/**
+ * How working time must be recorded and kept. Where a country has no pack, nobody is exempt, entries are never late
+ * and no retention is stated.
+ */
+export interface RecordKeeping {
+  /** Time records are kept at least this many years (shown with the settings; the core deletes none). */
+  retentionYears: number;
+  /**
+   * A session added, changed or deleted more than this many days after its day is late: it needs a reason, kept with
+   * it and in its history, and it is marked; never refused. Absent = never late.
+   */
+  lateAfterDays?: number;
+  /** The reasons that free a person from recording (none = everyone records). */
+  exemptions: readonly TimeRecordingExemption[];
+  /** Where the rules come from, for the settings' note. */
+  source: Texts;
+}
+
 /** A country's working-time law, as far as the core applies it. */
 export interface LaborLaw {
+  recordKeeping?: RecordKeeping;
   extraTime?: ExtraTimeRules;
   /**
    * The country's checks of recorded attendance against its working-time law (rest, breaks, day span, night and

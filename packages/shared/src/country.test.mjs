@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTRY_CODES, COUNTRY_PACKS, extraTimeRules, hasWorkingTimeChecks, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
+import { COUNTRY_CODES, COUNTRY_PACKS, exemptionReasons, extraTimeRules, hasWorkingTimeChecks, isLateEntry, recordKeeping, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
 
 test('an organization\'s country picks its pack; none set = the default, unknown = no pack', () => {
   assert.equal(DEFAULT_COUNTRY, 'CH');
@@ -86,4 +86,26 @@ test("Germany: the Länder's holidays (2026), the newer ones from their year, Bu
   for (const land of DE.regions) assert.ok(DE.regionNames[land].de, land);
   assert.equal(isRegionOf('DE', 'BY'), true);
   assert.equal(isRegionOf('DE', 'ZH'), false);
+});
+
+test('record keeping: retention, late entries and exemptions by country', () => {
+  assert.equal(recordKeeping('CH').retentionYears, 5);
+  assert.equal(recordKeeping('DE').retentionYears, 2);
+  assert.equal(recordKeeping('US'), null);
+  assert.deepEqual(exemptionReasons('CH'), ['senior_executive', 'waiver']);
+  assert.deepEqual(exemptionReasons('DE'), ['senior_executive']);
+  assert.deepEqual(exemptionReasons('US'), [], 'without a pack everyone records');
+  // Germany: more than seven days after the day; Switzerland and a country without a pack: never.
+  assert.equal(isLateEntry('DE', '2026-11-20', '2026-11-27'), false, 'seven days after: in time');
+  assert.equal(isLateEntry('DE', '2026-11-20', '2026-11-28'), true);
+  assert.equal(isLateEntry('CH', '2025-01-01', '2026-11-28'), false);
+  assert.equal(isLateEntry('US', '2025-01-01', '2026-11-28'), false);
+  for (const pack of Object.values(COUNTRY_PACKS)) {
+    const r = pack.laborLaw?.recordKeeping;
+    if (!r) continue;
+    for (const lang of ['en', 'de', 'fr', 'it']) {
+      assert.ok(r.source[lang], `${pack.code} source ${lang}`);
+      for (const e of r.exemptions) assert.ok(e.label[lang] && e.help[lang], `${pack.code} ${e.key} ${lang}`);
+    }
+  }
 });

@@ -167,6 +167,7 @@
     <include file="149-drop-module-leftovers.sql" relativeToChangelogFile="true"/>
     <include file="150-operator-org-name.sql" relativeToChangelogFile="true"/>
     <include file="151-country-regions.sql" relativeToChangelogFile="true"/>
+    <include file="152-work-time-late-reason.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

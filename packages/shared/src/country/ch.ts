@@ -107,6 +107,34 @@ export function cantonHolidays(year: number, canton: Canton): BuiltInHoliday[] {
  * span, night and Sunday work are apps/api/src/working-time-act.ts.
  */
 export const CH_LABOR_LAW: LaborLaw = {
+  // ArGV 1 art. 73: records kept at least five years; no deadline for entering them. Exemptions: art. 73a (waiver),
+  // ArG art. 3 d with ArGV 1 art. 9 (senior executives).
+  recordKeeping: {
+    retentionYears: 5,
+    exemptions: [
+      {
+        key: 'senior_executive',
+        label: { en: 'No recording: senior executive', de: 'Keine Erfassung: höhere leitende Tätigkeit', fr: 'Sans saisie : fonction dirigeante élevée', it: 'Senza registrazione: ufficio direttivo elevato' },
+        help: {
+          en: 'Only for people with far-reaching decision-making power (ArG art. 3 d, ArGV 1 art. 9). Being management is not enough.',
+          de: 'Nur für Personen mit weitreichender Entscheidungsbefugnis (ArG Art. 3 lit. d, ArGV 1 Art. 9). Kader allein genügt nicht.',
+          fr: 'Uniquement pour les personnes au large pouvoir de décision (LTr art. 3 let. d, OLT 1 art. 9). Être cadre ne suffit pas.',
+          it: 'Solo per persone con ampi poteri decisionali (LL art. 3 lett. d, OLL 1 art. 9). Essere quadro non basta.',
+        },
+      },
+      {
+        key: 'waiver',
+        label: { en: 'No recording: written waiver', de: 'Keine Erfassung: schriftlicher Verzicht', fr: 'Sans saisie : renonciation écrite', it: 'Senza registrazione: rinuncia scritta' },
+        help: {
+          en: 'Needs a collective agreement, over CHF 120,000 gross a year, autonomy and the person’s written consent (ArGV 1 art. 73a). Keep the agreement in the personnel file.',
+          de: "Braucht einen GAV, über CHF 120'000 Bruttojahreslohn, Autonomie und die schriftliche Zustimmung (ArGV 1 Art. 73a). Legen Sie die Vereinbarung im Personaldossier ab.",
+          fr: "Exige une CCT, plus de CHF 120'000 bruts par an, de l’autonomie et l’accord écrit (OLT 1 art. 73a). Classez l’accord dans le dossier du personnel.",
+          it: "Richiede un CCL, oltre CHF 120'000 lordi annui, autonomia e il consenso scritto (OLL 1 art. 73a). Conservi l’accordo nel dossier personale.",
+        },
+      },
+    ],
+    source: { en: 'Labour Act ordinance (ArGV 1) art. 73', de: 'ArGV 1 Art. 73', fr: 'OLT 1 art. 73', it: 'OLL 1 art. 73' },
+  },
   extraTime: {
     weeklyMaximums: [
       { minutes: 45 * 60, label: { en: '45 h (office, technical, large retail)', de: '45 Std (Büro, technische Angestellte, Grossbetriebe des Detailhandels)', fr: '45 h (bureau, personnel technique, grandes entreprises du commerce de détail)', it: '45 h (ufficio, personale tecnico, grandi imprese del commercio al dettaglio)' } },

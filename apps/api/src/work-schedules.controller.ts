@@ -7,7 +7,7 @@ import { VersionsService } from './versions.service';
 import { MAX_HOLIDAY_EVE_MINUTES, WorkTimeModelService, isHolidayEveId, localDate } from './work-time-model.service';
 import { locations, org_holidays, organizations, work_schedules } from './db/schema';
 import { addDays, forfeitedAttendance, isIsoDate, validateSchedule } from '@worktime3/shared/worktime';
-import { extraTimeRules, isRegionOf } from '@worktime3/shared/country';
+import { exemptionReasons, extraTimeRules, isRegionOf } from '@worktime3/shared/country';
 import { clock } from './clock';
 
 /** Whether a submitted or approved timesheet of this person ends after `date` (its target is settled). */
@@ -65,7 +65,8 @@ export class WorkSchedulesController {
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId || !(await canEditBeyondOwn(db, orgId, callerId, 'section.workTime.schedule', userId))) return { ok: false, error: 'forbidden' };
     if (!(await isOrgMember(db, orgId, userId))) return { ok: false, error: 'unknown-user' };
-    const result = validateSchedule(body);
+    // Only the reasons for not recording time that the organization's country allows (its pack's; none without).
+    const result = validateSchedule(body, exemptionReasons((await this.workTime.settings(db, orgId)).country));
     if (!result.ok) return result;
     const { schedule } = result;
     // Months already submitted or approved keep the target they were settled with.

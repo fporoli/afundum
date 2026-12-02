@@ -123,6 +123,7 @@ const workTimeAdd: AssistantTool = {
       ...person,
       homeOffice: { type: 'boolean', description: 'The sessions were worked from home (only when the user says so; default: not).' },
       confirmLongSession: { type: 'boolean', description: 'Only after the user confirmed a session over 16 hours is meant.' },
+      lateReason: { type: 'string', description: "Only after the API answered late-reason-required (the day is past the country's deadline for entering time): the user's own reason, asked for, never made up." },
     },
     required: ['entries'],
   },
@@ -139,6 +140,7 @@ const workTimeAdd: AssistantTool = {
       if ('error' in s) { results.push({ date: e.date, ok: false, error: s.error }); continue; }
       const res = await controller.addEntry(ctx.orgId, who.id, {
         checkIn: s.start, checkOut: s.end, comment: str(e.comment), homeOffice: args.homeOffice === true, acknowledgeLongSession: args.confirmLongSession === true,
+        ...(str(args.lateReason) ? { lateReason: str(args.lateReason) } : {}),
       }, ctx.req) as { ok: boolean; error?: string; id?: string };
       if (res.ok) created += 1;
       results.push({ date: e.date, startTime: e.startTime, endTime: e.endTime, ok: res.ok, ...(res.error ? { error: res.error } : { id: res.id }) });
@@ -173,9 +175,16 @@ const workTimeDelete: AssistantTool = {
   name: 'work_time_delete',
   object: 'nav.workTime',
   description: 'WORKING TIME: delete one session by its id (from work_time_list). Only when the user asked to delete that session.',
-  parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  parameters: {
+    type: 'object',
+    properties: {
+      id: { type: 'string' },
+      lateReason: { type: 'string', description: "Only after the API answered late-reason-required (the day is past the country's deadline for entering time): the user's own reason, asked for, never made up." },
+    },
+    required: ['id'],
+  },
   async run(args, ctx) {
-    const res = await ctx.get(WorkTimeController).remove(String(args.id ?? ''), ctx.req) as { ok: boolean; error?: string };
+    const res = await ctx.get(WorkTimeController).remove(String(args.id ?? ''), ctx.req, str(args.lateReason)) as { ok: boolean; error?: string };
     return { data: res, action: res.ok ? 'Working time: one session deleted.' : undefined };
   },
 };

@@ -117,6 +117,24 @@ test('work time: a manual entry for someone else needs their manager or HR, and 
   );
 });
 
+test("work time: in a country with a deadline (Germany: seven days) a late session needs a reason, kept with it; never refused", async () => {
+  const body = { checkIn: '2020-03-02T07:00:00Z', checkOut: '2020-03-02T15:00:00Z' };
+  const setup = () => {
+    const f = fakeDb({ row: { country: 'DE' } });
+    return { ...f, controller: new WorkTimeController(f.service, {} as WorkTimeService, versions, zurich) };
+  };
+  const a = setup();
+  assert.deepEqual(await a.controller.addEntry('org', 'emp', body, as('emp')), { ok: false, error: 'late-reason-required', lateAfterDays: 7 });
+  assert.equal(a.inserts.length, 0);
+  assert.deepEqual(await a.controller.addEntry('org', 'emp', { ...body, lateReason: 'x'.repeat(501) }, as('emp')), { ok: false, error: 'invalid-late-reason' });
+  assert.deepEqual(await a.controller.addEntry('org', 'emp', { ...body, lateReason: ' Forgot to check in ' }, as('emp')), { ok: true, id: 'new' });
+  assert.equal(a.inserts[0].late_reason, 'Forgot to check in');
+  // Switzerland sets no deadline: the same old session goes in without a reason.
+  const swiss = fakeDb({ row: { country: 'CH' } });
+  assert.deepEqual(await new WorkTimeController(swiss.service, {} as WorkTimeService, versions, zurich).addEntry('org', 'emp', body, as('emp')), { ok: true, id: 'new' });
+  assert.equal(swiss.inserts[0].late_reason, undefined);
+});
+
 test('work time: a session overlapping another of the person is refused, naming the other one', async () => {
   const clash = { id: 'w9', check_in: '2026-11-03T12:00:00Z', check_out: '2026-11-03T16:00:00Z' };
   const f = fakeDb({ clash, row: { user_id: 'emp', organization_id: 'org', check_in: '2026-11-03T07:00:00Z', check_out: '2026-11-03T11:00:00Z' } });

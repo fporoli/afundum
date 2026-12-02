@@ -3,7 +3,8 @@ import { and, asc, eq, getTableColumns, gt, gte, inArray, isNull, lt, lte, ne, o
 import { DbService, type Db } from './db.service';
 import { WorkTimeService } from './work-time.service';
 import { VersionsService } from './versions.service';
-import { addDays, isLongSession } from '@worktime3/shared/worktime';
+import { addDays, isIsoDate, isLongSession } from '@worktime3/shared/worktime';
+import { changeInPeriod, sessionChanges, type SessionVersionEntry } from './work-time-history';
 import { callerUserId, canEditUserData, canSeeUserData, editableUserIds, isOrgMember, isPeriodLocked, listableUserIds, periodLockedSql, reachesAll } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { isTimeNotRecorded } from './time-recording';
@@ -11,9 +12,10 @@ import { absences, organization_memberships, users, work_times } from './db/sche
 import { clientIp } from './client-ip';
 import { crossesMonthEnd, dayContextFrom, dayContextTo, dayFindings, overlappingSessions, splitAtMonthEnds } from './work-time-day';
 import { WorkTimeModelService } from './work-time-model.service';
-import { hasWorkingTimeChecks } from '@worktime3/shared/country';
-import { zonedTime } from './report-schedule';
-import { clock } from './clock';
+import { hasWorkingTimeChecks, isLateEntry, recordKeeping } from '@worktime3/shared/country';
+import { orgCountry } from './country';
+import { zonedDate, zonedTime } from './report-schedule';
+import { clock, todayIn } from './clock';
 
 /** A session as the API returns it: everything but `client_ip`, which is stored and never shown (085). */
 const { client_ip: _hiddenIp, ...SESSION_COLUMNS } = getTableColumns(work_times);
@@ -22,6 +24,13 @@ const { client_ip: _hiddenIp, ...SESSION_COLUMNS } = getTableColumns(work_times)
 function historyValues<T extends { client_ip?: unknown }>(values: T): Omit<T, 'client_ip'> {
   const { client_ip: _ip, ...rest } = values;
   return rest;
+}
+
+/** A late change's reason as sent: trimmed, at most 500 characters (152). */
+export function lateReasonOf(value: unknown): string | null | 'too-long' {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return null;
+  return text.length > 500 ? 'too-long' : text;
 }
 
 /** The refusal for a session that overlaps another of the person's (open sessions run until closed). */
@@ -128,7 +137,7 @@ export class WorkTimeController {
   async addEntry(
     @Param('orgId') orgId: string,
     @Param('userId') targetUserId: string,
-    @Body() body: { checkIn?: string; checkOut?: string; comment?: string; homeOffice?: boolean; acknowledgeLongSession?: boolean },
+    @Body() body: { checkIn?: string; checkOut?: string; comment?: string; homeOffice?: boolean; acknowledgeLongSession?: boolean; lateReason?: string },
     @Req() req: AuthenticatedRequest,
   ) {
     const db = this.db.getDb();
@@ -149,8 +158,11 @@ export class WorkTimeController {
     const clash = await this.overlapping(db, orgId, targetUserId, checkIn, checkOut);
     if (clash) return overlapError(clash);
     if (isLongSession(checkIn, checkOut) && !body.acknowledgeLongSession) return { ok: false, error: 'long-session-confirm' };
+    const late = await this.lateReason(db, orgId, targetUserId, [checkIn], body.lateReason);
+    if ('error' in late) return late;
     const values = {
       user_id: targetUserId, organization_id: orgId, check_in: checkIn, check_out: checkOut, comment: body.comment?.trim() || null,
+      ...(late.reason ? { late_reason: late.reason } : {}),
       home_office: body.homeOffice === true && (await this.model.settings(db, orgId)).homeOffice, client_ip: clientIp(req),
     };
     const [row] = await db.insert(work_times).values(values).returning({ id: work_times.id });
@@ -233,7 +245,7 @@ export class WorkTimeController {
   @Patch('work-time/:id')
   async update(
     @Param('id') id: string,
-    @Body() body: { checkIn?: string; checkOut?: string | null; comment?: string; homeOffice?: boolean; acknowledgeLongSession?: boolean },
+    @Body() body: { checkIn?: string; checkOut?: string | null; comment?: string; homeOffice?: boolean; acknowledgeLongSession?: boolean; lateReason?: string },
     @Req() req: AuthenticatedRequest,
   ) {
     const db = this.db.getDb();
@@ -269,6 +281,12 @@ export class WorkTimeController {
       patch.home_office = body.homeOffice;
     }
     if (Object.keys(patch).length === 0) return { ok: true };
+    // A late change (the session's day, before or after it moved, past the country's deadline) needs its reason.
+    if (owned.entry.organization_id) {
+      const late = await this.lateReason(db, owned.entry.organization_id, owned.entry.user_id, [owned.entry.check_in, checkIn], body.lateReason);
+      if ('error' in late) return late;
+      if (late.reason) patch.late_reason = late.reason;
+    }
     if (patch.check_in && owned.entry.organization_id && (await isTimeNotRecorded(db, owned.entry.organization_id, owned.userId, patch.check_in))) {
       return { ok: false, error: 'time-not-recorded' };
     }
@@ -277,14 +295,64 @@ export class WorkTimeController {
     return { ok: true };
   }
 
+  /**
+   * The change history of a person's sessions on the days [from, to] (their local days, at most a year): who added,
+   * changed or deleted which session and when, with a late change's reason; deleted sessions included (record keeping,
+   * docs/dev/COUNTRIES.md). For whoever sees the person's working time, the person too. Newest first.
+   */
+  @Get('organizations/:orgId/users/:userId/work-time/history')
+  async history(
+    @Param('orgId') orgId: string,
+    @Param('userId') targetUserId: string,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true, changes: [] };
+    const callerId = req.user ? await callerUserId(db, req.user) : null;
+    if (!callerId || !(await isOrgMember(db, orgId, targetUserId)) || !(await canSeeUserData(db, orgId, callerId, 'nav.workTime', targetUserId))) {
+      return { ok: false, error: 'forbidden', changes: [] };
+    }
+    if (!isIsoDate(from) || !isIsoDate(to) || from > to || to > addDays(from, 366)) return { ok: false, error: 'invalid-range', changes: [] };
+    const timeZone = await this.model.timeZone(db, targetUserId);
+    // The person's sessions in this organization (their added or deleted record names them) that started near the
+    // period at some point; a day of margin each side, the period is in the person's zone.
+    const rows = (await db.execute(sql`
+      SELECT v.source_table_uuid AS id, v.history
+      FROM versions v
+      WHERE v.source_table = 'work_times'
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.history) e
+                    WHERE e->'record'->>'user_id' = ${targetUserId} AND e->'record'->>'organization_id' = ${orgId})
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.history) e
+                    WHERE (e->'record'->>'check_in')::timestamptz >= ${from}::date - interval '1 day'
+                      AND (e->'record'->>'check_in')::timestamptz < ${to}::date + interval '2 days')`)).rows as { id: string; history: SessionVersionEntry[] }[];
+    const dayOf = (instant: string) => zonedDate(new Date(instant), timeZone);
+    const changes = rows
+      .flatMap((r) => sessionChanges(r.id, Array.isArray(r.history) ? r.history : []))
+      .filter((c) => changeInPeriod(c, from, to, dayOf))
+      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    const ids = [...new Set(changes.map((c) => c.byUserId).filter((x): x is string => !!x))];
+    const names = ids.length ? await db.select({ id: users.id, name: users.display_name, email: users.email }).from(users).where(inArray(users.id, ids)) : [];
+    const nameOf = new Map(names.map((n) => [n.id, n.name || n.email]));
+    return { ok: true, timeZone, changes: changes.map((c) => ({ ...c, byName: c.byUserId ? nameOf.get(c.byUserId) ?? null : null })) };
+  }
+
+  /** Deletes a session; a late one (past the country's deadline) with its reason as `?lateReason=`, kept in its history. */
   @Delete('work-time/:id')
-  async remove(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+  async remove(@Param('id') id: string, @Req() req: AuthenticatedRequest, @Query('lateReason') lateReasonParam?: string) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
     const owned = await this.assertEditableEntry(db, id, req);
     if ('error' in owned) return owned;
+    let lateReason: string | null = null;
+    if (owned.entry.organization_id) {
+      const late = await this.lateReason(db, owned.entry.organization_id, owned.entry.user_id, [owned.entry.check_in], lateReasonParam);
+      if ('error' in late) return late;
+      lateReason = late.reason;
+    }
     await db.delete(work_times).where(eq(work_times.id, id));
-    void this.versions.record('work_times', id, 'delete', owned.userId, owned.entry).catch(() => {});
+    void this.versions.record('work_times', id, 'delete', owned.userId, { ...owned.entry, ...(lateReason ? { late_reason: lateReason } : {}) }).catch(() => {});
     return { ok: true };
   }
 
@@ -323,7 +391,7 @@ export class WorkTimeController {
     ]);
     const [sessions, dayAbsences] = await Promise.all([
       db
-        .select({ id: work_times.id, check_in: work_times.check_in, check_out: work_times.check_out, comment: work_times.comment, home_office: work_times.home_office })
+        .select({ id: work_times.id, check_in: work_times.check_in, check_out: work_times.check_out, comment: work_times.comment, home_office: work_times.home_office, late_reason: work_times.late_reason })
         .from(work_times)
         .where(and(
           eq(work_times.organization_id, orgId),
@@ -392,6 +460,24 @@ export class WorkTimeController {
    * a locked month has to be reopened first. Returns `{error}` when disallowed,
    * or the entry (plus caller id) when the edit may proceed.
    */
+  /**
+   * Record keeping (docs/dev/COUNTRIES.md): a change to a session whose day (any of `instants`, the person's local
+   * days) lies more than the country's `lateAfterDays` before today needs a reason; never refused for being late.
+   * `{ reason: null }` = in time (or no deadline in the country).
+   */
+  private async lateReason(db: Db, orgId: string, userId: string, instants: readonly string[], sent: unknown): Promise<{ reason: string | null } | { ok: false; error: string; lateAfterDays?: number }> {
+    const country = await orgCountry(db, orgId);
+    const after = recordKeeping(country)?.lateAfterDays;
+    if (after === undefined) return { reason: null };
+    const timeZone = await this.model.timeZone(db, userId);
+    const today = todayIn(timeZone);
+    if (!instants.some((i) => isLateEntry(country, zonedDate(new Date(i), timeZone), today))) return { reason: null };
+    const reason = lateReasonOf(sent);
+    if (reason === 'too-long') return { ok: false, error: 'invalid-late-reason' };
+    if (!reason) return { ok: false, error: 'late-reason-required', lateAfterDays: after };
+    return { reason };
+  }
+
   private async assertEditableEntry(
     db: Db,
     id: string,

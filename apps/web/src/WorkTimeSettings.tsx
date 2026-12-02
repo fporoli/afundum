@@ -19,7 +19,7 @@ import {
 } from '@mui/material';
 import { Button } from './Button';
 import { holidayEveId, holidayName, type Holiday, type OrgHolidayRow } from '@worktime3/shared/worktime';
-import { countryPack, extraTimeRules, packText, regionName, type CountryPack } from '@worktime3/shared/country';
+import { countryPack, extraTimeRules, packText, recordKeeping, regionName, type CountryPack } from '@worktime3/shared/country';
 import { useI18n } from './i18n';
 import { countryName, formatLocaleDate, swissLocale } from './localeFormat';
 import { formatHm } from './WorkSchedulePanel';
@@ -496,6 +496,15 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
         </Box>
       )}
       {pack && <Typography variant="caption" color="text.secondary">{t('workTimeSettings.disclaimer')}</Typography>}
+      {(() => {
+        // How long the country wants time records kept (its pack's record keeping).
+        const keeping = recordKeeping(country);
+        return keeping && (
+          <Typography variant="caption" color="text.secondary">
+            {t('workTimeSettings.retention', { years: String(keeping.retentionYears), source: packText(keeping.source, locale) })}
+          </Typography>
+        );
+      })()}
     </SectionPaper>
   );
 }

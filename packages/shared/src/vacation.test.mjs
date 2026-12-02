@@ -74,7 +74,10 @@ test('probation ends the day before the month is over, or on the date HR set', (
 
 test('no time recording needs a reason; hours per day is not offered yet', () => {
   const base = { validFrom: '2026-01-01', workloadPercent: 100, dayMinutes: defaultSchedule().dayMinutes };
-  assert.equal(validateSchedule({ ...base, timeRecording: 'none', exemptionReason: 'waiver' }).ok, true);
+  assert.equal(validateSchedule({ ...base, timeRecording: 'none', exemptionReason: 'waiver' }, ['senior_executive', 'waiver']).ok, true);
+  // Only a reason the country allows: Germany knows no waiver; a country without a pack none.
+  assert.equal(validateSchedule({ ...base, timeRecording: 'none', exemptionReason: 'waiver' }, ['senior_executive']).error, 'invalid-time-recording');
+  assert.equal(validateSchedule({ ...base, timeRecording: 'none', exemptionReason: 'senior_executive' }).error, 'invalid-time-recording');
   assert.equal(validateSchedule({ ...base, timeRecording: 'none' }).error, 'invalid-time-recording');
   assert.equal(validateSchedule({ ...base, timeRecording: 'daily' }).error, 'invalid-time-recording');
   assert.equal(validateSchedule({ ...base, exemptionReason: 'waiver' }).error, 'invalid-time-recording');

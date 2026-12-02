@@ -1,10 +1,10 @@
-// Germany's country pack: the public holidays of the 16 Länder (their Feiertagsgesetze). No statutory extra time
-// in the Swiss sense: the Arbeitszeitgesetz limits the day (8 h, up to 10 h when it averages out), so `laborLaw`
-// has none yet. Erasable TypeScript; relative imports name the `.ts` file.
+// Germany's country pack: the public holidays of the 16 Länder (their Feiertagsgesetze) and how working time is
+// recorded. No statutory extra time in the Swiss sense: the Arbeitszeitgesetz limits the day (8 h, up to 10 h when it
+// averages out). Erasable TypeScript; relative imports name the `.ts` file.
 
 import { addDays, weekdayIndex } from '../dates.ts';
 import { easterSunday, fixedDate } from './calendar.ts';
-import type { BuiltInHoliday, CountryPack, Texts } from './types.ts';
+import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
 /** The Länder by their ISO 3166-2 code after DE. */
 export const LAENDER = ['BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV', 'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH'] as const;
@@ -105,6 +105,31 @@ export function landHolidays(year: number, land: Land): BuiltInHoliday[] {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * Recording working time: required for everyone since BAG 1 ABR 22/21 (2022; EuGH C-55/18); only senior executives are
+ * outside the Arbeitszeitgesetz (§18 Abs. 1 Nr. 1 ArbZG). Entries within seven days and kept two years (§17 MiLoG, §16
+ * Abs. 2 ArbZG). No statutory extra time in the Swiss sense, no working-time checks yet.
+ */
+export const DE_LABOR_LAW: LaborLaw = {
+  recordKeeping: {
+    retentionYears: 2,
+    lateAfterDays: 7,
+    exemptions: [
+      {
+        key: 'senior_executive',
+        label: { en: 'No recording: senior executive', de: 'Keine Erfassung: leitende Angestellte', fr: 'Sans saisie : cadre dirigeant', it: 'Senza registrazione: dirigente' },
+        help: {
+          en: 'Only for senior executives in the sense of §5 (3) BetrVG, outside the Working Hours Act (§18 (1) no. 1 ArbZG). A management title is not enough.',
+          de: 'Nur für leitende Angestellte im Sinne von §5 Abs. 3 BetrVG, für die das Arbeitszeitgesetz nicht gilt (§18 Abs. 1 Nr. 1 ArbZG). Eine Führungsfunktion allein genügt nicht.',
+          fr: 'Uniquement pour les cadres dirigeants au sens du §5 al. 3 BetrVG, hors de la loi sur le temps de travail (§18 al. 1 ch. 1 ArbZG). Un titre de cadre ne suffit pas.',
+          it: 'Solo per i dirigenti ai sensi del §5 cpv. 3 BetrVG, esclusi dalla legge sull’orario di lavoro (§18 cpv. 1 n. 1 ArbZG). Un ruolo di quadro non basta.',
+        },
+      },
+    ],
+    source: { en: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG', de: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG', fr: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG', it: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG' },
+  },
+};
+
 export const DE: CountryPack = {
   code: 'DE',
   name: { en: 'Germany', de: 'Deutschland', fr: 'Allemagne', it: 'Germania' },
@@ -113,5 +138,6 @@ export const DE: CountryPack = {
   regionNames: LAND_NAMES,
   holidays: (year, region) => (isLand(region) ? landHolidays(year, region) : []),
   holidayNames: DE_HOLIDAY_NAMES,
+  laborLaw: DE_LABOR_LAW,
   defaults: { currency: 'EUR', timeZone: 'Europe/Berlin' },
 };

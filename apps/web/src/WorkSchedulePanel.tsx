@@ -19,7 +19,8 @@ import {
   Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { EXEMPTION_REASONS, dayMinutesFor, weeklyMinutes, type WorkSchedule } from '@worktime3/shared/worktime';
+import { dayMinutesFor, weeklyMinutes, type WorkSchedule } from '@worktime3/shared/worktime';
+import { packText, recordKeeping } from '@worktime3/shared/country';
 import { useI18n } from './i18n';
 import { formatLocaleDate, swissLocale } from './localeFormat';
 import { DeleteIcon } from './icons';
@@ -61,6 +62,8 @@ interface ScheduleData {
   schedules: ScheduleRow[];
   /** The organization's canton (its public holidays apply). */
   holidayRegion: string | null;
+  /** The organization's country: its pack has the reasons for not recording time. */
+  country?: string;
   fullTimeWeeklyMinutes: number;
   canEdit: boolean;
 }
@@ -89,6 +92,12 @@ export default function WorkSchedulePanel({ orgId, userId, authHeaders }: WorkSc
   const [dayText, setDayText] = useState<string[]>(Array(7).fill('0:00'));
   // '' = working time is recorded; else why it is not.
   const [exemption, setExemption] = useState('');
+  // The reasons the organization's country allows for not recording time (none without a pack: everyone records).
+  const exemptions = recordKeeping(data?.country)?.exemptions ?? [];
+  const exemptionLabel = (key: string) => {
+    const e = exemptions.find((x) => x.key === key);
+    return e ? packText(e.label, locale) : key;
+  };
   const [busy, setBusy] = useState(false);
 
   const days = useMemo(() => weekdayNames(locale), [locale]);
@@ -199,7 +208,7 @@ export default function WorkSchedulePanel({ orgId, userId, authHeaders }: WorkSc
             : t('workSchedule.noneDefault', { weekly: formatHm(fullTime) })}
         </Typography>
         {current?.exemptionReason && (
-          <Chip size="small" variant="outlined" sx={{ mt: 0.5 }} label={t(`workSchedule.recording.${current.exemptionReason}`)} />
+          <Chip size="small" variant="outlined" sx={{ mt: 0.5 }} label={exemptionLabel(current.exemptionReason)} />
         )}
       </Box>
 
@@ -224,7 +233,7 @@ export default function WorkSchedulePanel({ orgId, userId, authHeaders }: WorkSc
                   <TableCell>
                     {formatLocaleDate(s.validFrom, locale)}
                     {s.exemptionReason && (
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t(`workSchedule.recording.${s.exemptionReason}`)}</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{exemptionLabel(s.exemptionReason)}</Typography>
                     )}
                   </TableCell>
                   <TableCell align="right">{s.workloadPercent}%</TableCell>
@@ -314,12 +323,14 @@ export default function WorkSchedulePanel({ orgId, userId, authHeaders }: WorkSc
             label={t('workSchedule.recording')}
             value={exemption}
             onChange={(e) => setExemption(e.target.value)}
-            helperText={exemption ? t(`workSchedule.recording.${exemption}.help`) : undefined}
+            helperText={exemption ? (() => { const e = exemptions.find((x) => x.key === exemption); return e ? packText(e.help, locale) : undefined; })() : undefined}
             slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
             sx={{ maxWidth: 520 }}
           >
             <MenuItem value="">{t('workSchedule.recording.full')}</MenuItem>
-            {EXEMPTION_REASONS.map((r) => <MenuItem key={r} value={r}>{t(`workSchedule.recording.${r}`)}</MenuItem>)}
+            {exemptions.map((r) => <MenuItem key={r.key} value={r.key}>{packText(r.label, locale)}</MenuItem>)}
+            {/* A reason stored before the country changed stays shown until it is changed. */}
+            {exemption && !exemptions.some((r) => r.key === exemption) && <MenuItem value={exemption}>{exemption}</MenuItem>}
           </TextField>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
             <Chip

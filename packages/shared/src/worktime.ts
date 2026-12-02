@@ -36,9 +36,8 @@ export interface WorkSchedule {
 
 /** `daily` (hours per day, ArGV 1 art. 73b) is reserved: the app does not offer it yet. */
 export type TimeRecording = 'full' | 'daily' | 'none';
-/** Outside the Act's working-time rules (ArG art. 3 d), or a written waiver (ArGV 1 art. 73a). */
-export const EXEMPTION_REASONS = ['senior_executive', 'waiver'] as const;
-export type ExemptionReason = (typeof EXEMPTION_REASONS)[number];
+/** Why someone need not record time: a key of the country pack's `recordKeeping.exemptions` (country/). */
+export type ExemptionReason = string;
 
 /** Monday–Friday at an equal share of `weeklyMinutes`: the schedule of someone without one. */
 export function defaultSchedule(fullTimeWeeklyMinutes: number = DEFAULT_FULL_TIME_WEEKLY_MINUTES): WorkSchedule {
@@ -74,7 +73,11 @@ export function scheduleOn(date: string, schedules: readonly WorkSchedule[], fal
 
 export type ScheduleResult = { ok: true; schedule: WorkSchedule } | { ok: false; error: 'invalid-date' | 'invalid-workload' | 'invalid-day-minutes' | 'invalid-time-recording' };
 
-export function validateSchedule(input: unknown): ScheduleResult {
+/**
+ * A schedule from a request, or the error. `exemptions` are the reasons the organization's country allows for not
+ * recording time (its pack's; none = everyone records).
+ */
+export function validateSchedule(input: unknown, exemptions: readonly string[] = []): ScheduleResult {
   const r = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
   if (!isIsoDate(r.validFrom)) return { ok: false, error: 'invalid-date' };
   const percent = r.workloadPercent;
@@ -86,7 +89,7 @@ export function validateSchedule(input: unknown): ScheduleResult {
   const schedule: WorkSchedule = { validFrom: r.validFrom, workloadPercent: Math.round(percent * 100) / 100, dayMinutes: days as number[] };
   const recording = r.timeRecording ?? 'full';
   if (recording === 'none') {
-    const reason = EXEMPTION_REASONS.find((x) => x === r.exemptionReason);
+    const reason = exemptions.find((x) => x === r.exemptionReason);
     if (!reason) return { ok: false, error: 'invalid-time-recording' };
     return { ok: true, schedule: { ...schedule, timeRecording: 'none', exemptionReason: reason } };
   }
