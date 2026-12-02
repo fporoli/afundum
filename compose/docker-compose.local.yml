@@ -53,10 +53,10 @@ services:
       # A missing file is an error (not an empty folder Docker would create in its place).
       - type: bind
         source: ${DEX_CONFIG:-../infra/dex/local.yaml}
-        target: /etc/dex/apensum.yaml
+        target: /etc/dex/afundum.yaml
         read_only: true
         bind: { create_host_path: false }
-    command: ["dex", "serve", "/etc/dex/apensum.yaml"]
+    command: ["dex", "serve", "/etc/dex/afundum.yaml"]
   api:
     build: { context: .., dockerfile: apps/api/Dockerfile }
     # No host port here — caddy is the single entrypoint, proxying :8002 to this container.

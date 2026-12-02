@@ -1,4 +1,4 @@
-# Caddy inside the apensum-site container: serves the static website (apps/site, built into
+# Caddy inside the afundum-site container: serves the static website (apps/site, built into
 # /srv/current by infra/site/remote.sh) over plain HTTP to the shared edge Caddy, which does TLS.
 {
 	admin localhost:2019
@@ -15,7 +15,7 @@
 		Referrer-Policy strict-origin-when-cross-origin
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
 		# Own scripts only (assets/reveal.js); inline style attributes are used for the mock-up's bar heights.
-		# form-action: the contact form posts to the Apensum API (SITE_FORM_ACTION, its origin, set by
+		# form-action: the contact form posts to the afundum API (SITE_FORM_ACTION, its origin, set by
 		# remote.sh in .env, plus 'self': browsers also check the API's redirect back to the thank-you page). connect-src: contact.js sends it there with fetch
 		# (SITE_CONNECT_SRC: 'self' plus that origin); news.js loads the news from there too, and their pictures
 		# (SITE_IMG_SRC: that origin, empty without an API).

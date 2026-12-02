@@ -10,14 +10,14 @@
 #                                               drops it, and reads <dir>/documents.tar.age through (key: <dir>/key)
 #   backup.sh <env> restore <dir>               replaces the instance's database and documents with the backup;
 #                                               the database before it is kept as worktime_before_<time>, the
-#                                               documents as a tar in ~/apensum-<env>-db-backups
+#                                               documents as a tar in ~/afundum-<env>-db-backups
 # Logs go to stderr (stdout is the backup); they are public in the workflow run, so they hold no data.
 set -euo pipefail
 
 slug="$(printf '%s' "${1:?environment required}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | sed 's/-*$//')"
 action="${2:?action required}"
 arg="${3:?argument required}"
-PREFIX="apensum-$slug"
+PREFIX="afundum-$slug"
 PG="$PREFIX-pg"
 DOCS_VOLUME="${PREFIX}_documents_data"
 HELPER=alpine:3.20   # reads and writes the documents volume, whether the API runs or not

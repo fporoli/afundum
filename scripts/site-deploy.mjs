@@ -3,8 +3,8 @@
 //
 //   npm run site:deploy -- [site|sitepp|all] [--remove]
 //
-//   site    apensum.ch on the prod server, linked to app/api.apensum.ch
-//   sitepp  wwwpp.apensum.ch (noindex preview) on the preprod server, linked to apppp/apipp
+//   site    afundum.com on the prod server, linked to app/api.afundum.com
+//   sitepp  wwwpp.afundum.com (noindex preview) on the preprod server, linked to apppp/apipp
 //   all     both (the default)
 //   --remove  take the site down instead of deploying it
 //
@@ -17,15 +17,15 @@ import { spawnSync } from 'node:child_process';
 const TARGETS = {
   site: {
     environment: 'prod',
-    domain: 'apensum.ch',
-    app_url: 'https://app.apensum.ch',
-    contact_url: 'https://api.apensum.ch/api/v1/public/contact',
+    domain: 'afundum.com',
+    app_url: 'https://app.afundum.com',
+    contact_url: 'https://api.afundum.com/api/v1/public/contact',
   },
   sitepp: {
     environment: 'preprod',
-    domain: 'wwwpp.apensum.ch',
-    app_url: 'https://apppp.apensum.ch',
-    contact_url: 'https://apipp.apensum.ch/api/v1/public/contact',
+    domain: 'wwwpp.afundum.com',
+    app_url: 'https://apppp.afundum.com',
+    contact_url: 'https://apipp.afundum.com/api/v1/public/contact',
   },
 };
 

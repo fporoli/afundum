@@ -94,7 +94,7 @@ jobs:
           username: ${{ vars.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           source: test/simulation/life.cjs
-          target: /tmp/apensum-${{ inputs.environment }}-simulation-${{ github.run_id }}
+          target: /tmp/afundum-${{ inputs.environment }}-simulation-${{ github.run_id }}
       - name: Live Whale's years and check them
         uses: appleboy/ssh-action@v1
         with:
@@ -105,8 +105,8 @@ jobs:
           script: |
             set -eu
             environment=${{ inputs.environment }}
-            container="apensum-${environment}-api"
-            src="/tmp/apensum-${environment}-simulation-${{ github.run_id }}"
+            container="afundum-${environment}-api"
+            src="/tmp/afundum-${environment}-simulation-${{ github.run_id }}"
             dst=/app/test/simulation-${{ github.run_id }}
             # A cancelled run (the SSH session ends) stops the simulation too, then tidies up.
             # [l]ife.cjs: the pattern must not match pkill's own command line.

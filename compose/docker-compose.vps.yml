@@ -1,5 +1,5 @@
-# One Compose project per instance, named like its containers: apensum-prod,
-# apensum-preprod, apensum-test, ... The prefix comes
+# One Compose project per instance, named like its containers: afundum-prod,
+# afundum-preprod, afundum-test, ... The prefix comes
 # from the GitHub Environment name via infra/vps/remote.sh (CONTAINER_PREFIX in compose/.env,
 # which also gets passed as `-p`). Without a distinct name per instance, Compose would derive
 # one from this directory ("compose") and instances would clobber each other's containers.
@@ -67,9 +67,9 @@ services:
     networks: [default, edge]
     volumes:
       # Rendered per instance by infra/vps/remote.sh (issuer, web host, connectors from DEX_CONNECTORS).
-      - ${DEX_CONFIG:?required}:/etc/dex/apensum.yaml:ro
+      - ${DEX_CONFIG:?required}:/etc/dex/afundum.yaml:ro
       - dex_data:/var/dex
-    command: ["dex", "serve", "/etc/dex/apensum.yaml"]
+    command: ["dex", "serve", "/etc/dex/afundum.yaml"]
     restart: unless-stopped
   keycloak:
     image: quay.io/keycloak/keycloak:25.0

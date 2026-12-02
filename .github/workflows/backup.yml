@@ -51,7 +51,7 @@ jobs:
       RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
       ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
       BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
-      BACKUP_PATH: ${{ vars.BACKUP_PATH || 'apensum-backups' }}
+      BACKUP_PATH: ${{ vars.BACKUP_PATH || 'afundum-backups' }}
       AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_KEY }}
       AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION || 'us-east-1' }}
@@ -160,7 +160,7 @@ jobs:
           echo "Using backup $stamp"
           aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$stamp-db.dump.age" db.dump.age
           aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$stamp-documents.tar.age" documents.tar.age
-          work="apensum-restore-$ENVIRONMENT"
+          work="afundum-restore-$ENVIRONMENT"
           ssh vps "rm -rf ~/$work && install -d -m 700 ~/$work"
           scp -q db.dump.age documents.tar.age "vps:$work/"
           printf '%s\n' "$BACKUP_AGE_KEY" | ssh vps "umask 077 && cat > ~/$work/key"
@@ -170,7 +170,7 @@ jobs:
       - name: Clean up
         if: always() && steps.config.outputs.skip == 'false'
         run: |
-          ssh vps "rm -rf ~/apensum-restore-$ENVIRONMENT" 2>/dev/null || true
+          ssh vps "rm -rf ~/afundum-restore-$ENVIRONMENT" 2>/dev/null || true
           rm -f ~/.ssh/vps *.age
 
       - name: Mail the operator
@@ -188,7 +188,7 @@ jobs:
           [ -n "$SMTP_HOST" ] || exit 0
           from_addr=$(printf '%s' "$SMTP_FROM" | sed -E 's/.*<([^>]+)>.*/\1/')
           to="${OPERATOR_EMAIL:-$from_addr}"
-          printf 'From: %s\r\nTo: %s\r\nSubject: [Apensum] %s of %s failed\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe %s of %s failed: %s\r\n' \
+          printf 'From: %s\r\nTo: %s\r\nSubject: [afundum] %s of %s failed\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe %s of %s failed: %s\r\n' \
             "$SMTP_FROM" "$to" "$ACTION" "$ENVIRONMENT" "$ACTION" "$ENVIRONMENT" "$RUN_URL" > mail.txt
           curl --silent --show-error --ssl-reqd --url "smtp://$SMTP_HOST:${SMTP_PORT:-587}" \
             --user "$SMTP_USER:$SMTP_PASSWORD" --mail-from "$from_addr" --mail-rcpt "$to" --upload-file mail.txt

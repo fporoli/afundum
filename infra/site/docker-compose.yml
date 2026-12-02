@@ -1,7 +1,7 @@
-# The Apensum website (apps/site): one small Caddy serving static files, reachable only through
+# The afundum website (apps/site): one small Caddy serving static files, reachable only through
 # the shared edge Caddy (infra/caddy/edge) on the "edge" network, which terminates TLS.
-# Lives at /opt/edge/<SITE_NAME> on the VPS (apensum-site for the main domain, apensum-site-<label>
-# for a preview such as wwwpp.apensum.ch) and is written there by the `site` workflow
+# Lives at /opt/edge/<SITE_NAME> on the VPS (afundum-site for the main domain, afundum-site-<label>
+# for a preview such as wwwpp.afundum.com) and is written there by the `site` workflow
 # (.github/workflows/site.yml via infra/site/remote.sh). Releases are in ./www/releases/<id>,
 # ./www/current points at the live one (switched atomically, no restart needed).
 name: ${SITE_NAME:?set by infra/site/remote.sh}

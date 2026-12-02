@@ -27,7 +27,7 @@ chmod 440 /etc/sudoers.d/ubuntu
 visudo -c                                              # checks the sudoers files; must say "parsed OK"
 ```
 
-Passwordless `sudo` lets `remote.sh` create a missing `/opt/apensum-<env>` and the backups install `age`.\
+Passwordless `sudo` lets `remote.sh` create a missing `/opt/afundum-<env>` and the backups install `age`.\
 Without it, create those yourself (step 6) and install `age` by hand (step 5).
 
 ## 3. SSH key (as ubuntu)
@@ -43,10 +43,10 @@ chmod 600 ~/.ssh/authorized_keys
 ```
 
 No key pair yet?\
-Make one on your own computer with `ssh-keygen -t ed25519 -N '' -f apensum-vps`, put `apensum-vps.pub` on the server and the private key `apensum-vps` into the secret (`gh secret set VPS_SSH_KEY --env <env> < apensum-vps`).\
+Make one on your own computer with `ssh-keygen -t ed25519 -N '' -f afundum-vps`, put `afundum-vps.pub` on the server and the private key `afundum-vps` into the secret (`gh secret set VPS_SSH_KEY --env <env> < afundum-vps`).\
 Keep both files in the password manager: GitHub never shows a secret again.
 
-Check from your computer that `ssh -i apensum-vps ubuntu@<server>` works before going on.\
+Check from your computer that `ssh -i afundum-vps ubuntu@<server>` works before going on.\
 Then, optionally, turn off password and root logins over SSH:
 
 ```sh
@@ -121,7 +121,7 @@ sudo dpkg-reconfigure -plow unattended-upgrades       # answer Yes
 The shared Caddy (`/opt/edge`) and one directory per instance on this server, owned by the deploy user:
 
 ```sh
-sudo install -d -o ubuntu -g ubuntu /opt/edge /opt/apensum-prod /opt/apensum-demo /opt/apensum-preprod /opt/apensum-test
+sudo install -d -o ubuntu -g ubuntu /opt/edge /opt/afundum-prod /opt/afundum-demo /opt/afundum-preprod /opt/afundum-test
 ```
 
 List only the instances this server will run.

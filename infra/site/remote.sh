@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Runs on the VPS, called by .github/workflows/site.yml from the unpacked release (the built
 # website in apps/site/dist plus infra/site). Installs the website as its own small stack at
-# /opt/edge/apensum-site behind the shared edge Caddy, which must already run on this server
+# /opt/edge/afundum-site behind the shared edge Caddy, which must already run on this server
 # (it does once any worktime3 instance was deployed there with the vps workflow).
-#   SITE_DOMAIN=apensum.ch bash infra/site/remote.sh deploy
-#   SITE_DOMAIN=apensum.ch bash infra/site/remote.sh remove
-# A main domain (two labels, apensum.ch) runs as apensum-site and also answers www.<domain> with a
-# redirect. Any other host (wwwpp.apensum.ch) is a preview: its own stack apensum-site-<first label>,
+#   SITE_DOMAIN=afundum.com bash infra/site/remote.sh deploy
+#   SITE_DOMAIN=afundum.com bash infra/site/remote.sh remove
+# A main domain (two labels, afundum.com) runs as afundum-site and also answers www.<domain> with a
+# redirect. Any other host (wwwpp.afundum.com) is a preview: its own stack afundum-site-<first label>,
 # so it can run next to the main site, without www. and marked noindex.
 set -euo pipefail
 
@@ -21,9 +21,9 @@ if ! printf '%s' "$DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]
   exit 1
 fi
 if [ "$(printf '%s' "$DOMAIN" | tr -cd . | wc -c)" -eq 1 ]; then
-  MAIN=1 SITE_NAME=apensum-site
+  MAIN=1 SITE_NAME=afundum-site
 else
-  MAIN=0 SITE_NAME="apensum-site-${DOMAIN%%.*}"
+  MAIN=0 SITE_NAME="afundum-site-${DOMAIN%%.*}"
 fi
 DIR="$EDGE/$SITE_NAME"
 SITE_FILE="$EDGE/sites/$SITE_NAME.caddy"
@@ -75,7 +75,7 @@ deploy() {
   local preview='/__PREVIEW__/d'
   [ "$MAIN" = 0 ] && preview='s/__PREVIEW__ //'
   sed -e "s/__SITE_HOST__/$DOMAIN/g" -e "s/__SITE_NAME__/$SITE_NAME/g" -e "$preview" \
-    "$SRC/infra/site/apensum-site.caddy.tpl" > "$SITE_FILE"
+    "$SRC/infra/site/afundum-site.caddy.tpl" > "$SITE_FILE"
   if [ "$MAIN" = 1 ]; then
     printf 'www.%s {\n\tredir https://%s{uri} permanent\n}\n' "$DOMAIN" "$DOMAIN" >> "$SITE_FILE"
   fi

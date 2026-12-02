@@ -12,7 +12,7 @@ oauth2:
   skipApprovalScreen: true
 staticClients:
   - id: worktime-web
-    name: Apensum
+    name: afundum
     public: true
     redirectURIs: ['http://localhost:3001/']
 connectors:

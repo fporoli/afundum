@@ -1,6 +1,6 @@
 name: site
 run-name: 'site: ${{ inputs.action }} ${{ inputs.domain }} on ${{ inputs.environment }}'
-# The Apensum website (apps/site): builds the static pages (tests + a strict build that refuses
+# The afundum website (apps/site): builds the static pages (tests + a strict build that refuses
 # an incomplete legal notice), ships them over SSH and runs infra/site/remote.sh, which serves
 # them from a small Caddy container behind the server's shared edge Caddy. `environment` only
 # picks the server: the GitHub Environment whose VPS_HOST / VPS_USER / VPS_SSH_KEY are used
@@ -15,10 +15,10 @@ on:
         type: choice
         options: [deploy, remove]
       environment: { description: 'GitHub Environment = the server to use (its VPS_HOST)', default: 'preprod' }
-      domain: { description: 'Website hostname, without www', default: 'apensum.ch' }
-      # Production (app/api.apensum.ch); the demo is appdemo.apensum.ch (site.config.mjs demoUrl).
-      app_url: { description: 'App address for the "Log in" button (empty = no button)', default: 'https://app.apensum.ch' }
-      contact_url: { description: 'Contact form target: an Apensum API''s public/contact (empty = e-mail link only)', default: 'https://api.apensum.ch/api/v1/public/contact' }
+      domain: { description: 'Website hostname, without www', default: 'afundum.com' }
+      # Production (app/api.afundum.com); the demo is appdemo.afundum.com (site.config.mjs demoUrl).
+      app_url: { description: 'App address for the "Log in" button (empty = no button)', default: 'https://app.afundum.com' }
+      contact_url: { description: 'Contact form target: an afundum API''s public/contact (empty = e-mail link only)', default: 'https://api.afundum.com/api/v1/public/contact' }
 permissions:
   contents: read
 # One run per website at a time; with the vps workflow's runs on the same server it shares a lock there
@@ -66,7 +66,7 @@ jobs:
           username: ${{ vars.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           source: site-release.tgz
-          target: /tmp/apensum-site-release-${{ github.run_id }}
+          target: /tmp/afundum-site-release-${{ github.run_id }}
       - name: Run on VPS
         uses: appleboy/ssh-action@v1
         env:
@@ -82,7 +82,7 @@ jobs:
           envs: ACTION,SITE_DOMAIN,SITE_CONTACT_URL
           script: |
             set -eu
-            dir="/tmp/apensum-site-release-${{ github.run_id }}"
+            dir="/tmp/afundum-site-release-${{ github.run_id }}"
             trap 'rm -rf "$dir"' EXIT
             rm -rf "$dir/src"
             mkdir -p "$dir/src"

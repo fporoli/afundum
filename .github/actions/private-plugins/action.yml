@@ -5,7 +5,7 @@ description: >
   variable is empty, so forks and the core alone build as before.
 inputs:
   plugins:
-    description: "Plugins, separated by spaces or new lines: <id>=<owner>/<repo>[@<ref>], e.g. hr=fporoli/apensum-hr"
+    description: "Plugins, separated by spaces or new lines: <id>=<owner>/<repo>[@<ref>], e.g. hr=<owner>/<repo>"
     required: false
     default: ''
   token:

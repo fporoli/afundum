@@ -130,7 +130,7 @@ jobs:
           key: ${{ secrets.VPS_SSH_KEY }}
           source: release.tgz
           # Its own directory per run: another job on the server may be waiting for the lock with its files.
-          target: /tmp/apensum-release-${{ github.run_id }}
+          target: /tmp/afundum-release-${{ github.run_id }}
       # Dex's connectors (secret DEX_CONNECTORS, a YAML list, used with SSO_PROVIDER=dex) span several lines: they
       # travel base64-encoded and masked, and remote.sh writes them into the instance's Dex config.
       - name: SSO connectors
@@ -226,7 +226,7 @@ jobs:
           script: |
             set -eu
             echo "remote.sh $ACTION, environment $ENVIRONMENT, image tag $IMAGE_TAG"
-            dir="/tmp/apensum-release-${{ github.run_id }}"
+            dir="/tmp/afundum-release-${{ github.run_id }}"
             trap 'rm -rf "$dir"' EXIT
             rm -rf "$dir/src"
             mkdir -p "$dir/src"
