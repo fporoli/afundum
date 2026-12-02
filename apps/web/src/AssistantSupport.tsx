@@ -7,6 +7,7 @@ import { useI18n, useT } from './i18n';
 import { ForumIcon } from './icons';
 import { formatLocaleDateTime } from './localeFormat';
 import { useApi } from './useApi';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
  * The assistant's way to a person (support.controller.ts `assistant/support*`): a dialog that sends what the person
@@ -140,7 +141,7 @@ export function SupportThread({ conversation, orgId, authHeaders, onChanged }: {
               <Typography variant="body2">{m.body}</Typography>
             </Box>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: m.author === 'requester' ? 'right' : 'left' }}>
-              {[m.author === 'operator' ? t('assistant.support.from', { name: m.by || 'afundum' }) : null, formatLocaleDateTime(m.at, locale)].filter(Boolean).join(' · ')}
+              {[m.author === 'operator' ? t('assistant.support.from', { name: m.by || PRODUCT.name }) : null, formatLocaleDateTime(m.at, locale)].filter(Boolean).join(' · ')}
             </Typography>
           </Box>
         ))}

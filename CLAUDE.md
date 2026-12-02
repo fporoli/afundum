@@ -161,6 +161,7 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 - Modules can be switched off per organization and licensed modules need a license; the core must work without plugins, and a plugin imports the core only through the `plugin` contracts (`docs/dev/MODULES.md`, `docs/PLUGINS.md`).\
   A module reaches another module's data only through an interface of the core (billables, documents, reports, the web's slots), never its tables or code, and the core's data through the core's services (`PeopleService`, `CustomersService`, `ProjectsService`, ...): the core asks a module about its records through such interfaces too (`esignSources`, `vaultObjects`), never by its tables or schema; `test/api/plugin-boundaries.test.ts` fails on any direct use, both ways (no plugin has one left).
 - ntfy pushes to the operator never carry personal data.
+- The core names the product only through `packages/shared/src/product.ts`: texts say `{{product}}` / `{{productSite}}` (`t()` fills them), code uses `PRODUCT`; apensum is built on the same core with its own product files (`docs/dev/PRODUCT.md`, `test/api/product-name.test.ts`).
 - What the website says must match the app (`docs/dev/WEBSITE.md`).
 - `seed.sql` stays re-runnable: fixed keys on every row, `ON CONFLICT DO NOTHING`, UPDATEs that only fill in unset values (`docs/dev/DEMO_DATA.md`).
 
@@ -179,6 +180,7 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 | `docs/dev/AI.md` | Azure OpenAI, the budget, the assistant and its tools |
 | `docs/dev/DEMO_DATA.md` | The seed's organizations, people and generated history |
 | `docs/dev/ENVIRONMENTS.md` | Compose files, VPS instances, the demo's reset, Keycloak |
+| `docs/dev/PRODUCT.md` | One core, several products: the files a product owns, `PRODUCT`, `{{product}}`, calendar UIDs |
 | `docs/dev/WEBSITE.md` | afundum.com: pages, country table, contact form, newsletter |
 
 Read the file of the area you change before changing it, and keep it up to date in the same commit.

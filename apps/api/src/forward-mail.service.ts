@@ -4,6 +4,7 @@ import type { Executor } from './access';
 import { AuditService } from './audit.service';
 import { sendMail } from './mailer';
 import { appBaseUrl } from './orgs.controller';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /** At most this many people per forward: it is a reminder to colleagues, not a mailing list. */
 export const MAX_FORWARD_RECIPIENTS = 20;
@@ -11,12 +12,12 @@ const MAX_SUBJECT = 200;
 const MAX_MESSAGE = 5000;
 
 const FOOTER: Record<string, (name: string) => string> = {
-  en: (name) => `Sent by ${name} via afundum. Reply to this e-mail to answer ${name}.`,
-  de: (name) => `Gesendet von ${name} über afundum. Antworten Sie auf diese E-Mail, um ${name} zu antworten.`,
-  fr: (name) => `Envoyé par ${name} via afundum. Répondez à cet e-mail pour répondre à ${name}.`,
-  it: (name) => `Inviato da ${name} tramite afundum. Rispondi a questa e-mail per rispondere a ${name}.`,
+  en: (name) => `Sent by ${name} via ${PRODUCT.name}. Reply to this e-mail to answer ${name}.`,
+  de: (name) => `Gesendet von ${name} über ${PRODUCT.name}. Antworten Sie auf diese E-Mail, um ${name} zu antworten.`,
+  fr: (name) => `Envoyé par ${name} via ${PRODUCT.name}. Répondez à cet e-mail pour répondre à ${name}.`,
+  it: (name) => `Inviato da ${name} tramite ${PRODUCT.name}. Rispondi a questa e-mail per rispondere a ${name}.`,
 };
-const OPEN: Record<string, string> = { en: 'Open in afundum', de: 'In afundum öffnen', fr: 'Ouvrir dans afundum', it: 'Apri in afundum' };
+const OPEN: Record<string, string> = { en: `Open in ${PRODUCT.name}`, de: `In ${PRODUCT.name} öffnen`, fr: `Ouvrir dans ${PRODUCT.name}`, it: `Apri in ${PRODUCT.name}` };
 
 export interface ForwardInput {
   userIds?: unknown;

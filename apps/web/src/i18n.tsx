@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { DICTIONARIES, type Locale } from './dictionaries';
+import { withProduct } from '@worktime3/shared/product';
 
 export type { Locale };
 
@@ -53,7 +54,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const t = useMemo(() => {
     return (key: string, vars?: Vars) => {
-      const template = DICTIONARIES[locale]?.[key] ?? DICTIONARIES.en[key] ?? key;
+      // {{product}} / {{productSite}}: the product's name and site (packages/shared/src/product.ts), in every text.
+      const template = withProduct(DICTIONARIES[locale]?.[key] ?? DICTIONARIES.en[key] ?? key);
       if (!vars) return template;
       return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ''));
     };

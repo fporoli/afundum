@@ -16,6 +16,7 @@ import { markdownImages, markdownPlain } from '@worktime3/shared/markdown';
 import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
 import { MAX_NEWS_IMAGES, newsImageId, newsTextFor, validateNewsTexts, type NewsTexts } from '@worktime3/shared/news';
 import { sqlNow, sqlToday } from './clock';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
  * News (module "news", packages/shared/src/news.ts; tables in 080-news.sql): posts an organization's
@@ -63,12 +64,12 @@ function inAudience(orgId: string, userId: string): SQL {
 /** Unread for the badge: not opened yet, or a confirmation still owed. */
 export const UNREAD = sql`(r.read_at IS NULL OR (p.require_ack AND r.acknowledged_at IS NULL))`;
 
-const OPEN: Record<string, string> = { de: 'Lesen in afundum', fr: 'Lire dans afundum', it: 'Leggere in afundum', en: 'Read in afundum' };
+const OPEN: Record<string, string> = { de: `Lesen in ${PRODUCT.name}`, fr: `Lire dans ${PRODUCT.name}`, it: `Leggere in ${PRODUCT.name}`, en: `Read in ${PRODUCT.name}` };
 const ACK: Record<string, string> = {
-  de: 'Bitte bestätigen Sie in afundum, dass Sie diese Mitteilung gelesen haben.',
-  fr: 'Veuillez confirmer dans afundum que vous avez lu ce message.',
-  it: 'La preghiamo di confermare in afundum di aver letto questa comunicazione.',
-  en: 'Please confirm in afundum that you have read this post.',
+  de: `Bitte bestätigen Sie in ${PRODUCT.name}, dass Sie diese Mitteilung gelesen haben.`,
+  fr: `Veuillez confirmer dans ${PRODUCT.name} que vous avez lu ce message.`,
+  it: `La preghiamo di confermare in ${PRODUCT.name} di aver letto questa comunicazione.`,
+  en: `Please confirm in ${PRODUCT.name} that you have read this post.`,
 };
 
 /** The mail to one reader: the post's title, the start of its text and the link into the app, in their language. */
@@ -519,7 +520,7 @@ export class NewsController {
     if (!post.is_public) return { ok: false, error: 'news-not-public' };
     if (!post.published_at) return { ok: false, error: 'news-not-published' };
     const apiRoot = publicApiRoot(req as unknown as Request);
-    const siteOrigin = allowedOrigins()[0] ?? 'https://afundum.com';
+    const siteOrigin = allowedOrigins()[0] ?? `https://${PRODUCT.siteHost}`;
 
     if (body?.test === true) {
       const me = (await db.execute(sql`SELECT email, coalesce(locale, 'de') AS locale FROM users WHERE id = ${caller!.id}`)).rows[0] as { email: string; locale: string };

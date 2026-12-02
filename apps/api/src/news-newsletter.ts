@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { escapeHtml, markdownPlain, renderMarkdown, safeHref, unescapeHtml } from '@worktime3/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@worktime3/shared/news';
 import { purposeKey } from './jwt';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
  * Public product news (083) for the website and its newsletter: the HTML a post becomes, the mail
@@ -62,10 +63,10 @@ export function verifyNewsUnsubscribeToken(token: string): string | null {
 }
 
 const MAIL_TEXTS: Record<string, { browser: string; unsubscribe: string; why: string }> = {
-  de: { browser: 'Im Browser lesen', unsubscribe: 'Abmelden', why: 'Sie erhalten diese E-Mail, weil Sie die News von afundum abonniert haben.' },
-  fr: { browser: 'Lire dans le navigateur', unsubscribe: 'Se désinscrire', why: 'Vous recevez cet e-mail car vous êtes abonné·e aux actualités d’afundum.' },
-  it: { browser: 'Leggere nel browser', unsubscribe: 'Disiscriversi', why: 'Riceve questa e-mail perché è iscritto/a alle novità di afundum.' },
-  en: { browser: 'Read in your browser', unsubscribe: 'Unsubscribe', why: 'You receive this e-mail because you subscribed to afundum news.' },
+  de: { browser: 'Im Browser lesen', unsubscribe: 'Abmelden', why: `Sie erhalten diese E-Mail, weil Sie die News von ${PRODUCT.name} abonniert haben.` },
+  fr: { browser: 'Lire dans le navigateur', unsubscribe: 'Se désinscrire', why: `Vous recevez cet e-mail car vous êtes abonné·e aux actualités d’${PRODUCT.name}.` },
+  it: { browser: 'Leggere nel browser', unsubscribe: 'Disiscriversi', why: `Riceve questa e-mail perché è iscritto/a alle novità di ${PRODUCT.name}.` },
+  en: { browser: 'Read in your browser', unsubscribe: 'Unsubscribe', why: `You receive this e-mail because you subscribed to ${PRODUCT.name} news.` },
 };
 
 export interface NewsIssue {
@@ -90,7 +91,7 @@ export function newsletterIssue(
 <body style="margin:0;padding:0;background:#f4f6fb;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1d2433">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6fb"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;border:1px solid #e3e8f0">
-<tr><td style="padding:20px 28px 0;font-size:20px;font-weight:700;color:#1a56db">afundum</td></tr>
+<tr><td style="padding:20px 28px 0;font-size:20px;font-weight:700;color:#1a56db">${PRODUCT.name}</td></tr>
 <tr><td style="padding:12px 28px 4px"><h1 style="margin:0;font-size:24px;line-height:1.3;color:#0f1a33">${escapeHtml(text.title)}</h1></td></tr>
 <tr><td style="padding:4px 28px 20px;font-size:16px;line-height:1.6">${body}</td></tr>
 <tr><td style="padding:16px 28px 24px;border-top:1px solid #e3e8f0;font-size:13px;line-height:1.5;color:#5b6475">

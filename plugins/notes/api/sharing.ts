@@ -5,6 +5,7 @@
  */
 
 import { isMailAddress, MAX_MAIL_ADDRESSES, splitAddresses } from '../shared/mail';
+import { PRODUCT } from '@worktime3/shared/product';
 
 export { MAX_MAIL_ADDRESSES };
 /** At most this many addresses per person and hour. */
@@ -35,10 +36,10 @@ export class HourlyLimit {
 
 type Lang = 'de' | 'fr' | 'it' | 'en';
 const MAIL: Record<Lang, { subject: string; intro: string; message: string; link: string; external: string }> = {
-  de: { subject: 'Notiz von {name}', intro: '{name} hat Ihnen eine Notiz aus afundum weitergeleitet:', message: 'Nachricht von {name}:', link: 'In afundum öffnen:', external: 'Sie erhalten diese E-Mail, weil {name} ({email}) sie Ihnen geschickt hat. Antworten gehen an diese Person.' },
-  fr: { subject: 'Note de {name}', intro: '{name} vous a transmis une note d’afundum :', message: 'Message de {name} :', link: 'Ouvrir dans afundum :', external: 'Vous recevez cet e-mail parce que {name} ({email}) vous l’a envoyé. Les réponses vont à cette personne.' },
-  it: { subject: 'Nota di {name}', intro: '{name} le ha inoltrato una nota da afundum:', message: 'Messaggio di {name}:', link: 'Aprire in afundum:', external: 'Riceve questa e-mail perché {name} ({email}) gliel’ha inviata. Le risposte vanno a questa persona.' },
-  en: { subject: 'Note from {name}', intro: '{name} forwarded you a note from afundum:', message: 'Message from {name}:', link: 'Open in afundum:', external: 'You get this e-mail because {name} ({email}) sent it to you. Replies go to them.' },
+  de: { subject: 'Notiz von {name}', intro: `{name} hat Ihnen eine Notiz aus ${PRODUCT.name} weitergeleitet:`, message: 'Nachricht von {name}:', link: `In ${PRODUCT.name} öffnen:`, external: 'Sie erhalten diese E-Mail, weil {name} ({email}) sie Ihnen geschickt hat. Antworten gehen an diese Person.' },
+  fr: { subject: 'Note de {name}', intro: `{name} vous a transmis une note d’${PRODUCT.name} :`, message: 'Message de {name} :', link: `Ouvrir dans ${PRODUCT.name} :`, external: 'Vous recevez cet e-mail parce que {name} ({email}) vous l’a envoyé. Les réponses vont à cette personne.' },
+  it: { subject: 'Nota di {name}', intro: `{name} le ha inoltrato una nota da ${PRODUCT.name}:`, message: 'Messaggio di {name}:', link: `Aprire in ${PRODUCT.name}:`, external: 'Riceve questa e-mail perché {name} ({email}) gliel’ha inviata. Le risposte vanno a questa persona.' },
+  en: { subject: 'Note from {name}', intro: `{name} forwarded you a note from ${PRODUCT.name}:`, message: 'Message from {name}:', link: `Open in ${PRODUCT.name}:`, external: 'You get this e-mail because {name} ({email}) sent it to you. Replies go to them.' },
 };
 export const mailLang = (locale: string | null | undefined): Lang => (['de', 'fr', 'it', 'en'].includes(locale ?? '') ? locale as Lang : 'de');
 

@@ -11,6 +11,7 @@ import {
   resetMail,
 } from '../../apps/api/src/password-reset';
 import { AuthController } from '../../apps/api/src/auth.controller';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const key = purposeKey('password-reset');
 const NOW = 1_800_000_000;
@@ -42,7 +43,7 @@ test('a reset token is no session token', async () => {
 });
 
 test('the link opens the reset page in the person\'s language', () => {
-  assert.equal(resetLink('https://app.afundum.com/', 'abc.def', 'de'), 'https://app.afundum.com/#/reset/abc.def?lang=de');
+  assert.equal(resetLink(`https://app.${PRODUCT.siteHost}/`, 'abc.def', 'de'), `https://app.${PRODUCT.siteHost}/#/reset/abc.def?lang=de`);
 });
 
 test('reset mails exist in every language and fall back to English', () => {

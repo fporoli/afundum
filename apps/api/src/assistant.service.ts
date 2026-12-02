@@ -13,6 +13,7 @@ import {
   type AssistantTool, type AssistantToolContext,
 } from './assistant-tools';
 import { clock } from './clock';
+import { PRODUCT } from '@worktime3/shared/product';
 
 export interface AssistantMessage {
   role: 'user' | 'assistant';
@@ -46,7 +47,7 @@ export function assistantSystemPrompt(input: { today: string; timeZone: string; 
   const weekday = WEEKDAYS[new Date(`${input.today}T12:00:00Z`).getUTCDay()];
   const has = (prefix: string) => input.tools.some((t) => t.startsWith(prefix));
   const lines = [
-    `You are the assistant of afundum, a Swiss business app. Today is ${weekday} ${input.today}. Times are local wall-clock times in ${input.timeZone} (24h).`,
+    `You are the assistant of ${PRODUCT.name}, a Swiss business app. Today is ${weekday} ${input.today}. Times are local wall-clock times in ${input.timeZone} (24h).`,
     `You talk to ${input.name ?? 'a user'}, whose role in this organization is "${input.role}". Answer in the user's language, briefly.`,
     'The app keeps these apart; never mix them up:',
     has('work_time') ? '- WORKING TIME (Arbeitszeit, Präsenz, attendance, check-in/check-out): when the person was at work. Overtime, balances and the monthly timesheet come from it. Tools work_time_*.' : '',

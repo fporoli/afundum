@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // @ts-expect-error plain JavaScript module without types
 import { alertMail, evaluate, judgeHealth, judgePage } from '../../scripts/monitor-lib.mjs';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const now = new Date('2026-11-23T10:00:00Z');
 const later = new Date('2026-11-23T10:10:00Z');
@@ -29,7 +30,7 @@ test('a check is reported once after two failed runs, and once when it recovers'
 });
 
 test('a certificate near its end is reported once a day', () => {
-  const soon = [{ host: 'api.afundum.com', daysLeft: 9 }];
+  const soon = [{ host: `api.${PRODUCT.siteHost}`, daysLeft: 9 }];
   const first = evaluate({}, [], soon, now);
   assert.deepEqual(first.events.map((e: any) => e.kind), ['certificate']);
   assert.deepEqual(evaluate(first.state, [], soon, later).events, [], 'same day: not again');
@@ -39,6 +40,6 @@ test('a certificate near its end is reported once a day', () => {
 
 test('the mail names what is down first', () => {
   const m = alertMail([{ kind: 'down', id: 'prod api', detail: 'HTTP 502' }, { kind: 'recovered', id: 'demo web', detail: 'ok' }], now);
-  assert.equal(m.subject, 'afundum monitor: 1 check(s) failing');
+  assert.equal(m.subject, `${PRODUCT.name} monitor: 1 check(s) failing`);
   assert.match(m.text, /DOWN  prod api  HTTP 502\nRECOVERED  demo web  ok/);
 });

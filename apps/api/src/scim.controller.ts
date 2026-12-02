@@ -17,6 +17,7 @@ import {
 } from './scim';
 import { forgetSessions } from './session-state';
 import { VersionsService } from './versions.service';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -317,7 +318,7 @@ export class ScimController {
     const displayName = input.displayName || [input.firstName, input.lastName].filter(Boolean).join(' ').trim() || email.split('@')[0];
 
     if (active && (await this.seatsFull(auth.db, orgId, { email }))) {
-      this.sendScim(res, 403, scimError(403, `This organization's free test allows ${seatLimit()} active people; order a license in afundum (Organization settings -> Modules).`));
+      this.sendScim(res, 403, scimError(403, `This organization's free test allows ${seatLimit()} active people; order a license in ${PRODUCT.name} (Organization settings -> Modules).`));
       return;
     }
     const createdId = await auth.db.transaction(async (tx) => {
@@ -417,7 +418,7 @@ export class ScimController {
     const input = parseScimUserBody(body);
     if (!input) { this.sendScim(res, 400, scimError(400, 'Invalid SCIM User body', 'invalidSyntax')); return; }
     if (input.active !== false && (await this.seatsFull(auth.db, orgId, { userId: id }))) {
-      this.sendScim(res, 403, scimError(403, `This organization's free test allows ${seatLimit()} active people; order a license in afundum (Organization settings -> Modules).`));
+      this.sendScim(res, 403, scimError(403, `This organization's free test allows ${seatLimit()} active people; order a license in ${PRODUCT.name} (Organization settings -> Modules).`));
       return;
     }
     const updated = await this.updateUserDelta(auth.db, orgId, id, input);
@@ -434,7 +435,7 @@ export class ScimController {
     const delta = parseScimPatchBody(body);
     if (!delta) { this.sendScim(res, 400, scimError(400, 'Invalid SCIM PatchOp body', 'invalidSyntax')); return; }
     if (delta.active === true && (await this.seatsFull(auth.db, orgId, { userId: id }))) {
-      this.sendScim(res, 403, scimError(403, `This organization's free test allows ${seatLimit()} active people; order a license in afundum (Organization settings -> Modules).`));
+      this.sendScim(res, 403, scimError(403, `This organization's free test allows ${seatLimit()} active people; order a license in ${PRODUCT.name} (Organization settings -> Modules).`));
       return;
     }
     const updated = await this.updateUserDelta(auth.db, orgId, id, delta);

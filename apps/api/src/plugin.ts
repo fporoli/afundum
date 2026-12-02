@@ -98,7 +98,7 @@ export interface ApiPlugin {
   calendarPeople?: CalendarPeopleSource;
   /**
    * Answers to its entries (yes, maybe, no), given in Termine or by a mail calendar's reply to a CalendarMailService
-   * invitation (UID `<module>-<uid>@afundum.com`); the module checks the entry is the person's and still open.
+   * invitation (UID `<module>-<uid>@<product domain>`, packages/shared/src/product.ts); the module checks the entry is the person's and still open.
    */
   calendarAnswers?: CalendarAnswerHandler;
   /** Approvals: workflow actions, source tables and manager routing. */

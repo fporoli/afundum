@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { defineConfig, defaultClientConditions, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { inPluginOrder, pluginApiMismatch } from '../../packages/shared/src/pluginApi.ts';
+import { PRODUCT } from '../../packages/shared/src/product.ts';
 
 /**
  * `virtual:apensum-plugins`: imports the web entry (package.json `apensum.web`) of every plugin
@@ -55,7 +56,8 @@ function apensumPlugins(): Plugin {
     // Only the dev server: a build gets VITE_API_URL from its environment (apps/web/Dockerfile).
     if (command === 'serve') process.env.VITE_API_URL ||= `http://localhost:${apiPort}/api/v1`;
     return {
-    plugins: [react(), apensumPlugins()],
+    // index.html names the product as %PRODUCT_NAME% (packages/shared/src/product.ts).
+    plugins: [react(), apensumPlugins(), { name: 'product-name', transformIndexHtml: (html: string) => html.replaceAll('%PRODUCT_NAME%', PRODUCT.name) }],
     // `source` makes @worktime3/shared resolve to its TypeScript sources, so the web build never needs it built first.
     resolve: { conditions: ['source', ...defaultClientConditions] },
     server: { port: webPort, strictPort: true, proxy: { '/api': `http://localhost:${apiPort}` } },

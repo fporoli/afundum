@@ -23,6 +23,7 @@ import { swissLocale } from './localeFormat';
 import { VISIBLE_SCROLLBAR } from './scrollbars';
 import { InfoOutlinedIcon, ExtensionIcon, CopyrightIcon, MemoryIcon } from './icons';
 import { errorText } from './errorText';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -49,7 +50,7 @@ interface AboutInfo {
 }
 
 /** Where the core's source code is (AGPL-3.0: offered to everyone who uses it over the network). */
-const SOURCE_URL = 'https://github.com/fporoli/afundum';
+const SOURCE_URL = PRODUCT.sourceUrl;
 const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
 /** The year the project began: the copyright reads from it to the current one. */
 const FIRST_YEAR = 2026;
@@ -244,7 +245,7 @@ export default function AboutDialog({ open, onClose, session, authHeaders, curre
 
         {tab === 'about' && (
           <Box sx={{ display: 'grid', gap: 1.5 }}>
-            <Typography variant="h6">afundum</Typography>
+            <Typography variant="h6">{PRODUCT.name}</Typography>
             <Typography>© {year > FIRST_YEAR ? `${FIRST_YEAR}–${year}` : FIRST_YEAR} Fabio Poroli</Typography>
             <Typography variant="subtitle2">{t('about.license')}</Typography>
             <Typography>GNU Affero General Public License v3.0 (AGPL-3.0-only)</Typography>

@@ -29,13 +29,14 @@ import {
 
 import { appBaseUrl } from './app-url';
 import { clock, sqlToday } from './clock';
+import { PRODUCT } from '@worktime3/shared/product';
 
 export { appBaseUrl };
 
 export function buildInviteEmail(orgName: string, token: string): { subject: string; text: string } {
   const link = `${appBaseUrl()}/?invite=${encodeURIComponent(token)}`;
   return {
-    subject: `You've been invited to ${orgName} on afundum`,
+    subject: `You've been invited to ${orgName} on ${PRODUCT.name}`,
     text: `Hi,\n\nYou've been invited to join "${orgName}".\n\nAccept it here: ${link}\n\nOr paste this token on the Invited tab of the login screen: ${token}\n`,
   };
 }

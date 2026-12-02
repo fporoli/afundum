@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { visibleTo } from '../../apps/api/src/saved-reports.controller';
 import { layoutColumns, renderReportPdf, sanitizeReportPdf } from '../../apps/api/src/report-pdf';
+import { PRODUCT } from '@worktime3/shared/product';
 
 test('a saved report is visible to its owner and to holders of a role it is shared with', () => {
   const row = { owner_user_id: 'u1', shared_roles: ['hr', 'manager'] };
@@ -14,7 +15,7 @@ test('a saved report is visible to its owner and to holders of a role it is shar
 const table = {
   title: 'Projektstunden',
   subtitle: 'Jan. 2026 – Nov. 2026',
-  footer: 'afundum · erstellt am 17.11.2026, 10:00',
+  footer: `${PRODUCT.name} · erstellt am 17.11.2026, 10:00`,
   columns: [{ header: 'Projekt', align: 'left' }, { header: 'Stunden', align: 'right' }],
   rows: [['Web', "1'234.50"], ['App', '2.00']],
   totals: ['Total', "1'236.50"],

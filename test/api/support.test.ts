@@ -5,6 +5,7 @@ import {
   cleanSupportText, cleanSupportToken, firstName, hashSupportToken, operatorNoticeTitle, supportLang, supportReplyMail, supportToken,
   MAX_SUPPORT_MESSAGE, SUPPORT_CONVERSATIONS_PER_HOUR,
 } from '../../apps/api/src/support.service';
+import { PRODUCT } from '@worktime3/shared/product';
 
 // Talking to a person: the website's chatbot and the app's assistant hand questions over to the operators, who answer
 // on Super Admin -> Support (support.service.ts, support.controller.ts).
@@ -44,16 +45,16 @@ test('messages are trimmed and cut, languages fall back to German, the signature
 });
 
 test('the answer by mail: in the person\'s language, Reply-To the operators, the website\'s says to reply by mail', () => {
-  const web = supportReplyMail({ channel: 'website', name: 'Anna\nMuster', email: 'anna@example.ch', lang: 'de' }, 'Gerne!', 'Fabio', 'Offerte?', 'info@afundum.com');
+  const web = supportReplyMail({ channel: 'website', name: 'Anna\nMuster', email: 'anna@example.ch', lang: 'de' }, 'Gerne!', 'Fabio', 'Offerte?', `${PRODUCT.mail}`);
   assert.equal(web.to, 'anna@example.ch');
-  assert.equal(web.replyTo, 'info@afundum.com');
-  assert.equal(web.subject, 'Antwort von afundum');
-  assert.match(web.text, /^Grüezi Anna Muster,\n\nGerne!\n\nFabio, afundum/);
+  assert.equal(web.replyTo, `${PRODUCT.mail}`);
+  assert.equal(web.subject, `Antwort von ${PRODUCT.name}`);
+  assert.ok(web.text.startsWith(`Grüezi Anna Muster,\n\nGerne!\n\nFabio, ${PRODUCT.name}`));
   assert.match(web.text, /Antworten Sie einfach auf diese E-Mail/);
   assert.match(web.text, /--- Ihre Nachricht ---\nOfferte\?/);
-  const app = supportReplyMail({ channel: 'assistant', name: 'Luc', email: 'luc@example.ch', lang: 'fr' }, 'Oui.', null, null, 'info@afundum.com');
-  assert.equal(app.subject, 'Réponse d’afundum');
-  assert.match(app.text, /l’assistant d’afundum/);
+  const app = supportReplyMail({ channel: 'assistant', name: 'Luc', email: 'luc@example.ch', lang: 'fr' }, 'Oui.', null, null, `${PRODUCT.mail}`);
+  assert.equal(app.subject, `Réponse d’${PRODUCT.name}`);
+  assert.ok(app.text.includes(`l’assistant d’${PRODUCT.name}`));
   assert.doesNotMatch(app.text, /---/);
 });
 

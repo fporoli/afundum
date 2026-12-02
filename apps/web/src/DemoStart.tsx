@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Container, Divider, Paper, Stack, TextField, Typography } from '@mui/material';
-import { AfundumMark } from './AfundumMark';
+import { ProductMark } from './ProductMark';
 import { Button } from './Button';
 import { demoLink, demoNameOfHash, rememberedDemoName, resumeDemo, startDemo } from './demoCompanies';
 import { useI18n } from './i18n';
@@ -52,7 +52,7 @@ export default function DemoStart({ onSignedIn, onLogin }: { onSignedIn: (s: Ses
       background: (th) => (th.palette.mode === 'dark' ? 'linear-gradient(180deg, #0f172a 0%, #0b1120 320px)' : 'linear-gradient(180deg, #eef2fb 0%, #f5f6fa 320px)'),
     }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
-        <AfundumMark size={40} sx={{ boxShadow: '0 6px 16px rgba(26,86,219,0.3)', borderRadius: '10px' }} />
+        <ProductMark size={40} sx={{ boxShadow: '0 6px 16px rgba(26,86,219,0.3)', borderRadius: '10px' }} />
         <Typography variant="h5" sx={{ fontWeight: 700 }}>{t('appbar.title')}</Typography>
       </Box>
       <Container maxWidth="sm" disableGutters>

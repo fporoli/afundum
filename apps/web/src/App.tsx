@@ -36,7 +36,7 @@ import NotificationBell from './NotificationBell';
 import { useNotifications, type Notification } from './useNotifications';
 import { formatDurationMinutes } from './localeFormat';
 import { PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
-import { AfundumMark } from './AfundumMark';
+import { ProductMark } from './ProductMark';
 import InstanceInfo from './InstanceInfo';
 import { ReadOnlyModuleNotice } from './ReadOnlyModuleNotice';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -859,8 +859,8 @@ export default function App() {
               onClick={() => navigate('home')}
               sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexGrow: 1, cursor: 'pointer' }}
             >
-              {/* afundum on the left; the organization's logo is in its pill on the right. */}
-              <AfundumMark size={28} variant="onColor" sx={{ display: { xs: 'none', sm: 'block' } }} />
+              {/* The product's mark on the left; the organization's logo is in its pill on the right. */}
+              <ProductMark size={28} variant="onColor" sx={{ display: { xs: 'none', sm: 'block' } }} />
               <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('appbar.title')}</Typography>
               <VaultIndicator />
               <InstanceInfo />

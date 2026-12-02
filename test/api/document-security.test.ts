@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { currentMasterKey, decryptDocument, encryptDocument, masterKeys, parseMasterKey, rewrapKey } from '../../apps/api/src/document-crypto';
 import { forwardMailText, parseForward, MAX_FORWARD_RECIPIENTS } from '../../apps/api/src/forward-mail.service';
 import { parsePersonnelFields } from '../../apps/api/src/personnel-documents.controller';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const keyA = randomBytes(32).toString('base64');
 const keyB = randomBytes(32).toString('base64');
@@ -65,7 +66,7 @@ test('forwarding needs recipients, a subject and a message, within limits', () =
 test('the forwarded mail carries the link and who sent it, in the recipient language', () => {
   const text = forwardMailText('Bitte anschauen', 'https://app/#/approvals', 'Marta A', 'de-CH');
   assert.match(text, /Bitte anschauen/);
-  assert.match(text, /In afundum öffnen: https:\/\/app\/#\/approvals/);
+  assert.ok(text.includes(`In ${PRODUCT.name} öffnen: https://app/#/approvals`));
   assert.match(text, /Gesendet von Marta A/);
   assert.match(forwardMailText('x', 'l', 'M', 'es'), /Sent by M/);
 });

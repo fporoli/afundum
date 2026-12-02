@@ -1,17 +1,19 @@
 import { Box, type SxProps, type Theme } from '@mui/material';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
- * The afundum mark (same drawing as public/favicon.svg and the website's logo): a clock-face "a".
+ * The product's mark (same drawing as public/favicon.svg and the website's logo): afundum's clock-face "a". A product
+ * owns this file (packages/shared/src/product.ts): apensum has its own mark here.
  * `solid` is the blue tile (login); `onColor` sits on a colored app bar, white on a light veil.
  */
-export function AfundumMark({ size = 28, variant = 'solid', sx }: { size?: number; variant?: 'solid' | 'onColor'; sx?: SxProps<Theme> }) {
+export function ProductMark({ size = 28, variant = 'solid', sx }: { size?: number; variant?: 'solid' | 'onColor'; sx?: SxProps<Theme> }) {
   const solid = variant === 'solid';
   return (
     <Box
       component="svg"
       viewBox="0 0 32 32"
       role="img"
-      aria-label="afundum"
+      aria-label={PRODUCT.name}
       sx={{ width: size, height: size, display: 'block', flexShrink: 0, ...sx }}
     >
       <rect width="32" height="32" rx="8" fill={solid ? '#1a56db' : 'rgba(255,255,255,0.18)'} />

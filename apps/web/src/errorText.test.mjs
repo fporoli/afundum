@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { errorDetails, errorRef, errorText, isChunkLoadError, isServerError, pageOf } from './errorText.ts';
 import { apiRequest } from './apiRequest.ts';
 import { DICTIONARIES } from './dictionaries.ts';
+import { PRODUCT, withProduct } from '@worktime3/shared/product';
 
 const tFor = (dict) => (key, vars) => {
-  const template = dict[key] ?? key;
+  const template = withProduct(dict[key] ?? key);
   return vars ? template.replace(/\{\{(\w+)\}\}/g, (_, n) => String(vars[n] ?? '')) : template;
 };
 const de = tFor(DICTIONARIES.de);
@@ -42,7 +43,7 @@ test('it fits into a page sentence in every language', () => {
 
 test('the details to copy name what support needs, without a query, in the person\'s language', () => {
   const text = errorDetails(de, { ref: 'F7K2-9QXA', code: 'server-error', page: pageOf('#/requests?id=123'), time: '29.11.2026, 10:42:13', version: '1.4.0 (c5e0fa9)' });
-  assert.equal(text, ['afundum – Fehlerdetails', 'Referenz: F7K2-9QXA', 'Fehler: server-error', 'Seite: #/requests', 'Zeit: 29.11.2026, 10:42:13', 'Version: 1.4.0 (c5e0fa9)'].join('\n'));
+  assert.equal(text, [`${PRODUCT.name} – Fehlerdetails`, 'Referenz: F7K2-9QXA', 'Fehler: server-error', 'Seite: #/requests', 'Zeit: 29.11.2026, 10:42:13', 'Version: 1.4.0 (c5e0fa9)'].join('\n'));
   assert.ok(!errorDetails(en, { page: '', time: 'now', message: 'TypeError: x' }).includes('Reference'), 'empty lines are left out');
 });
 

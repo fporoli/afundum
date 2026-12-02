@@ -6,6 +6,7 @@
 
 import type { ReportDefinition, ReportMeasure, ReportRow } from './reports';
 import type { Cell } from './xlsx';
+import { withProduct } from './product.ts';
 
 /** The formatting locale for a language: its Swiss variant (`de` -> `de-CH`); a full tag stays as is. */
 export function swissLocale(locale: string): string {
@@ -60,13 +61,13 @@ export function staticDataLabelsOf(def: { labels?: ReportDefinition['labels'] })
   return out;
 }
 
-/** A text lookup: the key itself when missing; `{{name}}` placeholders filled from `vars`. */
+/** A text lookup: the key itself when missing; `{{name}}` placeholders filled from `vars`, `{{product}}` always. */
 export type Texts = (key: string, vars?: Record<string, string | number>) => string;
 
 /** Builds a lookup over one language's texts (REPORT_TEXTS[lang], or the web app's whole dictionary). */
 export function textsOf(dict: Record<string, string>): Texts {
   return (key, vars) => {
-    const s = dict[key] ?? key;
+    const s = withProduct(dict[key] ?? key);
     return vars ? s.replace(/\{\{(\w+)\}\}/g, (m, k) => (vars[k] !== undefined ? String(vars[k]) : m)) : s;
   };
 }

@@ -166,6 +166,11 @@
       "source": "./src/homeLayout.ts",
       "types": "./dist/homeLayout.d.ts",
       "default": "./dist/homeLayout.js"
+    },
+    "./product": {
+      "source": "./src/product.ts",
+      "types": "./dist/product.d.ts",
+      "default": "./dist/product.js"
     }
   }
 }

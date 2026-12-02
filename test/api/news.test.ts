@@ -42,11 +42,11 @@ test('news mail: in the reader language, short preview, confirmation hint, link'
   const de = newsMail(texts, true, 'de-CH', 'https://app.example.ch/#/news?id=1')!;
   assert.equal(de.subject, 'Neue Weisung');
   assert.match(de.text, /^Ab Montag Bitte lesen\.\n\nBitte bestätigen Sie/);
-  assert.match(de.text, /Lesen in afundum: https:\/\/app\.example\.ch\/#\/news\?id=1\n$/);
+  assert.ok(de.text.endsWith(`Lesen in ${PRODUCT.name}: https://app.example.ch/#/news?id=1\n`));
   const it = newsMail(texts, false, 'it', 'L')!;
   assert.equal(it.subject, 'Neue Weisung', 'no Italian text: German');
   assert.doesNotMatch(it.text, /confermare/);
-  assert.match(it.text, /Leggere in afundum: L/);
+  assert.ok(it.text.includes(`Leggere in ${PRODUCT.name}: L`));
   const long = newsMail({ de: { title: 'T', body: 'wort '.repeat(300) } }, false, 'de', 'L')!;
   assert.ok(long.text.length < 700 && long.text.includes(' …'));
 });
@@ -70,6 +70,7 @@ test('who changes a post: the organization news writers its posts, an operator p
 
 // Product news is written on the Super Admin pages only (`operator/news`, no organization).
 import { NewsController } from '../../apps/api/src/news.controller';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const req = (sub: string) => ({ user: { kind: 'local' as const, sub }, headers: {} }) as any;
 const texts = { de: { title: 'Neu', body: 'Text' } };

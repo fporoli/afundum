@@ -8,6 +8,7 @@ import { registerModule } from '@worktime3/shared/modules';
 import { registerPermissionObjects } from '@worktime3/shared/permissions';
 import { cleanNoteText, MAX_NOTE_CHARS, NotesController } from '../api/notes.controller';
 import { HourlyLimit, MAX_MAIL_ADDRESSES, noteMail, parseAddresses } from '../api/sharing';
+import { PRODUCT } from '@worktime3/shared/product';
 
 // As the API's plugin loader does at startup: the manifest's permission objects and module.
 const manifest = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')).apensum;
@@ -105,7 +106,7 @@ test('forwarding by mail: valid addresses only, at most ten, a limit per hour, t
   assert.equal(inside.subject, 'Notiz von Ueli');
   assert.ok(inside.text.includes('Idee') && inside.text.includes('Schau mal') && inside.text.includes('https://app/#/notes?id=1'));
   const outside = noteMail('fr', { sender: 'Ueli', senderEmail: 'ueli@acme.com', text: 'Idee', link: null });
-  assert.ok(!outside.text.includes('Ouvrir dans afundum') && outside.text.includes('ueli@acme.com'));
+  assert.ok(!outside.text.includes(`Ouvrir dans ${PRODUCT.name}`) && outside.text.includes('ueli@acme.com'));
 });
 
 test('a private note takes only an envelope made in the browser; only its author holds its key', async () => {

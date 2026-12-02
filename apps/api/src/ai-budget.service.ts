@@ -6,6 +6,7 @@ import { azureOpenAiClient, azureOpenAiConfig, type AzureOpenAiConfig } from './
 import { masterKeys, openSecret } from './document-crypto';
 import { DbService, type Db } from './db.service';
 import { sendMail } from './mailer';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
  * Cost barriers for paid cloud AI calls (Azure) of every module and plugin (Cases, receipt reading,
@@ -399,7 +400,7 @@ export class AiBudgetService {
     if (this.alerted.has(key)) return;
     this.alerted.add(key);
     this.logger.warn(text);
-    void this.mailSuperdevelopers(`[afundum] AI budget: ${threshold === '80' ? '80 % reached' : 'exhausted'}`, text);
+    void this.mailSuperdevelopers(`[${PRODUCT.name}] AI budget: ${threshold === '80' ? '80 % reached' : 'exhausted'}`, text);
   }
 
   private async mailSuperdevelopers(subject: string, text: string): Promise<void> {

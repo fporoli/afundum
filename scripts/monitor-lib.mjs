@@ -1,5 +1,6 @@
 // The outside monitor's logic (scripts/monitor.mjs, .github/workflows/monitor.yml), pure so it is tested
 // (test/api/monitor.test.ts): what a check's result means, and which mails the change since the last run gives.
+import { PRODUCT } from '../packages/shared/src/product.ts';
 
 /** Failed runs in a row before a check is reported (a demo reset or a blip must not mail anyone). */
 export const FAILS_BEFORE_ALERT = 2;
@@ -52,8 +53,8 @@ export function evaluate(previous, results, certs, now) {
 export function alertMail(events, now) {
   const down = events.filter((e) => e.kind === 'down').length;
   const subject = down
-    ? `afundum monitor: ${down} check(s) failing`
-    : events.some((e) => e.kind === 'certificate') ? 'afundum monitor: certificate expiring' : 'afundum monitor: all recovered';
+    ? `${PRODUCT.name} monitor: ${down} check(s) failing`
+    : events.some((e) => e.kind === 'certificate') ? `${PRODUCT.name} monitor: certificate expiring` : `${PRODUCT.name} monitor: all recovered`;
   const label = { down: 'DOWN', recovered: 'RECOVERED', certificate: 'CERTIFICATE' };
   const lines = events.map((e) => `${label[e.kind]}  ${e.id}  ${e.detail}`);
   return { subject, text: `${lines.join('\n')}\n\nChecked ${now.toISOString()} by .github/workflows/monitor.yml.\n` };

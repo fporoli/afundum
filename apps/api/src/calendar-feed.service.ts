@@ -13,6 +13,7 @@ import { directReportUserIds, isOrgMember, listableUserIds } from './access';
 import { holidayName as holidayNameOf } from '@worktime3/shared/worktime';
 import { holidaysFor, parseWorkTimeSettings } from './work-time-model.service';
 import { clock, sqlToday } from './clock';
+import { PRODUCT } from '@worktime3/shared/product';
 
 export type CalendarFeedScope = 'personal' | 'team' | 'all';
 
@@ -92,7 +93,7 @@ export function buildIcsCalendar(params: {
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//afundum//Absence Calendar//EN',
+    `PRODID:-//${PRODUCT.name}//Absence Calendar//EN`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(params.calendarName)}`,
@@ -462,7 +463,7 @@ export class CalendarFeedService {
       }
 
       events.push({
-        uid: `absence-${r.id}@afundum`,
+        uid: `absence-${r.id}@${PRODUCT.feedUidHost}`,
         summary,
         description: descLines.join('\n'),
         dateStart: r.date_start,
@@ -481,7 +482,7 @@ export class CalendarFeedService {
         for (const [date, h] of holidaysMap.entries()) {
           const holidayName = h.name || (h.key ? holidayNameOf(h, 'de') : '') || 'Public Holiday';
           events.push({
-            uid: `holiday-${member.organization_id}-${date}@afundum`,
+            uid: `holiday-${member.organization_id}-${date}@${PRODUCT.feedUidHost}`,
             summary: holidayName,
             description: `Public Holiday (${h.fraction < 1 ? `${Math.round(h.fraction * 100)}%` : 'Full day'})`,
             dateStart: date,
@@ -499,13 +500,13 @@ export class CalendarFeedService {
     if (feed.scope === 'all') calTitle = `All Absences (${member.org_name})`;
 
     const ics = buildIcsCalendar({
-      calendarName: `afundum - ${calTitle}`,
+      calendarName: `${PRODUCT.name} - ${calTitle}`,
       events,
     });
 
     return {
       ics,
-      filename: `afundum-absences-${feed.scope}.ics`,
+      filename: `${PRODUCT.name}-absences-${feed.scope}.ics`,
     };
   }
 }

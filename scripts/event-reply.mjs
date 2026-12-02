@@ -8,8 +8,9 @@
 //                                [--title Training] [--mailpit http://localhost:8027]
 //
 // Mailpit: dev http://localhost:8027 (default), local http://localhost:8028, an instance's published inbox with its
-// login in the URL, e.g. https://admin:<password>@maildemo.afundum.com.
+// login in the URL, e.g. https://admin:<password>@maildemo.example.ch.
 import { simpleParser } from 'mailparser';
+import { PRODUCT } from '../packages/shared/src/product.ts';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -61,7 +62,7 @@ const organizer = prop('ORGANIZER');
 const organizerMail = organizer.replace(/^.*mailto:/i, '');
 const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 const reply = [
-  'BEGIN:VCALENDAR', 'PRODID:-//afundum//event-reply.mjs//EN', 'VERSION:2.0', 'METHOD:REPLY', 'BEGIN:VEVENT',
+  'BEGIN:VCALENDAR', `PRODID:-//${PRODUCT.name}//event-reply.mjs//EN`, 'VERSION:2.0', 'METHOD:REPLY', 'BEGIN:VEVENT',
   prop('UID'), prop('RECURRENCE-ID'), prop('DTSTART'), prop('SEQUENCE'), `DTSTAMP:${stamp}`, organizer,
   `ATTENDEE;PARTSTAT=${PARTSTAT[answer]}:mailto:${who}`,
   comment ? `COMMENT:${comment.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n')}` : null,

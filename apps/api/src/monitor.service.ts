@@ -8,6 +8,7 @@ import { DOCUMENTS_ROOT } from './documents.service';
 import { lastSmtpStatus, sendMail } from './mailer';
 import { pushToOperator } from './operator-push';
 import { NotificationsService } from './notifications.service';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
  * The inside monitor: what only the server knows, checked every hour (MONITOR=off disables it) and told to the
@@ -112,7 +113,7 @@ export class MonitorService implements OnModuleInit {
     ).rows as { id: string; email: string; locale: string | null }[];
     for (const o of operators) {
       const text = (o.locale ?? 'de').startsWith('de') ? f.text.de : f.text.en;
-      if (f.id !== 'mail') await sendMail({ to: o.email, subject: `afundum: ${text.split(':')[0]}`, text: `${text}\n` }).catch(() => {});
+      if (f.id !== 'mail') await sendMail({ to: o.email, subject: `${PRODUCT.name}: ${text.split(':')[0]}`, text: `${text}\n` }).catch(() => {});
       await this.notifications.notifyMany({
         organizationId: OPERATOR_ORG_ID,
         recipientUserIds: [o.id],

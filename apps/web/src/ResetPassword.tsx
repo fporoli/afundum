@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { LOCALES, useI18n } from './i18n';
 import { CheckCircleIcon } from './icons';
 import { errorText } from './errorText';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -54,7 +55,7 @@ export default function ResetPassword({ token, lang }: { token: string; lang: st
   return (
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', display: 'flex', justifyContent: 'center', p: 2 }}>
       <Paper sx={{ p: 3, width: '100%', maxWidth: 420, alignSelf: 'flex-start', mt: { xs: 1, sm: 8 } }}>
-        <Typography variant="overline" color="text.secondary">afundum</Typography>
+        <Typography variant="overline" color="text.secondary">{PRODUCT.name}</Typography>
         <Typography variant="h6" sx={{ mb: 2 }}>{t('reset.title')}</Typography>
 
         {done ? (

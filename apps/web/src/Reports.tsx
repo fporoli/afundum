@@ -38,6 +38,7 @@ import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { DeleteIcon, DownloadIcon, SaveIcon, ScheduleIcon, BarChartIcon, BeachAccessIcon, PeopleIcon, VerifiedUserIcon } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, swissLocale } from './localeFormat';
 import { roleLabel, type OrgRole } from './roleLabel';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -459,7 +460,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
     return parts.join(' · ');
   };
   const table = () => buildReportTable(def, { groupBy: shownDims, rows, totals: result?.totals ?? {} }, locale, t, label);
-  const fileName = (ext: string) => `${`afundum-${current?.name ?? t(`reports.report.${reportId}`)}-${from}${from === to ? '' : `-${to}`}`.replace(/[^\p{L}\p{N}-]+/gu, '-')}.${ext}`;
+  const fileName = (ext: string) => `${`${PRODUCT.name}-${current?.name ?? t(`reports.report.${reportId}`)}-${from}${from === to ? '' : `-${to}`}`.replace(/[^\p{L}\p{N}-]+/gu, '-')}.${ext}`;
 
   function save(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);

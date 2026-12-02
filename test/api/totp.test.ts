@@ -5,6 +5,7 @@ import {
   base32Decode, base32Encode, isRecoveryCodeShape, newRecoveryCodes, newTotpSecret, openSecret, otpauthUri, recoveryHash, sealSecret,
   stepAt, totpCode, verifyTotp,
 } from '../../apps/api/src/totp';
+import { PRODUCT } from '@worktime3/shared/product';
 
 // RFC 6238, appendix B (SHA-1): the secret is ASCII "12345678901234567890"; the RFC shows 8 digits.
 const RFC_SECRET = base32Encode(Buffer.from('12345678901234567890'));
@@ -62,7 +63,7 @@ test('the secret is sealed at rest and opens only with the same key', () => {
 
 test('otpauth URI for the QR code', () => {
   assert.equal(
-    otpauthUri('afundum', 'ann@example.ch', 'JBSWY3DPEHPK3PXP'),
-    'otpauth://totp/afundum%3Aann%40example.ch?secret=JBSWY3DPEHPK3PXP&issuer=afundum&algorithm=SHA1&digits=6&period=30',
+    otpauthUri(`${PRODUCT.name}`, 'ann@example.ch', 'JBSWY3DPEHPK3PXP'),
+    `otpauth://totp/${PRODUCT.name}%3Aann%40example.ch?secret=JBSWY3DPEHPK3PXP&issuer=${PRODUCT.name}&algorithm=SHA1&digits=6&period=30`,
   );
 });

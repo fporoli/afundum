@@ -3,6 +3,7 @@ import { Alert, Box, CircularProgress, Paper, Stack, Typography } from '@mui/mat
 import { Button } from './Button';
 import { LOCALES, useI18n } from './i18n';
 import { saveSession, type Session } from './Login';
+import { PRODUCT } from '@worktime3/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -43,7 +44,7 @@ export default function VerifyEmail({ token, lang }: { token: string; lang: stri
   return (
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', display: 'flex', justifyContent: 'center', p: 2 }}>
       <Paper sx={{ p: 3, width: '100%', maxWidth: 420, alignSelf: 'flex-start', mt: { xs: 1, sm: 8 } }}>
-        <Typography variant="overline" color="text.secondary">afundum</Typography>
+        <Typography variant="overline" color="text.secondary">{PRODUCT.name}</Typography>
         <Typography variant="h6" sx={{ mb: 2 }}>{t('verify.title')}</Typography>
         {state === 'working' ? (
           <Stack direction="row" spacing={1.5} alignItems="center"><CircularProgress size={20} /><Typography>{t('verify.working')}</Typography></Stack>

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
 import type { Db } from './db.service';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
  * Linked logins (Security, docs/dev/ACCESS.md "Linked logins"): a Google or Microsoft login of another address that
@@ -66,20 +67,20 @@ export function dexConnectorOf(sub: string): string | null {
 
 const LINKED_MAIL: Record<string, { subject: string; text: (name: string, provider: string) => string }> = {
   en: {
-    subject: 'afundum: a login was linked to your account',
-    text: (name, provider) => `Hello ${name}\n\nA ${provider} login was just linked to your afundum account; from now on it opens your account too.\n\nIf that was you, there is nothing to do. If not, sign in, remove it under Security and change your password.\n`,
+    subject: `${PRODUCT.name}: a login was linked to your account`,
+    text: (name, provider) => `Hello ${name}\n\nA ${provider} login was just linked to your ${PRODUCT.name} account; from now on it opens your account too.\n\nIf that was you, there is nothing to do. If not, sign in, remove it under Security and change your password.\n`,
   },
   de: {
-    subject: 'afundum: Eine Anmeldung wurde mit Ihrem Konto verknüpft',
-    text: (name, provider) => `Grüezi ${name}\n\nSoeben wurde eine Anmeldung mit ${provider} mit Ihrem afundum-Konto verknüpft; ab jetzt öffnet sie auch Ihr Konto.\n\nWenn Sie das waren, ist nichts zu tun. Wenn nicht, melden Sie sich an, entfernen Sie sie unter Sicherheit und ändern Sie Ihr Passwort.\n`,
+    subject: `${PRODUCT.name}: Eine Anmeldung wurde mit Ihrem Konto verknüpft`,
+    text: (name, provider) => `Grüezi ${name}\n\nSoeben wurde eine Anmeldung mit ${provider} mit Ihrem ${PRODUCT.name}-Konto verknüpft; ab jetzt öffnet sie auch Ihr Konto.\n\nWenn Sie das waren, ist nichts zu tun. Wenn nicht, melden Sie sich an, entfernen Sie sie unter Sicherheit und ändern Sie Ihr Passwort.\n`,
   },
   fr: {
-    subject: 'afundum : une connexion a été liée à votre compte',
-    text: (name, provider) => `Bonjour ${name}\n\nUne connexion ${provider} vient d’être liée à votre compte afundum ; elle ouvre désormais aussi votre compte.\n\nSi c’était vous, il n’y a rien à faire. Sinon, connectez-vous, retirez-la sous Sécurité et changez votre mot de passe.\n`,
+    subject: `${PRODUCT.name} : une connexion a été liée à votre compte`,
+    text: (name, provider) => `Bonjour ${name}\n\nUne connexion ${provider} vient d’être liée à votre compte ${PRODUCT.name} ; elle ouvre désormais aussi votre compte.\n\nSi c’était vous, il n’y a rien à faire. Sinon, connectez-vous, retirez-la sous Sécurité et changez votre mot de passe.\n`,
   },
   it: {
-    subject: 'afundum: un accesso è stato collegato al suo account',
-    text: (name, provider) => `Buongiorno ${name}\n\nUn accesso ${provider} è appena stato collegato al suo account afundum; d’ora in poi apre anche il suo account.\n\nSe è stato lei, non c’è nulla da fare. Altrimenti acceda, lo rimuova sotto Sicurezza e cambi la password.\n`,
+    subject: `${PRODUCT.name}: un accesso è stato collegato al suo account`,
+    text: (name, provider) => `Buongiorno ${name}\n\nUn accesso ${provider} è appena stato collegato al suo account ${PRODUCT.name}; d’ora in poi apre anche il suo account.\n\nSe è stato lei, non c’è nulla da fare. Altrimenti acceda, lo rimuova sotto Sicurezza e cambi la password.\n`,
   },
 };
 

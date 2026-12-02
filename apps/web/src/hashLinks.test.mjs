@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { infoUrl } from './infoUrl.ts';
+import { PRODUCT } from '@worktime3/shared/product';
 
-test('"More about afundum" opens the website in the app language', () => {
-  assert.equal(infoUrl('fr'), 'https://www.afundum.com/fr/');
+test('"More about <product>" opens the website in the app language', () => {
+  assert.equal(infoUrl('fr'), `${PRODUCT.website}/fr/`);
   assert.equal(infoUrl('de', 'https://example.ch/'), 'https://example.ch/de/');
 });
 

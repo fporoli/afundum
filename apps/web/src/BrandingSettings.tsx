@@ -16,7 +16,7 @@ import {
 } from '@worktime3/shared/branding';
 import { useT } from './i18n';
 import { DEFAULT_BRANDING_COLORS, FONT_STACKS, useBranding } from './theme';
-import { AfundumMark } from './AfundumMark';
+import { ProductMark } from './ProductMark';
 import { CloseIcon, DashboardIcon, SaveIcon, TimerIcon, BeachAccessIcon } from './icons';
 import { ACTION_COLORS, navColor } from './colorful';
 import { SectionPaper } from './SettingsSection';
@@ -296,7 +296,7 @@ export default function BrandingSettings({ orgId, authHeaders }: BrandingSetting
               {draft.logo ? (
                 <Box component="img" src={draft.logo} alt="" sx={{ height: 30, maxWidth: 120, objectFit: 'contain', borderRadius: '4px' }} />
               ) : (
-                <AfundumMark size={24} variant="onColor" />
+                <ProductMark size={24} variant="onColor" />
               )}
               <Typography sx={{ fontWeight: 700 }}>{t('appbar.title')}</Typography>
             </Box>

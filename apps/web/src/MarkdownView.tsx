@@ -8,6 +8,7 @@ import {
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { markdownHtml } from './markdownRender';
+import { PRODUCT } from '@worktime3/shared/product';
 
 export { markdownHtml };
 
@@ -49,7 +50,7 @@ const HELP_ROWS = [
   '1. {{first}}\n2. {{second}}',
   '- [ ] {{todo}}\n- [x] {{done}}',
   '> {{quote}}',
-  '[{{link}}](https://afundum.com)',
+  `[{{link}}](${PRODUCT.website})`,
   '| {{col}} | {{col}} |\n|---|---|\n| 1 | 2 |',
   '```\n{{codeBlock}}\n```',
 ];

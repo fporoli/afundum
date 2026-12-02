@@ -11,6 +11,7 @@ import { HourlyLimiter } from './password-reset';
 import { newRecoveryCodes, newTotpSecret, openSecret, otpauthUri, recoveryHash, sealSecret, verifyTotp } from './totp';
 import { twoFactorKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
 import { VersionsService } from './versions.service';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /**
  * Two-step login: one's own (Settings: set up, confirm, recovery codes, turn off) and an organization's
@@ -77,7 +78,7 @@ export class TwoFactorController {
           VALUES (${me.id}, ${sealSecret(secret, twoFactorKey())}, false, '{}', 0)
           ON CONFLICT (user_id) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, enabled = false, recovery_hashes = '{}', last_step = 0`,
     );
-    return { ok: true, secret, uri: otpauthUri('afundum', me.email, secret) };
+    return { ok: true, secret, uri: otpauthUri(`${PRODUCT.name}`, me.email, secret) };
   }
 
   /** Confirms the setup with a code from the app: on, ten recovery codes (shown once) and a full session. */

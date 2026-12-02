@@ -5,6 +5,7 @@ import {
   parseScimPatchBody, parseScimUserBody, toScimUser,
 } from '../../apps/api/src/scim';
 import { ScimController } from '../../apps/api/src/scim.controller';
+import { PRODUCT } from '@worktime3/shared/product';
 
 test('SCIM tokens: random aps_scim_ token hashes cleanly and uniquely', () => {
   const a = generateScimToken();
@@ -71,7 +72,7 @@ test('toScimUser formats core and enterprise attributes cleanly', () => {
     departmentName: 'Beratung',
     managerUserId: '22222222-2222-2222-2222-222222222222',
     managerDisplayName: 'Marta A',
-  }, 'https://api.afundum.com/api/v1/organizations/org-1/scim/v2');
+  }, `https://api.${PRODUCT.siteHost}/api/v1/organizations/org-1/scim/v2`);
   assert.equal(scim.id, '11111111-1111-1111-1111-111111111111');
   assert.equal(scim.active, true);
   assert.deepEqual((scim[SCIM_ENTERPRISE_USER_SCHEMA] as { department: string }).department, 'Beratung');

@@ -5,6 +5,7 @@ import type { Db } from './db.service';
 import { buildCalendar, eventsMailbox, type IcalEvent } from './ical';
 import { sendMail } from './mailer';
 import { clock } from './clock';
+import { PRODUCT } from '@worktime3/shared/product';
 
 /** A date's row as a calendar mail needs it. */
 export interface MailEvent {
@@ -32,34 +33,34 @@ const TEXTS: Record<string, { subject: Record<Kind, string>; when: string; where
   de: {
     subject: { new: 'Einladung', changed: 'Geändert', cancelled: 'Abgesagt' },
     when: 'Wann', where: 'Wo',
-    answer: 'Sagen Sie in Ihrem Kalender zu oder ab, oder in afundum unter Termine.',
+    answer: `Sagen Sie in Ihrem Kalender zu oder ab, oder in ${PRODUCT.name} unter Termine.`,
     noAnswer: 'Eine Antwort ist nicht nötig.',
     series: (n) => `Wöchentlich, ${n} Mal.`,
-    open: 'Termine in afundum',
+    open: `Termine in ${PRODUCT.name}`,
   },
   fr: {
     subject: { new: 'Invitation', changed: 'Modifié', cancelled: 'Annulé' },
     when: 'Quand', where: 'Où',
-    answer: 'Acceptez ou refusez dans votre calendrier, ou dans afundum sous Rendez-vous.',
+    answer: `Acceptez ou refusez dans votre calendrier, ou dans ${PRODUCT.name} sous Rendez-vous.`,
     noAnswer: 'Aucune réponse n’est nécessaire.',
     series: (n) => `Chaque semaine, ${n} fois.`,
-    open: 'Rendez-vous dans afundum',
+    open: `Rendez-vous dans ${PRODUCT.name}`,
   },
   it: {
     subject: { new: 'Invito', changed: 'Modificato', cancelled: 'Annullato' },
     when: 'Quando', where: 'Dove',
-    answer: 'Accetti o rifiuti nel suo calendario, oppure in afundum sotto Appuntamenti.',
+    answer: `Accetti o rifiuti nel suo calendario, oppure in ${PRODUCT.name} sotto Appuntamenti.`,
     noAnswer: 'Non serve una risposta.',
     series: (n) => `Ogni settimana, ${n} volte.`,
-    open: 'Appuntamenti in afundum',
+    open: `Appuntamenti in ${PRODUCT.name}`,
   },
   en: {
     subject: { new: 'Invitation', changed: 'Changed', cancelled: 'Cancelled' },
     when: 'When', where: 'Where',
-    answer: 'Accept or decline in your calendar, or in afundum under Events.',
+    answer: `Accept or decline in your calendar, or in ${PRODUCT.name} under Events.`,
     noAnswer: 'No answer is needed.',
     series: (n) => `Weekly, ${n} times.`,
-    open: 'Events in afundum',
+    open: `Events in ${PRODUCT.name}`,
   },
 };
 
@@ -92,7 +93,7 @@ export function eventMailText(kind: Kind, events: MailEvent[], locale: string, l
  * The calendar mails of Termine (module "events", docs/dev/FEATURES.md "Events"): an invitation (iTIP REQUEST) when
  * a date is set or changed, a cancellation (CANCEL) when it is cancelled or deleted or someone is no longer among
  * those it is for. One mail per person, naming only them; From and ORGANIZER are the organization's mailbox on this
- * instance (info+<instance>_<slug>@afundum.com, ical.ts), so calendars answer there (event-inbox.service.ts), Reply-To
+ * instance (info+<instance>_<slug>@<product domain>, ical.ts), so calendars answer there (event-inbox.service.ts), Reply-To
  * the one who set it. Only dates with `mail_invite`. Best effort: never fails or holds up the request.
  */
 @Injectable()

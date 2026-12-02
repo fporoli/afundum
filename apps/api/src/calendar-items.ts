@@ -1,6 +1,7 @@
 import type { Db } from './db.service';
 import type { NotificationsService } from './notifications.service';
 import { modulesOf } from './modules-of';
+import { PRODUCT_DOMAIN_PATTERN } from '@worktime3/shared/product';
 
 /**
  * An entry a module adds to the Termine calendar (Events.tsx, tab Kalender), e.g. a published shift of the roster:
@@ -54,13 +55,16 @@ export function registerCalendarAnswers(module: string, handler: CalendarAnswerH
   ANSWERS.set(module, handler);
 }
 
-/** The module an id (`<module>:<id>`) or UID (`<module>-<uid>@afundum.com`) names, and the rest. */
+/** A module entry's UID: `<module>-<uid>@<the product's mail domain>`. */
+const MODULE_UID = new RegExp(`^([a-z][a-z0-9]*)-([^@\\s]+)@${PRODUCT_DOMAIN_PATTERN}$`, 'i');
+
+/** The module an id (`<module>:<id>`) or UID (`<module>-<uid>@<product domain>`, product.ts) names, and the rest. */
 export function moduleOfItem(id: string): { module: string; rest: string } | null {
   const m = /^([a-z][a-z0-9]*):(.+)$/.exec(id);
   return m ? { module: m[1], rest: m[2] } : null;
 }
 export function moduleOfUid(uid: string): { module: string; rest: string } | null {
-  const m = /^([a-z][a-z0-9]*)-([^@\s]+)@afundum\.com$/i.exec(uid.trim());
+  const m = MODULE_UID.exec(uid.trim());
   return m ? { module: m[1].toLowerCase(), rest: m[2] } : null;
 }
 
