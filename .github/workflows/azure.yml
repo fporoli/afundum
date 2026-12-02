@@ -1,0 +1,103 @@
+name: azure
+run-name: 'azure: ${{ inputs.action }} (tag ${{ inputs.image_tag }})'
+# One entry point for everything the deploy identity may do on Azure: pick an action and run.
+# Each action is a phase of infra/azure/provision.sh. Config comes from the `azure` GitHub
+# Environment (set by `provision.sh secrets`). The base and github phases stay on a laptop:
+# they need more rights than the deploy identity has (Contributor on the resource group).
+# A plain code rollout is azure-deploy.yml, which stays separate.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to run'
+        required: true
+        type: choice
+        options: [apps, seed, initdb, freeze, unfreeze, deepfreeze, deepunfreeze, dropdb]
+      image_tag: { description: 'Image tag (apps only)', default: 'latest' }
+      seed: { description: 'initdb only: also load the demo data', type: boolean, default: true }
+      confirm: { description: 'dropdb only: type the Postgres server name to confirm' }
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    # Environment-level secrets/variables override repo-level ones of the same name.
+    environment: azure
+    concurrency:
+      group: worktime3-azure-deploy
+      cancel-in-progress: false
+    steps:
+      # Inputs go through env, never straight into the script, so they can't inject shell.
+      - name: Show parameters
+        env:
+          ACTION: ${{ inputs.action }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          SEED: ${{ inputs.seed }}
+          CONFIRM: ${{ inputs.confirm }}
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          PG_SERVER_NAME: ${{ vars.AZURE_PG_SERVER_NAME }}
+          LOCATION: ${{ vars.AZURE_LOCATION }}
+        run: |
+          {
+            echo "### azure: $ACTION"
+            echo '```'
+            echo "environment     azure"
+            echo "action          $ACTION"
+            echo "image_tag       $IMAGE_TAG"
+            echo "seed            $SEED"
+            echo "confirm         $CONFIRM"
+            echo "resource group  $RESOURCE_GROUP"
+            echo "pg server       $PG_SERVER_NAME"
+            echo "location        $LOCATION"
+            echo "ref             $GITHUB_REF_NAME @ ${GITHUB_SHA::7}"
+            echo "actor           $GITHUB_ACTOR"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: az extension add --name containerapp --upgrade --only-show-errors
+      - name: Run phases
+        env:
+          PHASES: ${{ inputs.action == 'initdb' && inputs.seed && 'initdb seed' || inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+          IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          LOCATION: ${{ vars.AZURE_LOCATION }}
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          PG_SERVER_NAME: ${{ vars.AZURE_PG_SERVER_NAME }}
+          DOCS_STORAGE_ACCOUNT: ${{ vars.AZURE_DOCS_STORAGE_ACCOUNT }}
+          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          KEYCLOAK_ADMIN: ${{ vars.KEYCLOAK_ADMIN }}
+          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          API_JWT_SECRET: ${{ secrets.API_JWT_SECRET }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_FROM: ${{ vars.SMTP_FROM }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          DOCUMENTS_KEY: ${{ secrets.DOCUMENTS_KEY }}
+          DOCUMENTS_KEY_PREVIOUS: ${{ secrets.DOCUMENTS_KEY_PREVIOUS }}
+          SMTP_SECURE: ${{ vars.SMTP_SECURE }}
+          AZURE_OPENAI_KEY: ${{ secrets.AZURE_OPENAI_KEY }}
+          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
+          AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT: ${{ vars.AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT }}
+          AI_MONTHLY_BUDGET_CHF: ${{ vars.AI_MONTHLY_BUDGET_CHF }}
+          AI_AZURE_ENABLED: ${{ vars.AI_AZURE_ENABLED }}
+          AZURE_TRANSCRIBE_CHF_PER_HOUR: ${{ vars.AZURE_TRANSCRIBE_CHF_PER_HOUR }}
+          AZURE_OPENAI_CHF_PER_1M_INPUT: ${{ vars.AZURE_OPENAI_CHF_PER_1M_INPUT }}
+          AZURE_OPENAI_CHF_PER_1M_OUTPUT: ${{ vars.AZURE_OPENAI_CHF_PER_1M_OUTPUT }}
+        run: |
+          for phase in $PHASES; do
+            echo "::group::provision.sh $phase"
+            bash infra/azure/provision.sh "$phase"
+            echo "::endgroup::"
+          done

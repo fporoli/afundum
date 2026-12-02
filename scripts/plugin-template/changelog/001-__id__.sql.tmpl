@@ -1,0 +1,35 @@
+--liquibase formatted sql
+
+-- The plugin's own Postgres schema (package.json apensum.dbSchema) with its one table, and its permission object
+-- `nav.__id__` (scope all: the organization's items, nothing about people) with default grants on the global roles:
+-- everyone sees, admins and managers edit. No created_at/updated_at: the history is in the core's versions
+-- (VersionsService.record). test/changelog.test.mjs checks the permission rows against the manifest.
+
+--changeset __id__:001-items
+CREATE SCHEMA __id__;
+CREATE TABLE __id__.items (
+    id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+    name            VARCHAR(200) NOT NULL,
+    notes           TEXT,
+    active          BOOLEAN NOT NULL DEFAULT TRUE
+);
+CREATE INDEX idx___id___items_org ON __id__.items (organization_id, lower(name));
+--rollback DROP SCHEMA __id__ CASCADE;
+
+--changeset __id__:001-permissions
+INSERT INTO permissions (id, description)
+VALUES ('nav.__id__:see:all', 'nav.__id__ — see (all)'), ('nav.__id__:edit:all', 'nav.__id__ — edit (all)')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, 'nav.__id__:see:all'
+FROM roles r
+WHERE r.organization_id IS NULL AND r.name IN ('hr', 'member', 'developer', 'billing_admin')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, 'nav.__id__:edit:all'
+FROM roles r
+WHERE r.organization_id IS NULL AND r.name IN ('admin', 'manager')
+ON CONFLICT DO NOTHING;

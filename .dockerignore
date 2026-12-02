@@ -1,0 +1,11 @@
+# Keep the build context to source only: host node_modules/dist would otherwise be copied over the
+# image's lockfile install by `COPY . .`, and the data-* dirs hold live Postgres files.
+**/node_modules
+**/dist
+data-local
+data-dev
+apps/api/data
+.git
+.env
+.env.*
+!.env.example

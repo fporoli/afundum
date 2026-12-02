@@ -1,0 +1,243 @@
+name: vps
+run-name: 'vps: ${{ inputs.action }} on ${{ inputs.environment }} (tag ${{ inputs.image_tag }})'
+# The only way anything reaches the VPS. Ships the repo's deploy files from this checkout over
+# SSH and runs infra/vps/remote.sh there, so the server holds no git checkout and no
+# hand-maintained config. One GitHub Environment = one instance: pick it in `environment`
+# (`vps` is production, e.g. `preproduction` is another one). Each environment holds its own
+# secrets and variables (Settings > Environments, list in docs/OPERATIONS.md's Deploy section), so
+# an environment with a different VPS_HOST deploys to another server, and one with the same
+# VPS_HOST adds an instance next to the others, with its own subdomains.
+#   deploy      edge stack + worktime3 (migrate, api, web, Keycloak) at the given image tag
+#   seed        adds the demo data that is missing (demo users with known passwords: not for prod)
+#   reset-seed  DESTRUCTIVE: backs up, drops and re-creates the public schema, loads demo data
+#   deploy-reset DESTRUCTIVE: deploy and reset-seed in one run (the migrations run once); same confirmation
+#   portainer   (re)deploys Portainer, one per server (portainer-remove takes it down)
+#   destroy     DESTRUCTIVE: removes this instance (containers, database, files, Caddy site)
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to run'
+        required: true
+        type: choice
+        options: [deploy, seed, reset-seed, deploy-reset, destroy, portainer, portainer-remove]
+      environment: { description: 'GitHub Environment = instance (prod, preprod, test, ...)', default: 'prod' }
+      image_tag: { description: 'Image tag (prefer a sha-xxxxxxx tag over latest)', default: 'latest' }
+      confirmation: { description: 'seed: type SEED <environment name>. reset-seed, deploy-reset: type RESET worktime3 public schema. destroy: type DESTROY <environment name>' }
+      skip_ci: { description: 'Emergency only: deploy without a green CI run of this commit', type: boolean, default: false }
+permissions:
+  contents: read
+  actions: read
+# One run per instance at a time; GitHub keeps one waiting run per group (a newer one cancels it), so runs on the
+# same server (other instances, the website) are not in this group: remote.sh takes a lock on the server instead.
+concurrency:
+  group: worktime3-vps-${{ inputs.environment }}
+  cancel-in-progress: false
+jobs:
+  vps:
+    runs-on: ubuntu-latest
+    # Waiting for CI (up to 25 min) and for another job's lock on the server (up to 20 min) come on top.
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    steps:
+      # Inputs go through env, never straight into the script, so they can't inject shell.
+      - name: Show parameters
+        env:
+          ACTION: ${{ inputs.action }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          DOMAIN: ${{ vars.DOMAIN }}
+          WEB_SUB: ${{ vars.WEB_SUB }}
+          API_SUB: ${{ vars.API_SUB }}
+          AUTH_SUB: ${{ vars.AUTH_SUB }}
+          PG_PORT: ${{ vars.PG_PORT }}
+        run: |
+          {
+            echo "### vps: $ACTION on $ENVIRONMENT"
+            echo '```'
+            echo "environment   $ENVIRONMENT"
+            echo "action        $ACTION"
+            echo "image_tag     $IMAGE_TAG"
+            echo "confirmation  $CONFIRMATION"
+            echo "vps host      $VPS_HOST"
+            echo "hostnames     $WEB_SUB / $API_SUB / $AUTH_SUB .$DOMAIN"
+            echo "pg port       $PG_PORT"
+            echo "ref           $GITHUB_REF_NAME @ ${GITHUB_SHA::7}"
+            echo "actor         $GITHUB_ACTOR"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Only main may deploy
+        if: github.ref != 'refs/heads/main'
+        run: echo "Run this workflow from main." && exit 1
+      - name: Require explicit destructive-operation confirmation
+        if: (inputs.action == 'reset-seed' || inputs.action == 'deploy-reset') && inputs.confirmation != 'RESET worktime3 public schema'
+        run: echo "Reset not run. Provide the exact confirmation phrase to proceed." && exit 1
+      - name: Require explicit seed confirmation
+        # Seeding creates demo users with known passwords; the phrase names the instance so it
+        # can't land on production by a leftover default.
+        if: inputs.action == 'seed' && inputs.confirmation != format('SEED {0}', inputs.environment)
+        run: echo "Seed not run. Type SEED followed by the environment name." && exit 1
+      - name: Require explicit destroy confirmation
+        if: inputs.action == 'destroy' && inputs.confirmation != format('DESTROY {0}', inputs.environment)
+        run: echo "Destroy not run. Type DESTROY followed by the environment name." && exit 1
+      # A deploy ships only a commit whose CI passed (build, tests, migrations and seed on a fresh Postgres); a CI run
+      # still going is waited for. The private plugins' tests run before their images are built (build-push.yml).
+      - name: Wait for a green CI run of this commit
+        if: (inputs.action == 'deploy' || inputs.action == 'deploy-reset') && !inputs.skip_ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for i in $(seq 1 100); do
+            run="$(gh run list -R "$REPO" --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 --json status,conclusion,url --jq '.[0] // empty')"
+            status="$(printf '%s' "$run" | jq -r '.status // empty')"
+            conclusion="$(printf '%s' "$run" | jq -r '.conclusion // empty')"
+            if [ "$status" = completed ]; then
+              if [ "$conclusion" = success ]; then echo "CI passed: $(printf '%s' "$run" | jq -r .url)"; exit 0; fi
+              echo "CI of ${GITHUB_SHA::7} ended '$conclusion': not deployed. $(printf '%s' "$run" | jq -r .url)" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            # No run yet a few minutes after the push: CI did not start for this commit.
+            if [ -z "$run" ] && [ "$i" -gt 12 ]; then echo "No CI run for ${GITHUB_SHA::7}: not deployed." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; fi
+            echo "CI of ${GITHUB_SHA::7}: ${status:-not started yet}, waiting..."
+            sleep 15
+          done
+          echo "CI of ${GITHUB_SHA::7} still not done after 25 minutes: not deployed." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - name: Deploying without CI
+        if: (inputs.action == 'deploy' || inputs.action == 'deploy-reset') && inputs.skip_ci
+        run: echo "Deployed WITHOUT checking CI (skip_ci), by $GITHUB_ACTOR." | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+      # Private plugins' changelogs and seeds go to the server like the bundled ones' (their code
+      # is in the api/web images).
+      - name: Private plugins
+        uses: ./.github/actions/private-plugins
+        with:
+          plugins: ${{ vars.PRIVATE_PLUGINS }}
+          token: ${{ secrets.PLUGINS_TOKEN }}
+      # The server builds the migrate image from infra/liquibase, plugin changelogs included.
+      - name: Stage plugin changelogs and seeds
+        run: node scripts/plugins.mjs stage-changelogs && node scripts/plugins.mjs stage-seeds
+      - name: Package deploy files
+        run: tar czf release.tgz compose/docker-compose.vps.yml infra/liquibase infra/keycloak infra/postgres/seeds/seed.sql infra/postgres/seeds/plugins infra/caddy/edge infra/portainer infra/vps
+      - name: Upload to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ vars.VPS_HOST }}
+          username: ${{ vars.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: release.tgz
+          # Its own directory per run: another job on the server may be waiting for the lock with its files.
+          target: /tmp/apensum-release-${{ github.run_id }}
+      # Dex's connectors (secret DEX_CONNECTORS, a YAML list, used with SSO_PROVIDER=dex) span several lines: they
+      # travel base64-encoded and masked, and remote.sh writes them into the instance's Dex config.
+      - name: SSO connectors
+        env:
+          DEX_CONNECTORS: ${{ secrets.DEX_CONNECTORS }}
+        run: |
+          b64="$(printf '%s' "$DEX_CONNECTORS" | base64 -w0)"
+          if [ -n "$b64" ]; then echo "::add-mask::$b64"; fi
+          echo "DEX_CONNECTORS_B64=$b64" >> "$GITHUB_ENV"
+      - name: Run on VPS
+        uses: appleboy/ssh-action@v1
+        env:
+          ACTION: ${{ inputs.action }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          DOMAIN: ${{ vars.DOMAIN }}
+          MAIL_SUB: ${{ vars.MAIL_SUB }}
+          PORTAINER_SUB: ${{ vars.PORTAINER_SUB }}
+          # The instance's own operator account, ensured on every deploy and reset:
+          # OPERATOR_EMAIL (default admin@admin.local) with the password of the secret OPERATOR_PASSWORD.
+          OPERATOR_EMAIL: ${{ vars.OPERATOR_EMAIL }}
+          OPERATOR_PASSWORD: ${{ secrets.OPERATOR_PASSWORD }}
+          WEB_SUB: ${{ vars.WEB_SUB }}
+          API_SUB: ${{ vars.API_SUB }}
+          AUTH_SUB: ${{ vars.AUTH_SUB }}
+          # Single sign-on of this instance: none (default), dex or keycloak (docs/OPERATIONS.md "Single sign-on").
+          SSO_PROVIDER: ${{ vars.SSO_PROVIDER }}
+          DEX_CONNECTORS_B64: ${{ env.DEX_CONNECTORS_B64 }}
+          SHOW_DEMO_ACCOUNTS: ${{ vars.SHOW_DEMO_ACCOUNTS }}
+          DEMO_AUTO_LOGIN: ${{ vars.DEMO_AUTO_LOGIN }}
+          WORKFLOW_RECALL_DAYS: ${{ vars.WORKFLOW_RECALL_DAYS }}
+          # reset-seed: false skips the backup (set on demo, preprod and test; only prod is backed up).
+          RESET_BACKUP: ${{ vars.RESET_BACKUP }}
+          # The web app's warning before demo-reset.yml's resets (set on demo: 2).
+          DEMO_RESET_EVERY_HOURS: ${{ vars.DEMO_RESET_EVERY_HOURS }}
+          TWO_FACTOR: ${{ vars.TWO_FACTOR }}
+          EMAIL_VERIFY: ${{ vars.EMAIL_VERIFY }}
+          DEMO_POOL: ${{ vars.DEMO_POOL }}
+          # Set on the hosted production only (e.g. 5): the free test's people per organization (apps/api/src/seats.ts).
+          HOSTED_SEAT_LIMIT: ${{ vars.HOSTED_SEAT_LIMIT }}
+          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+          REPO: ${{ github.repository }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          KEYCLOAK_ADMIN: ${{ vars.KEYCLOAK_ADMIN }}
+          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          API_JWT_SECRET: ${{ secrets.API_JWT_SECRET }}
+          PG_PORT: ${{ vars.PG_PORT }}
+          MAILPIT_ADMIN_PASSWORD: ${{ vars.MAILPIT_ADMIN_PASSWORD }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_FROM: ${{ vars.SMTP_FROM }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          DOCUMENTS_KEY: ${{ secrets.DOCUMENTS_KEY }}
+          DOCUMENTS_KEY_PREVIOUS: ${{ secrets.DOCUMENTS_KEY_PREVIOUS }}
+          # Sealed fields' organization keys (docs/dev/ACCESS.md "Sealed fields"): the instance's Azure Key Vault; unset = DOCUMENTS_KEY.
+          KEY_VAULT_URL: ${{ secrets.KEY_VAULT_URL }}
+          KEY_VAULT_TENANT_ID: ${{ secrets.KEY_VAULT_TENANT_ID }}
+          KEY_VAULT_CLIENT_ID: ${{ secrets.KEY_VAULT_CLIENT_ID }}
+          KEY_VAULT_CLIENT_SECRET: ${{ secrets.KEY_VAULT_CLIENT_SECRET }}
+          SMTP_SECURE: ${{ vars.SMTP_SECURE }}
+          CONTACT_SITE_ORIGINS: ${{ vars.CONTACT_SITE_ORIGINS }}
+          CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+          # The operator's phone (ntfy topic URL, apps/api/src/operator-push.ts): a secret, whoever knows a topic reads it.
+          NTFY_TOPIC_URL: ${{ secrets.NTFY_TOPIC_URL }}
+          # Termine by e-mail (event-inbox.service.ts): the mailbox's address and, on prod, the IMAP account answers are read from.
+          EVENTS_MAILBOX: ${{ vars.EVENTS_MAILBOX }}
+          EVENTS_INBOX: ${{ vars.EVENTS_INBOX }}
+          IMAP_HOST: ${{ vars.IMAP_HOST }}
+          IMAP_PORT: ${{ vars.IMAP_PORT }}
+          IMAP_SECURE: ${{ vars.IMAP_SECURE }}
+          IMAP_USER: ${{ vars.IMAP_USER }}
+          IMAP_PASSWORD: ${{ secrets.IMAP_PASSWORD }}
+          IMAP_FOLDER: ${{ vars.IMAP_FOLDER }}
+          IMAP_DONE_FOLDER: ${{ vars.IMAP_DONE_FOLDER }}
+          AZURE_OPENAI_KEY: ${{ secrets.AZURE_OPENAI_KEY }}
+          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
+          AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT: ${{ vars.AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT }}
+          AI_MONTHLY_BUDGET_CHF: ${{ vars.AI_MONTHLY_BUDGET_CHF }}
+          AI_AZURE_ENABLED: ${{ vars.AI_AZURE_ENABLED }}
+          AZURE_TRANSCRIBE_CHF_PER_HOUR: ${{ vars.AZURE_TRANSCRIBE_CHF_PER_HOUR }}
+          AZURE_OPENAI_CHF_PER_1M_INPUT: ${{ vars.AZURE_OPENAI_CHF_PER_1M_INPUT }}
+          AZURE_OPENAI_CHF_PER_1M_OUTPUT: ${{ vars.AZURE_OPENAI_CHF_PER_1M_OUTPUT }}
+        with:
+          host: ${{ vars.VPS_HOST }}
+          username: ${{ vars.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # The default is 10 min; a deploy pulls images and waits for migrations, and maybe for the server's lock.
+          command_timeout: 45m
+          envs: ACTION,ENVIRONMENT,DOMAIN,MAIL_SUB,PORTAINER_SUB,OPERATOR_EMAIL,OPERATOR_PASSWORD,WEB_SUB,API_SUB,AUTH_SUB,SSO_PROVIDER,DEX_CONNECTORS_B64,SHOW_DEMO_ACCOUNTS,RESET_BACKUP,DEMO_RESET_EVERY_HOURS,DEMO_AUTO_LOGIN,WORKFLOW_RECALL_DAYS,TWO_FACTOR,EMAIL_VERIFY,DEMO_POOL,HOSTED_SEAT_LIMIT,GHCR_USERNAME,GHCR_TOKEN,IMAGE_TAG,REPO,POSTGRES_PASSWORD,KEYCLOAK_ADMIN,KEYCLOAK_ADMIN_PASSWORD,API_JWT_SECRET,DOCUMENTS_KEY,DOCUMENTS_KEY_PREVIOUS,KEY_VAULT_URL,KEY_VAULT_TENANT_ID,KEY_VAULT_CLIENT_ID,KEY_VAULT_CLIENT_SECRET,PG_PORT,MAILPIT_ADMIN_PASSWORD,SMTP_HOST,SMTP_PORT,SMTP_FROM,SMTP_USER,SMTP_PASSWORD,SMTP_SECURE,CONTACT_SITE_ORIGINS,CONTACT_EMAIL,NTFY_TOPIC_URL,EVENTS_MAILBOX,EVENTS_INBOX,IMAP_HOST,IMAP_PORT,IMAP_SECURE,IMAP_USER,IMAP_PASSWORD,IMAP_FOLDER,IMAP_DONE_FOLDER,AZURE_OPENAI_KEY,AZURE_OPENAI_ENDPOINT,AZURE_OPENAI_DEPLOYMENT,AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT,AI_MONTHLY_BUDGET_CHF,AI_AZURE_ENABLED,AZURE_TRANSCRIBE_CHF_PER_HOUR,AZURE_OPENAI_CHF_PER_1M_INPUT,AZURE_OPENAI_CHF_PER_1M_OUTPUT
+          script: |
+            set -eu
+            echo "remote.sh $ACTION, environment $ENVIRONMENT, image tag $IMAGE_TAG"
+            dir="/tmp/apensum-release-${{ github.run_id }}"
+            trap 'rm -rf "$dir"' EXIT
+            rm -rf "$dir/src"
+            mkdir -p "$dir/src"
+            tar xzf "$dir/release.tgz" -C "$dir/src"
+            bash "$dir/src/infra/vps/remote.sh" "$ACTION"
+      - name: Verify seeded demo login
+        if: inputs.action == 'seed' || inputs.action == 'reset-seed' || inputs.action == 'deploy-reset'
+        run: |
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 4 \
+            -X POST https://${{ vars.API_SUB }}.${{ vars.DOMAIN }}/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            --data '{"email":"admin@acme.com","password":"admin"}' \
+            | jq -e '.ok == true and .email == "admin@acme.com"' >/dev/null
+          echo "Seeded demo login verified."

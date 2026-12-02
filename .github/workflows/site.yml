@@ -1,0 +1,90 @@
+name: site
+run-name: 'site: ${{ inputs.action }} ${{ inputs.domain }} on ${{ inputs.environment }}'
+# The Apensum website (apps/site): builds the static pages (tests + a strict build that refuses
+# an incomplete legal notice), ships them over SSH and runs infra/site/remote.sh, which serves
+# them from a small Caddy container behind the server's shared edge Caddy. `environment` only
+# picks the server: the GitHub Environment whose VPS_HOST / VPS_USER / VPS_SSH_KEY are used
+# (a server already running a worktime3 instance, so the edge Caddy exists). The domain's DNS
+# (and www.) must point at that server.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to run'
+        required: true
+        type: choice
+        options: [deploy, remove]
+      environment: { description: 'GitHub Environment = the server to use (its VPS_HOST)', default: 'preprod' }
+      domain: { description: 'Website hostname, without www', default: 'apensum.ch' }
+      # Production (app/api.apensum.ch); the demo is appdemo.apensum.ch (site.config.mjs demoUrl).
+      app_url: { description: 'App address for the "Log in" button (empty = no button)', default: 'https://app.apensum.ch' }
+      contact_url: { description: 'Contact form target: an Apensum API''s public/contact (empty = e-mail link only)', default: 'https://api.apensum.ch/api/v1/public/contact' }
+permissions:
+  contents: read
+# One run per website at a time; with the vps workflow's runs on the same server it shares a lock there
+# (infra/site/remote.sh, both reload the shared edge Caddy), not a GitHub group, where a newer waiting run cancels an older one.
+concurrency:
+  group: worktime3-site-${{ inputs.domain }}
+  cancel-in-progress: false
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    # Waiting for another job's lock on the server (up to 20 min) comes on top.
+    timeout-minutes: 40
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      # Demo videos and feature screenshots are not in git: they live in the site-media release
+      # (npm run site:videos:publish). Without them the pages show cards and no pictures instead.
+      - name: Fetch demo videos and screenshots
+        if: inputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download site-media --pattern 'demo-*' --pattern 'feature-*' --pattern 'story-*' --dir apps/site/media --clobber || echo "No site-media release, building without videos."
+      - name: Test and build
+        if: inputs.action == 'deploy'
+        working-directory: apps/site
+        env:
+          SITE_DOMAIN: ${{ inputs.domain }}
+          SITE_APP_URL: ${{ inputs.app_url }}
+          SITE_CONTACT_URL: ${{ inputs.contact_url }}
+        run: npm test && npm run build:strict
+      - name: Package
+        run: |
+          if [ "${{ inputs.action }}" = deploy ]; then
+            tar czf site-release.tgz apps/site/dist infra/site
+          else
+            tar czf site-release.tgz infra/site
+          fi
+      - name: Upload to VPS
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ vars.VPS_HOST }}
+          username: ${{ vars.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: site-release.tgz
+          target: /tmp/apensum-site-release-${{ github.run_id }}
+      - name: Run on VPS
+        uses: appleboy/ssh-action@v1
+        env:
+          ACTION: ${{ inputs.action }}
+          SITE_DOMAIN: ${{ inputs.domain }}
+          SITE_CONTACT_URL: ${{ inputs.contact_url }}
+        with:
+          host: ${{ vars.VPS_HOST }}
+          username: ${{ vars.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # The default is 10 min; another job may hold the server's lock for up to 20.
+          command_timeout: 30m
+          envs: ACTION,SITE_DOMAIN,SITE_CONTACT_URL
+          script: |
+            set -eu
+            dir="/tmp/apensum-site-release-${{ github.run_id }}"
+            trap 'rm -rf "$dir"' EXIT
+            rm -rf "$dir/src"
+            mkdir -p "$dir/src"
+            tar xzf "$dir/site-release.tgz" -C "$dir/src"
+            bash "$dir/src/infra/site/remote.sh" "$ACTION"

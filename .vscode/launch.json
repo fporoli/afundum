@@ -1,0 +1,49 @@
+{
+  "version": "0.2.0",
+  "configurations": [    
+    {
+      "type": "node",
+      "request": "launch",
+      "name": "Development API: Debug",
+      "cwd": "${workspaceFolder}/apps/api",
+      "program": "${workspaceFolder}/apps/api/dist/main.js",
+      "envFile": "${workspaceFolder}/.env.dev",
+      // As on the demo instance (and `npm run dev:*`): no session = Ueli, and the user menu switches people;
+      // the app bar's box says "Development".
+      "env": { "DEMO_AUTO_LOGIN": "ueli@acme.com", "INSTANCE": "development" },
+      "preLaunchTask": "api: prepare",
+      "outFiles": ["${workspaceFolder}/apps/api/dist/**/*.js", "${workspaceFolder}/plugins/*/dist/**/*.js"],
+      "sourceMaps": true,
+      "skipFiles": ["<node_internals>/**"],
+      // Output in the Debug Console: no extra terminal, and the process ends with the session.
+      "console": "internalConsole",
+      "outputCapture": "std"
+    },
+    {
+      "type": "chrome",
+      "request": "launch",
+      "name": "Development Web: Launch Chrome",
+      "url": "http://localhost:3001",
+      "webRoot": "${workspaceFolder}/apps/web",
+      "preLaunchTask": "web: dev server + API",
+      "sourceMaps": true,
+      "cleanUp": "wholeBrowser"
+    },
+    {
+      "type": "chrome",
+      "request": "launch",
+      "name": "Local Full Stack: Docker + Chrome",
+      "url": "http://localhost:3002",
+      "webRoot": "${workspaceFolder}/apps/web",
+      "preLaunchTask": "local: stack up",
+      "cleanUp": "wholeBrowser"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Development Full Stack: API + Web",
+      "configurations": ["Development API: Debug", "Development Web: Launch Chrome"],
+      "stopAll": true
+    }
+  ]
+}

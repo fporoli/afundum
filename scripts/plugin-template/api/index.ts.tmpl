@@ -1,0 +1,13 @@
+import { defineApiPlugin } from '@worktime3/api/plugin';
+import { ItemsController, itemHistoryAccess } from './items.controller';
+import { ItemsJobs } from './items.jobs';
+
+// Everything the plugin adds to the API is declared here; the core registers it (docs/PLUGINS.md).
+export default defineApiPlugin({
+  id: '__id__',
+  controllers: [ItemsController],
+  // Providers may inject the core's services from '@worktime3/api/plugin' (DbService, JobsService, ...).
+  providers: [ItemsJobs],
+  // The items' history (who changed which field when): the page's RecordHistoryButton shows it.
+  historySources: [{ table: '__id__.items', fields: ['name', 'notes', 'active'], access: itemHistoryAccess }],
+});

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The __id__ plugin's changelog, run after the core's (infra/liquibase/apensum-migrate.sh).
+  Same rules as the core's: a new NNN-*.sql file per change, never edit an applied changeset.
+  Changesets are recorded as "__id__/changelog/<file>"; use the author "__id__".
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <include file="001-__id__.sql" relativeToChangelogFile="true"/>
+
+</databaseChangeLog>

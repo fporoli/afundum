@@ -1,0 +1,25 @@
+import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { DbService, JobsService } from '@worktime3/api/plugin';
+
+/**
+ * The plugin's background job, on the core's scheduler (docs/PLUGINS.md "Background jobs"): every so often, on one API
+ * instance at a time, shown to operators under Super Admin -> Instance (last run, result, errors; "Run now").
+ * `__ID___JOBS=off` turns it off on an instance. Replace the work with the plugin's own (reminders, a cleanup, ...).
+ */
+@Injectable()
+export class ItemsJobs implements OnModuleInit {
+  constructor(private readonly db: DbService, private readonly jobs: JobsService) {}
+
+  onModuleInit(): void {
+    this.jobs.register({ name: '__id__.count', everyMs: 60 * 60_000, envSwitch: '__ID___JOBS', run: () => this.countInactive() });
+  }
+
+  /** How many inactive items there are (what it resolves to is shown as the job's last result). */
+  async countInactive(): Promise<number> {
+    const db = this.db.getDb();
+    if (!db) return 0;
+    const rows = (await db.execute(sql`SELECT count(*)::int AS n FROM __id__.items WHERE NOT active`)).rows as { n: number }[];
+    return rows[0]?.n ?? 0;
+  }
+}

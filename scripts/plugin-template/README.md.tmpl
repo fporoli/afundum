@@ -1,0 +1,43 @@
+# __Id__
+
+An Apensum plugin, made with `node scripts/plugins.mjs new __id__` (docs/PLUGINS.md).
+It starts as a working example: the organization's items with a page, permissions, a module switch, history and a background job.
+Replace the items with what the plugin is about.
+
+## What is where
+
+| File | What it does |
+| --- | --- |
+| `package.json` | The manifest (`apensum`): id, plugin API version, its database schema, the permission object `nav.__id__`, the module |
+| `changelog/` | Liquibase: the schema `__id__`, the table `__id__.items`, the permission rows and default grants |
+| `api/index.ts` | What the plugin adds to the API: the controller, the job's provider, the history of `__id__.items` |
+| `api/items.controller.ts` | `organizations/:orgId/__id__/items`: list, add, change, delete; each handler checks the caller, each write records history |
+| `api/items.jobs.ts` | A background job on the core's scheduler (Super Admin -> Instance shows it) |
+| `web/index.tsx` | What the plugin adds to the web app: its texts and the page in the Organization group |
+| `web/__Id__.tsx` | The page: a searchable, sortable table, an edit dialog, each item's history |
+| `web/texts.ts` | The texts in en, de, fr and it |
+| `test/` | The controller's checks, the changelog against the manifest, the texts |
+
+## First steps
+
+```sh
+npm run build --workspace=@worktime3/api     # the core's declarations the plugin builds against
+node scripts/plugins.mjs build               # builds plugins/*/api
+node scripts/plugins.mjs test                # runs every plugin's tests
+npm run dev:migrate                          # runs the changelog (after the core's)
+npm run dev:introspect                       # writes api/db/schema.ts for the schema, if you want Drizzle's tables
+npm run dev:api                              # the API loads the plugin; npm run dev:web shows the page
+```
+
+The module is off by default: switch it on under Organization settings -> Modules.
+
+## Rules
+
+The core's rules hold here too (the repository's CLAUDE.md and docs/PLUGINS.md):
+
+- Every handler checks the caller with the core's access helpers; ids from a request are checked against the organization.
+- Errors are returned as `{ ok: false, error: 'kebab-code' }`, never thrown.
+- The plugin reaches the core only through `@worktime3/api/plugin` and `@worktime3/web/plugin`, never the core's tables or files.
+- Business time comes from `clock`; schema changes go in a new changelog file, never into an applied one.
+
+This folder is ignored by the core's repository (`plugins/*`): keep the plugin in a repository of its own (`git init` here), or bundle it with the core by adding `!plugins/__id__` to the core's `.gitignore`.

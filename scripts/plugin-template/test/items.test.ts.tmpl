@@ -1,0 +1,89 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { registerModule } from '@worktime3/shared/modules';
+import { registerPermissionObjects } from '@worktime3/shared/permissions';
+import { ItemsController, cleanItem, itemHistoryAccess } from '../api/items.controller';
+
+// As the API's plugin loader does at startup: the manifest's permission objects and module.
+const manifest = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')).apensum;
+registerPermissionObjects(manifest.permissions);
+registerModule(manifest.module);
+
+const ORG = '00000000-0000-4000-8000-0000000000a0';
+const ME = '00000000-0000-4000-8000-000000000001';
+const ITEM = '00000000-0000-4000-8000-0000000000b1';
+
+/** The caller holds `grants` in ORG (the module on); statements and history entries are recorded. */
+function setup(grants: string[]) {
+  const dialect = new PgDialect();
+  const statements: { text: string; params: unknown[] }[] = [];
+  const history: { table: string; id: string; action: string }[] = [];
+  const db = {
+    execute: async (q: any) => {
+      const { sql: text, params } = dialect.sqlToQuery(q);
+      if (text.includes('permission_id')) return { rows: grants.map((permission_id) => ({ name: 'member', permission_id, modules: { __id__: true } })) };
+      statements.push({ text, params });
+      if (text.startsWith('INSERT INTO __id__.items')) return { rows: [{ id: ITEM, name: params[1], notes: params[2], active: params[3] }] };
+      if (text.startsWith('UPDATE __id__.items')) return { rows: params[3] === ITEM && params[4] === ORG ? [{ id: ITEM, name: params[0], notes: params[1], active: params[2] }] : [] };
+      if (text.startsWith('DELETE FROM __id__.items')) return { rows: params[0] === ITEM && params[1] === ORG ? [{ id: ITEM }] : [] };
+      if (text.startsWith('SELECT 1 FROM __id__.items')) return { rows: params[0] === ITEM && params[1] === ORG ? [{}] : [] };
+      if (text.startsWith('SELECT id, name, notes, active FROM __id__.items')) return { rows: [{ id: ITEM, name: 'Beamer', notes: null, active: true }] };
+      return { rows: [] };
+    },
+  };
+  const versions = { record: async (table: string, id: string, action: string) => { history.push({ table, id, action }); } };
+  const controller = new ItemsController({ getDb: () => db } as any, versions as any);
+  const req = { user: { kind: 'local' as const, sub: ME } } as any;
+  return { db, controller, req, statements, history };
+}
+
+test('an item is a trimmed name of 1..200 characters, with optional notes, active unless false', () => {
+  assert.deepEqual(cleanItem({ name: '  Beamer ', notes: ' ' }), { name: 'Beamer', notes: null, active: true });
+  assert.deepEqual(cleanItem({ name: 'x', active: false }), { name: 'x', notes: null, active: false });
+  assert.equal(cleanItem({ name: '  ' }), null);
+  assert.equal(cleanItem({ name: 'x'.repeat(201) }), null);
+  assert.equal(cleanItem(null), null);
+});
+
+test('without nav.__id__ nothing is read or written', async () => {
+  const { controller, req, statements } = setup([]);
+  assert.deepEqual(await controller.list(ORG, req), { ok: true, items: [], canEdit: false });
+  assert.deepEqual(await controller.create(ORG, { name: 'x' }, req), { ok: false, error: 'forbidden' });
+  assert.deepEqual(await controller.update(ORG, ITEM, { name: 'x' }, req), { ok: false, error: 'forbidden' });
+  assert.deepEqual(await controller.remove(ORG, ITEM, req), { ok: false, error: 'forbidden' });
+  assert.ok(!statements.some((s) => s.text.includes('__id__.items')));
+});
+
+test('seeing is not editing', async () => {
+  const { controller, req } = setup(['nav.__id__:see:all']);
+  const list = await controller.list(ORG, req);
+  assert.equal(list.items.length, 1);
+  assert.equal(list.canEdit, false);
+  assert.deepEqual(await controller.create(ORG, { name: 'x' }, req), { ok: false, error: 'forbidden' });
+});
+
+test('an editor adds, changes and deletes items of this organization only, each with its history entry', async () => {
+  const { controller, req, statements, history } = setup(['nav.__id__:edit:all']);
+  assert.equal((await controller.create(ORG, { name: 'Beamer' }, req)).ok, true);
+  assert.deepEqual(await controller.create(ORG, { name: '' }, req), { ok: false, error: 'invalid-item' });
+  assert.equal((await controller.update(ORG, ITEM, { name: 'Beamer 2' }, req)).ok, true);
+  const OTHER = '00000000-0000-4000-8000-0000000000b2';
+  assert.deepEqual(await controller.update(ORG, OTHER, { name: 'x' }, req), { ok: false, error: 'not-found' });
+  assert.deepEqual(await controller.remove(ORG, 'nope', req), { ok: false, error: 'not-found' });
+  assert.deepEqual(await controller.remove(ORG, ITEM, req), { ok: true });
+  // Every write names the organization.
+  for (const s of statements.filter((s) => /^(UPDATE|DELETE)/.test(s.text))) assert.ok(s.params.includes(ORG), s.text);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(history.map((h) => `${h.table} ${h.action}`), ['__id__.items insert', '__id__.items update', '__id__.items delete']);
+});
+
+test("an item's history is for whoever sees the items, of this organization's items only", async () => {
+  const { db } = setup(['nav.__id__:see:all']);
+  assert.equal(await itemHistoryAccess(db as any, { orgId: ORG, userId: ME, id: ITEM }), true);
+  assert.equal(await itemHistoryAccess(db as any, { orgId: ORG, userId: ME, id: '00000000-0000-4000-8000-0000000000b2' }), false);
+  const none = setup([]);
+  assert.equal(await itemHistoryAccess(none.db as any, { orgId: ORG, userId: ME, id: ITEM }), false);
+});

@@ -1,0 +1,1096 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  AppBar,
+  Box,
+  Chip,
+  Collapse,
+  Container,
+  Drawer,
+  IconButton,
+  LinearProgress,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  ListSubheader,
+  MenuItem,
+  Select,
+  Toolbar,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import { Button } from './Button';
+import { useI18n, type Locale } from './i18n';
+import { useBranding } from './theme';
+import { navColor } from './colorful';
+import Login, { clearSession, loadSession, saveSession, type Session } from './Login';
+import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { TwoFactorRequired } from './TwoFactor';
+import UserMenu from './UserMenu';
+import { SHOW_DEMO_ACCOUNTS, demoAutoLoginOff, loadDemoAccounts, setDemoAutoLoginOff, signInAsDemo, type DemoPerson } from './demoAccounts';
+import { ScreenSharer, ScreenViewer, type ShareRequest } from './ScreenShare';
+import { DesignModeNotice, DesignModeProvider, useDesignAccess } from './designMode';
+import NotificationBell from './NotificationBell';
+import { useNotifications, type Notification } from './useNotifications';
+import { formatDurationMinutes } from './localeFormat';
+import { PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
+import { ApensumMark } from './ApensumMark';
+import InstanceInfo from './InstanceInfo';
+import { ReadOnlyModuleNotice } from './ReadOnlyModuleNotice';
+import { ErrorBoundary } from './ErrorBoundary';
+import { VaultIndicator } from './VaultIndicator';
+import { lockKeyring } from './vaultKeyring';
+import { loadCustomerTerm, termKeyOf, useCustomerTerm } from './customerTerm';
+import { kindKeyOf, loadOrgKind, useOrgKind } from './orgKind';
+import { CORE_NAV_GROUPS, CORE_PAGES, type AppPage, type CorePageContext } from './corePages';
+import { buildNavTree, placeForCaller, sectionHashes } from './navigation';
+import { resolveRoleFlags, type RoleFlags } from './roleFlags';
+import { holdsAny, holdsBeyondOwn, isBasicDataReviewer } from '@worktime3/shared/permissions';
+import {
+  AutoAwesomeIcon,
+  ExpandLessIcon,
+  ExpandMoreIcon,
+  MenuIcon,
+  TimerIcon,
+  BusinessIcon,
+} from './icons';
+import type { FlowFocus } from './flowRows';
+import { markSessionEnded, SESSION_ENDED_EVENT, watchSession } from './sessionWatch';
+import { useLive } from './liveEvents';
+import { demoCompaniesEnabled, demoNameOfHash, loadDemoPeopleOf, resumeDemo } from './demoCompanies';
+import DemoStart, { DemoWelcome } from './DemoStart';
+
+const Assistant = lazy(() => import('./Assistant'));
+
+const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
+const DRAWER_WIDTH = 240;
+
+/** Every page: the core's (corePages.tsx), then the plugins' (plugins.ts). */
+const PAGES: readonly AppPage[] = [...CORE_PAGES, ...PLUGIN_PAGES];
+const NAV_GROUP_DEFS = [...CORE_NAV_GROUPS, ...PLUGIN_NAV_GROUPS];
+const DEFAULT_NAV_TREE = buildNavTree(NAV_GROUP_DEFS, PAGES);
+const navTrees = new WeakMap<Set<string>, ReturnType<typeof buildNavTree<AppPage>>>();
+/** The navbar's tree for the caller's permissions (built once per set; the default until they have loaded). */
+function navTreeFor(permissions: Set<string> | null) {
+  if (!permissions) return DEFAULT_NAV_TREE;
+  let tree = navTrees.get(permissions);
+  if (!tree) {
+    const ownOnly = (p: AppPage) => !!p.object && holdsAny(permissions, p.object) && !holdsBeyondOwn(permissions, p.object, 'see');
+    tree = buildNavTree(NAV_GROUP_DEFS, placeForCaller(PAGES, ownOnly));
+    navTrees.set(permissions, tree);
+  }
+  return tree;
+}
+const { toHash: SECTION_TO_HASH, toSection: HASH_TO_SECTION } = sectionHashes(PAGES);
+
+/** A page's section id (core or plugin). */
+type Section = string;
+
+function pageOf(section: Section): AppPage | undefined {
+  return PAGES.find((p) => p.section === section);
+}
+
+function sectionFromHash(): Section {
+  if (typeof window === 'undefined') return 'home';
+  const clean = window.location.hash.split('?')[0];
+  return HASH_TO_SECTION[clean] ?? 'home';
+}
+
+const ASSISTANT_PANEL_WIDTH = 380;
+
+/**
+ * Whether the caller may open a page. Uses their permissions in the current organization
+ * (GET organizations/:orgId/me/permissions) on the page's object; until those have loaded, or when the
+ * API is offline, falls back to the page's role check.
+ */
+function isSectionAllowed(sec: Section, flags: RoleFlags, permissions: Set<string> | null): boolean {
+  const page = pageOf(sec);
+  if (!page) return false;
+  if (!page.object) return true;
+  if (permissions) return holdsAny(permissions, page.object);
+  return page.allowedByRole ? page.allowedByRole(flags) : true;
+}
+
+export default function App() {
+  const { t, locale, setLocale } = useI18n();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [appBarNode, setAppBarNode] = useState<HTMLElement | null>(null);
+  const [appBarHeight, setAppBarHeight] = useState(64);
+  const [expandedNav, setExpandedNav] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!appBarNode) return;
+    const observer = new ResizeObserver((entries) => {
+      const height = entries[0]?.contentRect.height;
+      if (height) setAppBarHeight(height);
+    });
+    observer.observe(appBarNode);
+    return () => observer.disconnect();
+  }, [appBarNode]);
+
+  const [session, setSession] = useState<Session | null>(() => loadSession());
+  // A link into Super Admin (the support push, `#/super-admin/support?id=`) opens in the Admin organization.
+  const [currentOrgId, setCurrentOrgId] = useState<string | null>(() => {
+    const operator = window.location.hash.startsWith('#/super-admin/') && session?.memberships.some((m) => m.organizationId === OPERATOR_ORG_ID);
+    return operator ? OPERATOR_ORG_ID : session?.memberships[0]?.organizationId ?? null;
+  });
+  const [section, setSectionState] = useState<Section>(() => sectionFromHash());
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [shareRequest, setShareRequest] = useState<ShareRequest | null>(null);
+  const [watchedShare, setWatchedShare] = useState<{ orgId: string; id: string; title: string } | null>(null);
+  const [assistantPinned, setAssistantPinned] = useState(false);
+  const [assistantEverOpened, setAssistantEverOpened] = useState(false);
+  useEffect(() => { if (assistantOpen) setAssistantEverOpened(true); }, [assistantOpen]);
+
+  const [projectsVersion, setProjectsVersion] = useState(0);
+  const [workTimeVersion, setWorkTimeVersion] = useState(0);
+  const [activeCheckIn, setActiveCheckIn] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // Navbar counts per section (PageNav.badge).
+  const [badges, setBadges] = useState<Record<string, number>>({});
+  // A request to open on the Requests page (from a notification).
+  const [flowFocus, setFlowFocus] = useState<FlowFocus | null>(null);
+  // Bumped when an organization's modules change, so the permissions (and navbar) reload.
+  const [permissionsVersion, setPermissionsVersion] = useState(0);
+
+  const orgId = currentOrgId;
+  const flags = useMemo(() => resolveRoleFlags(session, orgId), [session, orgId]);
+  // The caller's permission ids in the current org; null until loaded (or offline). Re-fetched per org.
+  const [loadedPermissions, setPermissions] = useState<{ orgId: string; ids: Set<string> } | null>(null);
+  const permissions = loadedPermissions && loadedPermissions.orgId === orgId ? loadedPermissions.ids : null;
+  const allowed = useCallback((sec: Section) => isSectionAllowed(sec, flags, permissions), [flags, permissions]);
+  // Until the permissions arrived (or failed), a page the role fallback denies is not sent home yet: a link to a page
+  // only permissions open (Super Admin) would otherwise land on home.
+  const [permissionsSettledFor, setPermissionsSettledFor] = useState<string | null>(null);
+  const permissionsPending = !!session && !!orgId && permissionsSettledFor !== orgId;
+  // Edits (and reviews change requests for) other people's personal details: HR/admin by default.
+  const isReviewer = permissions ? isBasicDataReviewer(permissions) : flags.isAdmin || flags.isHr;
+
+  // `query` (e.g. `user=<id>`) goes after the page's hash: the page opens that person.
+  const navigate = useCallback((next: Section, query?: string) => {
+    setSectionState(next);
+    const targetHash = query ? `${SECTION_TO_HASH[next]}?${query}` : SECTION_TO_HASH[next];
+    if (typeof window !== 'undefined' && window.location.hash !== targetHash) {
+      window.history.pushState(null, '', targetHash);
+    }
+  }, []);
+
+  // A link to one request (`#/flows?id=...`, e.g. from a forwarded e-mail) opens it.
+  useEffect(() => {
+    const focusFromHash = () => {
+      const [path, query] = window.location.hash.split('?');
+      const id = path === '#/requests' || path === '#/flows' ? new URLSearchParams(query ?? '').get('id') : null;
+      if (id) setFlowFocus({ source: 'flow', id, at: Date.now() });
+    };
+    focusFromHash();
+    window.addEventListener('hashchange', focusFromHash);
+    return () => window.removeEventListener('hashchange', focusFromHash);
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      const parsed = sectionFromHash();
+      setSectionState(allowed(parsed) || permissionsPending ? parsed : 'home');
+    };
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onHash);
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      window.removeEventListener('popstate', onHash);
+    };
+  }, [allowed, permissionsPending]);
+
+  useEffect(() => {
+    if (!allowed(section) && !permissionsPending) {
+      navigate('home');
+    }
+  }, [section, allowed, navigate, permissionsPending]);
+
+  // The API ended the session (expired, password changed, account deactivated): sign out, the login page says why.
+  useEffect(() => {
+    watchSession(API);
+    const ended = () => {
+      if (!loadSession()) return;
+      markSessionEnded();
+      clearSession();
+      setSession(null);
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, ended);
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, ended);
+  }, []);
+
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    if (!session) return {};
+    const token = session.token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }, [session]);
+
+  useEffect(() => {
+    setPermissions(null);
+    if (!session || !orgId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API}/organizations/${orgId}/me/permissions`, { headers: await authHeaders() });
+        const data = await res.json();
+        if (!cancelled && data?.ok && !data.offline && Array.isArray(data.permissions)) {
+          setPermissions({ orgId, ids: new Set<string>(data.permissions) });
+        }
+      } catch { /* offline: keep the role-based fallback */ }
+      if (!cancelled) setPermissionsSettledFor(orgId);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // authHeaders changes with the session object; only a new person or organization refetches permissions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.userId, orgId, permissionsVersion]);
+
+  // The organization's look and feel (theme colors, app bar logo); the default theme when signed out.
+  const { branding, setBranding } = useBranding();
+  const colorful = branding.colorful === true;
+  // What the organization calls its customers (Kunde, Auftraggeber, Mandant): the navbar and texts name them so.
+  const customerTerm = useCustomerTerm();
+  useEffect(() => {
+    if (session && orgId) void loadCustomerTerm(orgId, authHeaders);
+  }, [session?.userId, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What kind of organization it is (a club calls its people members): the navbar names them so.
+  const orgKind = useOrgKind();
+  useEffect(() => {
+    if (session && orgId) void loadOrgKind(orgId, authHeaders);
+  }, [session?.userId, orgId, permissionsVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setBranding({});
+    if (!session || !orgId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API}/organizations/${orgId}/branding`, { headers: await authHeaders() });
+        const data = await res.json();
+        if (!cancelled && data?.ok && data.branding) setBranding(data.branding);
+      } catch { /* offline: default look */ }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Same as permissions: a token refresh must not refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.userId, orgId]);
+
+  const designAccess = useDesignAccess(orgId, authHeaders);
+  const { items: notifications, unreadCount, live: liveNotification, clearLive, markRead, markAllRead } = useNotifications(session, authHeaders);
+
+  const refreshBadges = useCallback(async () => {
+    if (!session || !orgId) {
+      setBadges({});
+      return;
+    }
+    const ctx = { orgId, authHeaders, permissions, roles: flags };
+    const counted = await Promise.all(
+      PAGES.filter((p) => p.nav?.badge && allowed(p.section)).map(async (p) => {
+        try {
+          return [p.section, await p.nav!.badge!(ctx)] as const;
+        } catch {
+          return [p.section, 0] as const; // offline
+        }
+      }),
+    );
+    setBadges(Object.fromEntries(counted));
+  }, [session, orgId, flags, permissions, authHeaders, allowed]);
+
+  const refreshWorkStatus = useCallback(async () => {
+    if (!session) {
+      setActiveCheckIn(null);
+      return;
+    }
+    try {
+      const res = await fetch(`${API}/work-time/status`, { headers: await authHeaders() });
+      const data = await res.json();
+      setActiveCheckIn(data && data.check_in && !data.check_out ? data.check_in : null);
+    } catch { /* offline fallback */ }
+  }, [session, authHeaders]);
+
+  // The navbar's counts load again on a new notification, on a page change, and whenever a record that concerns the
+  // person changed (the API's live pushes, as the lists use them: e.g. a payment run just paid, a step decided).
+  useEffect(() => {
+    void refreshBadges();
+  }, [refreshBadges, liveNotification, section]);
+  useLive(() => void refreshBadges(), session ? true : null);
+
+  useEffect(() => {
+    void refreshWorkStatus();
+  }, [refreshWorkStatus, workTimeVersion, orgId]);
+
+  useEffect(() => {
+    if (!activeCheckIn) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, [activeCheckIn]);
+
+  // Ctrl+/ or Cmd+/ opens or closes the assistant (the header's sparkle button does the same).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+        e.preventDefault();
+        setAssistantOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!session || (session.locale && session.settings)) return;
+    (async () => {
+      try {
+        const res = await fetch(`${API}/users/me`, { headers: await authHeaders() });
+        const data = await res.json();
+        if (data.ok) {
+          setSession((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, locale: data.locale ?? prev.locale, settings: data.settings ?? prev.settings ?? {} };
+            saveSession(updated);
+            return updated;
+          });
+        }
+      } catch { /* offline demo */ }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.userId]);
+
+  useEffect(() => {
+    if (session?.locale && session.locale !== locale) setLocale(session.locale as Locale);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.locale]);
+
+  function navigateToNotification(n: Notification) {
+    // A step to do: the Flows page on "To do", with that flow open (a free flow or one of an own type by its row,
+    // anything else, an absence or an expense report, by its workflow).
+    if (n.type === 'workflow.assigned') {
+      // A plugin's kind done on its own page (PluginWorkflowKind.page, e.g. a payment run) opens there.
+      const ownPage = PLUGIN_WORKFLOW_KINDS.find((k) => k.page?.sourceTable === n.source_table && !k.page.ownOnly)?.page;
+      if (ownPage && n.source_table_uuid) {
+        window.location.hash = ownPage.hash(n.source_table_uuid);
+        return;
+      }
+      if (n.source_table === 'flows') setFlowFocus({ source: 'flow', id: n.source_table_uuid, tab: 'todo', at: Date.now() });
+      else if (n.workflow_id) setFlowFocus({ source: 'workflow', id: n.workflow_id, tab: 'todo', at: Date.now() });
+      navigate('flows');
+      return;
+    }
+    if (n.source_table === 'personnel_documents' || n.source_table === 'report_runs') {
+      navigate('documents');
+      return;
+    }
+    if (n.source_table === 'screen_shares') {
+      setWatchedShare({ orgId: n.organization_id, id: n.source_table_uuid, title: n.title });
+      return;
+    }
+    if (n.source_table === 'screen_share_asks') {
+      setShareRequest({ orgId: n.organization_id, viewerId: n.source_table_uuid });
+      return;
+    }
+    if (n.source_table === 'news_posts') {
+      window.location.hash = `#/news?id=${n.source_table_uuid}`;
+      return;
+    }
+    if (n.source_table === 'flows') {
+      setFlowFocus({ source: 'flow', id: n.source_table_uuid, at: Date.now() });
+      navigate('flows');
+      return;
+    }
+    // A record with a page of its own (a plugin's kind, e.g. a payment run): that page with the record, whatever
+    // the notification says (approved, sent back, done).
+    const recordPage = PLUGIN_WORKFLOW_KINDS.find((k) => k.page?.sourceTable === n.source_table)?.page;
+    if (recordPage && n.source_table_uuid) {
+      window.location.hash = recordPage.hash(n.source_table_uuid);
+      return;
+    }
+    const pluginSection = PLUGIN_NOTIFICATION_SECTIONS[n.source_table];
+    if (pluginSection) navigate(pluginSection);
+    else if (n.source_table === 'timesheet_periods') navigate('timesheet');
+    else if (n.source_table === 'absences') navigate('absences');
+    // One's own year closed or reopened (balances.controller.ts) opens Work time, which shows one's balances.
+    else if (n.source_table === 'balance_years') navigate('workTime');
+    // A colleague's residence permit ending (HR): their personal data on the Employees page; one's own: My Data.
+    else if (n.type === 'basicdata.permit' && n.source_table_uuid !== session?.userId) window.location.hash = `#/users?basicdata=${n.source_table_uuid}`;
+    else if (n.source_table === 'basicdata' || n.source_table === 'users') navigate('myData');
+    // Support (support.service.ts): an operator gets the conversation on Super Admin -> Support, the person who
+    // asked the assistant gets the assistant, which shows the answer.
+    else if (n.source_table === 'support_conversations') {
+      if (n.organization_id !== currentOrgId && session?.memberships.some((m) => m.organizationId === n.organization_id)) setCurrentOrgId(n.organization_id);
+      if (n.type === 'operator.support') navigate('superAdminSupport', `id=${n.source_table_uuid}`);
+      else setAssistantOpen(true);
+    }
+    // A license ending soon (license-reminders.service.ts): Organization settings, where it is renewed.
+    else if (n.source_table === 'organization_licenses') {
+      if (n.organization_id !== currentOrgId && session?.memberships.some((m) => m.organizationId === n.organization_id)) setCurrentOrgId(n.organization_id);
+      navigate('orgSettings');
+    }
+    // Operators: a new registration (registration-notice.ts) opens the organizations under Super Admin.
+    else if (n.source_table === 'organizations') navigate('superAdminLicenses');
+    // Operators: a finding of the inside monitor (monitor.service.ts) opens the instance overview.
+    else if (n.source_table === 'operator_monitor') navigate('superAdminInstance');
+    // Anything else that came from a flow: the Flows page with it open, rather than nothing.
+    else if (n.workflow_id) {
+      setFlowFocus({ source: 'workflow', id: n.workflow_id, at: Date.now() });
+      navigate('flows');
+    }
+  }
+
+  function switchOrg(newOrgId: string) {
+    setCurrentOrgId(newOrgId);
+    const nextFlags = resolveRoleFlags(session, newOrgId);
+    // The new org's permissions load afterwards (and re-check the page); until then, use its roles.
+    if (!isSectionAllowed(section, nextFlags, null)) navigate('home');
+    if (isMobile) setMobileNavOpen(false);
+  }
+
+  function closeAssistant() {
+    setAssistantOpen(false);
+    setAssistantPinned(false);
+  }
+
+
+
+  // Demo instance (DEMO_AUTO_LOGIN): a visitor without a session is signed in as its demo account, unless they
+  // logged out in this tab; the user menu switches between the demo accounts (each an ordinary sign-in).
+  const [demoAutoLogin, setDemoAutoLogin] = useState(() => !session && SHOW_DEMO_ACCOUNTS && !demoAutoLoginOff());
+  useEffect(() => {
+    if (!demoAutoLogin) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        // The demo instance with companies of their own: the start page instead (DemoStart).
+        if (await demoCompaniesEnabled()) return;
+        const { people, autoLogin } = await loadDemoAccounts();
+        const account = people.find((p) => p.user === autoLogin);
+        if (!account || cancelled) return;
+        const s = await signInAsDemo(account);
+        if (cancelled) return;
+        saveSession(s);
+        setSession(s);
+        setCurrentOrgId(s.memberships[0]?.organizationId ?? null);
+      } catch {
+        // The login page then.
+      } finally {
+        if (!cancelled) setDemoAutoLogin(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [demoAutoLogin]);
+  const [demoPeople, setDemoPeople] = useState<DemoPerson[]>([]);
+  // A demo company of one's own (the demo instance): its name, and whether the start page shows (signed out).
+  const [demoCompanies, setDemoCompanies] = useState(false);
+  const [demoName, setDemoName] = useState<string | null>(null);
+  const [showLogin, setShowLogin] = useState(false);
+  const [demoWelcome, setDemoWelcome] = useState<string | null>(null);
+  useEffect(() => {
+    void demoCompaniesEnabled().then(setDemoCompanies);
+  }, []);
+  useEffect(() => {
+    if (!session || !SHOW_DEMO_ACCOUNTS) return;
+    let cancelled = false;
+    void (async () => {
+      if (await demoCompaniesEnabled()) {
+        if (!currentOrgId) return;
+        const d = await loadDemoPeopleOf(currentOrgId, authHeaders);
+        if (!cancelled) { setDemoPeople(d.people); setDemoName(d.name); }
+        return;
+      }
+      // Elsewhere (dev, local, test): the demo accounts of the organization one is in, oneself first; the instance's
+      // list (the auto-login organization's) where it has none.
+      const own = currentOrgId ? (await loadDemoPeopleOf(currentOrgId, authHeaders)).people : [];
+      const me = session.email?.toLowerCase();
+      const d = own.length ? { people: [...own.filter((p) => p.user.toLowerCase() === me), ...own.filter((p) => p.user.toLowerCase() !== me)] } : await loadDemoAccounts();
+      if (!cancelled) setDemoPeople(d.people);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.userId, currentOrgId]);
+  // A link to a demo company (#/demo/BlueBird9) while signed in: that company, afresh.
+  useEffect(() => {
+    const name = demoNameOfHash();
+    if (!session || !name) return;
+    void resumeDemo(name).then((r) => {
+      if (!r.ok) return;
+      saveSession(r.session);
+      window.location.hash = '';
+      window.location.reload();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Signs in as another demo account and starts the app afresh, so nothing of the previous person stays in memory. */
+  async function switchDemoUser(account: DemoPerson): Promise<string | null> {
+    try {
+      const s = await signInAsDemo(account);
+      saveSession(s);
+      window.location.hash = '';
+      window.location.reload();
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'error';
+    }
+  }
+
+  async function logout() {
+    // The vault's unlocked keys are forgotten with the session.
+    lockKeyring();
+    setDemoAutoLoginOff();
+    clearSession();
+    setSession(null);
+  }
+
+  if (session?.twoFactorSetupRequired) {
+    return (
+      <TwoFactorRequired
+        session={session}
+        onDone={(s) => {
+          setSession(s);
+          saveSession(s);
+        }}
+        onSignOut={logout}
+      />
+    );
+  }
+
+  if (!session && demoAutoLogin) return null;
+
+  if (!session && demoCompanies && !showLogin) {
+    return (
+      <DemoStart
+        onLogin={() => setShowLogin(true)}
+        onSignedIn={(s, name, fresh) => {
+          saveSession(s);
+          setSession(s);
+          setCurrentOrgId(s.memberships[0]?.organizationId ?? null);
+          if (fresh) setDemoWelcome(name);
+          window.location.hash = '';
+          navigate('home');
+        }}
+      />
+    );
+  }
+  if (!session) {
+    return (
+      <Login
+        onLoggedIn={(s) => {
+          setSession(s);
+          saveSession(s);
+          const firstOrg = s.memberships[0]?.organizationId ?? null;
+          setCurrentOrgId(firstOrg);
+          navigate('home');
+        }}
+      />
+    );
+  }
+
+  interface NavSubItem {
+    id: string;
+    section: Section;
+    label: string;
+    icon?: ReactNode;
+    visible: boolean;
+    badge?: number;
+  }
+
+  interface NavItem extends NavSubItem {
+    children?: NavSubItem[];
+  }
+
+  const toNavItem = (p: AppPage): NavSubItem => ({
+    id: p.section,
+    section: p.section,
+    label: t(kindKeyOf(termKeyOf(p.nav!.label, customerTerm), orgKind)),
+    icon: p.nav!.icon,
+    // Flows with the module off (a club): the page stays only while something waits there (an approval).
+    visible: allowed(p.section) && !(p.section === 'flows' && permissions && !holdsAny(permissions, 'nav.flows') && !badges.flows),
+    badge: badges[p.section],
+  });
+  // The navbar for this caller: a page they hold only for themselves may sit elsewhere (PageNav.ownOnly).
+  const NAV_TREE = navTreeFor(permissions);
+  const NAV_GROUPS: Array<{ id: string; header: string; items: NavItem[] }> = NAV_TREE.map((g) => ({
+    id: g.id,
+    header: g.header ? t(g.header) : '',
+    items: g.items.map(({ page, children }): NavItem => {
+      const subItems = children.map(toNavItem);
+      const item = toNavItem(page);
+      return {
+        ...item,
+        visible: item.visible || (!!page.nav!.showForChildren && subItems.some((c) => c.visible)),
+        children: subItems.length > 0 ? subItems : undefined,
+      };
+    }),
+  }));
+
+  const pageContext: CorePageContext | null = orgId
+    ? {
+        orgId,
+        userId: session.userId,
+        authHeaders,
+        permissions,
+        roles: flags,
+        navigate,
+        session,
+        isReviewer,
+        onBadgesChanged: () => void refreshBadges(),
+        onWorkTimeChanged: () => setWorkTimeVersion((v) => v + 1),
+        projectsVersion,
+        onProjectsChanged: () => setProjectsVersion((v) => v + 1),
+        flowFocus,
+        liveNotification,
+        onModulesChanged: () => setPermissionsVersion((v) => v + 1),
+        onUserSettingsChanged: (nextSettings) => {
+          setSession((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, settings: nextSettings };
+            saveSession(updated);
+            return updated;
+          });
+        },
+        homeActions: PAGES.filter((p) => p.homeAction && allowed(p.section)).map((p) => ({
+          section: p.section,
+          label: t(p.homeAction!.label),
+          icon: p.homeAction!.icon,
+          after: p.homeAction!.after,
+        })),
+      }
+    : null;
+  const currentPage = pageContext && allowed(section) ? pageOf(section) : undefined;
+
+  const navList = (
+    <List dense>
+      {NAV_GROUPS.map((group) => {
+        const visibleItems = group.items.filter((n) => n.visible);
+        if (visibleItems.length === 0) return null;
+        return (
+          <li key={group.id}>
+            <ul style={{ padding: 0 }}>
+              {group.header && (
+                <ListSubheader
+                  disableSticky
+                  sx={{
+                    bgcolor: 'transparent',
+                    color: 'text.secondary',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    lineHeight: '24px',
+                    mx: 1.5,
+                    mt: 1,
+                    mb: 0.25,
+                  }}
+                >
+                  {group.header}
+                </ListSubheader>
+              )}
+              {visibleItems.map((n) => {
+                const visibleChildren = n.children?.filter((c) => c.visible) ?? [];
+                const hasChildren = visibleChildren.length > 0;
+                const isChildActive = visibleChildren.some((c) => c.section === section);
+                const isExpanded =
+                  expandedNav[n.id] !== undefined
+                    ? expandedNav[n.id]
+                    : (section === n.section || isChildActive);
+
+                return (
+                  <li key={n.id} style={{ listStyle: 'none' }}>
+                    <ListItemButton
+                      sx={{ py: '1px', minHeight: 32 }}
+                      selected={section === n.section}
+                      onClick={() => {
+                        if (allowed(n.section)) {
+                          navigate(n.section);
+                          if (hasChildren) {
+                            if (section === n.section) {
+                              setExpandedNav((prev) => ({ ...prev, [n.id]: !isExpanded }));
+                            } else {
+                              setExpandedNav((prev) => ({ ...prev, [n.id]: true }));
+                            }
+                          }
+                          if (isMobile) setMobileNavOpen(false);
+                        } else if (hasChildren) {
+                          setExpandedNav((prev) => ({ ...prev, [n.id]: !isExpanded }));
+                        }
+                      }}
+                    >
+                      {n.icon && (
+                        <ListItemIcon sx={{ minWidth: 32, color: colorful ? navColor(n.section) : 'inherit' }}>
+                          {n.icon}
+                        </ListItemIcon>
+                      )}
+                      <ListItemText
+                        primary={n.label}
+                        slotProps={{ primary: { fontSize: '0.9rem' } }}
+                      />
+                      {!!n.badge && n.badge > 0 && (
+                        <Chip
+                          size="small"
+                          label={n.badge}
+                          color="warning"
+                          sx={{ height: 20, fontSize: '0.72rem', ml: 0.5 }}
+                        />
+                      )}
+                      {hasChildren && (
+                        <Box
+                          component="span"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={isExpanded ? 'collapse' : 'expand'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedNav((prev) => ({ ...prev, [n.id]: !isExpanded }));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setExpandedNav((prev) => ({ ...prev, [n.id]: !isExpanded }));
+                            }
+                          }}
+                          sx={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            p: 0.25,
+                            ml: 0.5,
+                            borderRadius: 1,
+                            color: 'text.secondary',
+                            cursor: 'pointer',
+                            '&:hover': {
+                              bgcolor: 'action.hover',
+                              color: 'text.primary',
+                            },
+                          }}
+                        >
+                          {isExpanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                        </Box>
+                      )}
+                    </ListItemButton>
+                    {hasChildren && (
+                      <Collapse in={isExpanded} timeout="auto" unmountOnExit>
+                        <List component="div" disablePadding dense>
+                          {visibleChildren.map((child) => (
+                            <ListItemButton
+                              key={child.id}
+                              selected={section === child.section}
+                              onClick={() => {
+                                navigate(child.section);
+                                if (isMobile) setMobileNavOpen(false);
+                              }}
+                              sx={{
+                                pl: 4,
+                                py: '0px',
+                                minHeight: 28,
+                              }}
+                            >
+                              {child.icon && (
+                                <ListItemIcon sx={{ minWidth: 28, color: colorful ? navColor(child.section) : 'inherit' }}>
+                                  {child.icon}
+                                </ListItemIcon>
+                              )}
+                              <ListItemText
+                                primary={child.label}
+                                slotProps={{
+                                  primary: {
+                                    fontSize: '0.84rem',
+                                    fontWeight: section === child.section ? 600 : 400,
+                                  },
+                                }}
+                              />
+                              {!!child.badge && child.badge > 0 && (
+                                <Chip
+                                  size="small"
+                                  label={child.badge}
+                                  color="warning"
+                                  sx={{ height: 18, fontSize: '0.7rem', ml: 0.5 }}
+                                />
+                              )}
+                            </ListItemButton>
+                          ))}
+                        </List>
+                      </Collapse>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        );
+      })}
+    </List>
+  );
+
+  // The assistant takes no room while closed; open it overlays the page, pinned (desktop) it is docked
+  // and the page makes room for it.
+  const assistantDocked = !isMobile && !!orgId && assistantOpen && assistantPinned;
+  const assistantReservedWidth = assistantDocked ? ASSISTANT_PANEL_WIDTH : 0;
+  const designMode = { ...designAccess, panelTop: appBarHeight, panelRight: assistantReservedWidth };
+  const activeElapsed = activeCheckIn ? Math.max(0, Math.round((nowMs - new Date(activeCheckIn).getTime()) / 60000)) : 0;
+
+  return (
+    <DesignModeProvider value={designMode}>
+      {currentOrgId === OPERATOR_ORG_ID && (
+        // The Admin organization: a thick red frame around everything, so nobody mistakes it for a customer's.
+        <Box
+          aria-hidden
+          sx={{ position: 'fixed', inset: 0, border: '6px solid', borderColor: 'error.main', pointerEvents: 'none', zIndex: (th) => th.zIndex.tooltip + 1 }}
+        />
+      )}
+      <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+        <AppBar ref={setAppBarNode} position="fixed" sx={{ zIndex: (th) => th.zIndex.drawer + 1 }}>
+          <Toolbar sx={{ gap: 1.5, flexWrap: 'wrap', py: 1 }}>
+            {isMobile && (
+              <IconButton color="inherit" edge="start" onClick={() => setMobileNavOpen(true)} aria-label={t('app.openNavigation')}>
+                <MenuIcon />
+              </IconButton>
+            )}
+            <Box
+              onClick={() => navigate('home')}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexGrow: 1, cursor: 'pointer' }}
+            >
+              {/* Apensum on the left; the organization's logo is in its pill on the right. */}
+              <ApensumMark size={28} variant="onColor" sx={{ display: { xs: 'none', sm: 'block' } }} />
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('appbar.title')}</Typography>
+              <VaultIndicator />
+              <InstanceInfo />
+            </Box>
+
+            {activeCheckIn && (
+              <Chip
+                size="small"
+                color="success"
+                icon={<TimerIcon fontSize="small" />}
+                label={t('app.checkedInBadge', { elapsed: formatDurationMinutes(activeElapsed) })}
+                onClick={() => navigate('workTime')}
+                sx={{
+                  bgcolor: 'rgba(255,255,255,0.18)',
+                  color: 'inherit',
+                  fontWeight: 600,
+                  border: '1px solid rgba(255,255,255,0.22)',
+                  backdropFilter: 'blur(4px)',
+                  cursor: 'pointer',
+                  '&:hover': { bgcolor: 'rgba(255,255,255,0.26)' },
+                  '& .MuiChip-icon': { color: '#86efac' },
+                  display: { xs: 'none', md: 'inline-flex' },
+                }}
+              />
+            )}
+
+            {/* The organization as a tag like the instance's (DEVELOPMENT: square corners, the same border and tint), as high
+                as the assistant's pill: its logo (else a building) and full name (… only when long), a menu with several. */}
+            {session.memberships.length > 1 ? (
+              <Select
+                size="small"
+                value={currentOrgId ?? ''}
+                onChange={(e) => switchOrg(e.target.value)}
+                inputProps={{ 'aria-label': t('app.orgSwitcher') }}
+                renderValue={(id) => (
+                  <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+                    <OrgMark logo={branding.logo} />
+                    <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {session.memberships.find((m) => m.organizationId === id)?.name ?? ''}
+                    </Box>
+                  </Box>
+                )}
+                sx={{
+                  color: 'inherit',
+                  fontWeight: 600,
+                  height: 36,
+                  borderRadius: 1,
+                  bgcolor: 'rgba(255,255,255,0.16)',
+                  maxWidth: { xs: 160, sm: 260, md: 320 },
+                  '& .MuiSelect-select': { py: 0, pl: 0.75, display: 'flex', alignItems: 'center' },
+                  '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.45)' },
+                  '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'common.white' },
+                  '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: 'common.white', borderWidth: 1 },
+                  '& .MuiSelect-icon': { color: 'inherit' },
+                  '&:hover': { bgcolor: 'rgba(255,255,255,0.24)' },
+                }}
+              >
+                {session.memberships.map((m) => (
+                  <MenuItem key={m.organizationId} value={m.organizationId}>{m.name}</MenuItem>
+                ))}
+              </Select>
+            ) : (
+              session.memberships[0] && (
+                <Box
+                  sx={{
+                    display: { xs: 'none', sm: 'flex' }, alignItems: 'center', gap: 0.75, minWidth: 0, maxWidth: 320, height: 36,
+                    pl: 0.75, pr: 1.5, boxSizing: 'border-box', borderRadius: 1, border: '1px solid rgba(255,255,255,0.45)',
+                    bgcolor: 'rgba(255,255,255,0.16)', fontWeight: 600,
+                  }}
+                >
+                  <OrgMark logo={branding.logo} />
+                  <Typography variant="body2" sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {session.memberships[0].name}
+                  </Typography>
+                </Box>
+              )
+            )}
+
+            {orgId && (
+              <Tooltip title={`${t('assistant.title')} (Ctrl+/)`}>
+                {/* A labelled pill, not a bare icon, so the assistant is found; just the icon on a phone. */}
+                <Button
+                  color="inherit"
+                  variant="outlined"
+                  aria-label={t('assistant.title')}
+                  aria-pressed={assistantOpen}
+                  onClick={() => setAssistantOpen((open) => !open)}
+                  startIcon={<AutoAwesomeIcon />}
+                  sx={{
+                    borderRadius: 999,
+                    borderColor: 'rgba(255,255,255,0.6)',
+                    bgcolor: assistantOpen ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.1)',
+                    textTransform: 'none',
+                    fontWeight: 600,
+                    minWidth: 0,
+                    px: { xs: 1, sm: 1.75 },
+                    '& .MuiButton-startIcon': { mr: { xs: 0, sm: 0.75 }, ml: { xs: 0, sm: -0.25 } },
+                    '&:hover': { bgcolor: 'rgba(255,255,255,0.28)', borderColor: 'common.white' },
+                  }}
+                >
+                  <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{t('assistant.title')}</Box>
+                </Button>
+              </Tooltip>
+            )}
+
+            <NotificationBell
+              items={notifications}
+              unreadCount={unreadCount}
+              live={liveNotification}
+              clearLive={clearLive}
+              markRead={markRead}
+              markAllRead={markAllRead}
+              onItemClick={navigateToNotification}
+            />
+
+            <UserMenu
+              session={session}
+              authHeaders={authHeaders}
+              currentOrgId={currentOrgId}
+              canDesign={designAccess.canDesign}
+              designMode={designAccess.enabled}
+              onDesignModeChange={designAccess.setEnabled}
+              onShareScreen={currentOrgId ? () => setShareRequest({ orgId: currentOrgId }) : undefined}
+              onLogout={logout}
+              demo={demoPeople.length > 0 ? { people: demoPeople, onSwitch: switchDemoUser, company: demoName } : undefined}
+              onLocaleChange={(newLocale) => {
+                const updated = { ...session, locale: newLocale };
+                setSession(updated);
+                saveSession(updated);
+              }}
+              onSettingsChange={(newSettings) => {
+                const updated = { ...session, settings: newSettings };
+                setSession(updated);
+                saveSession(updated);
+              }}
+            />
+          </Toolbar>
+        </AppBar>
+        <ScreenSharer request={shareRequest} userId={session.userId} authHeaders={authHeaders} onClose={() => setShareRequest(null)} />
+        <ScreenViewer share={watchedShare} authHeaders={authHeaders} onClose={() => setWatchedShare(null)} />
+
+        <Drawer
+          variant={isMobile ? 'temporary' : 'permanent'}
+          open={isMobile ? mobileNavOpen : true}
+          onClose={() => setMobileNavOpen(false)}
+          ModalProps={{ keepMounted: true }}
+          sx={{
+            width: DRAWER_WIDTH,
+            flexShrink: 0,
+            '& .MuiDrawer-paper': {
+              width: DRAWER_WIDTH,
+              boxSizing: 'border-box',
+              ...(isMobile ? { top: appBarHeight, height: `calc(100% - ${appBarHeight}px)` } : {}),
+            },
+          }}
+        >
+          {!isMobile && <Box sx={{ height: appBarHeight, flexShrink: 0 }} />}
+          {navList}
+        </Drawer>
+
+        <Box component="main" sx={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <Box sx={{ height: appBarHeight, flexShrink: 0 }} />
+          {/* minmax(0, 1fr): without it the grid's one column grows to its widest child (a table, a row
+              of tabs) and pushes the whole page wider than a phone screen. */}
+          <Container maxWidth="xl" sx={{ py: 3, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
+            {demoWelcome && <DemoWelcome name={demoWelcome} onClose={() => setDemoWelcome(null)} />}
+            <DesignModeNotice />
+            {/* A licensed module whose license ended: its pages stay readable, nothing can be changed. */}
+            {currentPage && <ReadOnlyModuleNotice orgId={orgId} object={currentPage.object} authHeaders={authHeaders} version={permissionsVersion} />}
+            {/* A page that crashes shows what happened instead of a white screen; the navigation stays. */}
+            <ErrorBoundary resetKey={`${section}:${orgId ?? ''}`}>
+              <Suspense fallback={<LinearProgress sx={{ my: 2 }} />}>
+                {currentPage && pageContext && currentPage.render(pageContext)}
+              </Suspense>
+            </ErrorBoundary>
+          </Container>
+        </Box>
+
+        {!isMobile && (
+          <Box sx={{ width: assistantReservedWidth, flexShrink: 0, transition: 'width 0.2s ease' }} />
+        )}
+
+        {/* The assistant: slides in from the right below the header (full screen on a phone); overlay while
+            open, docked when pinned. Mounted once opened, so a conversation survives closing it. */}
+        {orgId && (
+          <Box
+            role="complementary"
+            aria-label={t('assistant.title')}
+            aria-hidden={!assistantOpen}
+            sx={{
+              position: 'fixed',
+              top: appBarHeight,
+              right: 0,
+              bottom: 0,
+              width: isMobile ? '100vw' : ASSISTANT_PANEL_WIDTH,
+              maxWidth: '100vw',
+              transform: assistantOpen ? 'none' : 'translateX(100%)',
+              visibility: assistantOpen ? 'visible' : 'hidden',
+              transition: 'transform 0.2s ease, visibility 0.2s',
+              zIndex: (th) => th.zIndex.drawer + 2,
+              boxShadow: assistantOpen && !assistantDocked ? '-4px 0 20px rgba(16,24,40,0.14)' : 'none',
+            }}
+          >
+            {assistantEverOpened && (
+              <Suspense fallback={<LinearProgress sx={{ m: 2 }} />}>
+                <Assistant
+                  orgId={orgId}
+                  authHeaders={authHeaders}
+                  onClose={closeAssistant}
+                  pinned={isMobile ? undefined : assistantPinned}
+                  onTogglePin={isMobile ? undefined : () => setAssistantPinned((pinned) => !pinned)}
+                />
+              </Suspense>
+            )}
+          </Box>
+        )}
+      </Box>
+    </DesignModeProvider>
+  );
+}
+
+/**
+ * The organization's mark in its tag in the app bar: its logo (Organization settings -> Look and feel) on a white tile,
+ * so a dark or transparent logo stays readable on the bar's color; else a building.
+ */
+function OrgMark({ logo }: { logo?: string | null }) {
+  if (!logo) return <Box component="span" sx={{ display: 'flex', pl: 0.5 }}><BusinessIcon fontSize="small" /></Box>;
+  return (
+    <Box component="span" sx={{ display: 'flex', alignItems: 'center', height: 26, px: 0.5, borderRadius: 0.5, bgcolor: 'common.white', flexShrink: 0 }}>
+      <Box component="img" src={logo} alt="" sx={{ height: 20, maxWidth: 64, objectFit: 'contain', display: 'block' }} />
+    </Box>
+  );
+}

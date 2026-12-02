@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dexConnectorOf, linkedLoginsAllowed, linkedLoginsOf } from '../../apps/api/src/linked-logins';
+import { LinkedLoginsController } from '../../apps/api/src/linked-logins.controller';
+import { mintLocalToken, verifyLocalToken } from '../../apps/api/src/jwt';
+import { sessionHolds } from '../../apps/api/src/session-state';
+import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+
+const ME = '00000000-0000-0000-0000-00000000000a';
+const OTHER = '00000000-0000-0000-0000-00000000000b';
+
+test('an organization allows linked logins as set, else a club does and a company does not', () => {
+  assert.equal(linkedLoginsOf({ kind: 'club' }), 'on');
+  assert.equal(linkedLoginsOf({ kind: 'company' }), 'off');
+  assert.equal(linkedLoginsOf(null), 'off');
+  assert.equal(linkedLoginsOf({ kind: 'club', linkedLogins: 'off' }), 'off');
+  assert.equal(linkedLoginsOf({ kind: 'company', linkedLogins: 'on' }), 'on');
+});
+
+test('the strictest of a person\'s organizations holds, and the Admin organization never allows them', async () => {
+  const dbOf = (rows: unknown[]) => ({ execute: async () => ({ rows }) }) as never;
+  assert.equal(await linkedLoginsAllowed(dbOf([]), ME), true);
+  assert.equal(await linkedLoginsAllowed(dbOf([{ id: 'a', kind: 'club', linkedLogins: null }]), ME), true);
+  assert.equal(await linkedLoginsAllowed(dbOf([{ id: 'a', kind: 'club', linkedLogins: null }, { id: 'b', kind: 'company', linkedLogins: null }]), ME), false);
+  assert.equal(await linkedLoginsAllowed(dbOf([{ id: OPERATOR_ORG_ID, kind: 'club', linkedLogins: 'on' }]), ME), false);
+});
+
+test('a Dex subject names its connector', () => {
+  const sub = (user: string, conn: string) => Buffer.concat([
+    Buffer.from([0x0a, user.length]), Buffer.from(user), Buffer.from([0x12, conn.length]), Buffer.from(conn),
+  ]).toString('base64url');
+  assert.equal(dexConnectorOf(sub('113424242424242424242', 'google')), 'google');
+  assert.equal(dexConnectorOf(sub('00000000-aaaa', 'microsoft')), 'microsoft');
+  assert.equal(dexConnectorOf('f:3c9a1e2b-keycloak-user'), null);
+  assert.equal(dexConnectorOf(''), null);
+});
+
+test('a session through a linked login ends when the link is gone', async () => {
+  const token = await mintLocalToken(ME, 'ueli@acme.com', 3600, undefined, 'stamp', '00000000-0000-0000-0000-0000000000cc');
+  const principal = await verifyLocalToken(token);
+  assert.equal(principal?.lk, '00000000-0000-0000-0000-0000000000cc');
+  const dbOf = (linked: boolean) => ({ execute: async () => ({ rows: [{ status: 'active', hash: null, linked }] }) }) as never;
+  const pv = (await import('../../apps/api/src/password-reset')).passwordStamp(null);
+  const p = { ...principal!, pv };
+  assert.equal(await sessionHolds(dbOf(true), p, 1_000_000), true);
+  assert.equal(await sessionHolds(dbOf(false), p, 2_000_000), false);
+  // A session without a linked login does not ask for one.
+  assert.equal(await sessionHolds(dbOf(false), { kind: 'local', sub: ME, pv }, 3_000_000), true);
+});
+
+function controller(rows: (text: string) => unknown[] = () => []) {
+  const seen: string[] = [];
+  const db = {
+    execute: async (q: unknown) => {
+      const text = JSON.stringify(q);
+      seen.push(text);
+      return { rows: rows(text) };
+    },
+  };
+  const c = new LinkedLoginsController({ getDb: () => db } as never, { record: async () => {} } as never, { record: async () => {} } as never);
+  return { c, seen };
+}
+const req = (sub = ME, extra: Record<string, unknown> = {}) => ({ user: { kind: 'local', sub, email: 'x@y.ch', ...extra } }) as never;
+
+test('linking takes a full session; a setup-only token or an SSO token is refused', async () => {
+  const { c } = controller();
+  assert.deepEqual(await c.linkStart({ password: 'x' }, req(ME, { scope: 'two-factor-setup' })), { ok: false, error: 'forbidden' });
+  assert.deepEqual(await c.link({ ticket: 'x', idToken: 'y' }, { user: { kind: 'sso', sub: 'abc' } } as never), { ok: false, error: 'forbidden' });
+});
+
+test('a ticket that is no ticket of the caller links nothing', async () => {
+  const { c, seen } = controller((text) => (text.includes('FROM users') ? [{ id: ME }] : []));
+  assert.deepEqual(await c.link({ ticket: 'forged.ticket', idToken: 'y' }, req()), { ok: false, error: 'link-expired' });
+  assert.ok(!seen.some((s) => s.includes('INSERT INTO user_identities')));
+});
+
+test('one\'s only way in is never removed, and nobody else\'s login at all', async () => {
+  const login = '00000000-0000-0000-0000-0000000000cc';
+  const only = controller((text) => (text.includes('FROM users') ? [{ id: ME }] : text.includes('SELECT id, provider') ? [{ id: login, provider: 'oidc' }] : []));
+  assert.deepEqual(await only.c.unlink(login, req()), { ok: false, error: 'last-login' });
+  const others = controller((text) => (text.includes('FROM users') ? [{ id: ME }] : text.includes('SELECT id, provider') ? [{ id: 'mine', provider: 'password' }] : []));
+  assert.deepEqual(await others.c.unlink(login, req()), { ok: false, error: 'unknown-login' });
+  assert.ok(!others.seen.some((s) => s.includes('DELETE')));
+});
+
+test('the Admin organization\'s rule cannot be changed', async () => {
+  const { c } = controller(() => [{ id: OTHER }]);
+  assert.deepEqual(await c.setPolicy(OPERATOR_ORG_ID, { policy: 'on' }, req(OTHER)), { ok: false, error: 'forbidden' });
+});
+
+test('the mail about a linked login goes in the account\'s language and names the provider, never the linked address', async () => {
+  const { linkedMail } = await import('../../apps/api/src/linked-logins');
+  const de = linkedMail('de', 'Ueli\nA', 'google');
+  assert.match(de.subject, /verknüpft/);
+  assert.match(de.text, /Grüezi Ueli A\n/);
+  assert.match(de.text, /mit Google/);
+  assert.match(linkedMail('fr', 'X', 'microsoft').text, /Microsoft/);
+  assert.match(linkedMail(null, 'X', null).text, /SSO/);
+});

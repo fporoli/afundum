@@ -1,0 +1,25 @@
+# The Apensum website (apps/site): one small Caddy serving static files, reachable only through
+# the shared edge Caddy (infra/caddy/edge) on the "edge" network, which terminates TLS.
+# Lives at /opt/edge/<SITE_NAME> on the VPS (apensum-site for the main domain, apensum-site-<label>
+# for a preview such as wwwpp.apensum.ch) and is written there by the `site` workflow
+# (.github/workflows/site.yml via infra/site/remote.sh). Releases are in ./www/releases/<id>,
+# ./www/current points at the live one (switched atomically, no restart needed).
+name: ${SITE_NAME:?set by infra/site/remote.sh}
+services:
+  site:
+    image: caddy:2
+    container_name: ${SITE_NAME:?set by infra/site/remote.sh}
+    environment:
+      # Origin the contact form may post to (CSP form-action), written to .env by remote.sh.
+      SITE_FORM_ACTION: ${SITE_FORM_ACTION:?set by infra/site/remote.sh}
+      SITE_CONNECT_SRC: ${SITE_CONNECT_SRC:?set by infra/site/remote.sh}
+      # The news pictures' origin (CSP img-src), empty without an API.
+      SITE_IMG_SRC: ${SITE_IMG_SRC:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./www:/srv:ro
+    networks: [edge]
+    restart: unless-stopped
+networks:
+  edge:
+    external: true

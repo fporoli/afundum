@@ -1,0 +1,226 @@
+# One Compose project per instance, named like its containers: apensum-prod,
+# apensum-preprod, apensum-test, ... The prefix comes
+# from the GitHub Environment name via infra/vps/remote.sh (CONTAINER_PREFIX in compose/.env,
+# which also gets passed as `-p`). Without a distinct name per instance, Compose would derive
+# one from this directory ("compose") and instances would clobber each other's containers.
+name: ${CONTAINER_PREFIX:?required}
+services:
+  # This instance's own Postgres (role and database `worktime`; Keycloak, where chosen, shares it in the
+  # `auth` schema). Others reach it by its container name, never by `pg`: keycloak and api are
+  # also on the shared `edge` network, where another `pg` (the legacy edge-pg) may exist.
+  # Published on the server's loopback only (127.0.0.1:PG_PORT), so it is reachable solely through
+  # an SSH tunnel to the host: every instance on
+  # a server needs its own port (e.g. 5433 production, 5434 preprod, 5435 test). It is on the
+  # instance's private network only, so several instances can each have a service named `pg`.
+  pg:
+    image: postgres:16
+    container_name: ${CONTAINER_PREFIX:?required}-pg
+    ports: ["127.0.0.1:${PG_PORT:?required}:5432"]
+    environment:
+      POSTGRES_DB: worktime
+      POSTGRES_USER: worktime
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U worktime -d worktime"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  # This instance's own mail catcher: the api's default SMTP target, so nothing is sent for
+  # real unless SMTP_HOST points at a relay. Its inbox UI is exposed only when MAIL_SUB is set
+  # (Caddy site with Basic Auth, see infra/caddy/edge/sites/worktime3-mail.caddy.tpl). Reached
+  # by its container name, like pg, since the `edge` network is shared with other instances.
+  mailpit:
+    image: axllent/mailpit
+    container_name: ${CONTAINER_PREFIX:?required}-mailpit
+    networks: [default, edge]
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      # Newer Mailpit refuses AUTH over a plaintext connection unless told this is
+      # intentional. Fine here: SMTP traffic to it never leaves the instance's network.
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    volumes:
+      - mailpit_data:/data
+    restart: unless-stopped
+  # One-shot: applies infra/liquibase/changelog via Liquibase, then exits.
+  migrate:
+    build: { context: ../infra/liquibase, dockerfile: Dockerfile }
+    volumes:
+      - ../infra/liquibase/changelog:/liquibase/changelog:ro
+    command:
+      - --changelog-file=db.changelog-master.xml
+      - --url=jdbc:postgresql://${CONTAINER_PREFIX:?required}-pg:5432/worktime
+      - --username=worktime
+      - --password=${POSTGRES_PASSWORD:?required}
+      - update
+    depends_on:
+      pg: { condition: service_healthy }
+  # Single sign-on, one per instance or none: SSO_PROVIDER (GitHub Environment variable) picks the profile
+  # (remote.sh sets COMPOSE_PROFILES and removes the other's container). Default none: neither runs.
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    profiles: [dex]
+    # No host port here — the shared edge Caddy proxies AUTH_HOST to this container over the edge network.
+    container_name: ${CONTAINER_PREFIX:?required}-dex
+    networks: [default, edge]
+    volumes:
+      # Rendered per instance by infra/vps/remote.sh (issuer, web host, connectors from DEX_CONNECTORS).
+      - ${DEX_CONFIG:?required}:/etc/dex/apensum.yaml:ro
+      - dex_data:/var/dex
+    command: ["dex", "serve", "/etc/dex/apensum.yaml"]
+    restart: unless-stopped
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0
+    profiles: [keycloak]
+    # No host port here — the shared edge Caddy (see infra/caddy/edge/) is the single
+    # entrypoint, proxying AUTH_HOST to this container over the edge network.
+    container_name: ${CONTAINER_PREFIX:?required}-keycloak
+    networks: [default, edge]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://${CONTAINER_PREFIX:?required}-pg:5432/worktime?currentSchema=auth
+      KC_DB_USERNAME: worktime
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      # Required by remote.sh when SSO_PROVIDER=keycloak only.
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # A fixed heap instead of Java's share of the server's memory.
+      JAVA_OPTS_KC_HEAP: -Xms256m -Xmx512m
+      # Standard "behind a TLS-terminating reverse proxy" recipe: without KC_HOSTNAME,
+      # Keycloak's issuer/redirect URLs come out wrong; KC_HTTP_ENABLED lets Caddy reach
+      # it over plain HTTP internally since Caddy itself is the one terminating TLS.
+      KC_HOSTNAME: ${AUTH_HOST:?required}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+    volumes:
+      # Rendered per instance by infra/vps/remote.sh (redirect URIs follow WEB_HOST).
+      - ${REALM_FILE:?required}:/opt/keycloak/data/import/realm-worktime.json:ro
+    command: ["start", "--import-realm"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+  api:
+    image: ${API_IMAGE:?required}
+    # No host port here — the shared edge Caddy (see infra/caddy/edge/) is the single
+    # entrypoint, proxying API_HOST to this container over the edge network.
+    container_name: ${CONTAINER_PREFIX:?required}-api
+    # A small init as PID 1 hands docker stop's SIGTERM on to Node, which then ends cleanly (main.ts enableShutdownHooks)
+    # instead of being killed after 10 s: part of a deploy's gap.
+    init: true
+    # Back by itself after a restart of Docker or the server (an `apt upgrade` of docker-ce restarts it).
+    restart: unless-stopped
+    networks: [default, edge]
+    volumes:
+      # Uploaded and issued documents (DocumentsService, encrypted at rest with DOCUMENTS_KEY). Without the
+      # volume they lived in the container and every deploy, which recreates it, lost them.
+      - documents_data:/app/apps/api/data/documents
+    environment:
+      DATABASE_URL: postgresql://worktime:${POSTGRES_PASSWORD:?required}@${CONTAINER_PREFIX:?required}-pg:5432/worktime
+      NODE_ENV: production
+      # main.ts defaults to 8001 when unset; the Dockerfile's EXPOSE and the edge
+      # Caddy's reverse_proxy both assume 8000, so this must be set explicitly.
+      API_PORT: "8000"
+      # Single sign-on (remote.sh derives these from SSO_PROVIDER; empty = none): the provider's issuer as
+      # browsers see it, and its signing keys at its container's address.
+      SSO_PROVIDER: ${SSO_PROVIDER:-}
+      JWT_ISSUER: ${SSO_ISSUER:-}
+      JWT_JWKS_URL: ${SSO_JWKS_URL:-}
+      JWT_AUDIENCE: worktime-web
+      # NODE_ENV=production makes jwt.ts refuse to boot without this instead of silently
+      # falling back to the insecure hardcoded dev secret — set a real random value.
+      API_JWT_SECRET: ${API_JWT_SECRET:?required}
+      # Master key for documents at rest (GitHub Environment secret; empty = unencrypted, warned).
+      DOCUMENTS_KEY: ${DOCUMENTS_KEY:-}
+      DOCUMENTS_KEY_PREVIOUS: ${DOCUMENTS_KEY_PREVIOUS:-}
+      # Sealed fields' organization keys in the instance's Azure Key Vault (GitHub Environment secrets; empty = DOCUMENTS_KEY).
+      KEY_VAULT_URL: ${KEY_VAULT_URL:-}
+      KEY_VAULT_TENANT_ID: ${KEY_VAULT_TENANT_ID:-}
+      KEY_VAULT_CLIENT_ID: ${KEY_VAULT_CLIENT_ID:-}
+      KEY_VAULT_CLIENT_SECRET: ${KEY_VAULT_CLIENT_SECRET:-}
+      APP_BASE_URL: https://${WEB_HOST:?required}
+      # Links the API puts into mails and feeds (newsletter pictures and unsubscribe, calendar feeds).
+      PUBLIC_API_URL: https://${API_HOST:?required}/api/v1
+      # A demo instance reset on a schedule (GitHub Environment variable; health.controller.ts). Empty = never.
+      DEMO_RESET_EVERY_HOURS: ${DEMO_RESET_EVERY_HOURS:-}
+      # Demo companies of their own (docs/dev/DEMO_DATA.md): how many the pool keeps ready; their mailbox reads this Mailpit.
+      DEMO_POOL: ${DEMO_POOL:-}
+      # A hosted instance's free test: active people per organization without the license `core` (apps/api/src/seats.ts); unset = no limit.
+      HOSTED_SEAT_LIMIT: ${HOSTED_SEAT_LIMIT:-}
+      MAILPIT_URL: http://${CONTAINER_PREFIX:?required}-mailpit:8025
+      # Which instance (the GitHub Environment's name) and when remote.sh last deployed it (not a scheduled reset):
+      # the app bar's box on every instance but prod (health.controller.ts instanceInfo).
+      INSTANCE: ${INSTANCE:-}
+      DEPLOYED_AT: ${DEPLOYED_AT:-}
+      DEMO_AUTO_LOGIN: ${DEMO_AUTO_LOGIN:-}
+      # Days a flow one did a step of stays under Flows -> Done after it moved on (GitHub Environment variable; empty = 5).
+      WORKFLOW_RECALL_DAYS: ${WORKFLOW_RECALL_DAYS:-}
+      # `off` = no two-step login on this instance (demo/test; GitHub Environment variable). Empty = on.
+      TWO_FACTOR: ${TWO_FACTOR:-}
+      EMAIL_VERIFY: ${EMAIL_VERIFY:-}
+      # AI (assistant, Cases, receipts) on Azure OpenAI in Switzerland (optional, paid; see env.example.*.cfg).
+      # Off unless keys, budget and prices are set.
+      AZURE_OPENAI_KEY: ${AZURE_OPENAI_KEY:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-}
+      AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT: ${AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT:-}
+      AI_MONTHLY_BUDGET_CHF: ${AI_MONTHLY_BUDGET_CHF:-5}
+      AI_AZURE_ENABLED: ${AI_AZURE_ENABLED:-}
+      AZURE_TRANSCRIBE_CHF_PER_HOUR: ${AZURE_TRANSCRIBE_CHF_PER_HOUR:-}
+      AZURE_OPENAI_CHF_PER_1M_INPUT: ${AZURE_OPENAI_CHF_PER_1M_INPUT:-}
+      AZURE_OPENAI_CHF_PER_1M_OUTPUT: ${AZURE_OPENAI_CHF_PER_1M_OUTPUT:-}
+      # Defaults to this instance's Mailpit catcher — override via compose/.env (the SMTP_*
+      # variables of the GitHub Environment) to point at a real relay instead.
+      SMTP_HOST: ${SMTP_HOST:-${CONTAINER_PREFIX:?required}-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-worktime@localhost}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Website contact form (site-contact.controller.ts): the site origins allowed to post
+      # (empty = apensum.ch, www.apensum.ch) and the address it mails (empty = info@apensum.ch).
+      CONTACT_SITE_ORIGINS: ${CONTACT_SITE_ORIGINS:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      # Hints on the operator's phone through ntfy (operator-push.ts); empty = none.
+      NTFY_TOPIC_URL: ${NTFY_TOPIC_URL:-}
+      # Termine by e-mail (docs/OPERATIONS.md): invitations from EVENTS_MAILBOX+<instance>_<slug> (empty = info@apensum.ch,
+      # `off` = none); answers read from IMAP when IMAP_HOST/USER/PASSWORD are set, else from this instance's Mailpit.
+      EVENTS_MAILBOX: ${EVENTS_MAILBOX:-}
+      EVENTS_INBOX: ${EVENTS_INBOX:-}
+      IMAP_HOST: ${IMAP_HOST:-}
+      IMAP_PORT: ${IMAP_PORT:-}
+      IMAP_SECURE: ${IMAP_SECURE:-}
+      IMAP_USER: ${IMAP_USER:-}
+      IMAP_PASSWORD: ${IMAP_PASSWORD:-}
+      IMAP_FOLDER: ${IMAP_FOLDER:-}
+      IMAP_DONE_FOLDER: ${IMAP_DONE_FOLDER:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+  web:
+    image: ${WEB_IMAGE:?required}
+    # No host port here — the shared edge Caddy (see infra/caddy/edge/) is the single
+    # entrypoint, proxying WEB_HOST to this container over the edge network.
+    container_name: ${CONTAINER_PREFIX:?required}-web
+    # Back by itself after a restart of Docker or the server (an `apt upgrade` of docker-ce restarts it).
+    restart: unless-stopped
+    networks: [edge]
+    # One image for every instance: these replace the build-time placeholders at start.
+    environment:
+      WT_API_URL: https://${API_HOST:?required}/api/v1
+      WT_SHOW_DEMO_ACCOUNTS: ${SHOW_DEMO_ACCOUNTS:-false}
+networks:
+  # Private to this instance: pg, migrate, dex or keycloak, and api talk over it.
+  default: {}
+  # Pre-existing network owned by the shared edge stack (infra/caddy/edge/): the one Caddy
+  # that fronts every instance on this server (and other projects, e.g. worktime2) reaches
+  # dex or keycloak, api and web by container name over it. Created once via
+  # `docker network create edge` (remote.sh does it), not by this project.
+  edge:
+    external: true
+volumes:
+  pg_data:
+  mailpit_data:
+  documents_data:
+  dex_data:

@@ -1,0 +1,93 @@
+import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { DbService, VersionsService, callerUserId, can, type AuthenticatedRequest, type Db } from '@worktime3/api/plugin';
+
+/** The permission object of the plugin's page and endpoints (package.json apensum.permissions). */
+export const OBJECT = 'nav.__id__';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const MAX_NAME = 200;
+export const MAX_NOTES = 2000;
+
+export interface ItemRow { id: string; name: string; notes: string | null; active: boolean }
+export interface ItemInput { name: string; notes: string | null; active: boolean }
+
+/** An item from a request body: a name of 1..MAX_NAME characters, optional notes, active unless false. */
+export function cleanItem(body: unknown): ItemInput | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const name = typeof b.name === 'string' ? b.name.trim() : '';
+  const notes = typeof b.notes === 'string' ? b.notes.trim() : '';
+  if (!name || name.length > MAX_NAME || notes.length > MAX_NOTES) return null;
+  return { name, notes: notes || null, active: b.active !== false };
+}
+
+/** Who may see an item's history: whoever sees the items, for an item of this organization (ApiPlugin.historySources). */
+export async function itemHistoryAccess(db: Db, q: { orgId: string; userId: string; id: string }): Promise<boolean> {
+  const here = (await db.execute(sql`SELECT 1 FROM __id__.items WHERE id = ${q.id}::uuid AND organization_id = ${q.orgId}::uuid`)).rows.length > 0;
+  return here && (await can(db, q.orgId, q.userId, OBJECT, 'see'));
+}
+
+/**
+ * The organization's items (docs/PLUGINS.md): `nav.__id__` sees them, its `edit` adds, changes and deletes them. Every
+ * handler checks the caller itself (CLAUDE.md); errors are returned as `{ ok: false, error }`, never thrown; each write
+ * records the item's history.
+ */
+@Controller('organizations/:orgId/__id__')
+export class ItemsController {
+  constructor(private readonly dbService: DbService, private readonly versions: VersionsService) {}
+
+  /** The database and the caller when they may `action` the items; null otherwise (offline included). */
+  private async caller(orgId: string, req: AuthenticatedRequest, action: 'see' | 'edit'): Promise<{ db: Db; userId: string } | null> {
+    const db = this.dbService.getDb();
+    if (!db || !UUID.test(orgId)) return null;
+    const userId = req.user ? await callerUserId(db, req.user) : null;
+    if (!userId || !(await can(db, orgId, userId, OBJECT, action))) return null;
+    return { db, userId };
+  }
+
+  @Get('items')
+  async list(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const a = await this.caller(orgId, req, 'see');
+    if (!a) return { ok: true, items: [], canEdit: false };
+    const rows = (await a.db.execute(sql`SELECT id, name, notes, active FROM __id__.items
+      WHERE organization_id = ${orgId}::uuid ORDER BY lower(name)`)).rows as unknown as ItemRow[];
+    return { ok: true, items: rows, canEdit: await can(a.db, orgId, a.userId, OBJECT, 'edit') };
+  }
+
+  @Post('items')
+  async create(@Param('orgId') orgId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const a = await this.caller(orgId, req, 'edit');
+    if (!a) return { ok: false, error: 'forbidden' };
+    const item = cleanItem(body);
+    if (!item) return { ok: false, error: 'invalid-item' };
+    const [row] = (await a.db.execute(sql`INSERT INTO __id__.items (organization_id, name, notes, active)
+      VALUES (${orgId}::uuid, ${item.name}, ${item.notes}, ${item.active}) RETURNING id, name, notes, active`)).rows as unknown as ItemRow[];
+    void this.versions.record('__id__.items', row.id, 'insert', a.userId, row).catch(() => {});
+    return { ok: true, item: row };
+  }
+
+  @Put('items/:id')
+  async update(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const a = await this.caller(orgId, req, 'edit');
+    if (!a) return { ok: false, error: 'forbidden' };
+    if (!UUID.test(id)) return { ok: false, error: 'not-found' };
+    const item = cleanItem(body);
+    if (!item) return { ok: false, error: 'invalid-item' };
+    // Only an item of this organization: the id comes from the request.
+    const [row] = (await a.db.execute(sql`UPDATE __id__.items SET name = ${item.name}, notes = ${item.notes}, active = ${item.active}
+      WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid RETURNING id, name, notes, active`)).rows as unknown as ItemRow[];
+    if (!row) return { ok: false, error: 'not-found' };
+    void this.versions.record('__id__.items', id, 'update', a.userId, row).catch(() => {});
+    return { ok: true, item: row };
+  }
+
+  @Delete('items/:id')
+  async remove(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const a = await this.caller(orgId, req, 'edit');
+    if (!a) return { ok: false, error: 'forbidden' };
+    if (!UUID.test(id)) return { ok: false, error: 'not-found' };
+    const gone = (await a.db.execute(sql`DELETE FROM __id__.items WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid RETURNING id`)).rows;
+    if (!gone.length) return { ok: false, error: 'not-found' };
+    void this.versions.record('__id__.items', id, 'delete', a.userId, { id }).catch(() => {});
+    return { ok: true };
+  }
+}

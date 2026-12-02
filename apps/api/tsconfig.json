@@ -1,0 +1,1 @@
+{"extends":"../../tsconfig.base.json","compilerOptions":{"module":"node20","moduleResolution":"node16","outDir":"dist","rootDir":"src","resolveJsonModule":true},"include":["src/**/*"]}

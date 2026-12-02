@@ -1,0 +1,21 @@
+import { lazy } from 'react';
+import { defineWebPlugin, WorkspacesIcon } from '@worktime3/web/plugin';
+import { __ID___TEXTS } from './texts';
+
+const __Id__ = lazy(() => import('./__Id__'));
+
+// Everything the plugin adds to the web app is declared here (docs/PLUGINS.md): its texts and one page in the core's
+// "Organization" navbar group, shown to whoever holds `nav.__id__` (the module switched on).
+export default defineWebPlugin({
+  id: '__id__',
+  texts: __ID___TEXTS,
+  pages: [
+    {
+      section: '__id__',
+      hash: '#/__id__',
+      object: 'nav.__id__',
+      nav: { group: 'organization', label: 'nav.__id__', icon: <WorkspacesIcon fontSize="small" /> },
+      render: ({ orgId, authHeaders }) => <__Id__ orgId={orgId} authHeaders={authHeaders} />,
+    },
+  ],
+});

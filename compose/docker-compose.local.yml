@@ -1,0 +1,131 @@
+# `local` profile: the whole stack in Docker behind Caddy. Distinct project name so it never
+# collides with docker-compose.dev.yml (same directory => same default project name => Compose
+# would treat their same-named services, e.g. pg/mailpit, as one and recreate them).
+# pg data lives on the host under ../data-local (dev uses ../data-dev) so it survives
+# `docker compose down` and can be inspected directly.
+name: afundum-local
+services:
+  pg:
+    image: postgres:16
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_DB: worktime
+      POSTGRES_USER: worktime
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-worktime_dev_only}
+    volumes:
+      - ../data-local/pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U worktime"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  # One-shot: applies infra/liquibase/changelog via Liquibase, then exits.
+  migrate:
+    build: { context: ../infra/liquibase, dockerfile: Dockerfile }
+    volumes:
+      - ../infra/liquibase/changelog:/liquibase/changelog:ro
+      # Plugin changelogs (plugins/<id>/changelog), run after the core's by apensum-migrate.sh.
+      - ../plugins:/liquibase/plugins:ro
+    command:
+      - --changelog-file=db.changelog-master.xml
+      - --url=jdbc:postgresql://pg:5432/worktime
+      - --username=worktime
+      - --password=${POSTGRES_PASSWORD:-worktime_dev_only}
+      - update
+    depends_on:
+      pg: { condition: service_healthy }
+  mailpit:
+    image: axllent/mailpit
+    ports: ["1026:1025", "8026:8025"]
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      # Newer Mailpit refuses AUTH over a plaintext connection unless told this is
+      # intentional. Fine here — this catcher never leaves the compose network.
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+  # Optional single sign-on to try the SSO login (infra/dex/local.yaml, a test login without a password):
+  # COMPOSE_PROFILES=dex and SSO_PROVIDER=dex in .env.local. Off by default.
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    profiles: [dex]
+    # No host port here — caddy is the single entrypoint, proxying :8092 to this container.
+    volumes:
+      # DEX_CONFIG in .env.local: a private config with real connectors (infra/dex/private.example.yaml), else the test login.
+      # A missing file is an error (not an empty folder Docker would create in its place).
+      - type: bind
+        source: ${DEX_CONFIG:-../infra/dex/local.yaml}
+        target: /etc/dex/apensum.yaml
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["dex", "serve", "/etc/dex/apensum.yaml"]
+  api:
+    build: { context: .., dockerfile: apps/api/Dockerfile }
+    # No host port here — caddy is the single entrypoint, proxying :8002 to this container.
+    # SIGTERM on to Node, which ends cleanly (main.ts enableShutdownHooks), as on the VPS.
+    init: true
+    environment:
+      DATABASE_URL: postgresql://worktime:${POSTGRES_PASSWORD:-worktime_dev_only}@pg:5432/worktime
+      API_PORT: 8000
+      # The app bar's box says "Local" (health.controller.ts instanceInfo).
+      INSTANCE: local
+      # Its Mailpit: the demo mailbox and the answers to Termine by e-mail (event-inbox.service.ts) are read from it.
+      MAILPIT_URL: http://mailpit:8025
+      # Compose passes only what is listed here: values come from .env.local via `npm run local:up`.
+      API_JWT_SECRET: ${API_JWT_SECRET:-}
+      # Encryption of stored documents (empty = unencrypted, warned at startup).
+      DOCUMENTS_KEY: ${DOCUMENTS_KEY:-}
+      DOCUMENTS_KEY_PREVIOUS: ${DOCUMENTS_KEY_PREVIOUS:-}
+      # Single sign-on (optional): SSO_PROVIDER=dex with the dex profile. Its tokens carry the browser's
+      # address (via caddy :8092); the API fetches the signing keys from the dex container directly,
+      # since localhost here is the API itself.
+      SSO_PROVIDER: ${SSO_PROVIDER:-}
+      JWT_ISSUER: http://localhost:8092
+      JWT_AUDIENCE: worktime-web
+      JWT_JWKS_URL: http://dex:5556/keys
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3002}
+      # As on the demo instance: no session = this account, the user menu switches people (scripts/with-env.mjs
+      # sets ueli@acme.com unless .env.local says otherwise; empty = off).
+      DEMO_AUTO_LOGIN: ${DEMO_AUTO_LOGIN:-}
+      WORKFLOW_RECALL_DAYS: ${WORKFLOW_RECALL_DAYS:-}
+      # AI (assistant, Cases, receipts) on Azure OpenAI in Switzerland (optional, paid; see env.example.*.cfg).
+      # Off unless keys, budget and prices are set.
+      AZURE_OPENAI_KEY: ${AZURE_OPENAI_KEY:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-}
+      AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT: ${AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT:-}
+      AI_MONTHLY_BUDGET_CHF: ${AI_MONTHLY_BUDGET_CHF:-5}
+      AI_USER_CALLS_PER_HOUR: ${AI_USER_CALLS_PER_HOUR:-}
+      AI_AZURE_ENABLED: ${AI_AZURE_ENABLED:-}
+      AZURE_TRANSCRIBE_CHF_PER_HOUR: ${AZURE_TRANSCRIBE_CHF_PER_HOUR:-}
+      AZURE_OPENAI_CHF_PER_1M_INPUT: ${AZURE_OPENAI_CHF_PER_1M_INPUT:-}
+      AZURE_OPENAI_CHF_PER_1M_OUTPUT: ${AZURE_OPENAI_CHF_PER_1M_OUTPUT:-}
+      # Local catcher by default (same as the `local` profile's Mailpit) — override
+      # SMTP_HOST/PORT/USER/PASSWORD/SECURE/FROM to point at a real relay instead.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-worktime@localhost}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+    volumes:
+      - api-documents:/app/apps/api/data/documents
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      # This runs in the browser, not in the Docker network — it must be a host-reachable URL
+      # (caddy's), not the internal `api:8000` service address.
+      args:
+        VITE_API_URL: http://localhost:8002/api/v1
+    # No host port here — caddy is the single entrypoint, proxying :3002 to this container.
+    depends_on: [api]
+  caddy:
+    image: caddy:2
+    ports: ["3002:3002", "8002:8002", "8092:8092"]
+    volumes:
+      - ../infra/caddy/Caddyfile.local:/etc/caddy/Caddyfile:ro
+    depends_on: [api, web]
+volumes:
+  api-documents:

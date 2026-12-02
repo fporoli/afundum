@@ -1,0 +1,251 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { ServerErrorFilter } from './server-error.filter';
+import { AccessCacheInterceptor } from './access-cache.interceptor';
+import { ModuleGateInterceptor } from './module-gate.interceptor';
+import { JwtAuthGuard } from './jwt.guard';
+import { HealthController } from './health.controller';
+import { AboutController } from './about.controller';
+import { ProjectTimeService } from './project-time.service';
+import { RbacService } from './rbac.service';
+import { ScreenShareController } from './screen-share.controller';
+import { ScreenShareService } from './screen-share.service';
+import { AuditService } from './audit.service';
+import { VersionsService } from './versions.service';
+import { WorkflowsService } from './workflows.service';
+import { WorkflowDuesService } from './workflow-dues.service';
+import { AuthController } from './auth.controller';
+import { UsersController } from './users.controller';
+import { OrgsController } from './orgs.controller';
+import { PermissionsController } from './permissions.controller';
+import { OrgRolesController, RolesController } from './roles.controller';
+import { TeamsController } from './teams.controller';
+import { ProjectsController } from './projects.controller';
+import { CustomersController } from './customers.controller';
+import { ProjectTimeController } from './project-time.controller';
+import { WorkTimeController } from './work-time.controller';
+import { WorkTimeService } from './work-time.service';
+import { DocumentsService } from './documents.service';
+import { AbsencesController } from './absences.controller';
+import { BalancesController } from './balances.controller';
+import { WorkSchedulesController } from './work-schedules.controller';
+import { VacationController } from './vacation.controller';
+import { TeamOverviewController } from './team-overview.controller';
+import { EmploymentController } from './employment.controller';
+import { LocationsController } from './locations.controller';
+import { FlowsController } from './flows.controller';
+import { NewsController } from './news.controller';
+import { EventsController } from './events.controller';
+import { EventMailService } from './event-mail.service';
+import { CalendarMailService } from './calendar-mail.service';
+import { EventInboxService } from './event-inbox.service';
+import { PublicNewsController } from './public-news.controller';
+import { DocumentsController } from './documents.controller';
+import { DirectoryController } from './directory.controller';
+import { ReportsController } from './reports.controller';
+import { SetupController } from './setup.controller';
+import { SavedReportsController } from './saved-reports.controller';
+import { ReportsService } from './reports.service';
+import { ReportSchedulesService } from './report-schedules.service';
+import { PersonnelDocumentsController } from './personnel-documents.controller';
+import { WeekReportController } from './week-report.controller';
+import { TimesheetDocumentsService } from './timesheet-documents.service';
+import { ForwardMailService } from './forward-mail.service';
+import { WorkTimeModelService } from './work-time-model.service';
+import { BalancesService } from './balances.service';
+import { FlowsService } from './flows.service';
+import { ProjectsService } from './projects.service';
+import { BillablesService } from './billables.service';
+import { ProjectBillingService } from './project-billing.service';
+import { DemoPoolService } from './demo-pool.service';
+import { DemoController } from './demo.controller';
+import { PeopleService } from './people.service';
+import { OrganizationsService } from './organizations.service';
+import { StructureService } from './structure.service';
+import { AbsencesReadService } from './absences-read.service';
+import { StaticDataService } from './static-data.service';
+import { EmploymentService } from './employment.service';
+import { PersonnelFilesService } from './personnel-files.service';
+import { TimesheetsReadService } from './timesheets-read.service';
+import { VaultService } from './vault.service';
+import { VaultController } from './vault.controller';
+import { CustomersService } from './customers.service';
+import { TriggersService } from './triggers.service';
+import { FlowTriggersController } from './flow-triggers.controller';
+import { ProjectTimesheetsController } from './project-timesheets.controller';
+import { TimesheetsController } from './timesheets.controller';
+import { SiteContactController } from './site-contact.controller';
+import { SiteChatController } from './site-chat.controller';
+import { SupportController } from './support.controller';
+import { ModuleLicensesController } from './module-licenses.controller';
+import { LicenseRemindersService } from './license-reminders.service';
+import { SupportService } from './support.service';
+import { SiteNewsletterController } from './site-newsletter.controller';
+import { WorkflowsController } from './workflows.controller';
+import { WorkflowConfigsController } from './workflow-configs.controller';
+import { FlowSteps } from './flow-steps';
+import { FlowComposeService } from './flow-compose';
+import { StaticDataController } from './static-data.controller';
+import { AuditController } from './audit.controller';
+import { AssistantController } from './assistant.controller';
+import { AvatarsController } from './avatars.controller';
+import { AssistantService } from './assistant.service';
+import { NotificationsController } from './notifications.controller';
+import { NotificationsService } from './notifications.service';
+import { NotificationsGateway } from './notifications.gateway';
+import { BasicDataController } from './basicdata.controller';
+import { BasicDataService } from './basicdata.service';
+import { FieldsController } from './fields.controller';
+import { FieldsService } from './fields.service';
+import { DbService } from './db.service';
+import { ImportExportController } from './import-export.controller';
+import { ImportExportService } from './import-export.service';
+import { CalendarFeedController } from './calendar-feed.controller';
+import { CalendarFeedService } from './calendar-feed.service';
+import { AiSettingsController } from './ai-settings.controller';
+import { OperatorController } from './operator.controller';
+import { OperatorStaticDataController } from './operator-static-data.controller';
+import { TwoFactorController } from './two-factor.controller';
+import { LinkedLoginsController } from './linked-logins.controller';
+import { ExchangeRatesController } from './exchange-rates.controller';
+import { ScimController } from './scim.controller';
+import { EsignController } from './esign.controller';
+import { EsignService } from './esign.service';
+import { MonitorService } from './monitor.service';
+import { AiBudgetService } from './ai-budget.service';
+import { loadApiPlugins } from './plugins';
+import { HistoryController } from './history.controller';
+import { JobsController } from './jobs.controller';
+import { JobsService } from './jobs.service';
+import { API_PLUGINS, PluginRegistrar } from './plugin-registrar';
+
+// Plugins (plugins/<id>, docs/PLUGINS.md): their controllers and providers join the core's.
+const plugins = loadApiPlugins();
+
+@Module({
+  controllers: [
+    ScreenShareController,
+    DemoController,
+    HealthController,
+    AboutController,
+    AuthController,
+    UsersController,
+    BasicDataController,
+    FieldsController,
+    OrgsController,
+    PermissionsController,
+    RolesController,
+    OrgRolesController,
+    TeamsController,
+    ProjectsController,
+    CustomersController,
+    VaultController,
+    ProjectTimeController,
+    WorkTimeController,
+    AbsencesController,
+    BalancesController,
+    WorkSchedulesController, VacationController,
+    TeamOverviewController,
+    EmploymentController,
+    LocationsController,
+    FlowsController,
+    FlowTriggersController,
+    NewsController,
+    EventsController,
+    PublicNewsController,
+    DocumentsController,
+    DirectoryController,
+    ReportsController,
+    SetupController,
+    SavedReportsController,
+    PersonnelDocumentsController,
+    WeekReportController,
+    TimesheetsController,
+    ProjectTimesheetsController,
+    SiteContactController,
+    SiteChatController,
+    SupportController,
+    ModuleLicensesController,
+    SiteNewsletterController,
+    WorkflowsController, WorkflowConfigsController,
+    StaticDataController,
+    AuditController,
+    AssistantController,
+    AvatarsController,
+    NotificationsController,
+    ImportExportController,
+    CalendarFeedController,
+    AiSettingsController,
+    OperatorController,
+    OperatorStaticDataController,
+    TwoFactorController,
+    LinkedLoginsController,
+    ExchangeRatesController,
+    ScimController,
+    EsignController,
+    HistoryController,
+    JobsController,
+    ...plugins.controllers,
+  ],
+  providers: [
+    JobsService,
+    EsignService,
+    FlowSteps,
+    FlowComposeService,
+    DbService,
+    AiBudgetService,
+    ImportExportService,
+    CalendarFeedService,
+    ProjectTimeService,
+    WorkTimeService,
+    BalancesService,
+    FlowsService,
+    ProjectsService,
+    BillablesService,
+    ProjectBillingService,
+    DemoPoolService,
+    PeopleService,
+    OrganizationsService,
+    StructureService,
+    AbsencesReadService,
+    StaticDataService,
+    EmploymentService,
+    PersonnelFilesService,
+    TimesheetsReadService,
+    VaultService,
+    CustomersService,
+    TriggersService,
+    ReportsService,
+    ReportSchedulesService,
+    WorkTimeModelService,
+    DocumentsService,
+    TimesheetDocumentsService,
+    ForwardMailService,
+    RbacService,
+    ScreenShareService,
+    AuditService,
+    MonitorService,
+    VersionsService,
+    WorkflowsService,
+    WorkflowDuesService,
+    AssistantService,
+    NotificationsService,
+    NotificationsGateway,
+    SupportService,
+    LicenseRemindersService,
+    EventMailService,
+    CalendarMailService,
+    EventInboxService,
+    BasicDataService,
+    FieldsService,
+    { provide: API_PLUGINS, useValue: plugins.plugins },
+    PluginRegistrar,
+    ...plugins.providers,
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // An unexpected error answers `server-error` with a reference that is also in the log (server-error.filter.ts).
+    { provide: APP_FILTER, useClass: ServerErrorFilter },
+    { provide: APP_INTERCEPTOR, useClass: AccessCacheInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: ModuleGateInterceptor },
+  ],
+})
+export class AppModule {}

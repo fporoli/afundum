@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Master changelog: lists every changelog file in the order it must apply.
+  Kept as a thin XML index — the actual changes are all plain SQL below.
+  ("include"/"includeAll" from inside a *SQL-formatted* root changelog is a
+  Liquibase Secure-only feature; an XML/YAML/JSON root including SQL files
+  is the open-source-supported way to do this.)
+
+  To make a schema change: add a new numbered file here (e.g.
+  003-my-change.sql), add its <include> line at the bottom, then run
+  `npm run db:migrate` and `npm run db:introspect` (see README).
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <include file="001-initial-schema.sql" relativeToChangelogFile="true"/>
+    <include file="002-worktime-extensions.sql" relativeToChangelogFile="true"/>
+    <include file="003-timesheet-periods.sql" relativeToChangelogFile="true"/>
+    <include file="004-member-rates.sql" relativeToChangelogFile="true"/>
+    <include file="005-worktime-cleanup.sql" relativeToChangelogFile="true"/>
+    <include file="006-fold-org-settings-and-sso.sql" relativeToChangelogFile="true"/>
+    <include file="007-role-multiplicity.sql" relativeToChangelogFile="true"/>
+    <include file="008-team-lead.sql" relativeToChangelogFile="true"/>
+    <include file="009-drop-team-member-manager.sql" relativeToChangelogFile="true"/>
+    <include file="010-membership-manager-and-settings.sql" relativeToChangelogFile="true"/>
+    <include file="011-static-data-organization-scoped.sql" relativeToChangelogFile="true"/>
+    <include file="012-versions.sql" relativeToChangelogFile="true"/>
+    <include file="013-versions-rename-columns.sql" relativeToChangelogFile="true"/>
+    <include file="014-versions-rename-workflow-column.sql" relativeToChangelogFile="true"/>
+    <include file="015-workflows.sql" relativeToChangelogFile="true"/>
+    <include file="016-drop-created-updated-columns.sql" relativeToChangelogFile="true"/>
+    <include file="017-index-worktimes-org-start.sql" relativeToChangelogFile="true"/>
+    <include file="018-workflow-steps.sql" relativeToChangelogFile="true"/>
+    <include file="019-revert-workflow-steps.sql" relativeToChangelogFile="true"/>
+    <include file="020-expenses.sql" relativeToChangelogFile="true"/>
+    <include file="021-expenses-value.sql" relativeToChangelogFile="true"/>
+    <include file="022-notifications.sql" relativeToChangelogFile="true"/>
+    <include file="023-expenses-original-nullable.sql" relativeToChangelogFile="true"/>
+    <include file="024-rename-work-times-to-project-times.sql" relativeToChangelogFile="true"/>
+    <include file="025-work-time-balances-absences.sql" relativeToChangelogFile="true"/>
+    <include file="026-absence-type-half-day-documents.sql" relativeToChangelogFile="true"/>
+    <include file="027-basicdata.sql" relativeToChangelogFile="true"/>
+    <include file="028-basicdata-static-data.sql" relativeToChangelogFile="true"/>
+    <include file="029-membership-exit-at.sql" relativeToChangelogFile="true"/>
+    <include file="030-field-config.sql" relativeToChangelogFile="true"/>
+    <include file="031-expense-data.sql" relativeToChangelogFile="true"/>
+    <include file="032-basicdata-full-languages-countries.sql" relativeToChangelogFile="true"/>
+    <include file="033-basicdata-restrict-languages-countries.sql" relativeToChangelogFile="true"/>
+    <include file="034-static-data-nullable-org.sql" relativeToChangelogFile="true"/>
+    <include file="035-permission-catalogue.sql" relativeToChangelogFile="true"/>
+    <include file="036-permission-roles-section.sql" relativeToChangelogFile="true"/>
+    <include file="037-permission-data-grants.sql" relativeToChangelogFile="true"/>
+    <include file="038-permission-management-own.sql" relativeToChangelogFile="true"/>
+    <include file="039-merge-nations-into-countries.sql" relativeToChangelogFile="true"/>
+    <include file="040-work-time-model.sql" relativeToChangelogFile="true"/>
+    <include file="041-permission-work-schedule.sql" relativeToChangelogFile="true"/>
+    <include file="042-monthly-balances.sql" relativeToChangelogFile="true"/>
+    <include file="043-permission-balances.sql" relativeToChangelogFile="true"/>
+    <include file="044-project-timesheets.sql" relativeToChangelogFile="true"/>
+    <include file="045-permission-project-timesheet.sql" relativeToChangelogFile="true"/>
+    <include file="046-legal-overtime.sql" relativeToChangelogFile="true"/>
+    <include file="047-absence-approval-flag.sql" relativeToChangelogFile="true"/>
+    <include file="048-permission-hr-time-records.sql" relativeToChangelogFile="true"/>
+    <include file="049-permission-hr-team-overview.sql" relativeToChangelogFile="true"/>
+    <include file="050-departments-employment.sql" relativeToChangelogFile="true"/>
+    <include file="051-permission-employment.sql" relativeToChangelogFile="true"/>
+    <include file="052-requests.sql" relativeToChangelogFile="true"/>
+    <include file="053-permission-requests.sql" relativeToChangelogFile="true"/>
+    <include file="054-request-attachments.sql" relativeToChangelogFile="true"/>
+    <include file="055-permission-team-hours-reports.sql" relativeToChangelogFile="true"/>
+    <include file="056-permission-documents.sql" relativeToChangelogFile="true"/>
+    <include file="057-timesheet-documents.sql" relativeToChangelogFile="true"/>
+    <include file="058-permission-directory.sql" relativeToChangelogFile="true"/>
+    <include file="059-project-report-per-month.sql" relativeToChangelogFile="true"/>
+    <include file="060-document-encryption.sql" relativeToChangelogFile="true"/>
+    <include file="061-personnel-documents.sql" relativeToChangelogFile="true"/>
+    <include file="062-permission-personnel-documents.sql" relativeToChangelogFile="true"/>
+    <include file="063-permission-reports.sql" relativeToChangelogFile="true"/>
+    <include file="064-saved-reports.sql" relativeToChangelogFile="true"/>
+    <include file="065-report-schedules.sql" relativeToChangelogFile="true"/>
+    <include file="066-expense-currencies.sql" relativeToChangelogFile="true"/>
+    <include file="067-drop-unused-static-data.sql" relativeToChangelogFile="true"/>
+    <include file="068-permission-import-export.sql" relativeToChangelogFile="true"/>
+    <include file="069-request-type-urgency-link.sql" relativeToChangelogFile="true"/>
+    <include file="070-project-teams.sql" relativeToChangelogFile="true"/>
+    <include file="071-cases-schema.sql" relativeToChangelogFile="true"/>
+    <include file="072-permission-cases.sql" relativeToChangelogFile="true"/>
+    <include file="073-cases-role-permissions.sql" relativeToChangelogFile="true"/>
+    <include file="074-case-interview-revisions.sql" relativeToChangelogFile="true"/>
+    <include file="075-assessment-template-ai.sql" relativeToChangelogFile="true"/>
+    <include file="076-case-ai-usage.sql" relativeToChangelogFile="true"/>
+    <include file="077-expense-conversion-mileage.sql" relativeToChangelogFile="true"/>
+    <include file="078-ai-usage-core.sql" relativeToChangelogFile="true"/>
+    <include file="079-newsletter-subscribers.sql" relativeToChangelogFile="true"/>
+    <include file="080-news.sql" relativeToChangelogFile="true"/>
+    <include file="081-permission-news.sql" relativeToChangelogFile="true"/>
+    <include file="082-news-product.sql" relativeToChangelogFile="true"/>
+    <include file="083-news-public.sql" relativeToChangelogFile="true"/>
+    <include file="084-assistant-prompts.sql" relativeToChangelogFile="true"/>
+    <include file="085-work-time-home-office.sql" relativeToChangelogFile="true"/>
+    <include file="086-balance-years.sql" relativeToChangelogFile="true"/>
+    <include file="087-locations.sql" relativeToChangelogFile="true"/>
+    <include file="088-request-tasks.sql" relativeToChangelogFile="true"/>
+    <include file="089-request-confidential-custom.sql" relativeToChangelogFile="true"/>
+    <include file="090-parental-leave.sql" relativeToChangelogFile="true"/>
+    <include file="091-permission-remove-team-hours.sql" relativeToChangelogFile="true"/>
+    <include file="092-owner-governance.sql" relativeToChangelogFile="true"/>
+    <include file="093-organization-licenses.sql" relativeToChangelogFile="true"/>
+    <include file="094-audit-contents.sql" relativeToChangelogFile="true"/>
+    <include file="095-vacation-time-recording.sql" relativeToChangelogFile="true"/>
+    <include file="096-unpaid-leave.sql" relativeToChangelogFile="true"/>
+    <include file="097-approvals-for-everyone.sql" relativeToChangelogFile="true"/>
+    <include file="098-operator.sql" relativeToChangelogFile="true"/>
+    <include file="099-two-factor.sql" relativeToChangelogFile="true"/>
+    <include file="100-exchange-rates.sql" relativeToChangelogFile="true"/>
+    <include file="101-static-data-properties.sql" relativeToChangelogFile="true"/>
+    <include file="102-static-data-radio.sql" relativeToChangelogFile="true"/>
+    <include file="103-static-data-operator-keys.sql" relativeToChangelogFile="true"/>
+    <include file="104-workflow-config.sql" relativeToChangelogFile="true"/>
+    <include file="105-unit-codes.sql" relativeToChangelogFile="true"/>
+    <include file="106-request-workflows.sql" relativeToChangelogFile="true"/>
+    <include file="107-workflows-organization.sql" relativeToChangelogFile="true"/>
+    <include file="108-personnel-document-details.sql" relativeToChangelogFile="true"/>
+    <include file="109-permission-calendar.sql" relativeToChangelogFile="true"/>
+    <include file="110-flows.sql" relativeToChangelogFile="true"/>
+    <include file="111-permission-flows.sql" relativeToChangelogFile="true"/>
+    <include file="112-static-data-description.sql" relativeToChangelogFile="true"/>
+    <include file="113-permission-flow-designer.sql" relativeToChangelogFile="true"/>
+    <include file="114-flow-type-description.sql" relativeToChangelogFile="true"/>
+    <include file="115-link-tables-folded.sql" relativeToChangelogFile="true"/>
+    <include file="116-unused-and-second-history.sql" relativeToChangelogFile="true"/>
+    <include file="117-membership-deputy.sql" relativeToChangelogFile="true"/>
+    <include file="118-basicdata-lists.sql" relativeToChangelogFile="true"/>
+    <include file="119-permit-other.sql" relativeToChangelogFile="true"/>
+    <include file="120-flow-urgent-alert.sql" relativeToChangelogFile="true"/>
+    <include file="121-flow-about.sql" relativeToChangelogFile="true"/>
+    <include file="122-flow-task-steps.sql" relativeToChangelogFile="true"/>
+    <include file="123-flow-triggers.sql" relativeToChangelogFile="true"/>
+    <include file="124-flow-trigger-runs.sql" relativeToChangelogFile="true"/>
+    <include file="125-ai-levels-own-azure.sql" relativeToChangelogFile="true"/>
+    <include file="126-ai-key-hint.sql" relativeToChangelogFile="true"/>
+    <include file="127-customers.sql" relativeToChangelogFile="true"/>
+    <include file="128-permission-customers.sql" relativeToChangelogFile="true"/>
+    <include file="129-project-time-description.sql" relativeToChangelogFile="true"/>
+    <include file="130-vault.sql" relativeToChangelogFile="true"/>
+    <include file="131-vault-escrow.sql" relativeToChangelogFile="true"/>
+    <include file="132-email-verified.sql" relativeToChangelogFile="true"/>
+    <include file="133-demo-companies.sql" relativeToChangelogFile="true"/>
+    <include file="134-scim-tokens.sql" relativeToChangelogFile="true"/>
+    <include file="135-esignature.sql" relativeToChangelogFile="true"/>
+    <include file="136-esign-sources.sql" relativeToChangelogFile="true"/>
+    <include file="137-absence-from-overtime.sql" relativeToChangelogFile="true"/>
+    <include file="138-support-conversations.sql" relativeToChangelogFile="true"/>
+    <include file="139-absence-types-template.sql" relativeToChangelogFile="true"/>
+    <include file="140-absence-no-overtime.sql" relativeToChangelogFile="true"/>
+    <include file="141-module-trials.sql" relativeToChangelogFile="true"/>
+    <include file="142-license-reminders.sql" relativeToChangelogFile="true"/>
+    <include file="143-customer-details.sql" relativeToChangelogFile="true"/>
+    <include file="144-subproject-closed.sql" relativeToChangelogFile="true"/>
+    <include file="145-events.sql" relativeToChangelogFile="true"/>
+    <include file="146-permission-events.sql" relativeToChangelogFile="true"/>
+    <include file="147-event-mail.sql" relativeToChangelogFile="true"/>
+    <include file="148-event-answers-public.sql" relativeToChangelogFile="true"/>
+    <include file="149-drop-module-leftovers.sql" relativeToChangelogFile="true"/>
+
+</databaseChangeLog>
+

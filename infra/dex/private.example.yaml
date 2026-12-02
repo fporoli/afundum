@@ -1,0 +1,40 @@
+# Dex for dev or local with real Google / Microsoft logins (docs/OPERATIONS.md "Single sign-on").
+# Copy to infra/dex/dev.private.yaml (or local.private.yaml; never committed), fill in the keys, set
+# DEX_CONFIG=../infra/dex/dev.private.yaml in .env.dev, then `npm run dev:up`; after changing it, restart Dex
+# (`docker restart afundum-dev-dex-1`: dev:up leaves a running one as it is). Keep the connectors' indentation.
+# For local: 8092 instead of 8091 and 3002 instead of 3001 below.
+# At Google / Microsoft, add http://localhost:8091/callback (local: 8092) as a redirect URI.
+issuer: http://localhost:8091
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+  allowedOrigins: ['http://localhost:3001']
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+  - id: worktime-web
+    name: Apensum
+    public: true
+    redirectURIs: ['http://localhost:3001/']
+connectors:
+  - type: google
+    id: google
+    name: Google
+    config:
+      clientID: <Google client ID>
+      clientSecret: <Google client secret>
+      redirectURI: http://localhost:8091/callback
+      promptType: select_account
+  # - type: microsoft
+  #   id: microsoft
+  #   name: Microsoft
+  #   config:
+  #     clientID: <Microsoft application ID>
+  #     clientSecret: <Microsoft secret value>
+  #     redirectURI: http://localhost:8091/callback
+  #     tenant: consumers
+  #     promptType: select_account
+  - type: mockCallback
+    id: mock
+    name: Test login

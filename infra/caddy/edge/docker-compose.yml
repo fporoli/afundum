@@ -1,0 +1,29 @@
+# Shared infra edge, fronting every project on this VPS (worktime3 and others,
+# e.g. worktime2) that needs port 80/443 — only one process can bind those, so each
+# project runs its own app containers but not its own Caddy.
+#
+# Only Caddy is part of this stack (Portainer has its own, infra/portainer). Every instance (production, preprod, test, ...) runs
+# its own Postgres and Mailpit in its own Compose project (compose/docker-compose.vps.yml).
+#
+# Lives at /opt/edge on the VPS and is written there by the vps workflow
+# (.github/workflows/vps.yml via infra/vps/remote.sh), together with .env. Each project
+# drops its own site file into ./sites/ and the Caddy is reloaded on every deploy.
+name: edge
+services:
+  caddy:
+    image: caddy:2
+    container_name: edge-caddy
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      # Persists issued certs across restarts/redeploys — without this, every restart
+      # would re-request from Let's Encrypt and risk its rate limits.
+      - caddy_data:/data
+    networks: [edge]
+    restart: unless-stopped
+networks:
+  edge:
+    external: true
+volumes:
+  caddy_data:

@@ -1,0 +1,161 @@
+{
+  "name": "@worktime3/shared",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --test src/**/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./fields": {
+      "source": "./src/fields.ts",
+      "types": "./dist/fields.d.ts",
+      "default": "./dist/fields.js"
+    },
+    "./permissions": {
+      "source": "./src/permissions.ts",
+      "types": "./dist/permissions.d.ts",
+      "default": "./dist/permissions.js"
+    },
+    "./branding": {
+      "source": "./src/branding.ts",
+      "types": "./dist/branding.d.ts",
+      "default": "./dist/branding.js"
+    },
+    "./exchangeRates": {
+      "source": "./src/exchangeRates.ts",
+      "types": "./dist/exchangeRates.d.ts",
+      "default": "./dist/exchangeRates.js"
+    },
+    "./staticData": {
+      "source": "./src/staticData.ts",
+      "types": "./dist/staticData.d.ts",
+      "default": "./dist/staticData.js"
+    },
+    "./twoFactor": {
+      "source": "./src/twoFactor.ts",
+      "types": "./dist/twoFactor.d.ts",
+      "default": "./dist/twoFactor.js"
+    },
+    "./operator": {
+      "source": "./src/operator.ts",
+      "types": "./dist/operator.d.ts",
+      "default": "./dist/operator.js"
+    },
+    "./ai": {
+      "source": "./src/ai.ts",
+      "types": "./dist/ai.d.ts",
+      "default": "./dist/ai.js"
+    },
+    "./pluginApi": {
+      "source": "./src/pluginApi.ts",
+      "types": "./dist/pluginApi.d.ts",
+      "default": "./dist/pluginApi.js"
+    },
+    "./modules": {
+      "source": "./src/modules.ts",
+      "types": "./dist/modules.d.ts",
+      "default": "./dist/modules.js"
+    },
+    "./events": {
+      "source": "./src/events.ts",
+      "types": "./dist/events.d.ts",
+      "default": "./dist/events.js"
+    },
+    "./vacation": {
+      "source": "./src/vacation.ts",
+      "types": "./dist/vacation.d.ts",
+      "default": "./dist/vacation.js"
+    },
+    "./worktime": {
+      "source": "./src/worktime.ts",
+      "types": "./dist/worktime.d.ts",
+      "default": "./dist/worktime.js"
+    },
+    "./reportTable": {
+      "source": "./src/reportTable.ts",
+      "types": "./dist/reportTable.d.ts",
+      "default": "./dist/reportTable.js"
+    },
+    "./reportTexts": {
+      "source": "./src/reportTexts.ts",
+      "types": "./dist/reportTexts.d.ts",
+      "default": "./dist/reportTexts.js"
+    },
+    "./reports": {
+      "source": "./src/reports.ts",
+      "types": "./dist/reports.d.ts",
+      "default": "./dist/reports.js"
+    },
+    "./flows": {
+      "source": "./src/flows.ts",
+      "types": "./dist/flows.d.ts",
+      "default": "./dist/flows.js"
+    },
+    "./cases": {
+      "source": "./src/cases.ts",
+      "types": "./dist/cases.d.ts",
+      "default": "./dist/cases.js"
+    },
+    "./xlsx": {
+      "source": "./src/xlsx.ts",
+      "types": "./dist/xlsx.d.ts",
+      "default": "./dist/xlsx.js"
+    },
+    "./expenses": {
+      "source": "./src/expenses.ts",
+      "types": "./dist/expenses.d.ts",
+      "default": "./dist/expenses.js"
+    },
+    "./markdown": {
+      "source": "./src/markdown.ts",
+      "types": "./dist/markdown.d.ts",
+      "default": "./dist/markdown.js"
+    },
+    "./news": {
+      "source": "./src/news.ts",
+      "types": "./dist/news.d.ts",
+      "default": "./dist/news.js"
+    },
+    "./workflowConfig": {
+      "source": "./src/workflowConfig.ts",
+      "types": "./dist/workflowConfig.d.ts",
+      "default": "./dist/workflowConfig.js"
+    },
+    "./personnelDocs": {
+      "source": "./src/personnelDocs.ts",
+      "types": "./dist/personnelDocs.d.ts",
+      "default": "./dist/personnelDocs.js"
+    },
+    "./triggerTemplates": {
+      "source": "./src/triggerTemplates.ts",
+      "types": "./dist/triggerTemplates.d.ts",
+      "default": "./dist/triggerTemplates.js"
+    },
+    "./customers": {
+      "source": "./src/customers.ts",
+      "types": "./dist/customers.d.ts",
+      "default": "./dist/customers.js"
+    },
+    "./vault": {
+      "source": "./src/vault.ts",
+      "types": "./dist/vault.d.ts",
+      "default": "./dist/vault.js"
+    },
+    "./homeLayout": {
+      "source": "./src/homeLayout.ts",
+      "types": "./dist/homeLayout.d.ts",
+      "default": "./dist/homeLayout.js"
+    }
+  }
+}
