@@ -1,0 +1,117 @@
+// Germany's country pack: the public holidays of the 16 Länder (their Feiertagsgesetze). No statutory extra time
+// in the Swiss sense: the Arbeitszeitgesetz limits the day (8 h, up to 10 h when it averages out), so `laborLaw`
+// has none yet. Erasable TypeScript; relative imports name the `.ts` file.
+
+import { addDays, weekdayIndex } from '../dates.ts';
+import { easterSunday, fixedDate } from './calendar.ts';
+import type { BuiltInHoliday, CountryPack, Texts } from './types.ts';
+
+/** The Länder by their ISO 3166-2 code after DE. */
+export const LAENDER = ['BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV', 'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH'] as const;
+export type Land = (typeof LAENDER)[number];
+
+export function isLand(value: unknown): value is Land {
+  return typeof value === 'string' && (LAENDER as readonly string[]).includes(value);
+}
+
+const LAND_NAMES: Record<Land, Texts> = {
+  BW: { en: 'Baden-Württemberg', de: 'Baden-Württemberg', fr: 'Bade-Wurtemberg', it: 'Baden-Württemberg' },
+  BY: { en: 'Bavaria', de: 'Bayern', fr: 'Bavière', it: 'Baviera' },
+  BE: { en: 'Berlin', de: 'Berlin', fr: 'Berlin', it: 'Berlino' },
+  BB: { en: 'Brandenburg', de: 'Brandenburg', fr: 'Brandebourg', it: 'Brandeburgo' },
+  HB: { en: 'Bremen', de: 'Bremen', fr: 'Brême', it: 'Brema' },
+  HH: { en: 'Hamburg', de: 'Hamburg', fr: 'Hambourg', it: 'Amburgo' },
+  HE: { en: 'Hesse', de: 'Hessen', fr: 'Hesse', it: 'Assia' },
+  MV: { en: 'Mecklenburg-Western Pomerania', de: 'Mecklenburg-Vorpommern', fr: 'Mecklembourg-Poméranie-Occidentale', it: 'Meclemburgo-Pomerania Anteriore' },
+  NI: { en: 'Lower Saxony', de: 'Niedersachsen', fr: 'Basse-Saxe', it: 'Bassa Sassonia' },
+  NW: { en: 'North Rhine-Westphalia', de: 'Nordrhein-Westfalen', fr: 'Rhénanie-du-Nord-Westphalie', it: 'Renania Settentrionale-Vestfalia' },
+  RP: { en: 'Rhineland-Palatinate', de: 'Rheinland-Pfalz', fr: 'Rhénanie-Palatinat', it: 'Renania-Palatinato' },
+  SL: { en: 'Saarland', de: 'Saarland', fr: 'Sarre', it: 'Saarland' },
+  SN: { en: 'Saxony', de: 'Sachsen', fr: 'Saxe', it: 'Sassonia' },
+  ST: { en: 'Saxony-Anhalt', de: 'Sachsen-Anhalt', fr: 'Saxe-Anhalt', it: 'Sassonia-Anhalt' },
+  SH: { en: 'Schleswig-Holstein', de: 'Schleswig-Holstein', fr: 'Schleswig-Holstein', it: 'Schleswig-Holstein' },
+  TH: { en: 'Thuringia', de: 'Thüringen', fr: 'Thuringe', it: 'Turingia' },
+};
+
+type HolidayRule = { key: string; date: (year: number) => string; laender: readonly Land[] | 'all'; from?: number };
+
+const ALL: 'all' = 'all';
+
+/**
+ * The Länder's public holidays (full days), as their Feiertagsgesetze set them for the whole Land. Where a holiday
+ * applies only in some municipalities it is left out (Fronleichnam in parts of Saxony and Thuringia, Mariä
+ * Himmelfahrt in Bavaria's Catholic municipalities, the Augsburger Friedensfest): organizations there add it as
+ * their own day. A starting point, not legal advice.
+ */
+const RULES: readonly HolidayRule[] = [
+  { key: 'newYear', date: (y) => fixedDate(y, 1, 1), laender: ALL },
+  { key: 'epiphany', date: (y) => fixedDate(y, 1, 6), laender: ['BW', 'BY', 'ST'] },
+  // Berlin since 2019, Mecklenburg-Vorpommern since 2023.
+  { key: 'womensDay', date: (y) => fixedDate(y, 3, 8), laender: ['BE'], from: 2019 },
+  { key: 'womensDay', date: (y) => fixedDate(y, 3, 8), laender: ['MV'], from: 2023 },
+  { key: 'goodFriday', date: (y) => addDays(easterSunday(y), -2), laender: ALL },
+  // Easter and Whit Sunday are statutory only in Brandenburg (Sundays: they change no target).
+  { key: 'easterSunday', date: (y) => easterSunday(y), laender: ['BB'] },
+  { key: 'easterMonday', date: (y) => addDays(easterSunday(y), 1), laender: ALL },
+  { key: 'labourDay', date: (y) => fixedDate(y, 5, 1), laender: ALL },
+  { key: 'ascension', date: (y) => addDays(easterSunday(y), 39), laender: ALL },
+  { key: 'whitSunday', date: (y) => addDays(easterSunday(y), 49), laender: ['BB'] },
+  { key: 'whitMonday', date: (y) => addDays(easterSunday(y), 50), laender: ALL },
+  { key: 'corpusChristi', date: (y) => addDays(easterSunday(y), 60), laender: ['BW', 'BY', 'HE', 'NW', 'RP', 'SL'] },
+  { key: 'assumption', date: (y) => fixedDate(y, 8, 15), laender: ['SL'] },
+  // Thuringia since 2019.
+  { key: 'childrensDay', date: (y) => fixedDate(y, 9, 20), laender: ['TH'], from: 2019 },
+  { key: 'germanUnity', date: (y) => fixedDate(y, 10, 3), laender: ALL },
+  // Bremen, Hamburg, Lower Saxony and Schleswig-Holstein since 2018.
+  { key: 'reformationDay', date: (y) => fixedDate(y, 10, 31), laender: ['BB', 'MV', 'SN', 'ST', 'TH'] },
+  { key: 'reformationDay', date: (y) => fixedDate(y, 10, 31), laender: ['HB', 'HH', 'NI', 'SH'], from: 2018 },
+  { key: 'allSaints', date: (y) => fixedDate(y, 11, 1), laender: ['BW', 'BY', 'NW', 'RP', 'SL'] },
+  // The Wednesday before 23 November.
+  { key: 'repentanceDay', date: (y) => { const d = fixedDate(y, 11, 22); return addDays(d, -((weekdayIndex(d) - 2 + 7) % 7)); }, laender: ['SN'] },
+  { key: 'christmas', date: (y) => fixedDate(y, 12, 25), laender: ALL },
+  { key: 'stStephen', date: (y) => fixedDate(y, 12, 26), laender: ALL },
+];
+
+/** Holiday names in the app's languages. */
+export const DE_HOLIDAY_NAMES: Record<string, Texts> = {
+  newYear: { en: "New Year's Day", de: 'Neujahr', fr: 'Nouvel An', it: 'Capodanno' },
+  epiphany: { en: 'Epiphany', de: 'Heilige Drei Könige', fr: 'Épiphanie', it: 'Epifania' },
+  womensDay: { en: "International Women's Day", de: 'Internationaler Frauentag', fr: 'Journée internationale des femmes', it: 'Giornata internazionale della donna' },
+  goodFriday: { en: 'Good Friday', de: 'Karfreitag', fr: 'Vendredi saint', it: 'Venerdì santo' },
+  easterSunday: { en: 'Easter Sunday', de: 'Ostersonntag', fr: 'Dimanche de Pâques', it: 'Domenica di Pasqua' },
+  easterMonday: { en: 'Easter Monday', de: 'Ostermontag', fr: 'Lundi de Pâques', it: 'Lunedì di Pasqua' },
+  labourDay: { en: 'Labour Day', de: 'Tag der Arbeit', fr: 'Fête du travail', it: 'Festa del lavoro' },
+  ascension: { en: 'Ascension Day', de: 'Christi Himmelfahrt', fr: 'Ascension', it: 'Ascensione' },
+  whitSunday: { en: 'Whit Sunday', de: 'Pfingstsonntag', fr: 'Dimanche de Pentecôte', it: 'Domenica di Pentecoste' },
+  whitMonday: { en: 'Whit Monday', de: 'Pfingstmontag', fr: 'Lundi de Pentecôte', it: 'Lunedì di Pentecoste' },
+  corpusChristi: { en: 'Corpus Christi', de: 'Fronleichnam', fr: 'Fête-Dieu', it: 'Corpus Domini' },
+  assumption: { en: 'Assumption Day', de: 'Mariä Himmelfahrt', fr: 'Assomption', it: 'Assunzione' },
+  childrensDay: { en: "World Children's Day", de: 'Weltkindertag', fr: "Journée mondiale de l'enfance", it: "Giornata mondiale dell'infanzia" },
+  germanUnity: { en: 'Day of German Unity', de: 'Tag der Deutschen Einheit', fr: "Jour de l'unité allemande", it: "Giorno dell'unità tedesca" },
+  reformationDay: { en: 'Reformation Day', de: 'Reformationstag', fr: 'Jour de la Réforme', it: 'Festa della Riforma' },
+  allSaints: { en: "All Saints' Day", de: 'Allerheiligen', fr: 'Toussaint', it: 'Ognissanti' },
+  repentanceDay: { en: 'Day of Repentance and Prayer', de: 'Buss- und Bettag', fr: 'Jour de pénitence et de prière', it: 'Giorno di penitenza e preghiera' },
+  christmas: { en: 'Christmas Day', de: '1. Weihnachtstag', fr: 'Noël', it: 'Natale' },
+  stStephen: { en: "St Stephen's Day", de: '2. Weihnachtstag', fr: 'Saint-Étienne', it: 'Santo Stefano' },
+};
+
+/** The Land's built-in public holidays in a year, by date. */
+export function landHolidays(year: number, land: Land): BuiltInHoliday[] {
+  const out: BuiltInHoliday[] = [];
+  for (const rule of RULES) {
+    if (rule.from !== undefined && year < rule.from) continue;
+    if (rule.laender === 'all' || rule.laender.includes(land)) out.push({ date: rule.date(year), key: rule.key, fraction: 1 });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export const DE: CountryPack = {
+  code: 'DE',
+  name: { en: 'Germany', de: 'Deutschland', fr: 'Allemagne', it: 'Germania' },
+  regionLabel: { en: 'Federal state', de: 'Bundesland', fr: 'Land', it: 'Land' },
+  regions: LAENDER,
+  regionNames: LAND_NAMES,
+  holidays: (year, region) => (isLand(region) ? landHolidays(year, region) : []),
+  holidayNames: DE_HOLIDAY_NAMES,
+  defaults: { currency: 'EUR', timeZone: 'Europe/Berlin' },
+};

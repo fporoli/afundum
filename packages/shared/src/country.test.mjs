@@ -60,3 +60,30 @@ test("labour law: Switzerland's Überzeit and checks; nothing for a country with
     }
   }
 });
+
+test("Germany: the Länder's holidays (2026), the newer ones from their year, Buss- und Bettag the Wednesday before 23 November", async () => {
+  const { DE, landHolidays } = await import('./country/de.ts');
+  const keys = (land, y = 2026) => landHolidays(y, land).map((h) => h.key);
+  // Nine for everyone, then each Land's own.
+  const counts = { BW: 12, BY: 12, BE: 10, BB: 12, HB: 10, HH: 10, HE: 10, MV: 11, NI: 10, NW: 11, RP: 11, SL: 12, SN: 11, ST: 11, SH: 10, TH: 11 };
+  for (const [land, n] of Object.entries(counts)) assert.equal(landHolidays(2026, land).length, n, land);
+  assert.deepEqual(landHolidays(2026, 'SN').find((h) => h.key === 'repentanceDay')?.date, '2026-11-18');
+  assert.deepEqual(landHolidays(2025, 'SN').find((h) => h.key === 'repentanceDay')?.date, '2025-11-19');
+  assert.deepEqual(landHolidays(2027, 'SN').find((h) => h.key === 'repentanceDay')?.date, '2027-11-17');
+  assert.equal(landHolidays(2026, 'BY').find((h) => h.key === 'corpusChristi')?.date, '2026-06-04');
+  assert.equal(landHolidays(2026, 'HE').find((h) => h.key === 'ascension')?.date, '2026-05-14');
+  // Municipal holidays are the organization's own: no Mariä Himmelfahrt in Bavaria, no Fronleichnam in Saxony.
+  assert.ok(!keys('BY').includes('assumption'));
+  assert.ok(!keys('SN').includes('corpusChristi'));
+  // From their year on.
+  assert.ok(keys('BE', 2018).every((k) => k !== 'womensDay') && keys('BE', 2019).includes('womensDay'));
+  assert.ok(!keys('MV', 2022).includes('womensDay') && keys('MV', 2023).includes('womensDay'));
+  assert.ok(!keys('NI', 2017).includes('reformationDay') && keys('NI', 2018).includes('reformationDay'));
+  assert.ok(!keys('TH', 2018).includes('childrensDay') && keys('TH', 2019).includes('childrensDay'));
+  // No statutory extra time, no Swiss checks; names for every Land.
+  assert.equal(extraTimeRules('DE'), null);
+  assert.equal(hasWorkingTimeChecks('DE'), false);
+  for (const land of DE.regions) assert.ok(DE.regionNames[land].de, land);
+  assert.equal(isRegionOf('DE', 'BY'), true);
+  assert.equal(isRegionOf('DE', 'ZH'), false);
+});

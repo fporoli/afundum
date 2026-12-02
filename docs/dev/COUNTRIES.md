@@ -1,7 +1,9 @@
 # Countries
 
 What is particular to one country lives in its country pack, behind one interface, so the core works the same for every country.\
-Switzerland is the first pack; a country without a pack still works, with none of a pack's built-in rules.
+Two packs so far: Switzerland (`ch.ts`: the cantons' holidays, Überzeit and the ArG checks) and Germany (`de.ts`: the Länder's holidays; no statutory extra time, the Arbeitszeitgesetz limits the day, and no checks yet).\
+A country without a pack still works, with none of a pack's built-in rules.\
+A pack leaves out a holiday that applies only in some municipalities (Switzerland's Knabenschiessen, Germany's Fronleichnam in parts of Saxony and Thuringia or Mariä Himmelfahrt in Bavaria's Catholic municipalities): the organizations there add it as their own day.
 
 - A country pack (`packages/shared/src/country/`, `CountryPack` in `types.ts`) is one file per country (`ch.ts`) and one entry in `COUNTRY_PACKS` (`index.ts`).\
   It holds the country's name and what it calls its regions (`regionLabel`: Kanton, Bundesland, …) in the app's four languages, its regions (`regions`, the ISO 3166-2 code after the country: `ZH` for CH-ZH; `regionNames` where a code is not enough), each region's built-in public holidays (`holidays(year, region)`, full days, each with a key) and the holidays' names (`holidayNames`, every key in every language), and what a new organization there starts with (`defaults`: currency, time zone).\

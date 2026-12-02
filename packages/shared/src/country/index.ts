@@ -2,6 +2,7 @@
 // next to ch.ts and one entry in COUNTRY_PACKS. Erasable TypeScript; relative imports name the `.ts` file.
 
 import { CH } from './ch.ts';
+import { DE } from './de.ts';
 import { COUNTRY_CODES } from './codes.ts';
 import type { CountryPack, ExtraTimeRules, Lang, Texts } from './types.ts';
 
@@ -10,7 +11,7 @@ export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 export { COUNTRY_CODES } from './codes.ts';
 
 /** Every country with a pack, by code. */
-export const COUNTRY_PACKS: Readonly<Record<string, CountryPack>> = { CH };
+export const COUNTRY_PACKS: Readonly<Record<string, CountryPack>> = { CH, DE };
 
 /** The country of an organization that has none set (the ones from before countries). */
 export const DEFAULT_COUNTRY = 'CH';
