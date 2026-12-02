@@ -126,3 +126,12 @@ export function formatWeekdayDate(day: string, locale: string): string {
   if (!m) return day;
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(swissLocale(locale), { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
+
+/** A country's name (ISO 3166-1 alpha-2 code) in the app's language; the code where the browser has none. */
+export function countryName(code: string, locale: string): string {
+  try {
+    return new Intl.DisplayNames([swissLocale(locale)], { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}

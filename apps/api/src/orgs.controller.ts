@@ -1,3 +1,4 @@
+import { countryOf, isCountryCode } from '@worktime3/shared/country';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Req } from '@nestjs/common';
 import { keepingFeed, withoutFeed } from './membership-settings';
 import { lapsedLicenses, validLicenses } from './licenses';
@@ -42,6 +43,7 @@ export function buildInviteEmail(orgName: string, token: string): { subject: str
 
 const ORG_COLUMNS = {
   id: organizations.id,
+  country: organizations.country,
   slug: organizations.slug,
   name: organizations.name,
   type: organizations.type,
@@ -103,12 +105,14 @@ export class OrgsController {
     if (!callerId || !(await isOrgMember(db, id, callerId))) return null;
     const [org] = await db.select(ORG_COLUMNS).from(organizations).where(eq(organizations.id, id));
     if (!org) return null;
-    const { settings, ...rest } = org;
+    const { settings, country, ...rest } = org;
     const settingsObj = settings as Record<string, unknown> | null;
     const defaultCurrency = settingsObj?.defaultCurrency;
     return {
       ...rest,
       default_currency: typeof defaultCurrency === 'string' ? defaultCurrency : FALLBACK_DEFAULT_CURRENCY,
+      // Its country picks the country pack (built-in holidays; docs/dev/COUNTRIES.md).
+      country: countryOf(country),
     };
   }
 
@@ -290,7 +294,7 @@ export class OrgsController {
   @Patch(':id')
   async update(
     @Param('id') id: string,
-    @Body() body: { name?: string; avatarUrl?: string | null; defaultCurrency?: string },
+    @Body() body: { name?: string; avatarUrl?: string | null; defaultCurrency?: string; country?: string },
     @Req() req: AuthenticatedRequest,
   ) {
     const db = this.db.getDb();
@@ -302,10 +306,13 @@ export class OrgsController {
     if (body.defaultCurrency !== undefined && !/^[A-Za-z]{3}$/.test(body.defaultCurrency)) {
       return { ok: false, error: 'invalid-default-currency' };
     }
+    if (body.country !== undefined && !isCountryCode(body.country)) return { ok: false, error: 'invalid-country' };
 
     const patch: Partial<typeof organizations.$inferInsert> = {};
     if (body.name !== undefined) patch.name = body.name.trim();
     if (body.avatarUrl !== undefined) patch.avatar_url = body.avatarUrl;
+    // Another country: its pack's regions apply from now on (a region of the former country gives no built-in days).
+    if (body.country !== undefined) patch.country = body.country;
     // Merged into the existing settings JSON rather than a dedicated column — same bucket
     // every other org-level, rarely-queried setting already lives in (see 006-fold-org-settings-and-sso.sql).
     const settingsPatch: Record<string, unknown> = {};

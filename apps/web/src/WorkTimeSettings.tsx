@@ -18,9 +18,10 @@ import {
   Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { CANTONS, holidayEveId, holidayName, type Holiday, type OrgHolidayRow } from '@worktime3/shared/worktime';
+import { holidayEveId, holidayName, type Holiday, type OrgHolidayRow } from '@worktime3/shared/worktime';
+import { countryPack, packText, regionName, type CountryPack } from '@worktime3/shared/country';
 import { useI18n } from './i18n';
-import { formatLocaleDate, swissLocale } from './localeFormat';
+import { countryName, formatLocaleDate, swissLocale } from './localeFormat';
 import { formatHm } from './WorkSchedulePanel';
 import { AddIcon, ChevronLeftIcon, ChevronRightIcon, DeleteIcon, EditIcon } from './icons';
 import { TableEmptyRow } from './components';
@@ -29,6 +30,8 @@ import { SectionPaper } from './SettingsSection';
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
 interface Settings {
+  /** The organization's country: its pack has the regions and their holidays (docs/dev/COUNTRIES.md). */
+  country?: string;
   fullTimeWeeklyMinutes: number;
   holidayRegion: string | null;
   projectTimeToleranceMinutes: number;
@@ -56,11 +59,11 @@ interface OrgRow extends OrgHolidayRow {
   locationId: string | null;
 }
 
-/** A work place (087): its people get its canton's holidays. */
+/** A work place (087): its people get its region's holidays (the column is `canton`; none without a pack). */
 interface Location {
   id: string;
   name: string;
-  canton: string;
+  canton: string | null;
   municipality: string | null;
   members?: number;
 }
@@ -91,6 +94,8 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
   // Settings form.
   const [fullTime, setFullTime] = useState('40:00');
   const [region, setRegion] = useState('');
+  const [country, setCountry] = useState<string | undefined>(undefined);
+  const pack = countryPack(country);
   const [tolerance, setTolerance] = useState('15');
   // Minutes given on the last working day before each holiday (0 = none), and the holidays left out.
   const [eveMinutes, setEveMinutes] = useState('0');
@@ -119,6 +124,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
         const s = data.settings as Settings;
         setFullTime(formatHm(s.fullTimeWeeklyMinutes));
         setRegion(s.holidayRegion ?? '');
+        setCountry(s.country);
         setTolerance(String(s.projectTimeToleranceMinutes));
         setHomeOffice(!!s.homeOffice);
         setEveMinutes(String(s.holidayEveMinutes ?? 0));
@@ -251,19 +257,23 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
           disabled={!canEdit}
           sx={{ width: 190 }}
         />
-        <TextField
-          select
-          size="small"
-          label={t('workTimeSettings.region')}
-          value={region}
-          onChange={(e) => setRegion(e.target.value)}
-          helperText={t('workTimeSettings.regionHelper')}
-          disabled={!canEdit}
-          sx={{ width: 220 }}
-        >
-          <MenuItem value="">{t('workSchedule.regionNone')}</MenuItem>
-          {CANTONS.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-        </TextField>
+        {pack ? (
+          <TextField
+            select
+            size="small"
+            label={packText(pack.regionLabel, locale)}
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            helperText={t('workTimeSettings.regionHelper')}
+            disabled={!canEdit}
+            sx={{ width: 220 }}
+          >
+            <MenuItem value="">{t('workSchedule.regionNone')}</MenuItem>
+            {pack.regions.map((c) => <MenuItem key={c} value={c}>{regionName(pack, c, locale)}</MenuItem>)}
+          </TextField>
+        ) : (
+          country && <Alert severity="info" sx={{ flexBasis: '100%' }}>{t('workTimeSettings.noPack', { country: countryName(country, locale) })}</Alert>
+        )}
         <TextField
           size="small"
           label={t('workTimeSettings.tolerance')}
@@ -356,14 +366,14 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
         )}
       </Box>
 
-      <LocationsEditor orgId={orgId} authHeaders={authHeaders} canEdit={canEdit} onChanged={() => void reload()} />
+      <LocationsEditor orgId={orgId} authHeaders={authHeaders} canEdit={canEdit} pack={pack} onChanged={() => void reload()} />
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1, flexWrap: 'wrap' }}>
         <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>{t('workTimeSettings.holidays', { year: String(year) })}</Typography>
         {locations.length > 0 && (
           <TextField select size="small" label={t('locations.holidaysFor')} value={viewLocation} onChange={(e) => setViewLocation(e.target.value)} sx={{ minWidth: 220 }}>
             <MenuItem value="">{t('locations.organization', { canton: region || '—' })}</MenuItem>
-            {locations.map((l) => <MenuItem key={l.id} value={l.id}>{`${l.name} (${l.canton})`}</MenuItem>)}
+            {locations.map((l) => <MenuItem key={l.id} value={l.id}>{l.canton ? `${l.name} (${l.canton})` : l.name}</MenuItem>)}
           </TextField>
         )}
         <IconButton size="small" aria-label={t('workTimeSettings.prevYear')} onClick={() => setYear((y) => y - 1)}><ChevronLeftIcon fontSize="small" /></IconButton>
@@ -397,7 +407,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
                     <Chip
                       size="small"
                       variant="outlined"
-                      label={h.source === 'canton' ? (shownLocation?.canton ?? region) || '—' : own && shownLocation ? shownLocation.name : t('workTimeSettings.sourceOrg')}
+                      label={h.source === 'region' ? (shownLocation?.canton ?? region) || '—' : own && shownLocation ? shownLocation.name : t('workTimeSettings.sourceOrg')}
                     />
                   </TableCell>
                   {savedEveMinutes > 0 && (
@@ -477,7 +487,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
           </Button>
         </Box>
       )}
-      <Typography variant="caption" color="text.secondary">{t('workTimeSettings.disclaimer')}</Typography>
+      {pack && <Typography variant="caption" color="text.secondary">{t('workTimeSettings.disclaimer')}</Typography>}
     </SectionPaper>
   );
 }
@@ -496,13 +506,15 @@ function parseHmWeek(text: string): number | null {
  * canton's holidays, plus the days added for the location (e.g. Knabenschiessen in Zurich); a person's
  * location is set in their assignment (Users -> Employment). A location in use can't be deleted.
  */
-function LocationsEditor({ orgId, authHeaders, canEdit, onChanged }: {
+function LocationsEditor({ orgId, authHeaders, canEdit, pack, onChanged }: {
   orgId: string;
   authHeaders: () => Promise<Record<string, string>>;
   canEdit: boolean;
+  /** The organization's country pack: a location is in one of its regions; none without a pack. */
+  pack: CountryPack | null;
   onChanged: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [list, setList] = useState<Location[]>([]);
   const [draft, setDraft] = useState<{ id: string | null; name: string; canton: string; municipality: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -567,7 +579,7 @@ function LocationsEditor({ orgId, authHeaders, canEdit, onChanged }: {
             <TableHead>
               <TableRow>
                 <TableCell>{t('locations.name')}</TableCell>
-                <TableCell>{t('locations.canton')}</TableCell>
+                {pack && <TableCell>{packText(pack.regionLabel, locale)}</TableCell>}
                 <TableCell>{t('locations.municipality')}</TableCell>
                 <TableCell align="right">{t('locations.people')}</TableCell>
                 {canEdit && <TableCell />}
@@ -577,13 +589,13 @@ function LocationsEditor({ orgId, authHeaders, canEdit, onChanged }: {
               {list.map((l) => (
                 <TableRow key={l.id}>
                   <TableCell>{l.name}</TableCell>
-                  <TableCell>{l.canton}</TableCell>
+                  {pack && <TableCell>{l.canton ? regionName(pack, l.canton, locale) : '—'}</TableCell>}
                   <TableCell>{l.municipality ?? '—'}</TableCell>
                   <TableCell align="right">{l.members ?? 0}</TableCell>
                   {canEdit && (
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                       <Tooltip title={t('common.edit')}>
-                        <IconButton size="small" aria-label={t('common.edit')} onClick={() => setDraft({ id: l.id, name: l.name, canton: l.canton, municipality: l.municipality ?? '' })}>
+                        <IconButton size="small" aria-label={t('common.edit')} onClick={() => setDraft({ id: l.id, name: l.name, canton: l.canton ?? '', municipality: l.municipality ?? '' })}>
                           <EditIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -607,17 +619,19 @@ function LocationsEditor({ orgId, authHeaders, canEdit, onChanged }: {
           component="form"
           onSubmit={(e) => {
             e.preventDefault();
-            const body = { name: draft.name, canton: draft.canton, municipality: draft.municipality.trim() || null };
+            const body = { name: draft.name, canton: pack ? draft.canton : null, municipality: draft.municipality.trim() || null };
             void (draft.id ? call(`locations/${draft.id}`, 'PATCH', body) : call('locations', 'POST', body)).then((ok) => ok && setDraft(null));
           }}
           sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}
         >
           <TextField size="small" required label={t('locations.name')} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={t('locations.namePlaceholder')} />
-          <TextField select size="small" required label={t('locations.canton')} value={draft.canton} onChange={(e) => setDraft({ ...draft, canton: e.target.value })} sx={{ width: 120 }}>
-            {CANTONS.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-          </TextField>
+          {pack && (
+            <TextField select size="small" required label={packText(pack.regionLabel, locale)} value={draft.canton} onChange={(e) => setDraft({ ...draft, canton: e.target.value })} sx={{ width: 160 }}>
+              {pack.regions.map((c) => <MenuItem key={c} value={c}>{regionName(pack, c, locale)}</MenuItem>)}
+            </TextField>
+          )}
           <TextField size="small" label={t('locations.municipality')} value={draft.municipality} onChange={(e) => setDraft({ ...draft, municipality: e.target.value })} />
-          <Button type="submit" variant="contained" size="small" disabled={busy || !draft.name.trim() || !draft.canton}>{t('common.save')}</Button>
+          <Button type="submit" variant="contained" size="small" disabled={busy || !draft.name.trim() || (!!pack && !draft.canton)}>{t('common.save')}</Button>
           <Button size="small" onClick={() => setDraft(null)}>{t('common.cancel')}</Button>
         </Box>
       )}

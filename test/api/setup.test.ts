@@ -57,6 +57,9 @@ test('details: an invitation counts as people; a department without a leader kee
   assert.equal(done({ ...fresh, pendingInvitations: 1 }).people, true);
   assert.equal(done({ ...fresh, departments: 2, departmentsWithoutLeader: 1 }).departments, false);
   assert.equal(done({ ...fresh, settings: { holidayRegion: 'XX' } }).holidays, false);
+  // Nothing to choose where the country has no pack; a canton is no region of another country.
+  assert.equal(done({ ...fresh, country: 'US' }).holidays, true);
+  assert.equal(done({ ...fresh, country: 'CH', settings: { holidayRegion: 'ZH' } }).holidays, true);
   assert.equal(done({ ...fresh, orgName: 'Anna’s workspace' }).name, false);
   assert.equal(done({ ...fresh, settings: { branding: {} } }).look, true);
 });

@@ -10,7 +10,7 @@ import {
   users,
 } from './db/schema';
 import { directReportUserIds, isOrgMember, listableUserIds } from './access';
-import { HOLIDAY_NAMES } from '@worktime3/shared/worktime';
+import { holidayName as holidayNameOf } from '@worktime3/shared/worktime';
 import { holidaysFor, parseWorkTimeSettings } from './work-time-model.service';
 import { clock, sqlToday } from './clock';
 
@@ -359,6 +359,7 @@ export class CalendarFeedService {
         user_email: users.email,
         org_name: organizations.name,
         org_settings: organizations.settings,
+        org_country: organizations.country,
       })
       .from(organization_memberships)
       .innerJoin(users, eq(users.id, organization_memberships.user_id))
@@ -473,12 +474,12 @@ export class CalendarFeedService {
     // Public & Organization Holidays
     if (feed.include_holidays !== false) {
       try {
-        const wtSettings = parseWorkTimeSettings(member.org_settings);
+        const wtSettings = parseWorkTimeSettings(member.org_settings, member.org_country);
         // The feed owner's holidays: their location's (087) on each day, else the organization's.
         const holidaysMap = await holidaysFor(db, member.organization_id, fromDate, addDaysIso(toDate, 1), { userId: member.user_id }, wtSettings);
 
         for (const [date, h] of holidaysMap.entries()) {
-          const holidayName = h.name ?? (h.key && HOLIDAY_NAMES[h.key] ? HOLIDAY_NAMES[h.key].de || HOLIDAY_NAMES[h.key].en : 'Public Holiday');
+          const holidayName = h.name || (h.key ? holidayNameOf(h, 'de') : '') || 'Public Holiday';
           events.push({
             uid: `holiday-${member.organization_id}-${date}@afundum`,
             summary: holidayName,

@@ -152,7 +152,8 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 - AI is Azure OpenAI in Switzerland only, every call through `AiBudgetService`; assistant tools call the controllers, so they check what the caller may do (`docs/dev/AI.md`).\
   End-to-end encrypted data: never read, log or index an encrypted row's fields on the server, never store a passphrase or key.\
   End-to-end encryption is the core's vault (`docs/VAULT.md`): a module declares its objects (`vaultObjects`) and uses the vault's keyring and `VaultService`, never its own key crypto or the key tables.
-- Holidays are counted per person (their location's), never from the organization's region alone (`docs/dev/TIME.md`).
+- Holidays are counted per person (their location's), never from the organization's region alone (`docs/dev/TIME.md`).\
+  What is particular to one country (its holidays and regions, later its labour law and payroll formats) goes into its country pack (`packages/shared/src/country/`), never into the core as the rule for everyone (`docs/dev/COUNTRIES.md`).
 - Business time comes from the clock (`clock.ts`): `clock.now()`, and `sqlNow()` / `sqlToday()` in SQL (Zurich's date), never `new Date()`, `now()` or `CURRENT_DATE`, and an insert writes its times itself instead of a column's `DEFAULT now()`.\
   It is the real time except inside `clock.at(...)`, which only code in the API's process calls (the Whale simulation, tests); no request can set it.\
   Technical time stays real and says why on its line, `// real time: <why>` (`-- real time:` in SQL): sessions, tokens, two-step login, rate limits, expiring links, licenses, caches, the AI budget; `test/api/clock.test.ts` fails on any other.
@@ -171,6 +172,7 @@ The areas are described in `docs/dev/` (below); these rules hold in all of them.
 | `docs/dev/ACCESS.md` | Sign-in and sessions, SSO, two-step login, invitations, operators, the permission catalogue, roles, reporting lines |
 | `docs/dev/FLOWS.md` | Domain terms, the workflow engine, configurable workflows, static data, Free Flows and flow types |
 | `docs/dev/TIME.md` | Work-time model, holidays, balances and year-end closing, vacation rules, the two timesheets, import/export |
+| `docs/dev/COUNTRIES.md` | Country packs: an organization's country, regions and their holidays, adding a country, what is still Swiss |
 | `docs/dev/FEATURES.md` | Field configuration, modules, news, documents, directory, avatars, mail forwarding, personnel file, reports, setup checklist, branding |
 | `docs/dev/MODULES.md` | The plugin system and the bundled plugins |
 | `docs/dev/AI.md` | Azure OpenAI, the budget, the assistant and its tools |

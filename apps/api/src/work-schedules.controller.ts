@@ -6,7 +6,8 @@ import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
 import { MAX_HOLIDAY_EVE_MINUTES, WorkTimeModelService, isHolidayEveId, localDate } from './work-time-model.service';
 import { locations, org_holidays, organizations, work_schedules } from './db/schema';
-import { addDays, forfeitedAttendance, isCanton, isIsoDate, validateSchedule } from '@worktime3/shared/worktime';
+import { addDays, forfeitedAttendance, isIsoDate, validateSchedule } from '@worktime3/shared/worktime';
+import { isRegionOf } from '@worktime3/shared/country';
 import { clock } from './clock';
 
 /** Whether a submitted or approved timesheet of this person ends after `date` (its target is settled). */
@@ -50,6 +51,7 @@ export class WorkSchedulesController {
       ok: true,
       schedules,
       holidayRegion: settings.holidayRegion,
+      country: settings.country,
       fullTimeWeeklyMinutes: settings.fullTimeWeeklyMinutes,
       canEdit: await canEditBeyondOwn(db, orgId, callerId, 'section.workTime.schedule', userId),
     };
@@ -258,7 +260,7 @@ export class WorkSchedulesController {
     }
     if (body.holidayRegion !== undefined) {
       if (body.holidayRegion === null) remove.push('holidayRegion');
-      else if (isCanton(body.holidayRegion)) patch.holidayRegion = body.holidayRegion;
+      else if (isRegionOf((await this.workTime.settings(db, orgId)).country, body.holidayRegion)) patch.holidayRegion = body.holidayRegion;
       else return { ok: false, error: 'invalid-region' };
     }
     if (Object.keys(patch).length === 0 && remove.length === 0) return { ok: true };

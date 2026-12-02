@@ -82,6 +82,16 @@
       "types": "./dist/worktime.d.ts",
       "default": "./dist/worktime.js"
     },
+    "./dates": {
+      "source": "./src/dates.ts",
+      "types": "./dist/dates.d.ts",
+      "default": "./dist/dates.js"
+    },
+    "./country": {
+      "source": "./src/country/index.ts",
+      "types": "./dist/country/index.d.ts",
+      "default": "./dist/country/index.js"
+    },
     "./reportTable": {
       "source": "./src/reportTable.ts",
       "types": "./dist/reportTable.d.ts",

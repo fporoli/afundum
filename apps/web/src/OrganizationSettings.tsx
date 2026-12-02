@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -33,6 +33,8 @@ import { LinkedLoginsPolicyPanel } from './LinkedLogins';
 import { ScimSettingsPanel } from './ScimSettingsPanel';
 import { EsignSettingsPanel } from './EsignSettingsPanel';
 import { SettingsSection } from './SettingsSection';
+import { COUNTRY_CODES } from '@worktime3/shared/country';
+import { countryName, swissLocale } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -42,6 +44,8 @@ interface OrgDetails {
   name: string;
   type: string;
   default_currency: string;
+  /** ISO 3166-1 alpha-2: picks the country pack (holidays and their regions). */
+  country: string;
 }
 
 interface DomainItem {
@@ -76,6 +80,12 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
   const [setup, setSetup] = useSetupStatus(orgId, authHeaders);
   const [orgName, setOrgName] = useState('');
   const [defaultCurrency, setDefaultCurrency] = useState('');
+  const [country, setCountry] = useState('');
+  const [savedCountry, setSavedCountry] = useState('');
+  const countries = useMemo(
+    () => COUNTRY_CODES.map((code) => ({ code, name: countryName(code, locale) })).sort((a, b) => a.name.localeCompare(b.name, swissLocale(locale))),
+    [locale],
+  );
   // The org's currency list (static_data expenses/currency), edited in Admin settings.
   const [currencyRow, setCurrencyRow] = useState<{ values: Record<string, string>; translation: Record<string, Record<string, string>> } | null>(null);
   const [savedCurrency, setSavedCurrency] = useState('');
@@ -95,6 +105,8 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
         setOrg(data);
         setOrgName(data.name ?? '');
         setDefaultCurrency(data.default_currency ?? '');
+        setCountry(data.country ?? '');
+        setSavedCountry(data.country ?? '');
         setSavedCurrency(data.default_currency ?? '');
       }
     } catch { /* offline fallback */ }
@@ -145,7 +157,7 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
       const res = await fetch(`${API}/organizations/${orgId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-        body: JSON.stringify({ name: orgName.trim(), defaultCurrency: defaultCurrency.toUpperCase() }),
+        body: JSON.stringify({ name: orgName.trim(), defaultCurrency: defaultCurrency.toUpperCase(), ...(country ? { country } : {}) }),
       });
       const data = await res.json();
       if (!data.ok) {
@@ -259,6 +271,17 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
               <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
             ))}
           </TextField>
+          <TextField
+            select
+            label={t('orgSettings.country')}
+            value={country}
+            onChange={(e) => setCountry(e.target.value)}
+            size="small"
+            sx={{ minWidth: 220 }}
+            helperText={t('orgSettings.countryHelper')}
+          >
+            {countries.map((c) => <MenuItem key={c.code} value={c.code}>{c.name}</MenuItem>)}
+          </TextField>
           <Button type="submit" variant="contained" sx={{ height: 40 }} disabled={!orgName.trim() || !/^[A-Za-z]{3}$/.test(defaultCurrency)}>
             {t('common.save')}
           </Button>
@@ -275,7 +298,8 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
       </SettingsSection>
 
       <SettingsSection id="org.workTime" title={t('workTimeSettings.title')} subtitle={t('workTimeSettings.subtitle')}>
-        <WorkTimeSettings orgId={orgId} authHeaders={authHeaders} />
+        {/* Another country: its regions and holidays (the key loads the section again). */}
+        <WorkTimeSettings key={savedCountry} orgId={orgId} authHeaders={authHeaders} />
       </SettingsSection>
 
       <SettingsSection id="org.exchangeRates" title={t('exchangeRates.title')} subtitle={t('exchangeRates.subtitle', { currency: savedCurrency || 'CHF' })}>

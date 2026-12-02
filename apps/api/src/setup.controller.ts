@@ -5,7 +5,7 @@ import { callerUserId, can } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { organizations } from './db/schema';
 import { VersionsService } from './versions.service';
-import { isCanton } from '@worktime3/shared/worktime';
+import { countryPack, isRegionOf } from '@worktime3/shared/country';
 import { sqlToday } from './clock';
 
 /**
@@ -33,6 +33,8 @@ export interface SetupStep {
 
 export interface SetupFacts {
   orgName: string;
+  /** The organization's country (`organizations.country`); absent = the default. */
+  country?: string | null;
   settings: Record<string, unknown>;
   members: { id: string; name: string; hasAssignment: boolean; managerId: string | null }[];
   pendingInvitations: number;
@@ -54,7 +56,8 @@ export function setupSteps(f: SetupFacts): SetupStep[] {
   const withoutManager = f.members.filter((m) => m.hasAssignment && !m.managerId);
   return [
     { id: 'name', done: !/['’]s workspace$/i.test(f.orgName.trim()), optional: false, section: 'orgSettings' },
-    { id: 'holidays', done: isCanton(f.settings.holidayRegion), optional: false, section: 'orgSettings' },
+    // A region chosen; nothing to choose where the country has no pack (only the organization's own days).
+    { id: 'holidays', done: !countryPack(f.country) || isRegionOf(f.country, f.settings.holidayRegion), optional: false, section: 'orgSettings' },
     { id: 'workTime', done: WORK_TIME_KEYS.some((k) => f.settings[k] !== undefined), optional: false, section: 'orgSettings' },
     {
       id: 'departments',
@@ -96,7 +99,7 @@ export class SetupController {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true, steps: [], dismissed: true, complete: true };
     if (!(await this.editor(db, orgId, req))) return { ok: false, error: 'forbidden', steps: [], dismissed: true, complete: true };
-    const [org] = await db.select({ name: organizations.name, settings: organizations.settings }).from(organizations).where(eq(organizations.id, orgId));
+    const [org] = await db.select({ name: organizations.name, settings: organizations.settings, country: organizations.country }).from(organizations).where(eq(organizations.id, orgId));
     if (!org) return { ok: false, error: 'not-found', steps: [], dismissed: true, complete: true };
     const settings = (org.settings && typeof org.settings === 'object' ? org.settings : {}) as Record<string, unknown>;
 
@@ -126,6 +129,7 @@ export class SetupController {
 
     const steps = setupSteps({
       orgName: org.name,
+      country: org.country,
       settings,
       members: members.map((m) => ({ id: m.id, name: m.name, hasAssignment: m.has_assignment, managerId: m.manager_id })),
       pendingInvitations: counts.invitations,

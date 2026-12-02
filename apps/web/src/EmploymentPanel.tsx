@@ -43,11 +43,11 @@ interface Assignment {
   is_management?: boolean;
 }
 
-/** A work place (Organization settings): its canton's holidays apply to the people there. */
+/** A work place (Organization settings): its region's holidays apply to the people there (none without a country pack). */
 interface Location {
   id: string;
   name: string;
-  canton: string;
+  canton: string | null;
 }
 
 interface Employment {
@@ -431,7 +431,7 @@ export default function EmploymentPanel({
                   helperText={t('locations.assignmentHint')}
                 >
                   <MenuItem value=""><em>{t('locations.none')}</em></MenuItem>
-                  {locations.map((l) => <MenuItem key={l.id} value={l.id}>{`${l.name} (${l.canton})`}</MenuItem>)}
+                  {locations.map((l) => <MenuItem key={l.id} value={l.id}>{l.canton ? `${l.name} (${l.canton})` : l.name}</MenuItem>)}
                 </TextField>
               )}
               <TextField

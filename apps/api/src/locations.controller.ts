@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { and, count, eq, sql } from 'drizzle-orm';
-import { isCanton } from '@worktime3/shared/worktime';
+import { countryPack } from '@worktime3/shared/country';
+import { orgCountry } from './country';
 import { DbService, type Db } from './db.service';
 import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -11,7 +12,7 @@ import { sqlToday } from './clock';
 
 interface LocationBody {
   name?: string;
-  canton?: string;
+  canton?: string | null;
   municipality?: string | null;
 }
 
@@ -61,7 +62,7 @@ export class LocationsController {
     if (!db) return { ok: true, offline: true };
     const callerId = await this.editor(db, orgId, req);
     if (!callerId) return { ok: false, error: 'forbidden' };
-    const checked = checkLocation(body);
+    const checked = checkLocation(body, await orgCountry(db, orgId));
     if ('error' in checked) return { ok: false, error: checked.error };
     if (await this.nameTaken(db, orgId, checked.name)) return { ok: false, error: 'duplicate-name' };
     const values = { organization_id: orgId, ...checked };
@@ -81,9 +82,9 @@ export class LocationsController {
     if (!row) return { ok: false, error: 'not-found' };
     const checked = checkLocation({
       name: body.name ?? row.name,
-      canton: body.canton ?? row.canton,
+      canton: body.canton !== undefined ? body.canton : row.canton,
       municipality: body.municipality !== undefined ? body.municipality : row.municipality,
-    });
+    }, await orgCountry(db, orgId));
     if ('error' in checked) return { ok: false, error: checked.error };
     if (await this.nameTaken(db, orgId, checked.name, id)) return { ok: false, error: 'duplicate-name' };
     await db.update(locations).set(checked).where(eq(locations.id, id));
@@ -124,12 +125,17 @@ export class LocationsController {
   }
 }
 
-/** A location's values to store, or the error: a name (1-100), a canton, an optional municipality (up to 100). */
-export function checkLocation(body: LocationBody): { name: string; canton: string; municipality: string | null } | { error: string } {
+/**
+ * A location's values to store, or the error: a name (1-100), its region of the organization's country (a canton;
+ * required where the country has a pack, none where it has none), an optional municipality (up to 100).
+ */
+export function checkLocation(body: LocationBody, country?: string): { name: string; canton: string | null; municipality: string | null } | { error: string } {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name || name.length > 100) return { error: 'invalid-name' };
-  if (!isCanton(body.canton)) return { error: 'invalid-canton' };
+  const pack = countryPack(country);
+  const region = typeof body.canton === 'string' && body.canton ? body.canton : null;
+  if (pack ? !region || !pack.regions.includes(region) : region !== null) return { error: 'invalid-canton' };
   const municipality = typeof body.municipality === 'string' && body.municipality.trim() ? body.municipality.trim() : null;
   if (municipality && municipality.length > 100) return { error: 'invalid-municipality' };
-  return { name, canton: body.canton, municipality };
+  return { name, canton: region, municipality };
 }

@@ -35,6 +35,11 @@ The web shows the start page (`DemoStart.tsx`: "Demo starten", "Demo fortsetzen"
 With a pool the instance never starts over (`infra/vps/remote.sh` keeps the reset timer off, `GET health` reports no reset).\
 By hand: `node apps/api/dist/cli/demo-company.js create [<Name>]` / `drop <Name>` (dev: `node scripts/with-env.mjs dev node apps/api/dist/cli/demo-company.js create`); dropping follows every foreign key that refuses.
 
+## Globx (no country pack)
+
+Globx Inc (`globx`, kind `team`) is in the US, a country without a pack (docs/dev/COUNTRIES.md): Admin and Alice, no built-in holidays, only its own days (Independence Day observed, Thanksgiving and Christmas Day 2026).\
+A database seeded before keeps the Geneva region it had then; the US has no regions, so it gives no built-in days.
+
 ## Social (a club)
 
 Social (`social.com`, the end of `seed.sql`) is a small club (organization kind `club`) with four members who all joined this year: Admin S owns it (and is admin and member), Ueli S, Uma S and Urs S are members; passwords as in Acme (the address's local part, `admin@social.com` / `admin`).\

@@ -63,11 +63,12 @@ FROM (VALUES
 ) AS v(id, branding)
 WHERE o.id = v.id::uuid AND NOT (o.settings ? 'branding');
 
--- Public holidays follow a canton (organizations.settings.holidayRegion, Organization settings ->
--- Working time and holidays). Only set while an organization has none.
+-- Public holidays follow a region of the organization's country (its country pack, docs/dev/COUNTRIES.md;
+-- organizations.settings.holidayRegion, Organization settings -> Working time and holidays). Only set while an
+-- organization has none. Globx is in the US, which has no pack yet: only its own days (below).
 UPDATE organizations o
 SET settings = o.settings || jsonb_build_object('holidayRegion', v.region)
-FROM (VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'ZH'), ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'GE')) AS v(id, region)
+FROM (VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'ZH')) AS v(id, region)
 WHERE o.id = v.id::uuid AND NOT jsonb_exists(o.settings, 'holidayRegion');
 
 -- Acme marks home-office sessions (work-time settings `homeOffice`, off by default). Only set while unset.
@@ -221,7 +222,11 @@ WHERE organization_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' AND location_id I
 INSERT INTO org_holidays (organization_id, date, name, fraction, observed, location_id) VALUES
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2025-09-15', 'Knabenschiessen', 0.5, true, '10ca7100-0000-0000-0000-000000000001'),
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2026-09-14', 'Knabenschiessen', 0.5, true, '10ca7100-0000-0000-0000-000000000001'),
-  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2027-09-13', 'Knabenschiessen', 0.5, true, '10ca7100-0000-0000-0000-000000000001')
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2027-09-13', 'Knabenschiessen', 0.5, true, '10ca7100-0000-0000-0000-000000000001'),
+  -- Globx (US, no country pack): its own days off.
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '2026-07-03', 'Independence Day (observed)', 1, true, NULL),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '2026-11-26', 'Thanksgiving', 1, true, NULL),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '2026-12-25', 'Christmas Day', 1, true, NULL)
 ON CONFLICT DO NOTHING;
 
 -- Roles per membership (a membership can hold more than one). Everyone who manages someone

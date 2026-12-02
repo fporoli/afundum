@@ -57,4 +57,22 @@ test('a location needs a name and a canton', () => {
   assert.deepEqual(checkLocation({ name: ' Basel ', canton: 'BS', municipality: ' ' }), { name: 'Basel', canton: 'BS', municipality: null });
   assert.deepEqual(checkLocation({ name: '', canton: 'BS' }), { error: 'invalid-name' });
   assert.deepEqual(checkLocation({ name: 'Basel', canton: 'XX' }), { error: 'invalid-canton' });
+  assert.deepEqual(checkLocation({ name: 'Basel' }, 'CH'), { error: 'invalid-canton' }, 'a country with a pack: a region is required');
+});
+
+test("a location's region belongs to the organization's country; none where the country has no pack", () => {
+  assert.deepEqual(checkLocation({ name: 'Basel', canton: 'BS' }, 'CH'), { name: 'Basel', canton: 'BS', municipality: null });
+  assert.deepEqual(checkLocation({ name: 'Boston', canton: null }, 'US'), { name: 'Boston', canton: null, municipality: null });
+  assert.deepEqual(checkLocation({ name: 'Boston', canton: 'ZH' }, 'US'), { error: 'invalid-canton' });
+});
+
+test("holidays follow the organization's country: none built in where it has no pack, its own rows still count", () => {
+  const byId = new Map([['zh', { id: 'zh', name: 'Zürich', canton: 'ZH', municipality: null }], ['bos', { id: 'bos', name: 'Boston', canton: null, municipality: null }]]);
+  const rows: OrgHolidayRowWithLocation[] = [{ id: 'r1', date: '2026-07-03', name: 'Independence Day (observed)', fraction: 1, observed: true, locationId: null }];
+  const us = locationHolidays('2026-01-01', '2027-01-01', 'bos', byId, null, rows, 'US');
+  assert.deepEqual([...us.keys()], ['2026-07-03']);
+  // A location without a region keeps the organization's.
+  assert.equal(locationHolidays('2026-01-01', '2027-01-01', 'bos', byId, 'GE', [], 'CH').has('2026-09-10'), true, 'Geneva Fast');
+  // The default country (none given) is Switzerland's pack.
+  assert.equal(locationHolidays('2026-01-01', '2027-01-01', 'zh', byId, null, []).get('2026-08-01')?.country, 'CH');
 });

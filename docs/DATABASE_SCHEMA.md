@@ -312,7 +312,8 @@ erDiagram
 from `project_times`, which tags hours against a project/activity rather
 than recording whether someone was at work at all. A person's daily target
 comes from `work_schedules` (minutes per weekday, with history), public
-holidays (the canton in `organizations.settings.holidayRegion` plus
+holidays (the built-in days of the region in `organizations.settings.holidayRegion` or of the
+person's location, from the pack of `organizations.country` (151, docs/dev/COUNTRIES.md), plus
 `org_holidays`) and approved `absences` (see `packages/shared/src/worktime.ts`).
 A schedule with `time_recording = 'none'` (095, with `exemption_reason`
 `senior_executive` or `waiver`) has no target, timesheet or overtime; `daily`

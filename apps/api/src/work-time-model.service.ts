@@ -17,10 +17,8 @@ import {
   dayTargets,
   defaultSchedule,
   holidaysBetween,
-  isCanton,
   projectTimeWithinAttendance,
   type AbsenceSpan,
-  type Canton,
   type DayTarget,
   type Holiday,
   type OrgHolidayRow,
@@ -28,14 +26,17 @@ import {
   type WorkSchedule,
   type WorkTimeModel,
 } from '@worktime3/shared/worktime';
+import { countryOf, isRegionOf } from '@worktime3/shared/country';
 import { sqlNow } from './clock';
 import { noOvertimeAbsenceTypes, overtimeAbsenceTypes, resolveAbsenceTypes } from './absence-types';
 
 export interface WorkTimeSettings {
   /** Minutes of a 100% week, the base for workload percentages and the default schedule. */
   fullTimeWeeklyMinutes: number;
-  /** The organization's canton for public holidays; null = only its own holiday rows. */
-  holidayRegion: Canton | null;
+  /** The organization's country (`organizations.country`): its pack gives the built-in holidays (docs/dev/COUNTRIES.md). */
+  country: string;
+  /** The organization's region of its country for public holidays (a canton); null = only its own holiday rows. */
+  holidayRegion: string | null;
   /** How far project time on a day may exceed that day's attendance. */
   projectTimeToleranceMinutes: number;
   /** The one number from before the vacation rules, still the base until HR saves rules (vacation.ts). */
@@ -74,8 +75,9 @@ export function isHolidayEveId(v: unknown): v is string {
 export const DEFAULT_OVERTIME_ALERT_MINUTES = 50 * 60;
 export const DEFAULT_UNDERTIME_ALERT_MINUTES = 20 * 60;
 
-/** Reads `organizations.settings` into work-time settings, with defaults. */
-export function parseWorkTimeSettings(settings: unknown): WorkTimeSettings {
+/** Reads `organizations.settings` (and its country) into work-time settings, with defaults. */
+export function parseWorkTimeSettings(settings: unknown, orgCountry?: unknown): WorkTimeSettings {
+  const country = countryOf(orgCountry);
   const s = (settings && typeof settings === 'object' ? settings : {}) as Record<string, unknown>;
   const weekly = s.fullTimeWeeklyMinutes;
   const tolerance = s.projectTimeToleranceMinutes;
@@ -83,7 +85,8 @@ export function parseWorkTimeSettings(settings: unknown): WorkTimeSettings {
   const legalMax = typeof s.legalMaxWeeklyMinutes === 'number' && s.legalMaxWeeklyMinutes > 0 ? s.legalMaxWeeklyMinutes : DEFAULT_LEGAL_MAX_WEEKLY_MINUTES;
   return {
     fullTimeWeeklyMinutes: typeof weekly === 'number' && weekly > 0 ? weekly : DEFAULT_FULL_TIME_WEEKLY_MINUTES,
-    holidayRegion: isCanton(s.holidayRegion) ? s.holidayRegion : null,
+    country,
+    holidayRegion: isRegionOf(country, s.holidayRegion) ? s.holidayRegion : null,
     projectTimeToleranceMinutes: typeof tolerance === 'number' && tolerance >= 0 ? tolerance : DEFAULT_PROJECT_TIME_TOLERANCE_MINUTES,
     vacationDaysPerYear: nonNegative(s.vacationDaysPerYear, DEFAULT_VACATION_DAYS_PER_YEAR),
     overtimeAlertMinutes: nonNegative(s.overtimeAlertMinutes, DEFAULT_OVERTIME_ALERT_MINUTES),
@@ -205,8 +208,8 @@ async function plannedMinutesOf(db: Db, query: { orgId: string; userId: string; 
 @Injectable()
 export class WorkTimeModelService {
   async settings(db: Db, orgId: string): Promise<WorkTimeSettings> {
-    const [row] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, orgId));
-    return parseWorkTimeSettings(row?.settings);
+    const [row] = await db.select({ settings: organizations.settings, country: organizations.country }).from(organizations).where(eq(organizations.id, orgId));
+    return parseWorkTimeSettings(row?.settings, row?.country);
   }
 
   async timeZone(db: Db, userId: string): Promise<string> {
@@ -354,11 +357,11 @@ export class WorkTimeModelService {
   }
 }
 
-/** A location (work place): its holidays follow its canton (087). */
+/** A location (work place): its holidays follow its region (087, 151; the column is `canton`), none = the organization's. */
 export interface LocationRow {
   id: string;
   name: string;
-  canton: Canton;
+  canton: string | null;
   municipality: string | null;
 }
 
@@ -370,7 +373,7 @@ export async function orgLocations(db: Db, orgId: string): Promise<LocationRow[]
     .from(locations)
     .where(eq(locations.organization_id, orgId))
     .orderBy(locations.name);
-  return rows.filter((r) => isCanton(r.canton)).map((r) => ({ ...r, canton: r.canton as Canton }));
+  return rows;
 }
 
 export async function orgHolidayRows(db: Db, orgId: string, from?: string, toExclusive?: string): Promise<OrgHolidayRowWithLocation[]> {
@@ -415,21 +418,22 @@ export function locationSpans(
 }
 
 /**
- * Holidays of one location, or the organization's (null): the location's canton (else the organization's
- * region), the rows for everyone, then the location's own rows, which win on the same date. Pure.
+ * Holidays of one location, or the organization's (null): the region's from the country's pack (the location's,
+ * else the organization's), the rows for everyone, then the location's own rows, which win on the same date. Pure.
  */
 export function locationHolidays(
   from: string,
   toExclusive: string,
   locationId: string | null,
   locationsById: ReadonlyMap<string, LocationRow>,
-  orgRegion: Canton | null,
+  orgRegion: string | null,
   rows: readonly OrgHolidayRowWithLocation[],
+  country?: string,
 ): Map<string, Holiday> {
   const location = locationId ? locationsById.get(locationId) : undefined;
-  const region = location ? location.canton : orgRegion;
+  const region = location?.canton ?? orgRegion;
   const own = location ? rows.filter((r) => r.locationId === location.id) : [];
-  return holidaysBetween(from, toExclusive, region, [...rows.filter((r) => r.locationId === null), ...own]);
+  return holidaysBetween(from, toExclusive, region, [...rows.filter((r) => r.locationId === null), ...own], countryOf(country));
 }
 
 /** Holidays for a person, a location or the organization (see WorkTimeModelService.holidays). */
@@ -439,20 +443,20 @@ export async function holidaysFor(
   from: string,
   toExclusive: string,
   who: { userId?: string; locationId?: string | null },
-  settings: Pick<WorkTimeSettings, 'holidayRegion'>,
+  settings: Pick<WorkTimeSettings, 'holidayRegion'> & { country?: string },
 ): Promise<Map<string, Holiday>> {
   const [locs, rows] = await Promise.all([orgLocations(db, orgId), orgHolidayRows(db, orgId, from, toExclusive)]);
   const byId = new Map(locs.map((l) => [l.id, l]));
-  if (!who.userId) return locationHolidays(from, toExclusive, who.locationId ?? null, byId, settings.holidayRegion, rows);
+  if (!who.userId) return locationHolidays(from, toExclusive, who.locationId ?? null, byId, settings.holidayRegion, rows, settings.country);
   // No locations: everyone has the organization's holidays, no need to read the assignments.
-  if (locs.length === 0) return locationHolidays(from, toExclusive, null, byId, settings.holidayRegion, rows);
+  if (locs.length === 0) return locationHolidays(from, toExclusive, null, byId, settings.holidayRegion, rows, settings.country);
   const assignments = await db
     .select({ validFrom: employee_assignments.valid_from, locationId: employee_assignments.location_id })
     .from(employee_assignments)
     .where(and(eq(employee_assignments.organization_id, orgId), eq(employee_assignments.user_id, who.userId)));
   const out = new Map<string, Holiday>();
   for (const span of locationSpans(assignments, from, toExclusive)) {
-    for (const [date, h] of locationHolidays(span.from, span.toExclusive, span.locationId, byId, settings.holidayRegion, rows)) out.set(date, h);
+    for (const [date, h] of locationHolidays(span.from, span.toExclusive, span.locationId, byId, settings.holidayRegion, rows, settings.country)) out.set(date, h);
   }
   return out;
 }
