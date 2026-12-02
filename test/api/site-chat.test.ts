@@ -13,7 +13,7 @@ const withEnv = async (env: Record<string, string>, run: () => Promise<void>) =>
   Object.assign(process.env, env);
   try { await run(); } finally { process.env = before; }
 };
-const req = (origin = 'https://apensum.ch', ip = '1.2.3.4') => ({ headers: { origin, 'x-forwarded-for': ip }, socket: { remoteAddress: ip } }) as never;
+const req = (origin = 'https://afundum.com', ip = '1.2.3.4') => ({ headers: { origin, 'x-forwarded-for': ip }, socket: { remoteAddress: ip } }) as never;
 
 test('the conversation from the browser: user and assistant turns, trimmed, ending with a question', () => {
   assert.equal(chatLang('fr-CH'), 'fr');
@@ -27,19 +27,19 @@ test('the conversation from the browser: user and assistant turns, trimmed, endi
   assert.equal(cleanHistory(Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `m${i}` })).concat([{ role: 'user', content: 'last' }]))?.length, 10);
 });
 
-test('it knows the website\'s pages about Apensum, not its menus, forms or legal pages', () => {
+test('it knows the website\'s pages about afundum, not its menus, forms or legal pages', () => {
   const k = siteKnowledge(de as Record<string, unknown>);
-  assert.match(k, /pricing\.lead: Bis 2 Personen nutzen Sie Apensum kostenlos/);
+  assert.match(k, /pricing\.lead: Bis 2 Personen nutzen Sie Apensum kostenlos/); // apps/site still says Apensum until the website is rebuilt for afundum.com
   assert.match(k, /opensource\.title: Open-Source-Zeiterfassung/);
   assert.doesNotMatch(k, /^(nav|slug|impressum|privacy|contact)\./m);
   assert.doesNotMatch(k, /<[a-z]/);
-  const prompt = chatSystemPrompt('de', k, { email: 'info@apensum.ch', demoUrl: 'https://appdemo.apensum.ch' });
+  const prompt = chatSystemPrompt('de', k, { email: 'info@afundum.com', demoUrl: 'https://appdemo.afundum.com' });
   assert.match(prompt, /Answer ONLY from the WEBSITE TEXTS/);
   assert.match(prompt, /umlauts ä, ö, ü/);
 });
 
 test('the hand-over mail: Reply-To the visitor, the message and the conversation', () => {
-  const mail = handoverMail({ name: 'Anna', email: 'anna@example.ch', message: 'Bitte Offerte', history: [{ role: 'user', content: 'Preis?' }, { role: 'assistant', content: 'Gratis.' }], lang: 'de' }, 'info@apensum.ch');
+  const mail = handoverMail({ name: 'Anna', email: 'anna@example.ch', message: 'Bitte Offerte', history: [{ role: 'user', content: 'Preis?' }, { role: 'assistant', content: 'Gratis.' }], lang: 'de' }, 'info@afundum.com');
   assert.equal(mail.replyTo, 'anna@example.ch');
   assert.match(mail.text, /Bitte Offerte[\s\S]*Besucher: Preis\?[\s\S]*Chatbot: Gratis\./);
 });
@@ -68,13 +68,13 @@ test('a question: only from the website, only with Azure configured, counted on 
     assert.deepEqual(await c.ask({ lang: 'de', messages: [{ role: 'user', content: 'Hallo' }] }, req()), { ok: false, error: 'chat-unavailable' });
   });
   await withEnv(AZURE, async () => {
-    assert.deepEqual(await c.ask({ lang: 'de', messages: [{ role: 'user', content: 'Was kostet Apensum?' }] }, req()), { ok: true, answer: 'Antwort auf: Was kostet Apensum?' });
+    assert.deepEqual(await c.ask({ lang: 'de', messages: [{ role: 'user', content: 'Was kostet afundum?' }] }, req()), { ok: true, answer: 'Antwort auf: Was kostet afundum?' });
     assert.equal((usage.reserve[0] as { userId: unknown; kind: string }).userId, null);
     assert.equal((usage.reserve[0] as { kind: string }).kind, 'site_chat');
     assert.equal((usage.finish[0] as { ok: boolean }).ok, true);
     for (let i = 1; i < CHAT_PER_IP_HOUR; i++) await c.ask({ lang: 'de', messages: [{ role: 'user', content: 'q' }] }, req());
     assert.deepEqual(await c.ask({ lang: 'de', messages: [{ role: 'user', content: 'q' }] }, req()), { ok: false, error: 'rate-limited' });
-    assert.equal((await c.ask({ lang: 'de', messages: [{ role: 'user', content: 'q' }] }, req('https://apensum.ch', '5.6.7.8'))).ok, true);
+    assert.equal((await c.ask({ lang: 'de', messages: [{ role: 'user', content: 'q' }] }, req('https://afundum.com', '5.6.7.8'))).ok, true);
   });
 });
 
@@ -87,7 +87,7 @@ test('a failing model is billed only when it may have answered; the visitor gets
   });
 });
 
-test('the hand-over mails Apensum and pushes a hint without personal data', async () => {
+test('the hand-over mails afundum and pushes a hint without personal data', async () => {
   const { c, sent, pushes } = controller();
   assert.deepEqual(await c.handover({ name: 'Anna', email: 'kein-mail', message: 'Hallo' }, req()), { ok: false, error: 'invalid' });
   assert.deepEqual(await c.handover({ name: 'Bot', email: 'b@example.ch', message: 'spam', website: 'http://x' }, req()), { ok: true });
@@ -109,7 +109,7 @@ test('an optional phone number for a call back: in the mail, never in the push',
   assert.deepEqual(await c.handover({ name: 'Anna', email: 'anna@example.ch', phone: '+41 79 123 45 67', message: 'Bitte zurückrufen' }, req()), { ok: true });
   assert.match(sent[0].text, /Telefon \(Rückruf erwünscht\): \+41 79 123 45 67/);
   assert.doesNotMatch(JSON.stringify(pushes), /79 123/);
-  assert.deepEqual(await c.handover({ name: 'Bea', email: 'bea@example.ch', phone: '', message: 'Ohne Nummer' }, req('https://apensum.ch', '9.9.9.9')), { ok: true });
+  assert.deepEqual(await c.handover({ name: 'Bea', email: 'bea@example.ch', phone: '', message: 'Ohne Nummer' }, req('https://afundum.com', '9.9.9.9')), { ok: true });
   assert.doesNotMatch(sent[1].text, /Telefon/);
 });
 

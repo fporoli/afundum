@@ -172,7 +172,7 @@ A license runs through the day given; without one the module is off and its data
 On Super Admin -> Licenses, "All modules" grants every licensable module of the instance at once, through the same day (`PUT operator/organizations/:orgId/licenses/*`, one audit entry per module).\
 Every change is in the organization's audit log.
 
-The operators (superusers) are the active members of one fixed organization, "Apensum Admin" (`OPERATOR_ORG_ID` in `packages/shared/src/operator.ts`, changelog 098).\
+The operators (superusers) are the active members of one fixed organization, "afundum Admin" (`OPERATOR_ORG_ID` in `packages/shared/src/operator.ts`, changelogs 098 and 150).\
 In it they see only the Super Admin pages (`SuperAdmin.tsx`, API `operator/*` in `operator.controller.ts`): Instance (what runs and is configured, counts; no people's data), Licenses (every organization with its members, owners and licenses, granted, changed and removed), AI limits (each organization's monthly limit and this month's spend, the instance budget), Product news (written, published, sent to the newsletter; organizations only read it), Default lists (the static data every organization starts from: operators add values and lists and change translations, a migration's values stay; `operator-static-data.controller.ts`) and Superusers.\
 The whole app has a thick red frame while the Admin organization is selected.\
 They have no right inside any other organization, and the pages never show people's data.\
@@ -239,7 +239,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `SMTP_HOST/PORT/FROM/USER/SECURE` | Optional |
 | `MAIL_SUB` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` |
 | `PORTAINER_SUB` | Optional, Portainer hostname `<PORTAINER_SUB>.<DOMAIN>`, default `portainer`. Set it per server when servers share a `DOMAIN`, e.g. `portainerpp`. |
-| `EVENTS_MAILBOX`, `EVENTS_INBOX` | Optional, Termine by e-mail (docs/dev/FEATURES.md "Events"): calendar invitations come from `<EVENTS_MAILBOX>` with the tag `+<instance>_<organization's slug>` (e.g. `info+prod_acme@apensum.ch`; empty = `info@apensum.ch`, `off` = no invitations and no reading), and calendars answer there. `EVENTS_INBOX=off` stops reading answers only. |
+| `EVENTS_MAILBOX`, `EVENTS_INBOX` | Optional, Termine by e-mail (docs/dev/FEATURES.md "Events"): calendar invitations come from `<EVENTS_MAILBOX>` with the tag `+<instance>_<organization's slug>` (e.g. `info+prod_acme@afundum.com`; empty = `info@afundum.com`, `off` = no invitations and no reading), and calendars answer there. `EVENTS_INBOX=off` stops reading answers only. |
 | `IMAP_HOST`, `IMAP_USER`, `IMAP_PORT`, `IMAP_SECURE`, `IMAP_FOLDER`, `IMAP_DONE_FOLDER` | Optional, prod: the mailbox the answers to Termine are read from every minute (`event-inbox.service.ts`, with the secret `IMAP_PASSWORD`; port 993 and TLS by default, folder `INBOX`); only mails to this instance's tag (`+prod_`) are read, then moved to `IMAP_DONE_FOLDER` (default `Apensum`), so several instances can share one mailbox. Without IMAP an instance reads its own Mailpit instead, where no real answer arrives; `node scripts/event-reply.mjs` sends one there as a calendar would. |
 
 **Workflow actions.**\

@@ -49,7 +49,7 @@ const HELP_ROWS = [
   '1. {{first}}\n2. {{second}}',
   '- [ ] {{todo}}\n- [x] {{done}}',
   '> {{quote}}',
-  '[{{link}}](https://apensum.ch)',
+  '[{{link}}](https://afundum.com)',
   '| {{col}} | {{col}} |\n|---|---|\n| 1 | 2 |',
   '```\n{{codeBlock}}\n```',
 ];

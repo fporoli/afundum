@@ -45,10 +45,10 @@ test('Date utilities: toIcsDate and addDaysIso calculate correct exclusive end d
 
 test('buildIcsCalendar: generates compliant RFC 5545 output with CRLF line breaks', () => {
   const ics = buildIcsCalendar({
-    calendarName: 'Apensum - Absences (Anna Muster)',
+    calendarName: 'afundum - Absences (Anna Muster)',
     events: [
       {
-        uid: 'absence-123@apensum',
+        uid: 'absence-123@afundum',
         summary: 'Vacation',
         description: 'Employee: Anna Muster\nType: Vacation\nStatus: Approved',
         dateStart: '2026-08-03',
@@ -56,7 +56,7 @@ test('buildIcsCalendar: generates compliant RFC 5545 output with CRLF line break
         isTransparent: false,
       },
       {
-        uid: 'holiday-ch-2026-08-01@apensum',
+        uid: 'holiday-ch-2026-08-01@afundum',
         summary: 'Bundesfeiertag (1. August)',
         description: 'Public Holiday (Full day)',
         dateStart: '2026-08-01',
@@ -68,13 +68,13 @@ test('buildIcsCalendar: generates compliant RFC 5545 output with CRLF line break
 
   assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n'));
   assert.ok(ics.includes('VERSION:2.0\r\n'));
-  assert.ok(ics.includes('PRODID:-//Apensum//Absence Calendar//EN\r\n'));
-  assert.ok(ics.includes('X-WR-CALNAME:Apensum - Absences (Anna Muster)\r\n'));
-  assert.ok(ics.includes('UID:absence-123@apensum\r\n'));
+  assert.ok(ics.includes('PRODID:-//afundum//Absence Calendar//EN\r\n'));
+  assert.ok(ics.includes('X-WR-CALNAME:afundum - Absences (Anna Muster)\r\n'));
+  assert.ok(ics.includes('UID:absence-123@afundum\r\n'));
   assert.ok(ics.includes('DTSTART;VALUE=DATE:20260803\r\n'));
   assert.ok(ics.includes('DTEND;VALUE=DATE:20260808\r\n'));
   assert.ok(ics.includes('TRANSP:OPAQUE\r\n'));
-  assert.ok(ics.includes('UID:holiday-ch-2026-08-01@apensum\r\n'));
+  assert.ok(ics.includes('UID:holiday-ch-2026-08-01@afundum\r\n'));
   assert.ok(ics.includes('DTSTART;VALUE=DATE:20260801\r\n'));
   assert.ok(ics.includes('DTEND;VALUE=DATE:20260802\r\n'));
   assert.ok(ics.includes('TRANSP:TRANSPARENT\r\n'));
@@ -197,8 +197,8 @@ test('CalendarFeedService: generateIcsForToken produces VCALENDAR with approved 
 
   const result = await service.generateIcsForToken(mockDb.getDb()!, token);
   assert.ok(result !== null);
-  assert.equal(result.filename, 'apensum-absences-personal.ics');
-  assert.ok(result.ics.includes('X-WR-CALNAME:Apensum - Absences (Fabio Rossi)\r\n'));
+  assert.equal(result.filename, 'afundum-absences-personal.ics');
+  assert.ok(result.ics.includes('X-WR-CALNAME:afundum - Absences (Fabio Rossi)\r\n'));
   assert.ok(result.ics.includes('SUMMARY:Vacation\r\n'));
   assert.ok(result.ics.includes('DTSTART;VALUE=DATE:20260713\r\n'));
   assert.ok(result.ics.includes('DTEND;VALUE=DATE:20260718\r\n')); // exclusive +1 day

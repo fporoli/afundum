@@ -1,4 +1,4 @@
-// Apensum's service worker: makes the web app installable (a PWA) and quick to start. It caches
+// afundum's service worker: makes the web app installable (a PWA) and quick to start. It caches
 // only the app itself (index.html and the built assets), never API answers: those come from the
 // API's own origin and always go to the network, so nobody sees stale or someone else's data.
 //

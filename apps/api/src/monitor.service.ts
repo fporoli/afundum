@@ -112,7 +112,7 @@ export class MonitorService implements OnModuleInit {
     ).rows as { id: string; email: string; locale: string | null }[];
     for (const o of operators) {
       const text = (o.locale ?? 'de').startsWith('de') ? f.text.de : f.text.en;
-      if (f.id !== 'mail') await sendMail({ to: o.email, subject: `Apensum: ${text.split(':')[0]}`, text: `${text}\n` }).catch(() => {});
+      if (f.id !== 'mail') await sendMail({ to: o.email, subject: `afundum: ${text.split(':')[0]}`, text: `${text}\n` }).catch(() => {});
       await this.notifications.notifyMany({
         organizationId: OPERATOR_ORG_ID,
         recipientUserIds: [o.id],

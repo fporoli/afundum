@@ -42,11 +42,11 @@ test('news mail: in the reader language, short preview, confirmation hint, link'
   const de = newsMail(texts, true, 'de-CH', 'https://app.example.ch/#/news?id=1')!;
   assert.equal(de.subject, 'Neue Weisung');
   assert.match(de.text, /^Ab Montag Bitte lesen\.\n\nBitte bestätigen Sie/);
-  assert.match(de.text, /Lesen in Apensum: https:\/\/app\.example\.ch\/#\/news\?id=1\n$/);
+  assert.match(de.text, /Lesen in afundum: https:\/\/app\.example\.ch\/#\/news\?id=1\n$/);
   const it = newsMail(texts, false, 'it', 'L')!;
   assert.equal(it.subject, 'Neue Weisung', 'no Italian text: German');
   assert.doesNotMatch(it.text, /confermare/);
-  assert.match(it.text, /Leggere in Apensum: L/);
+  assert.match(it.text, /Leggere in afundum: L/);
   const long = newsMail({ de: { title: 'T', body: 'wort '.repeat(300) } }, false, 'de', 'L')!;
   assert.ok(long.text.length < 700 && long.text.includes(' …'));
 });

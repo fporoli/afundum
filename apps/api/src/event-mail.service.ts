@@ -32,34 +32,34 @@ const TEXTS: Record<string, { subject: Record<Kind, string>; when: string; where
   de: {
     subject: { new: 'Einladung', changed: 'Geändert', cancelled: 'Abgesagt' },
     when: 'Wann', where: 'Wo',
-    answer: 'Sagen Sie in Ihrem Kalender zu oder ab, oder in Apensum unter Termine.',
+    answer: 'Sagen Sie in Ihrem Kalender zu oder ab, oder in afundum unter Termine.',
     noAnswer: 'Eine Antwort ist nicht nötig.',
     series: (n) => `Wöchentlich, ${n} Mal.`,
-    open: 'Termine in Apensum',
+    open: 'Termine in afundum',
   },
   fr: {
     subject: { new: 'Invitation', changed: 'Modifié', cancelled: 'Annulé' },
     when: 'Quand', where: 'Où',
-    answer: 'Acceptez ou refusez dans votre calendrier, ou dans Apensum sous Rendez-vous.',
+    answer: 'Acceptez ou refusez dans votre calendrier, ou dans afundum sous Rendez-vous.',
     noAnswer: 'Aucune réponse n’est nécessaire.',
     series: (n) => `Chaque semaine, ${n} fois.`,
-    open: 'Rendez-vous dans Apensum',
+    open: 'Rendez-vous dans afundum',
   },
   it: {
     subject: { new: 'Invito', changed: 'Modificato', cancelled: 'Annullato' },
     when: 'Quando', where: 'Dove',
-    answer: 'Accetti o rifiuti nel suo calendario, oppure in Apensum sotto Appuntamenti.',
+    answer: 'Accetti o rifiuti nel suo calendario, oppure in afundum sotto Appuntamenti.',
     noAnswer: 'Non serve una risposta.',
     series: (n) => `Ogni settimana, ${n} volte.`,
-    open: 'Appuntamenti in Apensum',
+    open: 'Appuntamenti in afundum',
   },
   en: {
     subject: { new: 'Invitation', changed: 'Changed', cancelled: 'Cancelled' },
     when: 'When', where: 'Where',
-    answer: 'Accept or decline in your calendar, or in Apensum under Events.',
+    answer: 'Accept or decline in your calendar, or in afundum under Events.',
     noAnswer: 'No answer is needed.',
     series: (n) => `Weekly, ${n} times.`,
-    open: 'Events in Apensum',
+    open: 'Events in afundum',
   },
 };
 
@@ -92,7 +92,7 @@ export function eventMailText(kind: Kind, events: MailEvent[], locale: string, l
  * The calendar mails of Termine (module "events", docs/dev/FEATURES.md "Events"): an invitation (iTIP REQUEST) when
  * a date is set or changed, a cancellation (CANCEL) when it is cancelled or deleted or someone is no longer among
  * those it is for. One mail per person, naming only them; From and ORGANIZER are the organization's mailbox on this
- * instance (info+<instance>_<slug>@apensum.ch, ical.ts), so calendars answer there (event-inbox.service.ts), Reply-To
+ * instance (info+<instance>_<slug>@afundum.com, ical.ts), so calendars answer there (event-inbox.service.ts), Reply-To
  * the one who set it. Only dates with `mail_invite`. Best effort: never fails or holds up the request.
  */
 @Injectable()

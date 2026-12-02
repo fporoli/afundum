@@ -29,7 +29,7 @@ test('a check is reported once after two failed runs, and once when it recovers'
 });
 
 test('a certificate near its end is reported once a day', () => {
-  const soon = [{ host: 'api.apensum.ch', daysLeft: 9 }];
+  const soon = [{ host: 'api.afundum.com', daysLeft: 9 }];
   const first = evaluate({}, [], soon, now);
   assert.deepEqual(first.events.map((e: any) => e.kind), ['certificate']);
   assert.deepEqual(evaluate(first.state, [], soon, later).events, [], 'same day: not again');
@@ -39,6 +39,6 @@ test('a certificate near its end is reported once a day', () => {
 
 test('the mail names what is down first', () => {
   const m = alertMail([{ kind: 'down', id: 'prod api', detail: 'HTTP 502' }, { kind: 'recovered', id: 'demo web', detail: 'ok' }], now);
-  assert.equal(m.subject, 'Apensum monitor: 1 check(s) failing');
+  assert.equal(m.subject, 'afundum monitor: 1 check(s) failing');
   assert.match(m.text, /DOWN  prod api  HTTP 502\nRECOVERED  demo web  ok/);
 });

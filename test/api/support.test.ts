@@ -45,16 +45,16 @@ test('messages are trimmed and cut, languages fall back to German, the signature
 });
 
 test('the answer by mail: in the person\'s language, Reply-To the operators, the website\'s says to reply by mail', () => {
-  const web = supportReplyMail({ channel: 'website', name: 'Anna\nMuster', email: 'anna@example.ch', lang: 'de' }, 'Gerne!', 'Fabio', 'Offerte?', 'info@apensum.ch');
+  const web = supportReplyMail({ channel: 'website', name: 'Anna\nMuster', email: 'anna@example.ch', lang: 'de' }, 'Gerne!', 'Fabio', 'Offerte?', 'info@afundum.com');
   assert.equal(web.to, 'anna@example.ch');
-  assert.equal(web.replyTo, 'info@apensum.ch');
-  assert.equal(web.subject, 'Antwort von Apensum');
-  assert.match(web.text, /^Grüezi Anna Muster,\n\nGerne!\n\nFabio, Apensum/);
+  assert.equal(web.replyTo, 'info@afundum.com');
+  assert.equal(web.subject, 'Antwort von afundum');
+  assert.match(web.text, /^Grüezi Anna Muster,\n\nGerne!\n\nFabio, afundum/);
   assert.match(web.text, /Antworten Sie einfach auf diese E-Mail/);
   assert.match(web.text, /--- Ihre Nachricht ---\nOfferte\?/);
-  const app = supportReplyMail({ channel: 'assistant', name: 'Luc', email: 'luc@example.ch', lang: 'fr' }, 'Oui.', null, null, 'info@apensum.ch');
-  assert.equal(app.subject, 'Réponse d’Apensum');
-  assert.match(app.text, /l’assistant d’Apensum/);
+  const app = supportReplyMail({ channel: 'assistant', name: 'Luc', email: 'luc@example.ch', lang: 'fr' }, 'Oui.', null, null, 'info@afundum.com');
+  assert.equal(app.subject, 'Réponse d’afundum');
+  assert.match(app.text, /l’assistant d’afundum/);
   assert.doesNotMatch(app.text, /---/);
 });
 
@@ -145,8 +145,8 @@ test('the website\'s hand-over keeps a conversation and gives the chat its token
   const pushes: unknown[] = [];
   c.send = async (m) => { mails.push(m); };
   c.push = async (p) => { pushes.push(p); return true; };
-  const req = { headers: { origin: 'https://apensum.ch' }, ip: '1.2.3.4', socket: {} } as never;
-  process.env.CONTACT_SITE_ORIGINS = 'https://apensum.ch';
+  const req = { headers: { origin: 'https://afundum.com' }, ip: '1.2.3.4', socket: {} } as never;
+  process.env.CONTACT_SITE_ORIGINS = 'https://afundum.com';
   const answer = await c.handover({ lang: 'de', name: 'Anna', email: 'anna@example.ch', message: 'Offerte bitte', messages: [{ role: 'user', content: 'Preis?' }] }, req);
   assert.deepEqual(answer, { ok: true, token: 'T'.repeat(32) });
   assert.deepEqual([started[0].channel, started[0].name, started[0].transcript], ['website', 'Anna', [{ role: 'user', content: 'Preis?' }]]);

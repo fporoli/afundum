@@ -43,7 +43,7 @@ export default function VerifyEmail({ token, lang }: { token: string; lang: stri
   return (
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', display: 'flex', justifyContent: 'center', p: 2 }}>
       <Paper sx={{ p: 3, width: '100%', maxWidth: 420, alignSelf: 'flex-start', mt: { xs: 1, sm: 8 } }}>
-        <Typography variant="overline" color="text.secondary">Apensum</Typography>
+        <Typography variant="overline" color="text.secondary">afundum</Typography>
         <Typography variant="h6" sx={{ mb: 2 }}>{t('verify.title')}</Typography>
         {state === 'working' ? (
           <Stack direction="row" spacing={1.5} alignItems="center"><CircularProgress size={20} /><Typography>{t('verify.working')}</Typography></Stack>

@@ -17,5 +17,5 @@ test('the operator is told who registered, in their language, with the Zurich ti
 test('a line break in the name never reaches the subject', () => {
   const m = registrationMail('en', r, at);
   assert.doesNotMatch(m.subject, /[\r\n]/);
-  assert.equal(m.subject, 'Apensum: new registration of Anna Bcc: x@evil.ch Muster');
+  assert.equal(m.subject, 'afundum: new registration of Anna Bcc: x@evil.ch Muster');
 });

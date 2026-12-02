@@ -42,7 +42,7 @@ test('a reset token is no session token', async () => {
 });
 
 test('the link opens the reset page in the person\'s language', () => {
-  assert.equal(resetLink('https://app.apensum.ch/', 'abc.def', 'de'), 'https://app.apensum.ch/#/reset/abc.def?lang=de');
+  assert.equal(resetLink('https://app.afundum.com/', 'abc.def', 'de'), 'https://app.afundum.com/#/reset/abc.def?lang=de');
 });
 
 test('reset mails exist in every language and fall back to English', () => {

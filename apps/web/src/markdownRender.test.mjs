@@ -18,6 +18,6 @@ test('safe: no HTML, only safe links (in a new tab), pictures as text', () => {
   assert.match(markdownHtml('[a](https://a.ch)'), /<a href="https:\/\/a.ch" target="_blank" rel="noopener noreferrer">a<\/a>/);
   assert.doesNotMatch(markdownHtml('[a](javascript:alert(1))'), /<a /);
   assert.doesNotMatch(markdownHtml('[a](data:text/html,x)'), /<a /);
-  assert.match(markdownHtml('www.apensum.ch'), /<a href="http:\/\/www.apensum.ch"/);
+  assert.match(markdownHtml('www.afundum.com'), /<a href="http:\/\/www.afundum.com"/);
   assert.equal(markdownHtml('![Ein Bild](https://x.ch/a.png)').trim(), '<p>Ein Bild</p>');
 });

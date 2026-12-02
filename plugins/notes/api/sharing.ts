@@ -35,10 +35,10 @@ export class HourlyLimit {
 
 type Lang = 'de' | 'fr' | 'it' | 'en';
 const MAIL: Record<Lang, { subject: string; intro: string; message: string; link: string; external: string }> = {
-  de: { subject: 'Notiz von {name}', intro: '{name} hat Ihnen eine Notiz aus Apensum weitergeleitet:', message: 'Nachricht von {name}:', link: 'In Apensum öffnen:', external: 'Sie erhalten diese E-Mail, weil {name} ({email}) sie Ihnen geschickt hat. Antworten gehen an diese Person.' },
-  fr: { subject: 'Note de {name}', intro: '{name} vous a transmis une note d’Apensum :', message: 'Message de {name} :', link: 'Ouvrir dans Apensum :', external: 'Vous recevez cet e-mail parce que {name} ({email}) vous l’a envoyé. Les réponses vont à cette personne.' },
-  it: { subject: 'Nota di {name}', intro: '{name} le ha inoltrato una nota da Apensum:', message: 'Messaggio di {name}:', link: 'Aprire in Apensum:', external: 'Riceve questa e-mail perché {name} ({email}) gliel’ha inviata. Le risposte vanno a questa persona.' },
-  en: { subject: 'Note from {name}', intro: '{name} forwarded you a note from Apensum:', message: 'Message from {name}:', link: 'Open in Apensum:', external: 'You get this e-mail because {name} ({email}) sent it to you. Replies go to them.' },
+  de: { subject: 'Notiz von {name}', intro: '{name} hat Ihnen eine Notiz aus afundum weitergeleitet:', message: 'Nachricht von {name}:', link: 'In afundum öffnen:', external: 'Sie erhalten diese E-Mail, weil {name} ({email}) sie Ihnen geschickt hat. Antworten gehen an diese Person.' },
+  fr: { subject: 'Note de {name}', intro: '{name} vous a transmis une note d’afundum :', message: 'Message de {name} :', link: 'Ouvrir dans afundum :', external: 'Vous recevez cet e-mail parce que {name} ({email}) vous l’a envoyé. Les réponses vont à cette personne.' },
+  it: { subject: 'Nota di {name}', intro: '{name} le ha inoltrato una nota da afundum:', message: 'Messaggio di {name}:', link: 'Aprire in afundum:', external: 'Riceve questa e-mail perché {name} ({email}) gliel’ha inviata. Le risposte vanno a questa persona.' },
+  en: { subject: 'Note from {name}', intro: '{name} forwarded you a note from afundum:', message: 'Message from {name}:', link: 'Open in afundum:', external: 'You get this e-mail because {name} ({email}) sent it to you. Replies go to them.' },
 };
 export const mailLang = (locale: string | null | undefined): Lang => (['de', 'fr', 'it', 'en'].includes(locale ?? '') ? locale as Lang : 'de');
 

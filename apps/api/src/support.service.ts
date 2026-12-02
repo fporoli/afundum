@@ -78,31 +78,31 @@ export function supportLink(id: string): string {
 
 const REPLY_MAIL: Record<SupportLang, { subject: string; greeting: (name: string) => string; website: string; assistant: (link: string) => string; yours: string }> = {
   de: {
-    subject: 'Antwort von Apensum',
+    subject: 'Antwort von afundum',
     greeting: (n) => `Grüezi ${n}`,
     website: 'Antworten Sie einfach auf diese E-Mail.',
-    assistant: (l) => `Sie sehen die Antwort auch im Assistenten von Apensum und können dort weiterschreiben: ${l}`,
+    assistant: (l) => `Sie sehen die Antwort auch im Assistenten von afundum und können dort weiterschreiben: ${l}`,
     yours: 'Ihre Nachricht',
   },
   fr: {
-    subject: 'Réponse d’Apensum',
+    subject: 'Réponse d’afundum',
     greeting: (n) => `Bonjour ${n}`,
     website: 'Répondez simplement à cet e-mail.',
-    assistant: (l) => `Vous trouvez aussi la réponse dans l’assistant d’Apensum, où vous pouvez continuer à écrire : ${l}`,
+    assistant: (l) => `Vous trouvez aussi la réponse dans l’assistant d’afundum, où vous pouvez continuer à écrire : ${l}`,
     yours: 'Votre message',
   },
   it: {
-    subject: 'Risposta di Apensum',
+    subject: 'Risposta di afundum',
     greeting: (n) => `Buongiorno ${n}`,
     website: 'Risponda semplicemente a questa e-mail.',
-    assistant: (l) => `Trova la risposta anche nell’assistente di Apensum, dove può continuare a scrivere: ${l}`,
+    assistant: (l) => `Trova la risposta anche nell’assistente di afundum, dove può continuare a scrivere: ${l}`,
     yours: 'Il suo messaggio',
   },
   en: {
-    subject: 'Answer from Apensum',
+    subject: 'Answer from afundum',
     greeting: (n) => `Hello ${n}`,
     website: 'Simply reply to this e-mail.',
-    assistant: (l) => `You also find the answer in Apensum's assistant, where you can write on: ${l}`,
+    assistant: (l) => `You also find the answer in afundum's assistant, where you can write on: ${l}`,
     yours: 'Your message',
   },
 };
@@ -126,7 +126,7 @@ export function supportReplyMail(
       '',
       reply,
       '',
-      operatorName ? `${operatorName}, Apensum` : 'Apensum',
+      operatorName ? `${operatorName}, afundum` : 'afundum',
       '',
       c.channel === 'website' ? m.website : m.assistant(appBaseUrl()),
       ...quoted,
@@ -306,7 +306,7 @@ export class SupportService implements OnModuleInit {
             organizationId: c.organization_id,
             recipientUserIds: [c.user_id],
             type: 'support.reply',
-            title: 'Apensum-Support',
+            title: 'afundum-Support',
             body: body.slice(0, 200),
             sourceTable: 'support_conversations',
             sourceTableUuid: conversationId,
@@ -320,7 +320,7 @@ export class SupportService implements OnModuleInit {
       present = this.now().getTime() - seen < SUPPORT_SEEN_MS;
     }
     if (!present) {
-      const mail = supportReplyMail(c, body, firstName(operator?.name), lastAsked, process.env.CONTACT_EMAIL || 'info@apensum.ch');
+      const mail = supportReplyMail(c, body, firstName(operator?.name), lastAsked, process.env.CONTACT_EMAIL || 'info@afundum.com');
       await this.send(mail).catch((err) => this.logger.warn(`Support answer by mail failed: ${err instanceof Error ? err.message : err}`));
     }
     await this.changedForOperators(conversationId);
@@ -457,7 +457,7 @@ export class SupportService implements OnModuleInit {
     // That someone wrote, not who or what: the push leaves Switzerland.
     void this.push({
       title: started ? (channel === 'website' ? 'Website-Chat: Bitte um Rückmeldung' : channel === 'order' ? 'Lizenz: neue Bestellung' : 'Assistent: Bitte um Rückmeldung') : 'Support: neue Nachricht',
-      message: started ? 'Jemand möchte mit Apensum sprechen. Antworten auf der Operator-Seite (Support).' : 'Im Support-Gespräch kam eine neue Nachricht.',
+      message: started ? 'Jemand möchte mit afundum sprechen. Antworten auf der Operator-Seite (Support).' : 'Im Support-Gespräch kam eine neue Nachricht.',
       click: supportLink(conversationId),
       tags: ['speech_balloon'],
       priority: 4,

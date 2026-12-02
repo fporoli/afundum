@@ -1,17 +1,17 @@
 import { Box, type SxProps, type Theme } from '@mui/material';
 
 /**
- * The Apensum mark (same drawing as public/favicon.svg and the website's logo): a clock-face "a".
+ * The afundum mark (same drawing as public/favicon.svg and the website's logo): a clock-face "a".
  * `solid` is the blue tile (login); `onColor` sits on a colored app bar, white on a light veil.
  */
-export function ApensumMark({ size = 28, variant = 'solid', sx }: { size?: number; variant?: 'solid' | 'onColor'; sx?: SxProps<Theme> }) {
+export function AfundumMark({ size = 28, variant = 'solid', sx }: { size?: number; variant?: 'solid' | 'onColor'; sx?: SxProps<Theme> }) {
   const solid = variant === 'solid';
   return (
     <Box
       component="svg"
       viewBox="0 0 32 32"
       role="img"
-      aria-label="Apensum"
+      aria-label="afundum"
       sx={{ width: size, height: size, display: 'block', flexShrink: 0, ...sx }}
     >
       <rect width="32" height="32" rx="8" fill={solid ? '#1a56db' : 'rgba(255,255,255,0.18)'} />

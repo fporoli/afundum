@@ -54,13 +54,13 @@ export function registerCalendarAnswers(module: string, handler: CalendarAnswerH
   ANSWERS.set(module, handler);
 }
 
-/** The module an id (`<module>:<id>`) or UID (`<module>-<uid>@apensum.ch`) names, and the rest. */
+/** The module an id (`<module>:<id>`) or UID (`<module>-<uid>@afundum.com`) names, and the rest. */
 export function moduleOfItem(id: string): { module: string; rest: string } | null {
   const m = /^([a-z][a-z0-9]*):(.+)$/.exec(id);
   return m ? { module: m[1], rest: m[2] } : null;
 }
 export function moduleOfUid(uid: string): { module: string; rest: string } | null {
-  const m = /^([a-z][a-z0-9]*)-([^@\s]+)@apensum\.ch$/i.exec(uid.trim());
+  const m = /^([a-z][a-z0-9]*)-([^@\s]+)@afundum\.com$/i.exec(uid.trim());
   return m ? { module: m[1].toLowerCase(), rest: m[2] } : null;
 }
 

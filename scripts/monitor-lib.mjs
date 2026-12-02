@@ -52,8 +52,8 @@ export function evaluate(previous, results, certs, now) {
 export function alertMail(events, now) {
   const down = events.filter((e) => e.kind === 'down').length;
   const subject = down
-    ? `Apensum monitor: ${down} check(s) failing`
-    : events.some((e) => e.kind === 'certificate') ? 'Apensum monitor: certificate expiring' : 'Apensum monitor: all recovered';
+    ? `afundum monitor: ${down} check(s) failing`
+    : events.some((e) => e.kind === 'certificate') ? 'afundum monitor: certificate expiring' : 'afundum monitor: all recovered';
   const label = { down: 'DOWN', recovered: 'RECOVERED', certificate: 'CERTIFICATE' };
   const lines = events.map((e) => `${label[e.kind]}  ${e.id}  ${e.detail}`);
   return { subject, text: `${lines.join('\n')}\n\nChecked ${now.toISOString()} by .github/workflows/monitor.yml.\n` };

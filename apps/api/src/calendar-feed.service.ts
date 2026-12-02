@@ -92,7 +92,7 @@ export function buildIcsCalendar(params: {
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Apensum//Absence Calendar//EN',
+    'PRODID:-//afundum//Absence Calendar//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(params.calendarName)}`,
@@ -461,7 +461,7 @@ export class CalendarFeedService {
       }
 
       events.push({
-        uid: `absence-${r.id}@apensum`,
+        uid: `absence-${r.id}@afundum`,
         summary,
         description: descLines.join('\n'),
         dateStart: r.date_start,
@@ -480,7 +480,7 @@ export class CalendarFeedService {
         for (const [date, h] of holidaysMap.entries()) {
           const holidayName = h.name ?? (h.key && HOLIDAY_NAMES[h.key] ? HOLIDAY_NAMES[h.key].de || HOLIDAY_NAMES[h.key].en : 'Public Holiday');
           events.push({
-            uid: `holiday-${member.organization_id}-${date}@apensum`,
+            uid: `holiday-${member.organization_id}-${date}@afundum`,
             summary: holidayName,
             description: `Public Holiday (${h.fraction < 1 ? `${Math.round(h.fraction * 100)}%` : 'Full day'})`,
             dateStart: date,
@@ -498,13 +498,13 @@ export class CalendarFeedService {
     if (feed.scope === 'all') calTitle = `All Absences (${member.org_name})`;
 
     const ics = buildIcsCalendar({
-      calendarName: `Apensum - ${calTitle}`,
+      calendarName: `afundum - ${calTitle}`,
       events,
     });
 
     return {
       ics,
-      filename: `apensum-absences-${feed.scope}.ics`,
+      filename: `afundum-absences-${feed.scope}.ics`,
     };
   }
 }

@@ -4,7 +4,7 @@
 // topic alone for one on ntfy.sh; a GitHub secret: whoever knows a public topic reads and writes it), unset = nothing.
 //
 // The public server is not in Switzerland: a push never carries personal data (no names, addresses or texts of
-// people), only what happened; the details stay in the mail and in Apensum. Best effort: it never fails a request.
+// people), only what happened; the details stay in the mail and in afundum. Best effort: it never fails a request.
 
 export interface OperatorPush {
   title: string;

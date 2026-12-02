@@ -49,20 +49,20 @@ export function resetLink(appBaseUrl: string, token: string, locale: string): st
 
 const MAIL: Record<string, { subject: string; text: (name: string, link: string) => string }> = {
   en: {
-    subject: 'Apensum: reset your password',
-    text: (name, link) => `Hello ${name}\n\nSomeone (hopefully you) asked to reset the password of your Apensum account. Set a new password here:\n\n${link}\n\nThe link is valid for 30 minutes and can be used once. If you did not ask for this, ignore this e-mail: your password stays unchanged.\n`,
+    subject: 'afundum: reset your password',
+    text: (name, link) => `Hello ${name}\n\nSomeone (hopefully you) asked to reset the password of your afundum account. Set a new password here:\n\n${link}\n\nThe link is valid for 30 minutes and can be used once. If you did not ask for this, ignore this e-mail: your password stays unchanged.\n`,
   },
   de: {
-    subject: 'Apensum: Passwort zurücksetzen',
-    text: (name, link) => `Grüezi ${name}\n\nJemand (hoffentlich Sie) möchte das Passwort Ihres Apensum-Kontos zurücksetzen. Hier legen Sie ein neues Passwort fest:\n\n${link}\n\nDer Link ist 30 Minuten gültig und funktioniert einmal. Falls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail: Ihr Passwort bleibt unverändert.\n`,
+    subject: 'afundum: Passwort zurücksetzen',
+    text: (name, link) => `Grüezi ${name}\n\nJemand (hoffentlich Sie) möchte das Passwort Ihres afundum-Kontos zurücksetzen. Hier legen Sie ein neues Passwort fest:\n\n${link}\n\nDer Link ist 30 Minuten gültig und funktioniert einmal. Falls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail: Ihr Passwort bleibt unverändert.\n`,
   },
   fr: {
-    subject: 'Apensum : réinitialiser votre mot de passe',
-    text: (name, link) => `Bonjour ${name}\n\nQuelqu’un (vous, espérons-le) a demandé à réinitialiser le mot de passe de votre compte Apensum. Définissez un nouveau mot de passe ici :\n\n${link}\n\nLe lien est valable 30 minutes et ne fonctionne qu’une fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail : votre mot de passe reste inchangé.\n`,
+    subject: 'afundum : réinitialiser votre mot de passe',
+    text: (name, link) => `Bonjour ${name}\n\nQuelqu’un (vous, espérons-le) a demandé à réinitialiser le mot de passe de votre compte afundum. Définissez un nouveau mot de passe ici :\n\n${link}\n\nLe lien est valable 30 minutes et ne fonctionne qu’une fois. Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail : votre mot de passe reste inchangé.\n`,
   },
   it: {
-    subject: 'Apensum: reimposta la password',
-    text: (name, link) => `Buongiorno ${name}\n\nQualcuno (speriamo lei) ha chiesto di reimpostare la password del suo account Apensum. Imposti una nuova password qui:\n\n${link}\n\nIl link è valido 30 minuti e funziona una sola volta. Se non ha fatto lei la richiesta, ignori questa e-mail: la password resta invariata.\n`,
+    subject: 'afundum: reimposta la password',
+    text: (name, link) => `Buongiorno ${name}\n\nQualcuno (speriamo lei) ha chiesto di reimpostare la password del suo account afundum. Imposti una nuova password qui:\n\n${link}\n\nIl link è valido 30 minuti e funziona una sola volta. Se non ha fatto lei la richiesta, ignori questa e-mail: la password resta invariata.\n`,
   },
 };
 
@@ -81,20 +81,20 @@ export function verifyLink(appBaseUrl: string, token: string, locale: string): s
 
 const VERIFY_MAIL: Record<string, { subject: string; text: (name: string, link: string) => string }> = {
   en: {
-    subject: 'Apensum: confirm your e-mail address',
-    text: (name, link) => `Hello ${name}\n\nWelcome to Apensum. Please confirm that this address is yours; the link signs you in:\n\n${link}\n\nThe link is valid for 24 hours. If you did not create an account, ignore this e-mail: without the confirmation nobody can sign in with it.\n`,
+    subject: 'afundum: confirm your e-mail address',
+    text: (name, link) => `Hello ${name}\n\nWelcome to afundum. Please confirm that this address is yours; the link signs you in:\n\n${link}\n\nThe link is valid for 24 hours. If you did not create an account, ignore this e-mail: without the confirmation nobody can sign in with it.\n`,
   },
   de: {
-    subject: 'Apensum: E-Mail-Adresse bestätigen',
-    text: (name, link) => `Grüezi ${name}\n\nWillkommen bei Apensum. Bitte bestätigen Sie, dass diese Adresse Ihnen gehört; der Link meldet Sie gleich an:\n\n${link}\n\nDer Link ist 24 Stunden gültig. Falls Sie kein Konto angelegt haben, ignorieren Sie diese E-Mail: Ohne Bestätigung kann sich niemand damit anmelden.\n`,
+    subject: 'afundum: E-Mail-Adresse bestätigen',
+    text: (name, link) => `Grüezi ${name}\n\nWillkommen bei afundum. Bitte bestätigen Sie, dass diese Adresse Ihnen gehört; der Link meldet Sie gleich an:\n\n${link}\n\nDer Link ist 24 Stunden gültig. Falls Sie kein Konto angelegt haben, ignorieren Sie diese E-Mail: Ohne Bestätigung kann sich niemand damit anmelden.\n`,
   },
   fr: {
-    subject: 'Apensum : confirmez votre adresse e-mail',
-    text: (name, link) => `Bonjour ${name}\n\nBienvenue sur Apensum. Veuillez confirmer que cette adresse est la vôtre ; le lien vous connecte directement :\n\n${link}\n\nLe lien est valable 24 heures. Si vous n’avez pas créé de compte, ignorez cet e-mail : sans confirmation, personne ne peut s’y connecter.\n`,
+    subject: 'afundum : confirmez votre adresse e-mail',
+    text: (name, link) => `Bonjour ${name}\n\nBienvenue sur afundum. Veuillez confirmer que cette adresse est la vôtre ; le lien vous connecte directement :\n\n${link}\n\nLe lien est valable 24 heures. Si vous n’avez pas créé de compte, ignorez cet e-mail : sans confirmation, personne ne peut s’y connecter.\n`,
   },
   it: {
-    subject: 'Apensum: confermi il suo indirizzo e-mail',
-    text: (name, link) => `Buongiorno ${name}\n\nBenvenuto in Apensum. Confermi che questo indirizzo è suo; il link la collega subito:\n\n${link}\n\nIl link è valido 24 ore. Se non ha creato un account, ignori questa e-mail: senza conferma nessuno può accedere.\n`,
+    subject: 'afundum: confermi il suo indirizzo e-mail',
+    text: (name, link) => `Buongiorno ${name}\n\nBenvenuto in afundum. Confermi che questo indirizzo è suo; il link la collega subito:\n\n${link}\n\nIl link è valido 24 ore. Se non ha creato un account, ignori questa e-mail: senza conferma nessuno può accedere.\n`,
   },
 };
 

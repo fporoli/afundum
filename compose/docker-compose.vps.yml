@@ -179,12 +179,12 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       # Website contact form (site-contact.controller.ts): the site origins allowed to post
-      # (empty = apensum.ch, www.apensum.ch) and the address it mails (empty = info@apensum.ch).
+      # (empty = afundum.com, www.afundum.com) and the address it mails (empty = info@afundum.com).
       CONTACT_SITE_ORIGINS: ${CONTACT_SITE_ORIGINS:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       # Hints on the operator's phone through ntfy (operator-push.ts); empty = none.
       NTFY_TOPIC_URL: ${NTFY_TOPIC_URL:-}
-      # Termine by e-mail (docs/OPERATIONS.md): invitations from EVENTS_MAILBOX+<instance>_<slug> (empty = info@apensum.ch,
+      # Termine by e-mail (docs/OPERATIONS.md): invitations from EVENTS_MAILBOX+<instance>_<slug> (empty = info@afundum.com,
       # `off` = none); answers read from IMAP when IMAP_HOST/USER/PASSWORD are set, else from this instance's Mailpit.
       EVENTS_MAILBOX: ${EVENTS_MAILBOX:-}
       EVENTS_INBOX: ${EVENTS_INBOX:-}

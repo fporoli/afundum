@@ -105,7 +105,7 @@ test('forwarding by mail: valid addresses only, at most ten, a limit per hour, t
   assert.equal(inside.subject, 'Notiz von Ueli');
   assert.ok(inside.text.includes('Idee') && inside.text.includes('Schau mal') && inside.text.includes('https://app/#/notes?id=1'));
   const outside = noteMail('fr', { sender: 'Ueli', senderEmail: 'ueli@acme.com', text: 'Idee', link: null });
-  assert.ok(!outside.text.includes('Ouvrir dans Apensum') && outside.text.includes('ueli@acme.com'));
+  assert.ok(!outside.text.includes('Ouvrir dans afundum') && outside.text.includes('ueli@acme.com'));
 });
 
 test('a private note takes only an envelope made in the browser; only its author holds its key', async () => {

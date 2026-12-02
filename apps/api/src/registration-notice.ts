@@ -21,23 +21,23 @@ export interface Registration {
 
 const MAIL: Record<string, { subject: (r: Registration) => string; text: (r: Registration, when: string) => string; title: string }> = {
   en: {
-    subject: (r) => `Apensum: new registration of ${r.name}`,
-    text: (r, when) => `A new account registered on this Apensum instance:\n\nName: ${r.name}\nE-mail: ${r.email}\nWorkspace: ${r.workspace}\nTime: ${when}\n\nIt is listed under Super Admin -> Licenses.\n`,
+    subject: (r) => `afundum: new registration of ${r.name}`,
+    text: (r, when) => `A new account registered on this afundum instance:\n\nName: ${r.name}\nE-mail: ${r.email}\nWorkspace: ${r.workspace}\nTime: ${when}\n\nIt is listed under Super Admin -> Licenses.\n`,
     title: 'New registration',
   },
   de: {
-    subject: (r) => `Apensum: neue Registrierung von ${r.name}`,
-    text: (r, when) => `Auf dieser Apensum-Instanz hat sich ein neues Konto registriert:\n\nName: ${r.name}\nE-Mail: ${r.email}\nArbeitsbereich: ${r.workspace}\nZeit: ${when}\n\nEs steht unter Super-Admin -> Lizenzen.\n`,
+    subject: (r) => `afundum: neue Registrierung von ${r.name}`,
+    text: (r, when) => `Auf dieser afundum-Instanz hat sich ein neues Konto registriert:\n\nName: ${r.name}\nE-Mail: ${r.email}\nArbeitsbereich: ${r.workspace}\nZeit: ${when}\n\nEs steht unter Super-Admin -> Lizenzen.\n`,
     title: 'Neue Registrierung',
   },
   fr: {
-    subject: (r) => `Apensum : nouvelle inscription de ${r.name}`,
-    text: (r, when) => `Un nouveau compte s’est inscrit sur cette instance Apensum :\n\nNom : ${r.name}\nE-mail : ${r.email}\nEspace de travail : ${r.workspace}\nHeure : ${when}\n\nIl figure sous Super Admin -> Licences.\n`,
+    subject: (r) => `afundum : nouvelle inscription de ${r.name}`,
+    text: (r, when) => `Un nouveau compte s’est inscrit sur cette instance afundum :\n\nNom : ${r.name}\nE-mail : ${r.email}\nEspace de travail : ${r.workspace}\nHeure : ${when}\n\nIl figure sous Super Admin -> Licences.\n`,
     title: 'Nouvelle inscription',
   },
   it: {
-    subject: (r) => `Apensum: nuova registrazione di ${r.name}`,
-    text: (r, when) => `Un nuovo conto si è registrato su questa istanza Apensum:\n\nNome: ${r.name}\nE-mail: ${r.email}\nSpazio di lavoro: ${r.workspace}\nOra: ${when}\n\nFigura sotto Super Admin -> Licenze.\n`,
+    subject: (r) => `afundum: nuova registrazione di ${r.name}`,
+    text: (r, when) => `Un nuovo conto si è registrato su questa istanza afundum:\n\nNome: ${r.name}\nE-mail: ${r.email}\nSpazio di lavoro: ${r.workspace}\nOra: ${when}\n\nFigura sotto Super Admin -> Licenze.\n`,
     title: 'Nuova registrazione',
   },
 };
@@ -57,7 +57,7 @@ export async function noticeRegistration(db: Executor, notifications: Notificati
       WHERE m.organization_id = ${OPERATOR_ORG_ID} AND m.status = 'active' AND u.status = 'active'`)
   ).rows as { id: string; email: string; locale: string | null }[];
   // On the operator's phone too (operator-push.ts): that someone registered, not who.
-  void pushToOperator({ title: 'Neue Registrierung', message: 'Eine neue Organisation hat sich bei Apensum registriert.', click: appBaseUrl(), tags: ['tada'] });
+  void pushToOperator({ title: 'Neue Registrierung', message: 'Eine neue Organisation hat sich bei afundum registriert.', click: appBaseUrl(), tags: ['tada'] });
   if (!operators.length) return;
   for (const o of operators) {
     const mail = registrationMail(o.locale, r, at);

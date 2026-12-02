@@ -66,20 +66,20 @@ export function dexConnectorOf(sub: string): string | null {
 
 const LINKED_MAIL: Record<string, { subject: string; text: (name: string, provider: string) => string }> = {
   en: {
-    subject: 'Apensum: a login was linked to your account',
-    text: (name, provider) => `Hello ${name}\n\nA ${provider} login was just linked to your Apensum account; from now on it opens your account too.\n\nIf that was you, there is nothing to do. If not, sign in, remove it under Security and change your password.\n`,
+    subject: 'afundum: a login was linked to your account',
+    text: (name, provider) => `Hello ${name}\n\nA ${provider} login was just linked to your afundum account; from now on it opens your account too.\n\nIf that was you, there is nothing to do. If not, sign in, remove it under Security and change your password.\n`,
   },
   de: {
-    subject: 'Apensum: Eine Anmeldung wurde mit Ihrem Konto verknüpft',
-    text: (name, provider) => `Grüezi ${name}\n\nSoeben wurde eine Anmeldung mit ${provider} mit Ihrem Apensum-Konto verknüpft; ab jetzt öffnet sie auch Ihr Konto.\n\nWenn Sie das waren, ist nichts zu tun. Wenn nicht, melden Sie sich an, entfernen Sie sie unter Sicherheit und ändern Sie Ihr Passwort.\n`,
+    subject: 'afundum: Eine Anmeldung wurde mit Ihrem Konto verknüpft',
+    text: (name, provider) => `Grüezi ${name}\n\nSoeben wurde eine Anmeldung mit ${provider} mit Ihrem afundum-Konto verknüpft; ab jetzt öffnet sie auch Ihr Konto.\n\nWenn Sie das waren, ist nichts zu tun. Wenn nicht, melden Sie sich an, entfernen Sie sie unter Sicherheit und ändern Sie Ihr Passwort.\n`,
   },
   fr: {
-    subject: 'Apensum : une connexion a été liée à votre compte',
-    text: (name, provider) => `Bonjour ${name}\n\nUne connexion ${provider} vient d’être liée à votre compte Apensum ; elle ouvre désormais aussi votre compte.\n\nSi c’était vous, il n’y a rien à faire. Sinon, connectez-vous, retirez-la sous Sécurité et changez votre mot de passe.\n`,
+    subject: 'afundum : une connexion a été liée à votre compte',
+    text: (name, provider) => `Bonjour ${name}\n\nUne connexion ${provider} vient d’être liée à votre compte afundum ; elle ouvre désormais aussi votre compte.\n\nSi c’était vous, il n’y a rien à faire. Sinon, connectez-vous, retirez-la sous Sécurité et changez votre mot de passe.\n`,
   },
   it: {
-    subject: 'Apensum: un accesso è stato collegato al suo account',
-    text: (name, provider) => `Buongiorno ${name}\n\nUn accesso ${provider} è appena stato collegato al suo account Apensum; d’ora in poi apre anche il suo account.\n\nSe è stato lei, non c’è nulla da fare. Altrimenti acceda, lo rimuova sotto Sicurezza e cambi la password.\n`,
+    subject: 'afundum: un accesso è stato collegato al suo account',
+    text: (name, provider) => `Buongiorno ${name}\n\nUn accesso ${provider} è appena stato collegato al suo account afundum; d’ora in poi apre anche il suo account.\n\nSe è stato lei, non c’è nulla da fare. Altrimenti acceda, lo rimuova sotto Sicurezza e cambi la password.\n`,
   },
 };
 

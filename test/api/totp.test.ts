@@ -62,7 +62,7 @@ test('the secret is sealed at rest and opens only with the same key', () => {
 
 test('otpauth URI for the QR code', () => {
   assert.equal(
-    otpauthUri('Apensum', 'ann@example.ch', 'JBSWY3DPEHPK3PXP'),
-    'otpauth://totp/Apensum%3Aann%40example.ch?secret=JBSWY3DPEHPK3PXP&issuer=Apensum&algorithm=SHA1&digits=6&period=30',
+    otpauthUri('afundum', 'ann@example.ch', 'JBSWY3DPEHPK3PXP'),
+    'otpauth://totp/afundum%3Aann%40example.ch?secret=JBSWY3DPEHPK3PXP&issuer=afundum&algorithm=SHA1&digits=6&period=30',
   );
 });

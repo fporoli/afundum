@@ -3,7 +3,7 @@ import { Alert, Box, Chip, CircularProgress, Divider, MenuItem, Paper, Stack, Te
 import { Button } from './Button';
 import QRCode from 'qrcode';
 import { TWO_FACTOR_POLICIES, type TwoFactorPolicy } from '@worktime3/shared/twoFactor';
-import { ApensumMark } from './ApensumMark';
+import { AfundumMark } from './AfundumMark';
 import { useT } from './i18n';
 import type { Session } from './Login';
 
@@ -58,8 +58,8 @@ function RecoveryCodes({ codes }: { codes: string[] }) {
           size="small"
           onClick={() => {
             const a = document.createElement('a');
-            a.href = URL.createObjectURL(new Blob([`Apensum recovery codes\n\n${text}\n`], { type: 'text/plain' }));
-            a.download = 'apensum-recovery-codes.txt';
+            a.href = URL.createObjectURL(new Blob([`afundum recovery codes\n\n${text}\n`], { type: 'text/plain' }));
+            a.download = 'afundum-recovery-codes.txt';
             a.click();
             URL.revokeObjectURL(a.href);
           }}
@@ -254,7 +254,7 @@ export function TwoFactorRequired({ session, onDone, onSignOut }: { session: Ses
     <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.default', py: 4, px: 2 }}>
       <Paper elevation={2} sx={{ p: 4, borderRadius: 3, maxWidth: 480, width: '100%' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
-          <ApensumMark size={32} />
+          <AfundumMark size={32} />
           <Typography variant="h6" sx={{ fontWeight: 700 }}>{t('twoFactor.requiredTitle')}</Typography>
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('twoFactor.requiredText')}</Typography>

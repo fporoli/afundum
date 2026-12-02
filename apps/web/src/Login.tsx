@@ -5,7 +5,7 @@ import { completeSsoLogin, isSsoCallback, ssoConfig, startSsoLogin, takeSsoLinkT
 import { LOCALES, useI18n } from './i18n';
 import { DarkModeIcon, LightModeIcon, LoginIcon, PersonAddIcon, MailIcon, KeyIcon } from './icons';
 import { infoUrl } from './infoUrl';
-import { ApensumMark } from './ApensumMark';
+import { AfundumMark } from './AfundumMark';
 import { useThemeMode } from './theme';
 import { demoLabel, loadDemoAccounts } from './demoAccounts';
 import { takeSessionEnded } from './sessionWatch';
@@ -274,7 +274,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (s: Session) => void
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 3 }}>
-        <ApensumMark size={40} sx={{ boxShadow: '0 6px 16px rgba(26,86,219,0.3)', borderRadius: '10px' }} />
+        <AfundumMark size={40} sx={{ boxShadow: '0 6px 16px rgba(26,86,219,0.3)', borderRadius: '10px' }} />
         <Typography variant="h5" sx={{ fontWeight: 700 }}>{t('appbar.title')}</Typography>
       </Box>
       {/* Wider than "xs" (444px): the four tabs with icons need room in every language. */}

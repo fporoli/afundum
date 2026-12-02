@@ -14,7 +14,7 @@ test('a saved report is visible to its owner and to holders of a role it is shar
 const table = {
   title: 'Projektstunden',
   subtitle: 'Jan. 2026 – Nov. 2026',
-  footer: 'Apensum · erstellt am 17.11.2026, 10:00',
+  footer: 'afundum · erstellt am 17.11.2026, 10:00',
   columns: [{ header: 'Projekt', align: 'left' }, { header: 'Stunden', align: 'right' }],
   rows: [['Web', "1'234.50"], ['App', '2.00']],
   totals: ['Total', "1'236.50"],

@@ -13,7 +13,7 @@ export type CalendarMailEvent = Omit<IcalEvent, 'repeatUntil' | 'recurrenceId' |
  * person's calendar (iTIP REQUEST: new or changed, by its UID and a higher SEQUENCE) or taken out of it (CANCEL), from
  * the organization's mailbox on this instance (ical.ts `eventsMailbox`). The module keeps what it sent and writes the
  * texts in the person's language; the core builds the iCalendar object and sends it, one mail to one person who is an
- * active member. UIDs are `<module>-<uid>@apensum.ch`, never a bare id, so answers to them are not taken for a Termin's.
+ * active member. UIDs are `<module>-<uid>@afundum.com`, never a bare id, so answers to them are not taken for a Termin's.
  */
 @Injectable()
 export class CalendarMailService {

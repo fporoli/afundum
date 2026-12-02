@@ -44,7 +44,7 @@ export interface ContactForm {
 
 /** The website's origins that may post the form (and that the visitor is sent back to). */
 export function allowedOrigins(env: string | undefined = process.env.CONTACT_SITE_ORIGINS): string[] {
-  return (env || 'https://apensum.ch,https://www.apensum.ch,http://localhost:3010')
+  return (env || 'https://afundum.com,https://www.afundum.com,http://localhost:3010')
     .split(',')
     .map((o) => o.trim().replace(/\/$/, ''))
     .filter(Boolean);
@@ -152,7 +152,7 @@ export class SiteContactController {
       return done();
     }
 
-    const mail = contactMail(form ?? {}, process.env.CONTACT_EMAIL || 'info@apensum.ch');
+    const mail = contactMail(form ?? {}, process.env.CONTACT_EMAIL || 'info@afundum.com');
     if (!mail) return done('invalid');
     if (!this.allow(clientIp(req))) {
       // eslint-disable-next-line no-console

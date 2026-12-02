@@ -17,7 +17,7 @@ export type InboxSource = { kind: 'imap'; host: string; port: number; secure: bo
 
 /**
  * The source from the environment: EVENTS_INBOX `off` = none; IMAP_HOST, IMAP_USER and IMAP_PASSWORD = that mailbox
- * (IMAP_PORT 993, IMAP_SECURE true, IMAP_FOLDER INBOX, IMAP_DONE_FOLDER Apensum); otherwise MAILPIT_URL (the
+ * (IMAP_PORT 993, IMAP_SECURE true, IMAP_FOLDER INBOX, IMAP_DONE_FOLDER afundum); otherwise MAILPIT_URL (the
  * instances' catcher; development's on localhost), as no real mail reaches them.
  */
 export function inboxSource(env: NodeJS.ProcessEnv = process.env): InboxSource {
@@ -25,7 +25,7 @@ export function inboxSource(env: NodeJS.ProcessEnv = process.env): InboxSource {
   if (env.IMAP_HOST && env.IMAP_USER && env.IMAP_PASSWORD) {
     return {
       kind: 'imap', host: env.IMAP_HOST, port: Number(env.IMAP_PORT) || 993, secure: env.IMAP_SECURE !== 'false',
-      user: env.IMAP_USER, pass: env.IMAP_PASSWORD, folder: env.IMAP_FOLDER || 'INBOX', done: env.IMAP_DONE_FOLDER || 'Apensum',
+      user: env.IMAP_USER, pass: env.IMAP_PASSWORD, folder: env.IMAP_FOLDER || 'INBOX', done: env.IMAP_DONE_FOLDER || 'afundum',
     };
   }
   const url = env.MAILPIT_URL || (instanceTag(env) === 'dev' ? 'http://localhost:8025' : '');
@@ -183,7 +183,7 @@ export class EventInboxService implements OnModuleInit {
         if (await this.save(db, slug, sender, id, r.recurrenceId, answer, r.comment)) saved = true;
         continue;
       }
-      // A module's entry (`<module>-<uid>@apensum.ch`, e.g. a shift): the module saves it as if given in the app. From an
+      // A module's entry (`<module>-<uid>@afundum.com`, e.g. a shift): the module saves it as if given in the app. From an
       // address that is no member's (an invitation forwarded to another mailbox), the module goes by the UID alone.
       const item = moduleOfUid(r.uid);
       const orgId = item ? (await this.memberOf(db, slug, sender))?.orgId ?? (await this.orgOf(db, slug)) : null;

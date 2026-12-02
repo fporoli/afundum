@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { infoUrl } from './infoUrl.ts';
 
-test('"More about Apensum" opens the website in the app language', () => {
-  assert.equal(infoUrl('fr'), 'https://www.apensum.ch/fr/');
+test('"More about afundum" opens the website in the app language', () => {
+  assert.equal(infoUrl('fr'), 'https://www.afundum.com/fr/');
   assert.equal(infoUrl('de', 'https://example.ch/'), 'https://example.ch/de/');
 });
 

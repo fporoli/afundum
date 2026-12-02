@@ -24,19 +24,19 @@ interface Ending {
 
 const MAIL: Record<string, { subject: string; text: (org: string, modules: string, day: string, link: string) => string }> = {
   de: {
-    subject: 'Apensum: Eine Lizenz endet bald',
+    subject: 'afundum: Eine Lizenz endet bald',
     text: (o, m, d, l) => `Für «${o}» endet am ${d} die Lizenz (oder der Test) von: ${m}.\n\nDanach bleibt alles lesbar, ändern lässt sich nichts mehr, bis Sie die Lizenz verlängern: ${l} (Organisationseinstellungen -> Module, «Bestellen» oder «Verlängern»).\n`,
   },
   fr: {
-    subject: 'Apensum : une licence se termine bientôt',
+    subject: 'afundum : une licence se termine bientôt',
     text: (o, m, d, l) => `Pour « ${o} », la licence (ou l’essai) de : ${m} se termine le ${d}.\n\nEnsuite, tout reste lisible mais plus rien ne peut être modifié, jusqu’à ce que vous prolongiez la licence : ${l} (Paramètres de l’organisation -> Modules, « Commander » ou « Prolonger »).\n`,
   },
   it: {
-    subject: 'Apensum: una licenza sta per scadere',
+    subject: 'afundum: una licenza sta per scadere',
     text: (o, m, d, l) => `Per «${o}» la licenza (o la prova) di: ${m} scade il ${d}.\n\nIn seguito tutto resta leggibile, ma nulla si può più modificare, finché non rinnova la licenza: ${l} (Impostazioni organizzazione -> Moduli, «Ordinare» o «Rinnovare»).\n`,
   },
   en: {
-    subject: 'Apensum: a license ends soon',
+    subject: 'afundum: a license ends soon',
     text: (o, m, d, l) => `For "${o}", the license (or trial) of ${m} ends on ${d}.\n\nAfterwards everything stays readable but nothing can be changed until you renew it: ${l} (Organization Settings -> Modules, "Order" or "Renew").\n`,
   },
 };

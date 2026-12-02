@@ -399,7 +399,7 @@ export class AiBudgetService {
     if (this.alerted.has(key)) return;
     this.alerted.add(key);
     this.logger.warn(text);
-    void this.mailSuperdevelopers(`[Apensum] AI budget: ${threshold === '80' ? '80 % reached' : 'exhausted'}`, text);
+    void this.mailSuperdevelopers(`[afundum] AI budget: ${threshold === '80' ? '80 % reached' : 'exhausted'}`, text);
   }
 
   private async mailSuperdevelopers(subject: string, text: string): Promise<void> {

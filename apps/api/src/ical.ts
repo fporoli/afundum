@@ -12,11 +12,11 @@ export function instanceTag(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
- * The organization's calendar mailbox on this instance: `EVENTS_MAILBOX` (default info@apensum.ch) with the tag
- * `+<instance>_<organization's slug>`, e.g. info+demo_acme@apensum.ch; null when EVENTS_MAILBOX is `off`.
+ * The organization's calendar mailbox on this instance: `EVENTS_MAILBOX` (default info@afundum.com) with the tag
+ * `+<instance>_<organization's slug>`, e.g. info+demo_acme@afundum.com; null when EVENTS_MAILBOX is `off`.
  */
 export function eventsMailbox(slug: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  const base = (env.EVENTS_MAILBOX ?? '').trim() || 'info@apensum.ch';
+  const base = (env.EVENTS_MAILBOX ?? '').trim() || 'info@afundum.com';
   if (base === 'off') return null;
   const at = base.lastIndexOf('@');
   if (at < 1) return null;
@@ -120,10 +120,10 @@ export function buildCalendar(o: {
   /** The instant written as DTSTAMP (the time the mail is made). */
   stamp: string;
 }): string {
-  const lines: string[] = ['BEGIN:VCALENDAR', 'PRODID:-//Apensum//Termine//DE', 'VERSION:2.0', 'CALSCALE:GREGORIAN', `METHOD:${o.method}`];
+  const lines: string[] = ['BEGIN:VCALENDAR', 'PRODID:-//afundum//Termine//DE', 'VERSION:2.0', 'CALSCALE:GREGORIAN', `METHOD:${o.method}`];
   if (o.events.some((e) => !e.allDay)) lines.push(...VTIMEZONE);
   for (const e of o.events) {
-    lines.push('BEGIN:VEVENT', `UID:${e.uid}@apensum.ch`, `DTSTAMP:${utc(o.stamp)}`, `SEQUENCE:${e.sequence}`);
+    lines.push('BEGIN:VEVENT', `UID:${e.uid}@afundum.com`, `DTSTAMP:${utc(o.stamp)}`, `SEQUENCE:${e.sequence}`);
     if (e.recurrenceId) lines.push(when('RECURRENCE-ID', e.recurrenceId, e.allDay));
     lines.push(when('DTSTART', e.startsAt, e.allDay));
     if (e.allDay) lines.push(`DTEND;VALUE=DATE:${nextDay(e.startsAt)}`);
@@ -238,8 +238,8 @@ export function answerOf(partstat: string): 'yes' | 'no' | 'maybe' | null {
   return partstat === 'ACCEPTED' ? 'yes' : partstat === 'DECLINED' ? 'no' : partstat === 'TENTATIVE' ? 'maybe' : null;
 }
 
-/** The date's id an invitation's UID carries (<uuid>@apensum.ch), else null. */
+/** The date's id an invitation's UID carries (<uuid>@afundum.com), else null. */
 export function idOfUid(uid: string): string | null {
-  const m = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})@apensum\.ch$/i.exec(uid.trim());
+  const m = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})@afundum\.com$/i.exec(uid.trim());
   return m ? m[1].toLowerCase() : null;
 }

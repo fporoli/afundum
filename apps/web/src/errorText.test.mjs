@@ -42,7 +42,7 @@ test('it fits into a page sentence in every language', () => {
 
 test('the details to copy name what support needs, without a query, in the person\'s language', () => {
   const text = errorDetails(de, { ref: 'F7K2-9QXA', code: 'server-error', page: pageOf('#/requests?id=123'), time: '29.11.2026, 10:42:13', version: '1.4.0 (c5e0fa9)' });
-  assert.equal(text, ['Apensum – Fehlerdetails', 'Referenz: F7K2-9QXA', 'Fehler: server-error', 'Seite: #/requests', 'Zeit: 29.11.2026, 10:42:13', 'Version: 1.4.0 (c5e0fa9)'].join('\n'));
+  assert.equal(text, ['afundum – Fehlerdetails', 'Referenz: F7K2-9QXA', 'Fehler: server-error', 'Seite: #/requests', 'Zeit: 29.11.2026, 10:42:13', 'Version: 1.4.0 (c5e0fa9)'].join('\n'));
   assert.ok(!errorDetails(en, { page: '', time: 'now', message: 'TypeError: x' }).includes('Reference'), 'empty lines are left out');
 });
 

@@ -13,7 +13,7 @@ FROM (VALUES
   ('ae000000-0000-0000-0000-000000000002', 'marta@acme.com', '1 day', ARRAY['ueli@acme.com', 'ulla@acme.com'],
    E'# Kundentermin Fussballverband\nDonnerstag, 9:00, Stadionweg 12\n\n| Wer | Was |\n|---|---|\n| Marta | Offerte vorstellen |\n| Ueli | Zeitplan |\n| Ulla | Vertrag |\n\n> Unterlagen bitte bis Mittwoch in den Projektordner.'),
   ('ae000000-0000-0000-0000-000000000003', 'ulla@acme.com', '5 days', ARRAY['marco@acme.com'],
-   E'## Eintritt neue Mitarbeiterin\n1. Arbeitsplatz und Laptop bereitstellen\n2. Zugang zu Apensum einrichten\n3. ~~Badge bestellen~~ (erledigt)\n4. Einführung mit dem Team planen'),
+   E'## Eintritt neue Mitarbeiterin\n1. Arbeitsplatz und Laptop bereitstellen\n2. Zugang zu afundum einrichten\n3. ~~Badge bestellen~~ (erledigt)\n4. Einführung mit dem Team planen'),
   ('ae000000-0000-0000-0000-000000000004', 'ueli@acme.com', '2 hours', '{}'::text[],
    E'Rückruf Lieferant Bürobedarf\nHerr Keller, 044 555 12 34, wegen der falschen Lieferung (Bestellung 4711).\nErreichbar ab 14:00.'),
   ('ae000000-0000-0000-0000-000000000005', 'ueli@acme.com', '6 days', '{}'::text[],

@@ -34,7 +34,7 @@ const SEARCH_DOCS: ChatCompletionTool = {
   type: 'function',
   function: {
     name: 'search_docs',
-    description: "Searches the documentation of Apensum's open-source core on GitHub (README and docs). Use English keywords.",
+    description: "Searches the documentation of afundum's open-source core on GitHub (README and docs). Use English keywords.",
     parameters: { type: 'object', properties: { query: { type: 'string', description: 'English keywords, e.g. "backup restore encryption"' } }, required: ['query'] },
   },
 };
@@ -159,8 +159,8 @@ export class SiteChatController {
 
     const docs = this.docs();
     const system = chatSystemPrompt(lang, knowledge, {
-      email: process.env.CONTACT_EMAIL || 'info@apensum.ch',
-      demoUrl: process.env.SITE_DEMO_URL || 'https://appdemo.apensum.ch',
+      email: process.env.CONTACT_EMAIL || 'info@afundum.com',
+      demoUrl: process.env.SITE_DEMO_URL || 'https://appdemo.afundum.com',
     }, docs.size > 0);
     const messages: ChatCompletionMessageParam[] = [{ role: 'system', content: system }, ...history];
     // Two rounds when the model searches the documentation: the conversation twice and the search's result.
@@ -231,7 +231,7 @@ export class SiteChatController {
     } catch (error) {
       if (!(error instanceof Error && error.message === 'offline')) this.logger.warn(`Support conversation not kept: ${error instanceof Error ? error.message : error}`);
     }
-    const mail = handoverMail({ name, email, phone, message, history, lang, link: started ? supportLink(started.id) : undefined }, process.env.CONTACT_EMAIL || 'info@apensum.ch');
+    const mail = handoverMail({ name, email, phone, message, history, lang, link: started ? supportLink(started.id) : undefined }, process.env.CONTACT_EMAIL || 'info@afundum.com');
     try {
       await this.send(mail);
     } catch {
@@ -239,7 +239,7 @@ export class SiteChatController {
     }
     if (started?.token) return { ok: true, token: started.token };
     // That someone asks, not who or what: the push leaves Switzerland (SupportService pushes for a kept conversation).
-    void this.push({ title: 'Website-Chat: Bitte um Rückmeldung', message: 'Jemand möchte über den Chatbot mit Apensum sprechen. Die Nachricht ist in der Mailbox.', tags: ['speech_balloon'], priority: 4 });
+    void this.push({ title: 'Website-Chat: Bitte um Rückmeldung', message: 'Jemand möchte über den Chatbot mit afundum sprechen. Die Nachricht ist in der Mailbox.', tags: ['speech_balloon'], priority: 4 });
     return { ok: true };
   }
 

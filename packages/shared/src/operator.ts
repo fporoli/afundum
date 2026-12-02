@@ -1,4 +1,4 @@
-// The instance's operators: the active members of one fixed organization, "Apensum Admin"
+// The instance's operators: the active members of one fixed organization, "afundum Admin"
 // (infra/liquibase/changelog/098-operator.sql). In it they get the Super Admin pages only.
 //
 // Keep this file erasable TypeScript (no enums, no imports) so Node tests can load it directly.

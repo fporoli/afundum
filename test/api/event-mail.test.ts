@@ -11,14 +11,14 @@ test('the mailbox names the instance and the organization', () => {
   assert.equal(instanceTag({ INSTANCE: 'demo' }), 'demo');
   assert.equal(instanceTag({}), 'prod');
   assert.equal(instanceTag({ INSTANCE: 'production' }), 'prod');
-  assert.equal(eventsMailbox('Acme', { INSTANCE: 'demo' }), 'info+demo_acme@apensum.ch');
-  assert.equal(eventsMailbox('globx', {}), 'info+prod_globx@apensum.ch');
+  assert.equal(eventsMailbox('Acme', { INSTANCE: 'demo' }), 'info+demo_acme@afundum.com');
+  assert.equal(eventsMailbox('globx', {}), 'info+prod_globx@afundum.com');
   assert.equal(eventsMailbox('acme', { INSTANCE: 'test', EVENTS_MAILBOX: 'termine@club.ch' }), 'termine+test_acme@club.ch');
   assert.equal(eventsMailbox('acme', { EVENTS_MAILBOX: 'off' }), null);
-  assert.equal(slugOfMailbox('info+demo_acme@apensum.ch', { INSTANCE: 'demo' }), 'acme');
+  assert.equal(slugOfMailbox('info+demo_acme@afundum.com', { INSTANCE: 'demo' }), 'acme');
   // Another instance's answers are not this one's.
-  assert.equal(slugOfMailbox('info+prod_acme@apensum.ch', { INSTANCE: 'demo' }), null);
-  assert.equal(slugOfMailbox('info@apensum.ch', { INSTANCE: 'demo' }), null);
+  assert.equal(slugOfMailbox('info+prod_acme@afundum.com', { INSTANCE: 'demo' }), null);
+  assert.equal(slugOfMailbox('info@afundum.com', { INSTANCE: 'demo' }), null);
 });
 
 test('answers are read from IMAP when set, else from the instance\'s Mailpit, or not at all', () => {
@@ -26,7 +26,7 @@ test('answers are read from IMAP when set, else from the instance\'s Mailpit, or
   assert.deepEqual(inboxSource({ MAILPIT_URL: 'http://m:8025/' }), { kind: 'mailpit', url: 'http://m:8025' });
   assert.deepEqual(inboxSource({ INSTANCE: 'development' }), { kind: 'mailpit', url: 'http://localhost:8025' });
   assert.equal(inboxSource({}), null);
-  const imap = inboxSource({ IMAP_HOST: 'mail.x', IMAP_USER: 'info@apensum.ch', IMAP_PASSWORD: 'p', MAILPIT_URL: 'http://m:8025' });
+  const imap = inboxSource({ IMAP_HOST: 'mail.x', IMAP_USER: 'info@afundum.com', IMAP_PASSWORD: 'p', MAILPIT_URL: 'http://m:8025' });
   assert.equal(imap?.kind, 'imap');
 });
 
@@ -43,11 +43,11 @@ test('a new weekly series goes as one event with a rule, in Zurich time across s
   assert.equal(e.uid, series);
   assert.equal(e.repeatUntil, occ[2].startsAt);
   const ics = buildCalendar({
-    method: 'REQUEST', organizer: { email: 'info+demo_acme@apensum.ch', name: 'Acme' }, attendee: { email: 'ueli@acme.com', name: 'Ueli' },
+    method: 'REQUEST', organizer: { email: 'info+demo_acme@afundum.com', name: 'Acme' }, attendee: { email: 'ueli@acme.com', name: 'Ueli' },
     askResponse: true, events: [e], stamp: '2026-11-30T10:00:00.000Z',
   });
   assert.match(ics, /METHOD:REQUEST\r\n/);
-  assert.match(ics, /UID:22222222-2222-2222-2222-222222222222@apensum\.ch/);
+  assert.match(ics, /UID:22222222-2222-2222-2222-222222222222@afundum\.com/);
   assert.match(ics, /DTSTART;TZID=Europe\/Zurich:20261203T183000/);
   assert.match(ics, /RRULE:FREQ=WEEKLY;UNTIL=20261217T173000Z/);
   assert.match(ics, /SUMMARY:Training\\, Halle 2/);
@@ -94,13 +94,13 @@ test('the mail says what happened, in the reader\'s language', () => {
 
 test('a calendar\'s answer is read: attendee, PARTSTAT, occurrence, comment', () => {
   const reply = [
-    'BEGIN:VCALENDAR', 'METHOD:REPLY', 'BEGIN:VEVENT', 'UID:22222222-2222-2222-2222-222222222222@apensum.ch',
+    'BEGIN:VCALENDAR', 'METHOD:REPLY', 'BEGIN:VEVENT', 'UID:22222222-2222-2222-2222-222222222222@afundum.com',
     'RECURRENCE-ID;TZID=Europe/Zurich:20261210T183000',
     'ATTENDEE;CN="Ueli; A";PARTSTAT=DECLINED:mailto:Ueli@Acme.com', 'COMMENT:Ferien\\, leider', 'BEGIN:VALARM', 'UID:x', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR',
   ].join('\r\n');
   const [r] = parseReply(reply);
-  assert.deepEqual(r, { uid: '22222222-2222-2222-2222-222222222222@apensum.ch', recurrenceId: '2026-12-10T17:30:00.000Z', attendee: 'ueli@acme.com', partstat: 'DECLINED', comment: 'Ferien, leider' });
+  assert.deepEqual(r, { uid: '22222222-2222-2222-2222-222222222222@afundum.com', recurrenceId: '2026-12-10T17:30:00.000Z', attendee: 'ueli@acme.com', partstat: 'DECLINED', comment: 'Ferien, leider' });
   assert.equal(idOfUid(r.uid), '22222222-2222-2222-2222-222222222222');
   assert.equal(idOfUid('abc@google.com'), null);
   assert.equal(answerOf('ACCEPTED'), 'yes');

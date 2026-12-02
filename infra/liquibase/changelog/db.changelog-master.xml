@@ -165,6 +165,7 @@
     <include file="147-event-mail.sql" relativeToChangelogFile="true"/>
     <include file="148-event-answers-public.sql" relativeToChangelogFile="true"/>
     <include file="149-drop-module-leftovers.sql" relativeToChangelogFile="true"/>
+    <include file="150-operator-org-name.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 
