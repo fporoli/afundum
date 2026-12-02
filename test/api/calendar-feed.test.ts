@@ -10,7 +10,7 @@ import {
 } from '../../apps/api/src/calendar-feed.service';
 import { CalendarFeedController } from '../../apps/api/src/calendar-feed.controller';
 import type { DbService } from '../../apps/api/src/db.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 test('iCalendar escaping: escapes backslashes, semicolons, commas, and newlines', () => {
   const input = 'Vacation in Zurich, Switzerland; note: \\fun\\ \nEnjoy!';

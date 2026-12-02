@@ -1,12 +1,12 @@
 /**
- * The web app's plugin contract (`@worktime3/web/plugin`): what a plugin's web part
+ * The web app's plugin contract (`@apensum/web/plugin`): what a plugin's web part
  * (plugins/<id>/web, entry = package.json `apensum.web`) may use from the core, and the shape its
  * default export has. A plugin imports the core only from here; plugins.ts registers what the
  * plugins declare, App.tsx, main.tsx and OrganizationSettings.tsx show it. docs/PLUGINS.md.
  */
 import type { ComponentType, ReactNode } from 'react';
-import type { HomeSlot } from '@worktime3/shared/homeLayout';
-import type { ReportDefinition } from '@worktime3/shared/reports';
+import type { HomeSlot } from '@apensum/shared/homeLayout';
+import type { ReportDefinition } from '@apensum/shared/reports';
 import type { Locale, TFunction } from './i18n';
 
 export interface PluginRoles {

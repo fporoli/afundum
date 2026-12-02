@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res, UploadedFi
 import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
-import { categoryKeys, categoryRules, personnelDocError, PERSONNEL_CATEGORY_LIST } from '@worktime3/shared/personnelDocs';
+import { categoryKeys, categoryRules, personnelDocError, PERSONNEL_CATEGORY_LIST } from '@apensum/shared/personnelDocs';
 import { DbService, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { callerUserId, can, isManagerOf, isOrgMember } from './access';

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateWorkflowConfig, MAX_MESSAGE_SUBJECT, MAX_MESSAGE_TEXT } from '@worktime3/shared/workflowConfig';
-import { TRIGGER_TEMPLATES, freeTypeKey, templateConfig, templateNeedsDepartment } from '@worktime3/shared/triggerTemplates';
+import { validateWorkflowConfig, MAX_MESSAGE_SUBJECT, MAX_MESSAGE_TEXT } from '@apensum/shared/workflowConfig';
+import { TRIGGER_TEMPLATES, freeTypeKey, templateConfig, templateNeedsDepartment } from '@apensum/shared/triggerTemplates';
 
 // The flow types' catalogue as the API registers it (apps/api/src/flow-steps.ts FLOW_CATALOGUE), as far as a template uses it.
 const FLOWS = {

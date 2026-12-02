@@ -13,7 +13,7 @@ import { BalancesController, validateAdjustment } from '../../apps/api/src/balan
 import type { BalancesService } from '../../apps/api/src/balances.service';
 import type { DbService } from '../../apps/api/src/db.service';
 import type { AuthenticatedRequest } from '../../apps/api/src/jwt.guard';
-import { dayMinutesFor, defaultSchedule } from '@worktime3/shared/worktime';
+import { dayMinutesFor, defaultSchedule } from '@apensum/shared/worktime';
 
 const FULL = defaultSchedule(2400);
 

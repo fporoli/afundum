@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { cleanReference } from '@worktime3/shared/customers';
+import { cleanReference } from '@apensum/shared/customers';
 import type { Db } from './db.service';
 import { VersionsService } from './versions.service';
 import { sqlNow } from './clock';

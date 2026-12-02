@@ -38,7 +38,7 @@ jobs:
       # End to end on the seeded database: real HTTP and SQL (test/e2e).
       - name: End-to-end tests
         run: |
-          npm run start --workspace=@worktime3/api > api.log 2>&1 &
+          npm run start --workspace=@apensum/api > api.log 2>&1 &
           npm run test:e2e || { cat api.log; exit 1; }
 
   # The core without any plugin (APENSUM_PLUGINS_DIR points at an empty folder): it builds, its tests
@@ -80,5 +80,5 @@ jobs:
         env:
           TWO_FACTOR: 'off'
         run: |
-          npm run start --workspace=@worktime3/api > api.log 2>&1 &
+          npm run start --workspace=@apensum/api > api.log 2>&1 &
           node scripts/smoke-no-plugins.mjs || { cat api.log; exit 1; }

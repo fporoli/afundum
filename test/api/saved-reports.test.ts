@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { visibleTo } from '../../apps/api/src/saved-reports.controller';
 import { layoutColumns, renderReportPdf, sanitizeReportPdf } from '../../apps/api/src/report-pdf';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 test('a saved report is visible to its owner and to holders of a role it is shared with', () => {
   const row = { owner_user_id: 'u1', shared_roles: ['hr', 'manager'] };

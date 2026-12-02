@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { appBaseUrl, AuditService, callerUserId, can, DbService, NotificationsService, PeopleService, sendMail, sqlNow, VersionsService, type AuthenticatedRequest, type Db } from '@worktime3/api/plugin';
+import { appBaseUrl, AuditService, callerUserId, can, DbService, NotificationsService, PeopleService, sendMail, sqlNow, VersionsService, type AuthenticatedRequest, type Db } from '@apensum/api/plugin';
 import { HourlyLimit, MAX_MAILS_PER_HOUR, mailLang, noteMail, parseAddresses } from './sharing';
 
 /** Longest note, in characters. */

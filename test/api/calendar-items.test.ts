@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerCalendarItem, moduleOfItem, moduleOfUid } from '../../apps/api/src/calendar-items';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 test('an entry\'s id and an invitation\'s UID name their module, never a Termin\'s bare id', () => {
   assert.deepEqual(moduleOfItem('roster:3333:2026-12-05'), { module: 'roster', rest: '3333:2026-12-05' });

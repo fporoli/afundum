@@ -12,7 +12,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import type { HomeLayoutPref, HomeSlot, ResolvedHomeWidget } from '@worktime3/shared/homeLayout';
+import type { HomeLayoutPref, HomeSlot, ResolvedHomeWidget } from '@apensum/shared/homeLayout';
 import { Button } from './Button';
 import { ArrowDownwardIcon, ArrowUpwardIcon, TuneIcon } from './icons';
 import { useI18n } from './i18n';

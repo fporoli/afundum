@@ -13,7 +13,7 @@ import {
   type BrandingColorKey,
   type BrandingFont,
   type OrgBranding,
-} from '@worktime3/shared/branding';
+} from '@apensum/shared/branding';
 import { useT } from './i18n';
 import { DEFAULT_BRANDING_COLORS, FONT_STACKS, useBranding } from './theme';
 import { ProductMark } from './ProductMark';

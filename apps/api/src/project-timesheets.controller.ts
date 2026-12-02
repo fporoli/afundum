@@ -7,7 +7,7 @@ import { project_time_periods, projects, users, workflows } from './db/schema';
 import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';
 import { WorkflowsService, APPROVE_PROJECT_TIMESHEET_WORKFLOW_NAME } from './workflows.service';
-import { nextMonth } from '@worktime3/shared/worktime';
+import { nextMonth } from '@apensum/shared/worktime';
 import { TimesheetDocumentsService } from './timesheet-documents.service';
 import { clock } from './clock';
 

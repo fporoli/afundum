@@ -9,7 +9,7 @@ import {
   Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { flowTypeLabel } from '@worktime3/shared/flows';
+import { flowTypeLabel } from '@apensum/shared/flows';
 import Approvals, { actionItemLabel, correspondingObject, itemPerson, type ActionItem, type Scope, type StatusFilter } from './Approvals';
 import FlowDetail, { type Box_, type ComposePreset, type FlowItem } from './FlowDetail';
 import { EmptyState, PageHeader } from './components';

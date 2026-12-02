@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { registerModule } from '@worktime3/shared/modules';
-import { registerPermissionObjects } from '@worktime3/shared/permissions';
+import { registerModule } from '@apensum/shared/modules';
+import { registerPermissionObjects } from '@apensum/shared/permissions';
 import { ItemsController, cleanItem, itemHistoryAccess } from '../api/items.controller';
 
 // As the API's plugin loader does at startup: the manifest's permission objects and module.

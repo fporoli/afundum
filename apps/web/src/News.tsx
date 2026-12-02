@@ -25,8 +25,8 @@ import { useI18n } from './i18n';
 import { ConfirmDialog, EmptyState, PageHeader } from './components';
 import { AddIcon, CampaignIcon, CheckCircleIcon, ChevronLeftIcon, DeleteIcon, EditIcon, ImageIcon, VisibilityIcon, TranslateIcon } from './icons';
 import { formatLocaleDateTime } from './localeFormat';
-import { renderMarkdown, safeHref, unescapeHtml } from '@worktime3/shared/markdown';
-import { NEWS_LANGS, newsImageId, newsTextFor, type NewsLang, type NewsTexts } from '@worktime3/shared/news';
+import { renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
+import { NEWS_LANGS, newsImageId, newsTextFor, type NewsLang, type NewsTexts } from '@apensum/shared/news';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 

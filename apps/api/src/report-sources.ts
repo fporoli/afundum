@@ -1,5 +1,5 @@
-import { registerReport, type ReportDefinition, type ReportRow } from '@worktime3/shared/reports';
-import { registerAvailablePluginTexts } from '@worktime3/shared/reportTexts';
+import { registerReport, type ReportDefinition, type ReportRow } from '@apensum/shared/reports';
+import { registerAvailablePluginTexts } from '@apensum/shared/reportTexts';
 import type { DbService } from './db.service';
 
 type Db = NonNullable<ReturnType<DbService['getDb']>>;

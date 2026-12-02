@@ -1,4 +1,4 @@
-import { staticValueLabel } from '@worktime3/shared/staticData';
+import { staticValueLabel } from '@apensum/shared/staticData';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -26,7 +26,7 @@ import {
 import { Button } from './Button';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { BASICDATA_FORM, BASICDATA_NESTED_KEYS_BY_GROUP, validateFields, writableKeys, type ResolvedForm } from '@worktime3/shared/fields';
+import { BASICDATA_FORM, BASICDATA_NESTED_KEYS_BY_GROUP, validateFields, writableKeys, type ResolvedForm } from '@apensum/shared/fields';
 import { FieldDesignScope, useFormTemplate } from './designMode';
 import { DESIGN_PANEL_WIDTH, FormDesignPanel } from './FormDesigner';
 import { useI18n } from './i18n';

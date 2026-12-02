@@ -40,7 +40,7 @@ function textOf(children: ReactNode): string | null {
 /**
  * The app's button: MUI's, and with the organization's colorful look (branding `colorful`) an icon before the text,
  * chosen by what the text means (colorful.ts). A button that brings its own icon keeps it. Used everywhere instead of
- * MUI's (plugins: `@worktime3/web/plugin`).
+ * MUI's (plugins: `@apensum/web/plugin`).
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(props, ref) {
   const { branding } = useBranding();

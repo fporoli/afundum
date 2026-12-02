@@ -1,4 +1,4 @@
-import { extraTimeRules } from '@worktime3/shared/country';
+import { extraTimeRules } from '@apensum/shared/country';
 import { orgCountry } from './country';
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { DbService } from './db.service';
@@ -8,7 +8,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { organization_memberships, users } from './db/schema';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { isTimeNotRecorded } from './time-recording';
-import { isIsoDate } from '@worktime3/shared/worktime';
+import { isIsoDate } from '@apensum/shared/worktime';
 import { NotificationsService } from './notifications.service';
 import { yearClosedNotice, yearReopenedNotice } from './year-closing-notice';
 import { clock } from './clock';

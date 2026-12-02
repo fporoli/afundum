@@ -5,7 +5,7 @@ import { balance_adjustments, balance_years, organization_memberships, timesheet
 import { WorkTimeModelService, localDate, type WorkTimeSettings } from './work-time-model.service';
 import { VersionsService } from './versions.service';
 import { vacationProfile, type VacationProfile } from './vacation';
-import { unpaidLeaveCut, unpaidLeaveDays, vacationDaysOn, type VacationDays } from '@worktime3/shared/vacation';
+import { unpaidLeaveCut, unpaidLeaveDays, vacationDaysOn, type VacationDays } from '@apensum/shared/vacation';
 import { resolveAbsenceTypes, unpaidAbsenceTypes } from './absence-types';
 import {
   addDays,
@@ -23,7 +23,7 @@ import {
   weekStart,
   type MonthSummary,
   type WorkTimeModel,
-} from '@worktime3/shared/worktime';
+} from '@apensum/shared/worktime';
 import { clock } from './clock';
 
 /** `legal_overtime` is the Überzeit share of the overtime balance; its adjustments move both. */

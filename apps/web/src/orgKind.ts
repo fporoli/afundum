@@ -3,7 +3,7 @@
 // people members: a text that names them has a variant `<key>.club` (e.g. nav.users.club "Mitglieder"), which
 // `kindKeyOf` picks for a club.
 import { useSyncExternalStore } from 'react';
-import { parseKind, type OrganizationKind } from '@worktime3/shared/modules';
+import { parseKind, type OrganizationKind } from '@apensum/shared/modules';
 import { DICTIONARIES } from './dictionaries';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';

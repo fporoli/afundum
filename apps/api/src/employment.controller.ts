@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Req } from '@nestjs/common';
-import { cleanUnitCode, codeFromName } from '@worktime3/shared/workflowConfig';
+import { cleanUnitCode, codeFromName } from '@apensum/shared/workflowConfig';
 import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { DbService, type Db } from './db.service';
@@ -10,7 +10,7 @@ import { VersionsService } from './versions.service';
 import { WorkflowsService } from './workflows.service';
 import { departments, employee_assignments, locations, organization_memberships, users } from './db/schema';
 import { probationUntilOf } from './vacation';
-import { addDays, isIsoDate } from '@worktime3/shared/worktime';
+import { addDays, isIsoDate } from '@apensum/shared/worktime';
 import { clock, sqlNow, sqlToday } from './clock';
 
 /** Permission object of a person's employment (start date, department, function, manager). */

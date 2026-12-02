@@ -70,7 +70,7 @@ test('a plugin reaches the core\'s data only through its services', () => {
       for (const m of text.matchAll(/\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?!\.)/g)) {
         if (core.has(m[1]) && !p.tables.includes(m[1])) used.add(m[1]);
       }
-      if (text.includes('@worktime3/api/schema')) used.add('@worktime3/api/schema');
+      if (text.includes('@apensum/api/schema')) used.add('@apensum/api/schema');
     }
     for (const t of used) problems.push(`${p.id} reads the core's ${t} directly: use a core service`);
   }

@@ -1,4 +1,4 @@
-import { countryOf, isCountryCode } from '@worktime3/shared/country';
+import { countryOf, isCountryCode } from '@apensum/shared/country';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Req } from '@nestjs/common';
 import { keepingFeed, withoutFeed } from './membership-settings';
 import { lapsedLicenses, validLicenses } from './licenses';
@@ -13,10 +13,10 @@ import { sendMail } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';
-import { parseBranding, validateBranding, type OrgBranding } from '@worktime3/shared/branding';
-import { normalizeHomeLayout, validateHomeLayout } from '@worktime3/shared/homeLayout';
-import { MODULES, licensedIn, parseKind, readOnlyModules, resolveModules, switchKind, validateModules, type ModuleSettings } from '@worktime3/shared/modules';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { parseBranding, validateBranding, type OrgBranding } from '@apensum/shared/branding';
+import { normalizeHomeLayout, validateHomeLayout } from '@apensum/shared/homeLayout';
+import { MODULES, licensedIn, parseKind, readOnlyModules, resolveModules, switchKind, validateModules, type ModuleSettings } from '@apensum/shared/modules';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import {
   organizations,
   organization_memberships,
@@ -29,7 +29,7 @@ import {
 
 import { appBaseUrl } from './app-url';
 import { clock, sqlToday } from './clock';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 export { appBaseUrl };
 

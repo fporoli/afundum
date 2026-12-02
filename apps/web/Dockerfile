@@ -5,7 +5,7 @@ COPY package.json package-lock.json ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY packages/shared/package.json ./packages/shared/
-RUN npm ci --workspace=@worktime3/web
+RUN npm ci --workspace=@apensum/web
 COPY . .
 # Vite inlines VITE_* env vars into the built JS at build time — without this, the bundle falls
 # back to its hardcoded default (localhost:8001), silently pointing every deployment's frontend
@@ -20,7 +20,7 @@ ENV VITE_SHOW_DEMO_ACCOUNTS=$VITE_SHOW_DEMO_ACCOUNTS
 ENV VITE_BUILD_RELEASE=$VITE_BUILD_RELEASE
 ENV VITE_BUILD_COMMIT=$VITE_BUILD_COMMIT
 ENV VITE_BUILD_DATE=$VITE_BUILD_DATE
-RUN npm run build --workspace=@worktime3/web
+RUN npm run build --workspace=@apensum/web
 FROM nginx:alpine
 # nginx's types know `js` but not `mjs`: the PDF viewer's worker (pdfjs-dist, `pdf.worker.*.mjs`) would go out as
 # application/octet-stream, which browsers refuse for a module script, and every PDF preview fails behind it.

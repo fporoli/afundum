@@ -20,7 +20,7 @@ import {
   users,
   work_schedules,
 } from './db/schema';
-import { buildCsv, buildXlsx, type Cell, type SheetColumn } from '@worktime3/shared/xlsx';
+import { buildCsv, buildXlsx, type Cell, type SheetColumn } from '@apensum/shared/xlsx';
 import { AuditService } from './audit.service';
 import { randomUUID } from 'node:crypto';
 import { clock } from './clock';

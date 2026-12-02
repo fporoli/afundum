@@ -6,7 +6,7 @@ import { actingManagerId, isAboveInReportingLine, reachesAll } from './access';
 import {
   compileWorkflow, nextApplicableStep, stepFieldValues, validateWorkflowConfig,
   type CompiledWorkflowStep, type StepField, type StepMessage, type WorkflowConfig, type WorkflowKindCatalogue,
-} from '@worktime3/shared/workflowConfig';
+} from '@apensum/shared/workflowConfig';
 import { workflows, workflow_definitions, team_members, organization_memberships } from './db/schema';
 import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';

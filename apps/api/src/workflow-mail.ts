@@ -2,7 +2,7 @@
 // text the organization wrote in the designer, in the recipient's language, then what the request is, the form steps'
 // answers when the step asks for them, and a link. A confidential request's mail names neither its subject nor
 // anybody's answers (only the link): the thread keeps those.
-import { messageText, stepFieldLabel, type StepField, type StepMessage } from '@worktime3/shared/workflowConfig';
+import { messageText, stepFieldLabel, type StepField, type StepMessage } from '@apensum/shared/workflowConfig';
 import { appBaseUrl } from './app-url';
 
 type Lang = 'de' | 'fr' | 'it' | 'en';

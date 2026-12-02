@@ -43,7 +43,7 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { ClockTimeField, DurationField } from './TimeFields';
 import { sessionFromParts } from './timeInput';
-import { holidayName, type Holiday } from '@worktime3/shared/worktime';
+import { holidayName, type Holiday } from '@apensum/shared/worktime';
 import { errorText } from './errorText';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';

@@ -2,7 +2,7 @@
 // the tables of plugin "notes" (package.json apensum.dbSchema "notes"). Never edit by hand.
 import { pgTable, pgSchema, index, foreignKey, check, uuid, text, timestamp, boolean, jsonb } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
-import { organizations, users } from '@worktime3/api/schema';
+import { organizations, users } from '@apensum/api/schema';
 
 export const notes = pgSchema("notes");
 

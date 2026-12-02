@@ -3,7 +3,7 @@
  * {{placeholders}} as English; src/dictionaries.test.mjs checks this.
  * Kept free of JSX so Node can import it in tests.
  */
-import { REPORT_TEXTS } from '@worktime3/shared/reportTexts';
+import { REPORT_TEXTS } from '@apensum/shared/reportTexts';
 
 export type Locale = 'en' | 'de' | 'fr' | 'it';
 

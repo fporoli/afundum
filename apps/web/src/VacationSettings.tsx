@@ -15,7 +15,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { MAX_AGE_STEPS, MAX_PROBATION_MONTHS, type VacationRule, type VacationSettings as Settings } from '@worktime3/shared/vacation';
+import { MAX_AGE_STEPS, MAX_PROBATION_MONTHS, type VacationRule, type VacationSettings as Settings } from '@apensum/shared/vacation';
 import { useI18n } from './i18n';
 import { formatLocaleDate, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { AddIcon, DeleteIcon, EditIcon } from './icons';

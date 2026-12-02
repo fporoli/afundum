@@ -1,7 +1,7 @@
 import PLUGINS, { manifests as PLUGIN_MANIFESTS, permissions as PLUGIN_PERMISSIONS } from 'virtual:apensum-plugins';
-import { namespaceMismatch, type PluginName } from '@worktime3/shared/pluginApi';
-import { registerPermissionObjects } from '@worktime3/shared/permissions';
-import { registerReport } from '@worktime3/shared/reports';
+import { namespaceMismatch, type PluginName } from '@apensum/shared/pluginApi';
+import { registerPermissionObjects } from '@apensum/shared/permissions';
+import { registerReport } from '@apensum/shared/reports';
 import { DICTIONARIES, type Locale } from './dictionaries';
 import { CORE_WORKFLOW_KINDS } from './coreWorkflowKinds';
 import { registerProjectActions } from './ProjectActions';

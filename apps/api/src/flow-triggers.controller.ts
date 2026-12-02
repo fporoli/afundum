@@ -11,8 +11,8 @@ import type { AuthenticatedRequest } from './jwt.guard';
 import { TriggersService, triggersOf, type KnownEvent, type TriggerRunDetail } from './triggers.service';
 import { triggerKeyPrefix, validateTrigger, type FlowTrigger } from './triggers';
 import { sqlToday } from './clock';
-import { freeTypeKey, templateConfig, templateNeedsDepartment } from '@worktime3/shared/triggerTemplates';
-import { validateWorkflowConfig } from '@worktime3/shared/workflowConfig';
+import { freeTypeKey, templateConfig, templateNeedsDepartment } from '@apensum/shared/triggerTemplates';
+import { validateWorkflowConfig } from '@apensum/shared/workflowConfig';
 import { saveFlowType } from './flow-types';
 
 /** What the caller may do with the organization's triggers. */

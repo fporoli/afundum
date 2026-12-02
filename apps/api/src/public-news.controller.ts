@@ -5,8 +5,8 @@ import { DbService } from './db.service';
 import { DocumentsService } from './documents.service';
 import { Public } from './jwt.guard';
 import { publicApiRoot, publicPostHtml } from './news-newsletter';
-import { markdownPlain } from '@worktime3/shared/markdown';
-import { newsTextFor, type NewsTexts } from '@worktime3/shared/news';
+import { markdownPlain } from '@apensum/shared/markdown';
+import { newsTextFor, type NewsTexts } from '@apensum/shared/news';
 
 /**
  * Public product news for the website (apps/site loads it with static/assets/news.js): published

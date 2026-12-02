@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Alert, Box, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, MenuItem, TextField, Tooltip, Typography,
 } from '@mui/material';
-import { CUSTOMER_CATEGORIES, CUSTOMER_LANGUAGES, type CustomerContact } from '@worktime3/shared/customers';
+import { CUSTOMER_CATEGORIES, CUSTOMER_LANGUAGES, type CustomerContact } from '@apensum/shared/customers';
 import { Button } from './Button';
 import { DeleteIcon } from './icons';
 import { apiRequest } from './apiRequest';

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
-import { BASICDATA_FORM } from '@worktime3/shared/fields';
-import { staticValueLabel, type StaticDataRowLike as StaticDataRow } from '@worktime3/shared/staticData';
+import { BASICDATA_FORM } from '@apensum/shared/fields';
+import { staticValueLabel, type StaticDataRowLike as StaticDataRow } from '@apensum/shared/staticData';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { formatLocaleDate } from './localeFormat';

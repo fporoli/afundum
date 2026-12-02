@@ -9,7 +9,7 @@ import { VersionsService } from './versions.service';
 import { NotificationsService } from './notifications.service';
 import { answerCalendarItem, moduleOfUid } from './calendar-items';
 import { clock } from './clock';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const TICK_MS = 60 * 1000;
 

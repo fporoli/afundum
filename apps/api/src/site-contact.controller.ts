@@ -5,7 +5,7 @@ import { sendMail, type MailOptions } from './mailer';
 import { pushToOperator, type OperatorPush } from './operator-push';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /** Per sender address (IP) and per hour. */
 export const CONTACT_LIMIT_PER_IP = 5;

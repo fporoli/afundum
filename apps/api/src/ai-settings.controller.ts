@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, Logger, Param, Put, Req, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { AI_LEVELS, SWISS_REGION, parseAiSettings, validateAiSettings, validateOwnAzure, type AiOwnAzure } from '@worktime3/shared/ai';
+import { AI_LEVELS, SWISS_REGION, parseAiSettings, validateAiSettings, validateOwnAzure, type AiOwnAzure } from '@apensum/shared/ai';
 import { AiBudgetService, azureAllowed, completionTokens, instanceBudgetChf, instanceLevels } from './ai-budget.service';
 import { azureOpenAiClient } from './ai-client';
 import { currentMasterKey, sealSecret } from './document-crypto';

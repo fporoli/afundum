@@ -29,7 +29,7 @@ import {
 import { Button } from './Button';
 import { LOCALES, useI18n, useT, type Locale } from './i18n';
 import RolesPermissions from './RolesPermissions';
-import { DESCRIPTION_MAX, PROPERTIES_LIST, attributeTextValid, listDescription, attributeValue, keepLabels, propertiesOf, withAttribute, type StaticAttribute } from '@worktime3/shared/staticData';
+import { DESCRIPTION_MAX, PROPERTIES_LIST, attributeTextValid, listDescription, attributeValue, keepLabels, propertiesOf, withAttribute, type StaticAttribute } from '@apensum/shared/staticData';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { AddIcon, BusinessIcon, ContentCopyIcon, DeleteIcon, EditIcon, PublicIcon, SearchIcon, TuneIcon } from './icons';
 
@@ -109,7 +109,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
   const { locale } = useI18n();
   const base = operator ? `${API}/operator/static-data` : `${API}/organizations/${orgId}/static-data`;
   /**
-   * The properties of a list's values, as the list static_data/properties describes them (`@worktime3/shared/staticData`:
+   * The properties of a list's values, as the list static_data/properties describes them (`@apensum/shared/staticData`:
    * absence and request types, a plugin's lists, the description itself); such a list's labels live in the translations.
    */
   const propertiesFor = (entity: string, name: string) => propertiesOf(enums, entity, name, locale);

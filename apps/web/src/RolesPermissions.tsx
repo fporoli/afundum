@@ -33,7 +33,7 @@ import {
   allPermissionIds,
   permissionId,
   type PermissionObject,
-} from '@worktime3/shared/permissions';
+} from '@apensum/shared/permissions';
 import { LOCALES, useI18n } from './i18n';
 import { ConfirmDialog, TableEmptyRow } from './components';
 import { AddIcon, DeleteIcon, EditIcon, RestartAltIcon } from './icons';

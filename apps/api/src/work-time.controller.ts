@@ -3,7 +3,7 @@ import { and, asc, eq, getTableColumns, gt, gte, inArray, isNull, lt, lte, ne, o
 import { DbService, type Db } from './db.service';
 import { WorkTimeService } from './work-time.service';
 import { VersionsService } from './versions.service';
-import { addDays, isIsoDate, isLongSession } from '@worktime3/shared/worktime';
+import { addDays, isIsoDate, isLongSession } from '@apensum/shared/worktime';
 import { changeInPeriod, sessionChanges, type SessionVersionEntry } from './work-time-history';
 import { callerUserId, canEditUserData, canSeeUserData, editableUserIds, isOrgMember, isPeriodLocked, listableUserIds, periodLockedSql, reachesAll } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -12,7 +12,7 @@ import { absences, organization_memberships, users, work_times } from './db/sche
 import { clientIp } from './client-ip';
 import { crossesMonthEnd, dayContextFrom, dayContextTo, dayFindings, overlappingSessions, splitAtMonthEnds } from './work-time-day';
 import { WorkTimeModelService } from './work-time-model.service';
-import { hasWorkingTimeChecks, isLateEntry, recordKeeping } from '@worktime3/shared/country';
+import { hasWorkingTimeChecks, isLateEntry, recordKeeping } from '@apensum/shared/country';
 import { orgCountry } from './country';
 import { zonedDate, zonedTime } from './report-schedule';
 import { clock, todayIn } from './clock';

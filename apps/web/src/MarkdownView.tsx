@@ -8,7 +8,7 @@ import {
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { markdownHtml } from './markdownRender';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 export { markdownHtml };
 

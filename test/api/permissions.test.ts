@@ -10,7 +10,7 @@ import { OWNER_PERMISSIONS, ownerAppoints,
   parsePermissionId,
   scopesCover,
   sectionParent,
-} from '@worktime3/shared/permissions';
+} from '@apensum/shared/permissions';
 import { can, mergePermissionRows, visibleUserIds, type Executor } from '../../apps/api/src/access';
 import { isRoleAssignableInOrg } from '../../apps/api/src/orgs.controller';
 

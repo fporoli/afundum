@@ -5,7 +5,7 @@
  * Overlaps refuse a save; the Act findings are hints only (permits and exceptions are not the app's to judge).
  */
 
-import { addDays, weekStart } from '@worktime3/shared/worktime';
+import { addDays, weekStart } from '@apensum/shared/worktime';
 import { checkWorkingTimeAct, type ActFinding } from './working-time-act';
 import { zonedDate, zonedTime } from './report-schedule';
 

@@ -5,7 +5,7 @@ import { callerUserId, can } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { organizations } from './db/schema';
 import { VersionsService } from './versions.service';
-import { countryPack, isRegionOf } from '@worktime3/shared/country';
+import { countryPack, isRegionOf } from '@apensum/shared/country';
 import { sqlToday } from './clock';
 
 /**

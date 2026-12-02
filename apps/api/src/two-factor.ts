@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
-import { holdsHr, isPrivileged, membershipRequires, parseTwoFactorPolicy } from '@worktime3/shared/twoFactor';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
+import { holdsHr, isPrivileged, membershipRequires, parseTwoFactorPolicy } from '@apensum/shared/twoFactor';
 import { permissionIdsOf, type Executor } from './access';
 import { purposeKey } from './jwt';
 import { isRecoveryCodeShape, openSecret, recoveryHash, verifyTotp } from './totp';

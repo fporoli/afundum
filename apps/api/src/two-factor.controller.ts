@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
-import { parseTwoFactorPolicy, TWO_FACTOR_POLICIES, type TwoFactorPolicy } from '@worktime3/shared/twoFactor';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
+import { parseTwoFactorPolicy, TWO_FACTOR_POLICIES, type TwoFactorPolicy } from '@apensum/shared/twoFactor';
 import { callerUserId, can } from './access';
 import { AuditService } from './audit.service';
 import { issueSession, TWO_FACTOR_ATTEMPTS_PER_HOUR } from './auth.controller';
@@ -11,7 +11,7 @@ import { HourlyLimiter } from './password-reset';
 import { newRecoveryCodes, newTotpSecret, openSecret, otpauthUri, recoveryHash, sealSecret, verifyTotp } from './totp';
 import { twoFactorKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
 import { VersionsService } from './versions.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * Two-step login: one's own (Settings: set up, confirm, recovery codes, turn off) and an organization's

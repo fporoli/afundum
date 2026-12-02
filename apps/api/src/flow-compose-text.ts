@@ -1,7 +1,7 @@
 // The texts of a flow's e-mails ("E-Mail schreiben", flow-compose.ts, and the automatic mail, flow-steps.ts): the
 // language, the template's placeholder values, the filled message. Pure, imports nothing of the API (tested in
 // test/api/flow-compose.test.ts).
-import { fillPlaceholders, type StepMessage } from '@worktime3/shared/workflowConfig';
+import { fillPlaceholders, type StepMessage } from '@apensum/shared/workflowConfig';
 
 type Lang = 'de' | 'fr' | 'it' | 'en';
 export const composeLang = (locale: string | null | undefined): Lang => {

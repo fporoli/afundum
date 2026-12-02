@@ -19,7 +19,7 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import type { Pool } from 'pg';
-import { cantonHolidays } from '@worktime3/shared/worktime';
+import { cantonHolidays } from '@apensum/shared/worktime';
 import { clock } from './clock';
 import { DbService } from './db.service';
 import { loadedDemoModules } from './plugins';

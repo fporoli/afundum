@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { errorDetails, errorRef, errorText, isChunkLoadError, isServerError, pageOf } from './errorText.ts';
 import { apiRequest } from './apiRequest.ts';
 import { DICTIONARIES } from './dictionaries.ts';
-import { PRODUCT, withProduct } from '@worktime3/shared/product';
+import { PRODUCT, withProduct } from '@apensum/shared/product';
 
 const tFor = (dict) => (key, vars) => {
   const template = withProduct(dict[key] ?? key);

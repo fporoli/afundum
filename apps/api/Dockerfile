@@ -7,10 +7,10 @@ COPY package.json package-lock.json ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY packages/shared/package.json ./packages/shared/
-RUN npm ci --workspace=@worktime3/api
+RUN npm ci --workspace=@apensum/api
 COPY . .
-RUN npm run build --workspace=@worktime3/api
-RUN npm prune --omit=dev --workspace=@worktime3/api
+RUN npm run build --workspace=@apensum/api
+RUN npm prune --omit=dev --workspace=@apensum/api
 # Shown on the Information screen. .git is not in the build context, so build-push passes these in.
 ARG BUILD_RELEASE
 ARG BUILD_COMMIT

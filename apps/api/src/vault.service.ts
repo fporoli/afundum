@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from './db.service';
-import type { UserKeyRecord } from '@worktime3/shared/vault';
+import type { UserKeyRecord } from '@apensum/shared/vault';
 import { currentMasterKey, masterKeys, openSecret, sealSecret } from './document-crypto';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

@@ -19,8 +19,8 @@ import {
   Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { dayMinutesFor, weeklyMinutes, type WorkSchedule } from '@worktime3/shared/worktime';
-import { packText, recordKeeping } from '@worktime3/shared/country';
+import { dayMinutesFor, weeklyMinutes, type WorkSchedule } from '@apensum/shared/worktime';
+import { packText, recordKeeping } from '@apensum/shared/country';
 import { useI18n } from './i18n';
 import { formatLocaleDate, swissLocale } from './localeFormat';
 import { DeleteIcon } from './icons';

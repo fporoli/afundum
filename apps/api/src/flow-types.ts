@@ -1,5 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import { withFlowType } from '@worktime3/shared/flows';
+import { withFlowType } from '@apensum/shared/flows';
 import type { Db } from './db.service';
 import type { VersionsService } from './versions.service';
 import { static_data } from './db/schema';

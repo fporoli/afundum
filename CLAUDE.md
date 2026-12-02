@@ -33,7 +33,7 @@ node scripts/plugins.mjs new <id>  # a new plugin in plugins/<id> from scripts/p
 `npm run site:deploy -- [site|sitepp|all] [--remove]` (`scripts/site-deploy.mjs`) dispatches the `site` workflow for the website (prod) and/or its preview (preprod) and waits for it; it deploys what is pushed.\
 `scripts/stack.mjs` wraps the scripts above for dev/local and only dispatches/follows the GitHub workflows (`gh`) for VPS instances and Azure; keep deploy logic in the workflows.
 
-Single API test file: `cd apps/api && NODE_PATH=./node_modules npx tsx --conditions=source --test ../../test/api/orgs.test.ts` (`--conditions=source` makes `@worktime3/shared` resolve to its TypeScript sources).
+Single API test file: `cd apps/api && NODE_PATH=./node_modules npx tsx --conditions=source --test ../../test/api/orgs.test.ts` (`--conditions=source` makes `@apensum/shared` resolve to its TypeScript sources).
 
 Environments: **dev** (N=3, `.env.dev`, `compose/docker-compose.dev.yml`, stack `afundum-dev`) runs only pg/Mailpit in Docker (Dex on 8093 with the `dex` profile), with the API and web on the host: pg 5433, web 3003, API 8003, Mailpit SMTP 1027 / inbox UI 8027.\
 This is the day-to-day setup.\
@@ -123,7 +123,7 @@ That looks like success but does nothing.
   Date pickers use dayjs `de-ch`/`fr-ch`/`it-ch` and a Swiss English `en-ch` (`ConfigField.tsx`).
 - Tables search and sort through `TableView.tsx` (`useTableView(id, rows, columns)`, `SortHeader`, `TableSearch`; rules in `tableRows.ts`: every word in any searched column without case or accents, numbers as numbers, texts by the language with numbers in them, empty cells last, a third click back to the table's own order; kept per table in sessionStorage; in the plugin contract): use it for lists that grow (people, documents, records), not where the order is the point (a day's sessions, a week, a month's balances); a table the server pages through searches on the server instead.
 - Every tab has an icon (`<Tab icon={<ScheduleIcon />} …>`, from `./icons` or the plugin contract; the theme puts it before the label), so it reads as a tab.
-- Buttons are the app's `Button` (`./Button`; plugins `@worktime3/web/plugin`), not MUI's: it adds the organization's colorful look (`docs/dev/FEATURES.md`).\
+- Buttons are the app's `Button` (`./Button`; plugins `@apensum/web/plugin`), not MUI's: it adds the organization's colorful look (`docs/dev/FEATURES.md`).\
   A button's text comes from a key that names its action (`.save`, `.cancel`, `.delete`, `.send`, ... in `colorful.ts`), so it gets the right icon.
 - Show API errors to the user, as people read them: `errorText(t, answer)` (`errorText.ts`: the code's `errors.<code>` text, a server error's reference, else the code) or `ApiErrorAlert` (with `onRetry` = useApi's `reload`, and "Copy details" for a server error); both are in the plugin contract.\
   A common code gets its `errors.<code>` text in all four dictionaries; a page's own texts for its codes fall back to `errorText`.\

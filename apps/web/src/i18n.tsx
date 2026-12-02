@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { DICTIONARIES, type Locale } from './dictionaries';
-import { withProduct } from '@worktime3/shared/product';
+import { withProduct } from '@apensum/shared/product';
 
 export type { Locale };
 

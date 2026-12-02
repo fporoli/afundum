@@ -1,5 +1,5 @@
 import { Box, Chip, Paper, Stack, Typography } from '@mui/material';
-import type { EventAnswer } from '@worktime3/shared/events';
+import type { EventAnswer } from '@apensum/shared/events';
 import { Button } from './Button';
 import { useApi } from './useApi';
 import { useI18n } from './i18n';

@@ -23,8 +23,8 @@ import {
   type ExemptionReason,
   type WorkSchedule,
   type WorkTimeModel,
-} from '@worktime3/shared/worktime';
-import { countryOf, extraTimeRules, isRegionOf } from '@worktime3/shared/country';
+} from '@apensum/shared/worktime';
+import { countryOf, extraTimeRules, isRegionOf } from '@apensum/shared/country';
 import { sqlNow } from './clock';
 import { noOvertimeAbsenceTypes, overtimeAbsenceTypes, resolveAbsenceTypes } from './absence-types';
 

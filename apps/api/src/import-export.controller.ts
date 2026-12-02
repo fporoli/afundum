@@ -5,7 +5,7 @@ import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { ImportExportService, payrollItems, type RawEmployeeImportRow } from './import-export.service';
 import { clock } from './clock';
-import { extraTimeRules } from '@worktime3/shared/country';
+import { extraTimeRules } from '@apensum/shared/country';
 import { orgCountry } from './country';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;

@@ -5,7 +5,7 @@ import {
 } from '../../apps/api/src/ical';
 import { calendarEvents, eventMailText, type MailEvent } from '../../apps/api/src/event-mail.service';
 import { inboxSource } from '../../apps/api/src/event-inbox.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 test('the mailbox names the instance and the organization', () => {
   assert.equal(instanceTag({ INSTANCE: 'development' }), 'dev');

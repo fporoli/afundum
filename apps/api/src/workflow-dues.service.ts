@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { JobsService } from './jobs.service';
 import { sql } from 'drizzle-orm';
-import { workingDaysSince } from '@worktime3/shared/workflowConfig';
+import { workingDaysSince } from '@apensum/shared/workflowConfig';
 import { DbService, type Db } from './db.service';
 import { NotificationsService } from './notifications.service';
 import { VersionsService } from './versions.service';

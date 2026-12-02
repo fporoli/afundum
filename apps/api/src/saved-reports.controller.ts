@@ -8,7 +8,7 @@ import { report_runs, report_schedules, roles, saved_reports, users } from './db
 import { WorkTimeModelService } from './work-time-model.service';
 import { ReportSchedulesService } from './report-schedules.service';
 import { nextRunAt, parseScheduleRule } from './report-schedule';
-import { reportById, sanitizeSavedSettings } from '@worktime3/shared/reports';
+import { reportById, sanitizeSavedSettings } from '@apensum/shared/reports';
 
 type Db = NonNullable<ReturnType<DbService['getDb']>>;
 

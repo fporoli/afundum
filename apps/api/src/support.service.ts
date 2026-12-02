@@ -2,7 +2,7 @@ import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common'
 import { JobsService } from './jobs.service';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { appBaseUrl } from './app-url';
 import { DbService, type Db } from './db.service';
 import { organizations, support_conversations, support_messages, users } from './db/schema';
@@ -10,7 +10,7 @@ import { sendMail, type MailOptions } from './mailer';
 import { NotificationsGateway } from './notifications.gateway';
 import { NotificationsService } from './notifications.service';
 import { pushToOperator, type OperatorPush } from './operator-push';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * Talking to a person (docs/dev/AI.md "Talking to a person", changeset 138): a question handed over to the instance's

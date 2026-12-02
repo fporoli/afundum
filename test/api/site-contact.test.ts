@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTACT_LIMIT_PER_IP, SiteContactController, allowedOrigins, contactMail, safeBackPath, spamReason } from '../../apps/api/src/site-contact.controller';
 import type { MailOptions } from '../../apps/api/src/mailer';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const form = { name: 'Anna Muster', email: 'anna@example.ch', organization: 'Muster AG', message: 'Wir haben 40 Mitarbeitende.', lang: 'de', ok: '/de/kontakt/danke/', fail: '/de/kontakt/fehler/' };
 

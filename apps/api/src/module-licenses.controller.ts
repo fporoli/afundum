@@ -1,7 +1,7 @@
 import { Body, Controller, Param, Post, Req } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
-import { MODULES } from '@worktime3/shared/modules';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { MODULES } from '@apensum/shared/modules';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { callerUserId, can, type Executor } from './access';
 import { AuditService } from './audit.service';
 import { DbService, type Db } from './db.service';

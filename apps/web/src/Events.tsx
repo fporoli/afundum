@@ -3,7 +3,7 @@ import {
   Alert, Box, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, LinearProgress, MenuItem,
   Paper, Stack, Switch, Tab, Tabs, TextField, Tooltip, Typography,
 } from '@mui/material';
-import type { EventAnswer } from '@worktime3/shared/events';
+import type { EventAnswer } from '@apensum/shared/events';
 import { Button } from './Button';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Box } from '@mui/material';
-import { activeCustomFields, customValuesErrors, customValuesToSave } from '@worktime3/shared/fields';
+import { activeCustomFields, customValuesErrors, customValuesToSave } from '@apensum/shared/fields';
 import { ConfigFieldGroup, useGroupTitle } from './ConfigField';
 import { FieldDesignScope, type FormTemplate } from './designMode';
 import { FormDesignPanel } from './FormDesigner';

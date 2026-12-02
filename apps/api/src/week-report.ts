@@ -1,4 +1,4 @@
-import { addDays } from '@worktime3/shared/worktime';
+import { addDays } from '@apensum/shared/worktime';
 import { minutesByLocalDay } from './work-time-model.service';
 
 /**

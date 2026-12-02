@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { callerUserId, can } from './access';
 import { AuditService } from './audit.service';
 import { TWO_FACTOR_ATTEMPTS_PER_HOUR } from './auth.controller';

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Put, Req } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import { validateHomeLayout } from '@worktime3/shared/homeLayout';
+import { validateHomeLayout } from '@apensum/shared/homeLayout';
 import { DbService } from './db.service';
 import { VersionsService } from './versions.service';
 import { callerUserId, isOrgMember } from './access';

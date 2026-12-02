@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import type { Executor } from './access';
 
 /**

@@ -21,8 +21,8 @@ import {
   Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { staticValueLabel } from '@worktime3/shared/staticData';
-import { addMonthsIso, categoryKeys, categoryRules, personnelDocError } from '@worktime3/shared/personnelDocs';
+import { staticValueLabel } from '@apensum/shared/staticData';
+import { addMonthsIso, categoryKeys, categoryRules, personnelDocError } from '@apensum/shared/personnelDocs';
 import { useI18n } from './i18n';
 import { ConfirmDialog, EmptyState } from './components';
 import { EsignDialog } from './EsignDialog';

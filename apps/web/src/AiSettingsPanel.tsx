@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { Button } from './Button';
-import { AI_LEVELS, AI_REASONING, type AiLevel, type AiOwnAzure, type AiSettings } from '@worktime3/shared/ai';
+import { AI_LEVELS, AI_REASONING, type AiLevel, type AiOwnAzure, type AiSettings } from '@apensum/shared/ai';
 import { swissLocale } from './localeFormat';
 import { useI18n } from './i18n';
 import { formatMoney } from './localeFormat';

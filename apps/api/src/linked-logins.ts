@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import type { Db } from './db.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * Linked logins (Security, docs/dev/ACCESS.md "Linked logins"): a Google or Microsoft login of another address that

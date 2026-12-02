@@ -95,7 +95,7 @@ function newPlugin(id) {
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, names(readFileSync(join(template, rel), 'utf8')));
   }
-  console.log(`plugins/${id} made. Next: npm run build --workspace=@worktime3/api, node scripts/plugins.mjs build, node scripts/plugins.mjs test,`);
+  console.log(`plugins/${id} made. Next: npm run build --workspace=@apensum/api, node scripts/plugins.mjs build, node scripts/plugins.mjs test,`);
   console.log('npm run dev:migrate, then switch the module on under Organization settings -> Modules (plugins/' + id + '/README.md).');
 }
 

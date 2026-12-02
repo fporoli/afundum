@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Put, Query, Req } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { validateWorkflowConfig, type WorkflowConfigError } from '@worktime3/shared/workflowConfig';
+import { validateWorkflowConfig, type WorkflowConfigError } from '@apensum/shared/workflowConfig';
 import { DbService } from './db.service';
 import { VersionsService } from './versions.service';
 import { AuditService } from './audit.service';

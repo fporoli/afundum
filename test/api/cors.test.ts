@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { corsOrigins } from '../../apps/api/src/cors';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 test('CORS: the web app, the website and extra origins; every origin without APP_BASE_URL', () => {
   assert.equal(corsOrigins({}), true);

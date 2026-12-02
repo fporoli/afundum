@@ -33,7 +33,7 @@ export const partsInDemo = demo.table("parts", {
 `;
   const out: string = finishPluginSchema({ id: 'demo', dbSchema: 'demo', tables: [] }, src);
   assert.match(out, /^\/\/ GENERATED .*\n\/\/ the tables of plugin "demo" \(package.json apensum.dbSchema "demo"\)/);
-  assert.match(out, /import \{ demo_kind, documents, organizations \} from '@worktime3\/api\/schema';/, 'core tables and used enums, not its own tables');
+  assert.match(out, /import \{ demo_kind, documents, organizations \} from '@apensum\/api\/schema';/, 'core tables and used enums, not its own tables');
   assert.doesNotMatch(out, /absence_status/);
   assert.doesNotMatch(out, /pgEnum/);
   assert.match(out, /export const demo = pgSchema\("demo"\);/);
@@ -50,5 +50,5 @@ test('tables in public: the same, with apensum.tables in the header', () => {
 `;
   const out: string = finishPluginSchema({ id: 'demo', dbSchema: null, tables: ['demo_items'] }, src);
   assert.match(out, /package.json apensum.tables/);
-  assert.match(out, /import \{ users \} from '@worktime3\/api\/schema';/);
+  assert.match(out, /import \{ users \} from '@apensum\/api\/schema';/);
 });

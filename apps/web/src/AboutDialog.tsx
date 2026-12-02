@@ -23,7 +23,7 @@ import { swissLocale } from './localeFormat';
 import { VISIBLE_SCROLLBAR } from './scrollbars';
 import { InfoOutlinedIcon, ExtensionIcon, CopyrightIcon, MemoryIcon } from './icons';
 import { errorText } from './errorText';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 

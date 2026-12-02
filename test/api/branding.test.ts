@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { validateBranding } from '@worktime3/shared/branding';
+import { validateBranding } from '@apensum/shared/branding';
 import { OrgsController, brandingForLog } from '../../apps/api/src/orgs.controller';
 import { DEMO_AVATARS } from '../../apps/api/src/demo-avatars';
 import type { DbService } from '../../apps/api/src/db.service';

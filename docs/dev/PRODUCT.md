@@ -21,7 +21,7 @@ Everything else is the core's and stays the same in every product.
 ## How the core names the product
 
 - Texts say `{{product}}` (the name) and `{{productSite}}` (the website's host); `t()` (`i18n.tsx`) and the report texts (`textsOf`, `reportTable.ts`) fill them in every text, also in the plugins' texts.
-- Code takes `PRODUCT` from `@worktime3/shared/product` (plugins too): mail subjects and texts, the assistant's prompt, calendar names, the two-step login's issuer, the default contact address.
+- Code takes `PRODUCT` from `@apensum/shared/product` (plugins too): mail subjects and texts, the assistant's prompt, calendar names, the two-step login's issuer, the default contact address.
 - `index.html` says `%PRODUCT_NAME%`, which `vite.config.ts` fills.
 - Texts stored in the database (trigger templates, the seed) don't name the product at all.
 - `test/api/product-name.test.ts` fails on the product's name or domain anywhere else in the core.

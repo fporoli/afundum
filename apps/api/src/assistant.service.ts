@@ -13,7 +13,7 @@ import {
   type AssistantTool, type AssistantToolContext,
 } from './assistant-tools';
 import { clock } from './clock';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 export interface AssistantMessage {
   role: 'user' | 'assistant';

@@ -34,8 +34,8 @@
 import { CORE_LICENSE, seatLimit } from '../seats';
 import * as bcrypt from 'bcryptjs';
 import { Pool } from 'pg';
-import { isIsoDate } from '@worktime3/shared/worktime';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { isIsoDate } from '@apensum/shared/worktime';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { pluginsDir, readPluginManifests } from '../plugins';
 
 const USAGE = [

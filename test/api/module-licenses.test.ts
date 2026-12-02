@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { registerModule } from '@worktime3/shared/modules';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { registerModule } from '@apensum/shared/modules';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { ModuleLicensesController, TRIAL_DAYS, licensedModule, orderMessage } from '../../apps/api/src/module-licenses.controller';
 
 // Organization settings -> Modules: a licensed module tried for 30 days once, or ordered (a support conversation).

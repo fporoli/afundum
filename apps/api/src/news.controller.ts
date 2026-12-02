@@ -12,11 +12,11 @@ import { sendMail } from './mailer';
 import { appBaseUrl } from './orgs.controller';
 import { newsletterIssue, newsUnsubscribeToken, publicApiRoot, sitePostUrl } from './news-newsletter';
 import { allowedOrigins } from './site-contact.controller';
-import { markdownImages, markdownPlain } from '@worktime3/shared/markdown';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
-import { MAX_NEWS_IMAGES, newsImageId, newsTextFor, validateNewsTexts, type NewsTexts } from '@worktime3/shared/news';
+import { markdownImages, markdownPlain } from '@apensum/shared/markdown';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
+import { MAX_NEWS_IMAGES, newsImageId, newsTextFor, validateNewsTexts, type NewsTexts } from '@apensum/shared/news';
 import { sqlNow, sqlToday } from './clock';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * News (module "news", packages/shared/src/news.ts; tables in 080-news.sql): posts an organization's

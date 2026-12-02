@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASICDATA_FORM, FORMS, writableKeys } from '@worktime3/shared/fields';
+import { BASICDATA_FORM, FORMS, writableKeys } from '@apensum/shared/fields';
 import { DICTIONARIES } from './dictionaries.ts';
 
 test('every caption, tooltip, placeholder and group title in the field registry has a text', () => {

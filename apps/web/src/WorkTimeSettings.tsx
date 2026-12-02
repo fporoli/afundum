@@ -18,8 +18,8 @@ import {
   Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { holidayEveId, holidayName, type Holiday, type OrgHolidayRow } from '@worktime3/shared/worktime';
-import { countryPack, extraTimeRules, packText, recordKeeping, regionName, type CountryPack } from '@worktime3/shared/country';
+import { holidayEveId, holidayName, type Holiday, type OrgHolidayRow } from '@apensum/shared/worktime';
+import { countryPack, extraTimeRules, packText, recordKeeping, regionName, type CountryPack } from '@apensum/shared/country';
 import { useI18n } from './i18n';
 import { countryName, formatLocaleDate, swissLocale } from './localeFormat';
 import { formatHm } from './WorkSchedulePanel';

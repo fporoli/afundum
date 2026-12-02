@@ -5,7 +5,7 @@
       "label": "api: prepare",
       "detail": "Postgres/Mailpit up, stop a leftover API on API_PORT (.env.dev), build the API (one terminal).",
       "type": "shell",
-      "command": "npm run dev:up && node scripts/with-env.mjs dev node scripts/free-port.mjs && npm run build --workspace=@worktime3/api",
+      "command": "npm run dev:up && node scripts/with-env.mjs dev node scripts/free-port.mjs && npm run build --workspace=@apensum/api",
       "problemMatcher": [
         "$tsc"
       ],

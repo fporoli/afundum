@@ -5,7 +5,7 @@ import type { Db } from './db.service';
 import { buildCalendar, eventsMailbox, type IcalEvent } from './ical';
 import { sendMail } from './mailer';
 import { clock } from './clock';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /** A date's row as a calendar mail needs it. */
 export interface MailEvent {

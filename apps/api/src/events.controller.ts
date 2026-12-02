@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { cleanAnswer, cleanEvent, eventOccurrences, type EventAnswer } from '@worktime3/shared/events';
-import { grantedScopes } from '@worktime3/shared/permissions';
+import { cleanAnswer, cleanEvent, eventOccurrences, type EventAnswer } from '@apensum/shared/events';
+import { grantedScopes } from '@apensum/shared/permissions';
 import { DbService, type Db } from './db.service';
 import { callerUserId, can, isOrgMember, permissionIdsOf } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';

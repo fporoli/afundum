@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import { alpha, createTheme, darken } from '@mui/material';
-import { contrastTextColor, isDarkColor, type BrandingFont, type OrgBranding } from '@worktime3/shared/branding';
+import { contrastTextColor, isDarkColor, type BrandingFont, type OrgBranding } from '@apensum/shared/branding';
 
 const SYSTEM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 /** The CSS font stack of each typeface an organization may pick (the files are bundled, main.tsx). */

@@ -16,7 +16,7 @@ The module is on by default; an organization's admin switches it off under Organ
 | `api/sharing.ts` | Forwarding by e-mail: the addresses, a limit per hour, the mail in the recipient's language (pure, tested). Sharing with colleagues or a department keeps the recipients on the note (`shared_with`, `changelog/002-shares.sql`) and notifies them (a text key, shown in the reader's language). |
 | `api/assistant-tools.ts` | Tools for the AI assistant (`notes_list`, `notes_add`, `notes_update`, `notes_delete`): each calls the controller as the caller, so the assistant can do nothing the page doesn't allow. |
 | `web/index.tsx` | `defineWebPlugin`: the texts and one page in the core's "Personal" navbar group. |
-| `web/Notes.tsx` | The page, built from the core's building blocks (`@worktime3/web/plugin`). |
+| `web/Notes.tsx` | The page, built from the core's building blocks (`@apensum/web/plugin`). |
 | `web/texts.ts` | The texts in English, German, French and Italian. |
 | `test/` | The controller's checks, the texts and the changelog against the manifest; `npm test` in the core runs them. |
 

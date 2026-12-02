@@ -10,8 +10,8 @@ import { useI18n, useT } from './i18n';
 import { ConfirmDialog } from './components';
 import { formatLocaleDateTime } from './localeFormat';
 import { AddIcon, ArrowDropDownIcon, DeleteIcon, EditIcon } from './icons';
-import { templateNeedsDepartment, WRITE_EMAIL, type TriggerTemplate } from '@worktime3/shared/triggerTemplates';
-import { PERMISSION_OBJECTS } from '@worktime3/shared/permissions';
+import { templateNeedsDepartment, WRITE_EMAIL, type TriggerTemplate } from '@apensum/shared/triggerTemplates';
+import { PERMISSION_OBJECTS } from '@apensum/shared/permissions';
 import { errorText as apiErrorText } from './errorText';
 import { ApiErrorAlert } from './ApiErrorAlert';
 

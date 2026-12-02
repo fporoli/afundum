@@ -21,7 +21,7 @@ Replace the items with what the plugin is about.
 ## First steps
 
 ```sh
-npm run build --workspace=@worktime3/api     # the core's declarations the plugin builds against
+npm run build --workspace=@apensum/api     # the core's declarations the plugin builds against
 node scripts/plugins.mjs build               # builds plugins/*/api
 node scripts/plugins.mjs test                # runs every plugin's tests
 npm run dev:migrate                          # runs the changelog (after the core's)
@@ -37,7 +37,7 @@ The core's rules hold here too (the repository's CLAUDE.md and docs/PLUGINS.md):
 
 - Every handler checks the caller with the core's access helpers; ids from a request are checked against the organization.
 - Errors are returned as `{ ok: false, error: 'kebab-code' }`, never thrown.
-- The plugin reaches the core only through `@worktime3/api/plugin` and `@worktime3/web/plugin`, never the core's tables or files.
+- The plugin reaches the core only through `@apensum/api/plugin` and `@apensum/web/plugin`, never the core's tables or files.
 - Business time comes from `clock`; schema changes go in a new changelog file, never into an applied one.
 
 This folder is ignored by the core's repository (`plugins/*`): keep the plugin in a repository of its own (`git init` here), or bundle it with the core by adding `!plugins/__id__` to the core's `.gitignore`.

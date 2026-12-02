@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { namespaceMismatch, PLUGIN_API_VERSION } from '@worktime3/shared/pluginApi';
+import { namespaceMismatch, PLUGIN_API_VERSION } from '@apensum/shared/pluginApi';
 import { pluginNames } from '../../apps/api/src/plugins';
 
 const REPO = join(__dirname, '../..');

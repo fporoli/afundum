@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from './db.service';
-import { parseVacationSettings, probationEnd, type VacationPerson, type VacationRule } from '@worktime3/shared/vacation';
+import { parseVacationSettings, probationEnd, type VacationPerson, type VacationRule } from '@apensum/shared/vacation';
 
 export interface VacationProfile extends VacationPerson {
   rules: VacationRule[];

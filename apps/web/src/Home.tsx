@@ -1,11 +1,11 @@
-import { grantedScopes } from '@worktime3/shared/permissions';
+import { grantedScopes } from '@apensum/shared/permissions';
 import {
   normalizeHomeLayout,
   readUserHomeLayout,
   resolveHomeWidgets,
   type HomeLayoutPref,
   type HomeSlot,
-} from '@worktime3/shared/homeLayout';
+} from '@apensum/shared/homeLayout';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Alert,

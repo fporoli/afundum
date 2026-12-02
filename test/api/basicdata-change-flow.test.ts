@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { BASICDATA_FORM, mergeForm } from '@worktime3/shared/fields';
-import { validateWorkflowConfig } from '@worktime3/shared/workflowConfig';
+import { BASICDATA_FORM, mergeForm } from '@apensum/shared/fields';
+import { validateWorkflowConfig } from '@apensum/shared/workflowConfig';
 import { BASICDATA_CHANGE_CATALOGUE, changedFieldsOf } from '../../apps/api/src/basicdata.controller';
 
 test('a change request names its fields and their sections, an organization\'s own keys included', () => {

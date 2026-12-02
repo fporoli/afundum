@@ -8,10 +8,10 @@ import { registerCalendarAnswers, registerCalendarPeople, registerCalendarItems 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Logger, type Provider, type Type } from '@nestjs/common';
-import { registerModule, type ModuleDefinition } from '@worktime3/shared/modules';
-import { registerForm } from '@worktime3/shared/fields';
-import { registerPermissionObjects, type PermissionObject } from '@worktime3/shared/permissions';
-import { inPluginOrder, namespaceMismatch, pluginApiMismatch, type PluginName } from '@worktime3/shared/pluginApi';
+import { registerModule, type ModuleDefinition } from '@apensum/shared/modules';
+import { registerForm } from '@apensum/shared/fields';
+import { registerPermissionObjects, type PermissionObject } from '@apensum/shared/permissions';
+import { inPluginOrder, namespaceMismatch, pluginApiMismatch, type PluginName } from '@apensum/shared/pluginApi';
 import type { ApiPlugin } from './plugin';
 import { registerApiReport } from './report-sources';
 import { registerTeamView } from './team-overview.controller';
@@ -142,7 +142,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
     let plugin: ApiPlugin | undefined;
     if (manifest.api) {
       const entry = join(pluginDir, manifest.api);
-      if (!existsSync(entry)) throw new Error(`Plugin ${manifest.id} is not built (${entry} is missing): run npm run build --workspace=@worktime3/api`);
+      if (!existsSync(entry)) throw new Error(`Plugin ${manifest.id} is not built (${entry} is missing): run npm run build --workspace=@apensum/api`);
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       plugin = (require(entry) as { default?: ApiPlugin }).default;
       if (!plugin || plugin.id !== manifest.id) throw new Error(`Plugin ${manifest.id}: ${manifest.api} must export default defineApiPlugin({ id: '${manifest.id}', ... })`);

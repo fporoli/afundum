@@ -1,7 +1,7 @@
 /**
- * The API's plugin contract (`@worktime3/api/plugin`): what a plugin under plugins/<id>/api may use
+ * The API's plugin contract (`@apensum/api/plugin`): what a plugin under plugins/<id>/api may use
  * from the core, and the shape it exports. A plugin imports the core only from here and from
- * `@worktime3/api/schema` (the tables), never from other core files, so the core can change
+ * `@apensum/api/schema` (the tables), never from other core files, so the core can change
  * everything else freely. plugins.ts loads the plugins; docs/PLUGINS.md describes the layout.
  *
  * Plugins are compiled against this file's declarations (dist/plugin.d.ts) and load its built
@@ -12,7 +12,7 @@ import type { Provider, Type } from '@nestjs/common';
 import type { ApiReport } from './report-sources';
 import type { ApiTeamView } from './team-overview.controller';
 import type { ApiPayrollItem } from './import-export.service';
-import type { FormDef } from '@worktime3/shared/fields';
+import type { FormDef } from '@apensum/shared/fields';
 import type { Db } from './db.service';
 import type { AuditService } from './audit.service';
 import type { TriggerRunner } from './trigger-runner';
@@ -196,7 +196,7 @@ export { CalendarMailService, type CalendarMailEvent } from './calendar-mail.ser
 
 // Reports
 export type { ApiReport, ReportRowsContext } from './report-sources';
-export type { ReportDefinition, ReportRow } from '@worktime3/shared/reports';
+export type { ReportDefinition, ReportRow } from '@apensum/shared/reports';
 
 // The business clock (clock.ts): "now" and "today" for what a company does, instead of new Date(), SQL now() and
 // CURRENT_DATE; technical time (rate limits, expiring links) stays real and says so (`// real time: <why>`).

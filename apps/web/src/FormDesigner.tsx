@@ -36,7 +36,7 @@ import {
   type FieldType,
   type ResolvedField,
   type Width,
-} from '@worktime3/shared/fields';
+} from '@apensum/shared/fields';
 import { useI18n, type TFunction } from './i18n';
 import { DICTIONARIES, type Locale } from './dictionaries';
 import {

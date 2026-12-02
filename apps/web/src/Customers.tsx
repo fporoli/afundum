@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Chip, IconButton, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip } from '@mui/material';
-import { CUSTOMER_CATEGORIES, CUSTOMER_TERMS, type CustomerTerm } from '@worktime3/shared/customers';
+import { CUSTOMER_CATEGORIES, CUSTOMER_TERMS, type CustomerTerm } from '@apensum/shared/customers';
 import { Button } from './Button';
 import { PageHeader, TableEmptyRow } from './components';
 import { DeleteIcon, EditIcon } from './icons';

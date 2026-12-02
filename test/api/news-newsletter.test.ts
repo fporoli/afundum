@@ -5,7 +5,7 @@ import {
 } from '../../apps/api/src/news-newsletter';
 import { publicSummary } from '../../apps/api/src/public-news.controller';
 import en from '../../apps/site/src/i18n/en.mjs';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const POST = '11111111-2222-3333-4444-555555555555';
 const DOC = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';

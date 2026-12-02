@@ -1,4 +1,4 @@
-import type { AssistantTool } from '@worktime3/api/plugin';
+import type { AssistantTool } from '@apensum/api/plugin';
 import { NotesController } from './notes.controller';
 
 /**

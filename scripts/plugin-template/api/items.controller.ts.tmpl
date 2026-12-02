@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { DbService, VersionsService, callerUserId, can, type AuthenticatedRequest, type Db } from '@worktime3/api/plugin';
+import { DbService, VersionsService, callerUserId, can, type AuthenticatedRequest, type Db } from '@apensum/api/plugin';
 
 /** The permission object of the plugin's page and endpoints (package.json apensum.permissions). */
 export const OBJECT = 'nav.__id__';

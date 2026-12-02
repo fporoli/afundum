@@ -7,7 +7,7 @@ import { swissLocale } from './localeFormat';
 import { SectionPaper } from './SettingsSection';
 import { errorText } from './errorText';
 import { ConfirmDialog } from './components';
-import { parseKind, type OrganizationKind } from '@worktime3/shared/modules';
+import { parseKind, type OrganizationKind } from '@apensum/shared/modules';
 import { setOrgKind } from './orgKind';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';

@@ -1,5 +1,5 @@
-// The version of the plugin contract (docs/PLUGINS.md): `@worktime3/api/plugin`,
-// `@worktime3/web/plugin`, the manifest and the tables of `@worktime3/api/schema` that plugins use.
+// The version of the plugin contract (docs/PLUGINS.md): `@apensum/api/plugin`,
+// `@apensum/web/plugin`, the manifest and the tables of `@apensum/api/schema` that plugins use.
 // A plugin states the version it was built for in its package.json (`apensum.apensumApi`); the API's
 // loader, the web build (vite.config.ts) and scripts/plugins.mjs refuse a plugin that states none or
 // another one, so a private plugin fails loudly at start instead of breaking at some later call.
@@ -12,7 +12,7 @@
 
 // 2: instanceCaseClient, aiClient, aiModel and aiProvider removed (AI is Azure OpenAI in Switzerland only).
 // 3: requests are flows: RequestsService is FlowsService (its error 'requests-off' is 'flows-off'), the tables
-//    requests/request_messages are flows/flow_messages (@worktime3/api/schema), the module and permission object are
+//    requests/request_messages are flows/flow_messages (@apensum/api/schema), the module and permission object are
 //    flows/nav.flows; the deprecated ApiPlugin.backup is gone.
 export const PLUGIN_API_VERSION = 3;
 

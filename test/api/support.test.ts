@@ -5,7 +5,7 @@ import {
   cleanSupportText, cleanSupportToken, firstName, hashSupportToken, operatorNoticeTitle, supportLang, supportReplyMail, supportToken,
   MAX_SUPPORT_MESSAGE, SUPPORT_CONVERSATIONS_PER_HOUR,
 } from '../../apps/api/src/support.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 // Talking to a person: the website's chatbot and the app's assistant hand questions over to the operators, who answer
 // on Super Admin -> Support (support.service.ts, support.controller.ts).

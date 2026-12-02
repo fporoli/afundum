@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { cleanContacts, cleanCustomer, cleanCustomerNote, CUSTOMER_TERMS, type CustomerContact, type CustomerInput } from '@worktime3/shared/customers';
+import { cleanContacts, cleanCustomer, cleanCustomerNote, CUSTOMER_TERMS, type CustomerContact, type CustomerInput } from '@apensum/shared/customers';
 import { callerUserId, can, isOrgMember } from './access';
 import { DbService, type Db } from './db.service';
 import type { AuthenticatedRequest } from './jwt.guard';

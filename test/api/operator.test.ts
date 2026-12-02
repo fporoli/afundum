@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { registerModule } from '@worktime3/shared/modules';
-import { OPERATOR_ORG_ID, OPERATOR_PERMISSION } from '@worktime3/shared/operator';
+import { registerModule } from '@apensum/shared/modules';
+import { OPERATOR_ORG_ID, OPERATOR_PERMISSION } from '@apensum/shared/operator';
 import { permissionIdsOf } from '../../apps/api/src/access';
 import { OperatorController, parseLicenseBody } from '../../apps/api/src/operator.controller';
 

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { ExchangeRate } from '@worktime3/shared/exchangeRates';
+import type { ExchangeRate } from '@apensum/shared/exchangeRates';
 import type { Executor } from './access';
 
 /** Reporting currency when an organization has no `settings.defaultCurrency` (as orgs.controller.ts). */

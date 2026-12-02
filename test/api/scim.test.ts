@@ -5,7 +5,7 @@ import {
   parseScimPatchBody, parseScimUserBody, toScimUser,
 } from '../../apps/api/src/scim';
 import { ScimController } from '../../apps/api/src/scim.controller';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 test('SCIM tokens: random aps_scim_ token hashes cleanly and uniquely', () => {
   const a = generateScimToken();

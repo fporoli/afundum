@@ -7,7 +7,7 @@ import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';
 import { organizations } from './db/schema';
 import { probationUntilOf } from './vacation';
-import { parseVacationSettings, validateVacationSettings } from '@worktime3/shared/vacation';
+import { parseVacationSettings, validateVacationSettings } from '@apensum/shared/vacation';
 
 /** The vacation rules are the people side: whoever edits everyone's employment (HR) sets them. */
 const EDIT_OBJECT = 'section.people.employment';

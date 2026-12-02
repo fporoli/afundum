@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import type { CustomerContact } from '@worktime3/shared/customers';
+import type { CustomerContact } from '@apensum/shared/customers';
 import type { Db } from './db.service';
-import { parseCustomerTerm } from '@worktime3/shared/customers';
+import { parseCustomerTerm } from '@apensum/shared/customers';
 
 /** The organization's term for its customers (organizations.settings.customers.term). */
 export async function customerTerm(db: Db, orgId: string) {

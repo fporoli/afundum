@@ -26,7 +26,7 @@ import { useI18n, type Locale } from './i18n';
 import { useBranding } from './theme';
 import { navColor } from './colorful';
 import Login, { clearSession, loadSession, saveSession, type Session } from './Login';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { TwoFactorRequired } from './TwoFactor';
 import UserMenu from './UserMenu';
 import { SHOW_DEMO_ACCOUNTS, demoAutoLoginOff, loadDemoAccounts, setDemoAutoLoginOff, signInAsDemo, type DemoPerson } from './demoAccounts';
@@ -47,7 +47,7 @@ import { kindKeyOf, loadOrgKind, useOrgKind } from './orgKind';
 import { CORE_NAV_GROUPS, CORE_PAGES, type AppPage, type CorePageContext } from './corePages';
 import { buildNavTree, placeForCaller, sectionHashes } from './navigation';
 import { resolveRoleFlags, type RoleFlags } from './roleFlags';
-import { holdsAny, holdsBeyondOwn, isBasicDataReviewer } from '@worktime3/shared/permissions';
+import { holdsAny, holdsBeyondOwn, isBasicDataReviewer } from '@apensum/shared/permissions';
 import {
   AutoAwesomeIcon,
   ExpandLessIcon,

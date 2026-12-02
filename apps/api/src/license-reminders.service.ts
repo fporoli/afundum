@@ -1,8 +1,8 @@
 import { Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import { JobsService } from './jobs.service';
 import { sql } from 'drizzle-orm';
-import { MODULES } from '@worktime3/shared/modules';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { MODULES } from '@apensum/shared/modules';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { can } from './access';
 import { appBaseUrl } from './app-url';
 import { DbService, type Db } from './db.service';
@@ -10,7 +10,7 @@ import { sendMail } from './mailer';
 import { NotificationsService } from './notifications.service';
 import { pushToOperator } from './operator-push';
 import { CORE_LICENSE, coreLicenseEntry } from './seats';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /** Days before a license's last day that its reminder goes. */
 export const LICENSE_REMINDER_DAYS = 7;

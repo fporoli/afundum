@@ -13,7 +13,7 @@ import {
   editableKeys,
   orgCustomKeys,
   type FormDef,
-} from '@worktime3/shared/fields';
+} from '@apensum/shared/fields';
 import { FieldsController } from '../../apps/api/src/fields.controller';
 import { FieldsService } from '../../apps/api/src/fields.service';
 import { BASICDATA_HR_KEYS, BASICDATA_SELF_KEYS, BASICDATA_USER_COLUMNS, allowedKeys } from '../../apps/api/src/basicdata.controller';

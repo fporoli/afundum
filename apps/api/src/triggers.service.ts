@@ -10,7 +10,7 @@ import { clock, sqlNow } from './clock';
 import { localDate } from './work-time-model.service';
 import { API_PLUGINS } from './plugin-registrar';
 import type { ApiPlugin } from './plugin';
-import type { TriggerTemplate } from '@worktime3/shared/triggerTemplates';
+import type { TriggerTemplate } from '@apensum/shared/triggerTemplates';
 import {
   CORE_TRIGGERS, triggerFlowKey, triggerKeyPrefix, withinLead,
   type FlowTrigger, type TriggerEventDef, type TriggerLang, type TriggerOccurrence, type TriggerSource,

@@ -4,7 +4,7 @@ import { DbService } from './db.service';
 import { callerUserId } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { probationUntilOf } from './vacation';
-import { VACATION_ABSENCE_TYPE } from '@worktime3/shared/worktime';
+import { VACATION_ABSENCE_TYPE } from '@apensum/shared/worktime';
 import { workflows, workflow_definitions, timesheet_periods, absences, users } from './db/schema';
 import { WorkflowsService, takenOf, workflowHistory, type WorkflowStepDefinition } from './workflows.service';
 import { ForwardMailService, type ForwardInput } from './forward-mail.service';

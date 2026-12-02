@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { getTableName } from 'drizzle-orm';
-import { registerModule } from '@worktime3/shared/modules';
+import { registerModule } from '@apensum/shared/modules';
 import { canManageRole } from '../../apps/api/src/access';
 import { ImportExportController } from '../../apps/api/src/import-export.controller';
 import { OrgsController } from '../../apps/api/src/orgs.controller';

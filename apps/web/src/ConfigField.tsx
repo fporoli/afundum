@@ -10,7 +10,7 @@ import 'dayjs/locale/de-ch';
 import 'dayjs/locale/fr-ch';
 import 'dayjs/locale/it-ch';
 import enGb from 'dayjs/locale/en-gb';
-import { WIDTH_PX, formFields, resolveText, type FieldDef, type ResolvedField, type ResolvedForm } from '@worktime3/shared/fields';
+import { WIDTH_PX, formFields, resolveText, type FieldDef, type ResolvedField, type ResolvedForm } from '@apensum/shared/fields';
 import { useI18n, type Locale, type TFunction } from './i18n';
 import { useFieldDesign } from './designMode';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';

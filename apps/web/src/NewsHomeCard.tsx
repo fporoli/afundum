@@ -4,7 +4,7 @@ import { Button } from './Button';
 import { useI18n } from './i18n';
 import { CampaignIcon } from './icons';
 import { formatLocaleDateTime } from './localeFormat';
-import { newsTextFor, type NewsTexts } from '@worktime3/shared/news';
+import { newsTextFor, type NewsTexts } from '@apensum/shared/news';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 

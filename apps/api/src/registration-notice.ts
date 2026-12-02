@@ -1,11 +1,11 @@
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import type { Executor } from './access';
 import { sendMail } from './mailer';
 import { pushToOperator } from './operator-push';
 import { appBaseUrl } from './app-url';
 import type { NotificationsService } from './notifications.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * A new registration (open on every instance: everyone gets a workspace of their own) is told to the instance's

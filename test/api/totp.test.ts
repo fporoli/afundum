@@ -5,7 +5,7 @@ import {
   base32Decode, base32Encode, isRecoveryCodeShape, newRecoveryCodes, newTotpSecret, openSecret, otpauthUri, recoveryHash, sealSecret,
   stepAt, totpCode, verifyTotp,
 } from '../../apps/api/src/totp';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 // RFC 6238, appendix B (SHA-1): the secret is ASCII "12345678901234567890"; the RFC shows 8 digits.
 const RFC_SECRET = base32Encode(Buffer.from('12345678901234567890'));

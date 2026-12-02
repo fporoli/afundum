@@ -11,7 +11,7 @@ import {
   resetMail,
 } from '../../apps/api/src/password-reset';
 import { AuthController } from '../../apps/api/src/auth.controller';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const key = purposeKey('password-reset');
 const NOW = 1_800_000_000;

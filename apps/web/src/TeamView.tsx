@@ -22,7 +22,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { Button } from './Button';
-import { holidayName, type Holiday } from '@worktime3/shared/worktime';
+import { holidayName, type Holiday } from '@apensum/shared/worktime';
 import { useI18n } from './i18n';
 import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatSignedMinutes, swissLocale } from './localeFormat';
 import { PageHeader, TableEmptyRow } from './components';

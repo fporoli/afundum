@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Logger, Param, Post, Put, Req, type OnModuleInit } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
-import type { WorkflowKindCatalogue } from '@worktime3/shared/workflowConfig';
+import type { WorkflowKindCatalogue } from '@apensum/shared/workflowConfig';
 import { DbService } from './db.service';
 import { callerUserId, can, isOrgMember, permissionIdsOf } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -11,7 +11,7 @@ import { users } from './db/schema';
 import { FieldsService } from './fields.service';
 import { WorkflowsService } from './workflows.service';
 import type { Db } from './db.service';
-import { BASICDATA_FORM, BASICDATA_NESTED_KEYS_BY_GROUP, basicdataGroupOfKey, editableKeys, mergeForm, orgCustomKeys, validateFields, type ResolvedForm } from '@worktime3/shared/fields';
+import { BASICDATA_FORM, BASICDATA_NESTED_KEYS_BY_GROUP, basicdataGroupOfKey, editableKeys, mergeForm, orgCustomKeys, validateFields, type ResolvedForm } from '@apensum/shared/fields';
 import type { Executor } from './access';
 
 /**

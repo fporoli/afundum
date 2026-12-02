@@ -3,13 +3,13 @@ import { and, asc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { DbService } from './db.service';
 import { BalancesService, type MonthBalance } from './balances.service';
 import { WorkTimeModelService } from './work-time-model.service';
-import { hasWorkingTimeChecks } from '@worktime3/shared/country';
+import { hasWorkingTimeChecks } from '@apensum/shared/country';
 import { checkWorkingTimeAct } from './working-time-act';
-import { weekStart } from '@worktime3/shared/worktime';
+import { weekStart } from '@apensum/shared/worktime';
 import { can, isOrgMember, listableUserIds } from './access';
 import { employee_assignments, organization_memberships, project_times, projects, users, work_times } from './db/schema';
 import { reportSource } from './report-sources';
-import { groupReport, monthEnd, monthsBetween, parseGroupBy, reportById, type ReportDefinition, type ReportRow } from '@worktime3/shared/reports';
+import { groupReport, monthEnd, monthsBetween, parseGroupBy, reportById, type ReportDefinition, type ReportRow } from '@apensum/shared/reports';
 import { clock, sqlToday } from './clock';
 
 type Db = NonNullable<ReturnType<DbService['getDb']>>;

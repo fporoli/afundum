@@ -29,16 +29,16 @@ import {
 } from '@mui/material';
 import { Button } from './Button';
 import { BarChart } from '@mui/x-charts/BarChart';
-import { REPORTS, reportById, type ReportDefinition, type ReportId, type ReportMeasure, type ReportRow, type SavedReportSettings } from '@worktime3/shared/reports';
-import { buildCsv, buildXlsx } from '@worktime3/shared/xlsx';
-import { hasWorkingTimeChecks } from '@worktime3/shared/country';
-import { PRESETS, buildReportTable, detailsShown, formatMeasure, labelFor, periodText, presetRange, sortRows, staticDataLabelsOf, type Preset, type StaticLabels } from '@worktime3/shared/reportTable';
+import { REPORTS, reportById, type ReportDefinition, type ReportId, type ReportMeasure, type ReportRow, type SavedReportSettings } from '@apensum/shared/reports';
+import { buildCsv, buildXlsx } from '@apensum/shared/xlsx';
+import { hasWorkingTimeChecks } from '@apensum/shared/country';
+import { PRESETS, buildReportTable, detailsShown, formatMeasure, labelFor, periodText, presetRange, sortRows, staticDataLabelsOf, type Preset, type StaticLabels } from '@apensum/shared/reportTable';
 import { useI18n } from './i18n';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { DeleteIcon, DownloadIcon, SaveIcon, ScheduleIcon, BarChartIcon, BeachAccessIcon, PeopleIcon, VerifiedUserIcon } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, swissLocale } from './localeFormat';
 import { roleLabel, type OrgRole } from './roleLabel';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 

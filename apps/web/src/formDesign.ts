@@ -22,7 +22,7 @@ import {
   type GroupOverride,
   type ResolvedForm,
   type Texts,
-} from '@worktime3/shared/fields';
+} from '@apensum/shared/fields';
 
 export type Scope = 'global' | 'org';
 export type Layers = Record<Scope, FormLayer>;

@@ -1,4 +1,4 @@
-import { defineApiPlugin } from '@worktime3/api/plugin';
+import { defineApiPlugin } from '@apensum/api/plugin';
 import { ItemsController, itemHistoryAccess } from './items.controller';
 import { ItemsJobs } from './items.jobs';
 
@@ -6,7 +6,7 @@ import { ItemsJobs } from './items.jobs';
 export default defineApiPlugin({
   id: '__id__',
   controllers: [ItemsController],
-  // Providers may inject the core's services from '@worktime3/api/plugin' (DbService, JobsService, ...).
+  // Providers may inject the core's services from '@apensum/api/plugin' (DbService, JobsService, ...).
   providers: [ItemsJobs],
   // The items' history (who changed which field when): the page's RecordHistoryButton shows it.
   historySources: [{ table: '__id__.items', fields: ['name', 'notes', 'active'], access: itemHistoryAccess }],

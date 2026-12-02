@@ -1,4 +1,4 @@
-import type { DemoCompanyContext, DemoCompanyPart } from '@worktime3/api/plugin';
+import type { DemoCompanyContext, DemoCompanyPart } from '@apensum/api/plugin';
 import { NotesController } from './notes.controller';
 
 /** Notes in the demo company (ApiPlugin.demoCompany): a few people's own notes in the last weeks. */

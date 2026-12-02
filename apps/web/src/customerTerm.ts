@@ -3,7 +3,7 @@
 // editor changes it. A text that names them has a variant per term (`<key>.client`, `<key>.principal`, in the core's
 // dictionaries or a plugin's); `useTermT` picks it, `termKeyOf` for a key outside a component (the navbar).
 import { useSyncExternalStore } from 'react';
-import { parseCustomerTerm, termKey, type CustomerTerm } from '@worktime3/shared/customers';
+import { parseCustomerTerm, termKey, type CustomerTerm } from '@apensum/shared/customers';
 import { DICTIONARIES } from './dictionaries';
 import { useI18n, type TFunction } from './i18n';
 

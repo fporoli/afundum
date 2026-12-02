@@ -1,12 +1,12 @@
 import { HttpException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
-import { AI_LEVELS, isAiReasoning, levelAllowed, parseAiSettings, type AiLevel, type AiReasoning, type AiSettings } from '@worktime3/shared/ai';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
+import { AI_LEVELS, isAiReasoning, levelAllowed, parseAiSettings, type AiLevel, type AiReasoning, type AiSettings } from '@apensum/shared/ai';
 import { azureOpenAiClient, azureOpenAiConfig, type AzureOpenAiConfig } from './ai-client';
 import { masterKeys, openSecret } from './document-crypto';
 import { DbService, type Db } from './db.service';
 import { sendMail } from './mailer';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * Cost barriers for paid cloud AI calls (Azure) of every module and plugin (Cases, receipt reading,

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import PDFDocument from 'pdfkit';
-import { forfeitedAttendance, holidayName } from '@worktime3/shared/worktime';
+import { forfeitedAttendance, holidayName } from '@apensum/shared/worktime';
 import type { Db } from './db.service';
 import type { Executor } from './access';
 import { DocumentsService } from './documents.service';

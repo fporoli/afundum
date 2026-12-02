@@ -11,10 +11,10 @@ import {
   sectionParent,
   type Action,
   type Scope,
-} from '@worktime3/shared/permissions';
-import { readOnlyModules, resolveModules, withReadOnlyModules, withoutDisabledModules } from '@worktime3/shared/modules';
+} from '@apensum/shared/permissions';
+import { readOnlyModules, resolveModules, withReadOnlyModules, withoutDisabledModules } from '@apensum/shared/modules';
 import { seatLimit, withSeatReadOnly } from './seats';
-import { OPERATOR_ORG_ID, OPERATOR_PERMISSION } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID, OPERATOR_PERMISSION } from '@apensum/shared/operator';
 import { sqlNow, sqlToday } from './clock';
 
 /** The slice of Db these helpers need — easy to fake in tests, satisfied by any real Db. */

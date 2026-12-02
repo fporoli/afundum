@@ -1,14 +1,14 @@
-import { PeopleService } from '@worktime3/api/plugin';
+import { PeopleService } from '@apensum/api/plugin';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { registerModule } from '@worktime3/shared/modules';
-import { registerPermissionObjects } from '@worktime3/shared/permissions';
+import { registerModule } from '@apensum/shared/modules';
+import { registerPermissionObjects } from '@apensum/shared/permissions';
 import { cleanNoteText, MAX_NOTE_CHARS, NotesController } from '../api/notes.controller';
 import { HourlyLimit, MAX_MAIL_ADDRESSES, noteMail, parseAddresses } from '../api/sharing';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 // As the API's plugin loader does at startup: the manifest's permission objects and module.
 const manifest = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')).apensum;

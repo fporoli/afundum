@@ -25,7 +25,7 @@ import {
 import { Button } from './Button';
 import { minutes, periodLabel, periodRange, type Entry } from './aggregate';
 import { useI18n, type TFunction } from './i18n';
-import { stepFieldLabel, stepFieldValues, type StepField } from '@worktime3/shared/workflowConfig';
+import { stepFieldLabel, stepFieldValues, type StepField } from '@apensum/shared/workflowConfig';
 import { StepFieldsForm, type StepValues } from './StepFieldsForm';
 import { formatDurationMinutes, formatFileSize, formatLocaleDate, formatLocaleDateTime, formatSignedMinutes, swissLocale } from './localeFormat';
 import { getSourceTitle } from './Timesheet';

@@ -1,5 +1,5 @@
 import { lazy, type ReactNode } from 'react';
-import { grantedScopes, holdsAny, holdsBeyondOwn, isBasicDataReviewer, seesOthersBasicData } from '@worktime3/shared/permissions';
+import { grantedScopes, holdsAny, holdsBeyondOwn, isBasicDataReviewer, seesOthersBasicData } from '@apensum/shared/permissions';
 import type { Session } from './Login';
 import type { PluginPage, PluginPageContext } from './plugin';
 import type { NavGroupDef } from './navigation';
@@ -32,7 +32,7 @@ import {
   BusinessIcon,
   ForumIcon,
 } from './icons';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 
 const Home = lazy(() => import('./Home'));
 const Events = lazy(() => import('./Events'));

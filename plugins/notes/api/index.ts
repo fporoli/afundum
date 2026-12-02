@@ -1,4 +1,4 @@
-import { defineApiPlugin } from '@worktime3/api/plugin';
+import { defineApiPlugin } from '@apensum/api/plugin';
 import { NOTE_KIND, NotesController, noteVaultAccess } from './notes.controller';
 import { NOTES_ASSISTANT_TOOLS } from './assistant-tools';
 import { notesDemoCompany } from './demo-company';

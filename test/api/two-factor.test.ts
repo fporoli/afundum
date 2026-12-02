@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { isPrivileged, membershipRequires, parseTwoFactorPolicy } from '@worktime3/shared/twoFactor';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { isPrivileged, membershipRequires, parseTwoFactorPolicy } from '@apensum/shared/twoFactor';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { mintLocalToken, verifyLocalToken } from '../../apps/api/src/jwt';
 import { JwtAuthGuard, TWO_FACTOR_SETUP_KEY } from '../../apps/api/src/jwt.guard';
 import { twoFactorOff, twoFactorRequired } from '../../apps/api/src/two-factor';
@@ -50,7 +50,7 @@ test('required at login when any organization asks it of the person; always in t
 });
 
 test('HR always needs it, whatever the organization\'s rule (personnel files, performance reviews); admins only by the rule', async () => {
-  const { holdsHr } = await import('@worktime3/shared/twoFactor');
+  const { holdsHr } = await import('@apensum/shared/twoFactor');
   assert.equal(holdsHr(['section.people.employment:edit:all']), true);
   assert.equal(holdsHr(['section.people.employment:edit:reports']), true);
   assert.equal(holdsHr(['section.people.employment:edit:own', 'nav.admin:see:all']), false);

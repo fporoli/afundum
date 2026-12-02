@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { resolveModules } from '@worktime3/shared/modules';
+import { resolveModules } from '@apensum/shared/modules';
 import type { Db } from './db.service';
 
 /** Which modules are on (and licensed) in the organization. */

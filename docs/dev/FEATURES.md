@@ -3,7 +3,7 @@
 Field configuration, modules, news, documents, directory, avatars, mail forwarding, personnel file, organization settings, reports, setup checklist, branding.\
 Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere and points here.
 
-- Configurable form fields (docs/FIELD_CONFIG.md): field definitions live in `packages/shared/src/fields.ts` (imported as `@worktime3/shared/fields`) and are rendered by `ConfigField` / `ConfigFieldGroup` (`ConfigField.tsx`).\
+- Configurable form fields (docs/FIELD_CONFIG.md): field definitions live in `packages/shared/src/fields.ts` (imported as `@apensum/shared/fields`) and are rendered by `ConfigField` / `ConfigFieldGroup` (`ConfigField.tsx`).\
   Number entry and display go through `localeFormat.ts`; date pickers are MUI X with dayjs, set up once by `DatePickerLocalization` in `main.tsx`.\
   The basic-data forms use them; other forms still have hand-written fields.
 - Global (migrations only) and per-org templates (`field_config`, edited by the org's `developer` role) override the registry.\

@@ -18,7 +18,7 @@ import ConnectionNotice from './ConnectionNotice';
 import { ErrorBoundary } from './ErrorBoundary';
 import { I18nProvider } from './i18n';
 import { BrandingContext, createAppTheme, DEFAULT_BRANDING_COLORS, ThemeModeContext, type ThemeMode } from './theme';
-import type { OrgBranding } from '@worktime3/shared/branding';
+import type { OrgBranding } from '@apensum/shared/branding';
 import { DatePickerLocalization } from './ConfigField';
 import { parseResetHash, parseVerifyHash } from './resetHash';
 import { PLUGIN_PUBLIC_ROUTES } from './plugins';

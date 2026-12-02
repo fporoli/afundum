@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compileWorkflow, fillPlaceholders, validateWorkflowConfig } from '@worktime3/shared/workflowConfig';
+import { compileWorkflow, fillPlaceholders, validateWorkflowConfig } from '@apensum/shared/workflowConfig';
 import { FLOW_CATALOGUE } from '../../apps/api/src/flow-steps';
 import { composeDate, composeMailText, composeValues, filledMessage, parseCc } from '../../apps/api/src/flow-compose';
 import { WorkflowsService, composeSent, takenOf } from '../../apps/api/src/workflows.service';

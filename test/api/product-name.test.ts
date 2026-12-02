@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 // The core names the product only through packages/shared/src/product.ts (PRODUCT, {{product}} in texts), so the same
 // core serves every product built on it: afundum, and apensum with its own product.ts (docs/dev/PRODUCT.md). The

@@ -2,7 +2,7 @@
  * The notes plugin's UI texts (merged into the app's dictionaries at startup, apps/web/src/plugins.ts).
  * Every language has the same keys and {{placeholders}} as English; test/texts.test.mjs checks it.
  */
-import type { Locale } from '@worktime3/web/plugin';
+import type { Locale } from '@apensum/web/plugin';
 
 // prettier-ignore
 export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {

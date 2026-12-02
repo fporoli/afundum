@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BASICDATA_FORM, ENTRY_TYPES, GROUPS_KEY, VALIDATORS, WIDTHS, formFields, mergeForm } from '@worktime3/shared/fields';
+import { BASICDATA_FORM, ENTRY_TYPES, GROUPS_KEY, VALIDATORS, WIDTHS, formFields, mergeForm } from '@apensum/shared/fields';
 import {
   addCustomField,
   changedKeys,

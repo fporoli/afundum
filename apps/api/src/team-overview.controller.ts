@@ -5,7 +5,7 @@ import { callerUserId, isOrgMember, listableUserIds } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { WorkTimeModelService, localDate } from './work-time-model.service';
 import { organization_memberships, timesheet_periods, users } from './db/schema';
-import { addDays, creditedAttendance, type Holiday } from '@worktime3/shared/worktime';
+import { addDays, creditedAttendance, type Holiday } from '@apensum/shared/worktime';
 import { clock } from './clock';
 
 /** Which permission object decides whose records each of the core's team tables lists. */

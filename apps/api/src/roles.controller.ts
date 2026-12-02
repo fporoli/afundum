@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { ADMIN_LOCKED_PERMISSIONS, OWNER_PERMISSIONS, allPermissionIds, ownerAppoints } from '@worktime3/shared/permissions';
+import { ADMIN_LOCKED_PERMISSIONS, OWNER_PERMISSIONS, allPermissionIds, ownerAppoints } from '@apensum/shared/permissions';
 import { DbService, type Db } from './db.service';
 import { callerUserId, isOrgMember, isOrgOwner } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';

@@ -4,7 +4,7 @@ import { dexConnectorOf, linkedLoginsAllowed, linkedLoginsOf } from '../../apps/
 import { LinkedLoginsController } from '../../apps/api/src/linked-logins.controller';
 import { mintLocalToken, verifyLocalToken } from '../../apps/api/src/jwt';
 import { sessionHolds } from '../../apps/api/src/session-state';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 
 const ME = '00000000-0000-0000-0000-00000000000a';
 const OTHER = '00000000-0000-0000-0000-00000000000b';

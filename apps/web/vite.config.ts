@@ -58,7 +58,7 @@ function apensumPlugins(): Plugin {
     return {
     // index.html names the product as %PRODUCT_NAME% (packages/shared/src/product.ts).
     plugins: [react(), apensumPlugins(), { name: 'product-name', transformIndexHtml: (html: string) => html.replaceAll('%PRODUCT_NAME%', PRODUCT.name) }],
-    // `source` makes @worktime3/shared resolve to its TypeScript sources, so the web build never needs it built first.
+    // `source` makes @apensum/shared resolve to its TypeScript sources, so the web build never needs it built first.
     resolve: { conditions: ['source', ...defaultClientConditions] },
     server: { port: webPort, strictPort: true, proxy: { '/api': `http://localhost:${apiPort}` } },
     build: {

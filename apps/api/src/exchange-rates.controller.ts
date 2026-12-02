@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { validateExchangeRate } from '@worktime3/shared/exchangeRates';
+import { validateExchangeRate } from '@apensum/shared/exchangeRates';
 import { callerUserId, can, isOrgMember } from './access';
 import { DbService } from './db.service';
 import { effectiveRates, reportingCurrencyOf } from './exchange-rates';

@@ -4,7 +4,7 @@ import type { Executor } from './access';
 import { AuditService } from './audit.service';
 import { sendMail } from './mailer';
 import { appBaseUrl } from './orgs.controller';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /** At most this many people per forward: it is a reminder to colleagues, not a mailing list. */
 export const MAX_FORWARD_RECIPIENTS = 20;

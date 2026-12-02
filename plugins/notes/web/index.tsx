@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { defineWebPlugin, EditIcon } from '@worktime3/web/plugin';
+import { defineWebPlugin, EditIcon } from '@apensum/web/plugin';
 import { NOTES_TEXTS } from './texts';
 
 const Notes = lazy(() => import('./Notes'));

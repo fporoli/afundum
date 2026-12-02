@@ -5,7 +5,7 @@ import { bookableProjectCondition, callerUserId, can, canManageItem, canSeeUserD
 import { VersionsService } from './versions.service';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { project_teams, projects, subprojects, users } from './db/schema';
-import { cleanReference } from '@worktime3/shared/customers';
+import { cleanReference } from '@apensum/shared/customers';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

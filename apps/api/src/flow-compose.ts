@@ -5,7 +5,7 @@
 // see the flow); the step is done only after it went out (WorkflowsService.resolve: `mail-not-sent`).
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { fillPlaceholders, messageText, type MailTo } from '@worktime3/shared/workflowConfig';
+import { fillPlaceholders, messageText, type MailTo } from '@apensum/shared/workflowConfig';
 import { composeLang, composeMailText, composeValues } from './flow-compose-text';
 // The pure parts (texts, placeholders), also used by the automatic mail (flow-steps.ts) without this service's imports.
 export { composeDate, composeLang, composeMailText, composeValues, filledMessage } from './flow-compose-text';

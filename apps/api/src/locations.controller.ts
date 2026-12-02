@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { and, count, eq, sql } from 'drizzle-orm';
-import { countryPack } from '@worktime3/shared/country';
+import { countryPack } from '@apensum/shared/country';
 import { orgCountry } from './country';
 import { DbService, type Db } from './db.service';
 import { callerUserId, can, isOrgMember } from './access';

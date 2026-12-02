@@ -1,4 +1,4 @@
-import { PRODUCT, PRODUCT_DOMAIN_PATTERN } from '@worktime3/shared/product';
+import { PRODUCT, PRODUCT_DOMAIN_PATTERN } from '@apensum/shared/product';
 
 // Termine by e-mail (docs/dev/FEATURES.md "Events"): calendar mails as iTIP (RFC 5546) over iCalendar (RFC 5545).
 // An invitation (REQUEST) or cancellation (CANCEL) goes from the instance's mailbox, the organizer, to each person a

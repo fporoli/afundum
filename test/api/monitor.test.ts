@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // @ts-expect-error plain JavaScript module without types
 import { alertMail, evaluate, judgeHealth, judgePage } from '../../scripts/monitor-lib.mjs';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const now = new Date('2026-11-23T10:00:00Z');
 const later = new Date('2026-11-23T10:10:00Z');

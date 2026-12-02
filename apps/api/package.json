@@ -1,10 +1,10 @@
 {
-  "name": "@worktime3/api",
+  "name": "@apensum/api",
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "scripts": {
-    "build": "npm run build --workspace=@worktime3/shared && tsc -p tsconfig.json && node ../../scripts/plugins.mjs build",
+    "build": "npm run build --workspace=@apensum/shared && tsc -p tsconfig.json && node ../../scripts/plugins.mjs build",
     "start": "node dist/main.js",
     "test": "NODE_PATH=./node_modules tsx --conditions=source --test ../../test/api/**/*.test.ts",
     "db:checkschema": "node scripts/check-schema.mjs",
@@ -16,7 +16,7 @@
     "@nestjs/platform-express": "^12.2.0",
     "@nestjs/platform-ws": "^12.2.0",
     "@nestjs/websockets": "^12.2.0",
-    "@worktime3/shared": "0.1.0",
+    "@apensum/shared": "0.1.0",
     "bcryptjs": "^2.4.3",
     "drizzle-orm": "^0.45.2",
     "imapflow": "^2.12.2",

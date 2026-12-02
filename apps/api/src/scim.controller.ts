@@ -17,7 +17,7 @@ import {
 } from './scim';
 import { forgetSessions } from './session-state';
 import { VersionsService } from './versions.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

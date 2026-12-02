@@ -12,7 +12,7 @@ object key (random AES-256-GCM, one per encrypted object) --RSA-OAEP, one copy p
 file key   (random, one per file) --sealed inside its row's envelope
 ```
 
-- Code: `packages/shared/src/vault.ts` (`@worktime3/shared/vault`, WebCrypto only, the same file in browser and Node tests).
+- Code: `packages/shared/src/vault.ts` (`@apensum/shared/vault`, WebCrypto only, the same file in browser and Node tests).
 - A person has one key pair for every organization (`vault_user_keys`, keyed by user).\
   A lost passphrase cannot be recovered, not even by an administrator; changing it re-seals the same private key, so every object key stays valid.
 - An object is `<module>.<kind>` and its id (`notes.note` and the note's id).\

@@ -1,4 +1,4 @@
-// The browser's keyring for the vault's end-to-end encryption (docs/VAULT.md, @worktime3/shared/vault). Moved from
+// The browser's keyring for the vault's end-to-end encryption (docs/VAULT.md, @apensum/shared/vault). Moved from
 // the cases plugin; every module with encrypted objects uses it (plugin contract).
 //
 // The unlocked private key lives only in this module's memory: never in localStorage, never sent anywhere. It is gone
@@ -16,7 +16,7 @@ import {
   unwrapObjectKey,
   wrapObjectKey,
   type UserKeyRecord,
-} from '@worktime3/shared/vault';
+} from '@apensum/shared/vault';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 

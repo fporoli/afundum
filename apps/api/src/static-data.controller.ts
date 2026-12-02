@@ -5,7 +5,7 @@ import { VersionsService } from './versions.service';
 import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { static_data } from './db/schema';
-import { cleanDescription } from '@worktime3/shared/staticData';
+import { cleanDescription } from '@apensum/shared/staticData';
 
 export interface StaticDataRowLike {
   organization_id: string | null;

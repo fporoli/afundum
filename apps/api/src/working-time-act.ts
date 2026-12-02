@@ -21,7 +21,7 @@
  * recorded: a break taken without checking out is not visible.
  */
 
-import { addDays, legalOvertimeByDay, weekdayIndex, weekStart } from '@worktime3/shared/worktime';
+import { addDays, legalOvertimeByDay, weekdayIndex, weekStart } from '@apensum/shared/worktime';
 import { zonedDate, zonedTime } from './report-schedule';
 import { minutesByLocalDay, type TimeSpan } from './work-time-model.service';
 

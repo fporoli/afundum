@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Autocomplete, Box, Chip, IconButton, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import type { EventAnswer } from '@worktime3/shared/events';
+import type { EventAnswer } from '@apensum/shared/events';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { swissLocale } from './localeFormat';

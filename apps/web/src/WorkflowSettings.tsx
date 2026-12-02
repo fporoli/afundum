@@ -3,11 +3,11 @@ import {
   Alert, Box, Checkbox, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Paper, Tab, Tabs, TextField, Tooltip, Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { FLOW_TYPE_KEY, MAX_FLOW_TYPE_NAME, flowTypeKeyFromName } from '@worktime3/shared/flows';
+import { FLOW_TYPE_KEY, MAX_FLOW_TYPE_NAME, flowTypeKeyFromName } from '@apensum/shared/flows';
 import { WorkflowDesigner } from './WorkflowDesigner';
 import {
   validateWorkflowConfig, type FactType, type RejectMode, type WorkflowConfig, type WorkflowConfigError, type WorkflowKindCatalogue,
-} from '@worktime3/shared/workflowConfig';
+} from '@apensum/shared/workflowConfig';
 import { useI18n, useT } from './i18n';
 import { ConfirmDialog, PageHeader } from './components';
 import { AddIcon, ContentCopyIcon, DeleteIcon, EditIcon, RestartAltIcon, SaveIcon, AccountTreeIcon, CodeIcon, BoltIcon, CloseIcon, ExpandLessIcon, ExpandMoreIcon } from './icons';

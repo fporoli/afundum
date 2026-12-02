@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { computeYearBalances, type BalanceInputs } from '../../apps/api/src/balances.service';
 import { orgOwnedKeys } from '../../apps/api/src/basicdata.controller';
 import { keepOrgSection, nestOrgKeys, scopeToOrg } from '../../apps/api/src/basicdata.service';
-import { defaultSchedule, type WorkSchedule } from '@worktime3/shared/worktime';
+import { defaultSchedule, type WorkSchedule } from '@apensum/shared/worktime';
 
 const full = defaultSchedule();
 const none: WorkSchedule = { ...full, validFrom: '2026-01-01', timeRecording: 'none', exemptionReason: 'waiver' };

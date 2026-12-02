@@ -3,8 +3,8 @@ import { Alert, Box, Checkbox, Chip, FormControlLabel, IconButton, MenuItem, Pap
 import { Button } from './Button';
 import {
   assigneeKind, MAIL_PLACEHOLDERS, MAIL_TO, type MailTo, MAX_DUE_DAYS, MAX_STEP_FIELDS, STEP_FIELD_TYPES, type Condition, type FactType, type RejectMode, type StepField, type StepFieldType, type StepMessage, MAX_MESSAGE_SUBJECT, MAX_MESSAGE_TEXT, type WorkflowConfig, type WorkflowConfigError, type WorkflowStepConfig,
-} from '@worktime3/shared/workflowConfig';
-import { PERMISSION_OBJECTS } from '@worktime3/shared/permissions';
+} from '@apensum/shared/workflowConfig';
+import { PERMISSION_OBJECTS } from '@apensum/shared/permissions';
 import { useT } from './i18n';
 import { AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, ContentCopyIcon, DeleteIcon } from './icons';
 

@@ -356,7 +356,7 @@ class Sim {
 
   holidays(y) {
     return (this.holidayCache ??= new Map()).get(y) ?? (() => {
-      const { cantonHolidays } = require(require.resolve('@worktime3/shared/worktime', { paths: [path.join(ROOT, 'apps/api')] }));
+      const { cantonHolidays } = require(require.resolve('@apensum/shared/worktime', { paths: [path.join(ROOT, 'apps/api')] }));
       const set = new Set(cantonHolidays(y, 'ZH').map((h) => h.date));
       this.holidayCache.set(y, set);
       return set;

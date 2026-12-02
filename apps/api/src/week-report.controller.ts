@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { addDays, holidayName, isIsoDate, weekStart as mondayOf } from '@worktime3/shared/worktime';
+import { addDays, holidayName, isIsoDate, weekStart as mondayOf } from '@apensum/shared/worktime';
 import { DbService } from './db.service';
 import { callerUserId, canSeeUserData, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';

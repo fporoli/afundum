@@ -1,13 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { AuditService } from './audit.service';
 import { DbService } from './db.service';
 import { VersionsService } from './versions.service';
 import { callerUserId, isOperator, type Executor } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { static_data } from './db/schema';
-import { cleanDescription } from '@worktime3/shared/staticData';
+import { cleanDescription } from '@apensum/shared/staticData';
 import { builtInKeys, checkDefaultValues } from './static-data-defaults';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

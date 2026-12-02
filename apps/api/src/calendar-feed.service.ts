@@ -10,10 +10,10 @@ import {
   users,
 } from './db/schema';
 import { directReportUserIds, isOrgMember, listableUserIds } from './access';
-import { holidayName as holidayNameOf } from '@worktime3/shared/worktime';
+import { holidayName as holidayNameOf } from '@apensum/shared/worktime';
 import { holidaysFor, parseWorkTimeSettings } from './work-time-model.service';
 import { clock, sqlToday } from './clock';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 export type CalendarFeedScope = 'personal' | 'team' | 'all';
 

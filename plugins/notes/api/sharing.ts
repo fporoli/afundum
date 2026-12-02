@@ -5,7 +5,7 @@
  */
 
 import { isMailAddress, MAX_MAIL_ADDRESSES, splitAddresses } from '../shared/mail';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 export { MAX_MAIL_ADDRESSES };
 /** At most this many addresses per person and hour. */

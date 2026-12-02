@@ -2,13 +2,13 @@ import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common'
 import { JobsService } from './jobs.service';
 import { statfs } from 'node:fs/promises';
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { DbService } from './db.service';
 import { DOCUMENTS_ROOT } from './documents.service';
 import { lastSmtpStatus, sendMail } from './mailer';
 import { pushToOperator } from './operator-push';
 import { NotificationsService } from './notifications.service';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * The inside monitor: what only the server knows, checked every hour (MONITOR=off disables it) and told to the

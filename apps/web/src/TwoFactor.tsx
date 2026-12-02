@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Chip, CircularProgress, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { Button } from './Button';
 import QRCode from 'qrcode';
-import { TWO_FACTOR_POLICIES, type TwoFactorPolicy } from '@worktime3/shared/twoFactor';
+import { TWO_FACTOR_POLICIES, type TwoFactorPolicy } from '@apensum/shared/twoFactor';
 import { ProductMark } from './ProductMark';
 import { useT } from './i18n';
 import type { Session } from './Login';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * Two-step login in the browser: one's own setup (Settings, or a full page when an organization requires

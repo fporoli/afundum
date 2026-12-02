@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { isBasicDataReviewer, seesOthersBasicData } from '@worktime3/shared/permissions';
+import { isBasicDataReviewer, seesOthersBasicData } from '@apensum/shared/permissions';
 import { filterBasicDataBySections, sectionsOfPatch } from '../../apps/api/src/basicdata.controller';
 
 const form = {

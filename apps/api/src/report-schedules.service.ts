@@ -12,10 +12,10 @@ import { pdfLang } from './timesheet-documents.service';
 import { appBaseUrl } from './orgs.controller';
 import { sendMail } from './mailer';
 import { departments, projects, report_runs, report_schedules, saved_reports, static_data, teams, users } from './db/schema';
-import { reportById, type ReportDefinition, type SavedReportSettings } from '@worktime3/shared/reports';
-import { REPORT_TEXTS } from '@worktime3/shared/reportTexts';
-import { buildReportTable, labelFor, periodText, presetRange, sortRows, staticDataLabelsOf, swissLocale, textsOf, type LabelSources, type Preset, type StaticLabels } from '@worktime3/shared/reportTable';
-import { buildXlsx } from '@worktime3/shared/xlsx';
+import { reportById, type ReportDefinition, type SavedReportSettings } from '@apensum/shared/reports';
+import { REPORT_TEXTS } from '@apensum/shared/reportTexts';
+import { buildReportTable, labelFor, periodText, presetRange, sortRows, staticDataLabelsOf, swissLocale, textsOf, type LabelSources, type Preset, type StaticLabels } from '@apensum/shared/reportTable';
+import { buildXlsx } from '@apensum/shared/xlsx';
 
 type Schedule = typeof report_schedules.$inferSelect;
 

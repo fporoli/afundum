@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { markdownImages, markdownPlain, renderMarkdown } from '@worktime3/shared/markdown';
-import { newsImageId, newsTextFor, validateNewsTexts } from '@worktime3/shared/news';
+import { markdownImages, markdownPlain, renderMarkdown } from '@apensum/shared/markdown';
+import { newsImageId, newsTextFor, validateNewsTexts } from '@apensum/shared/news';
 import { cleanDepartmentIds, mayEditNews, newsMail } from '../../apps/api/src/news.controller';
 
 const opts = {
@@ -70,7 +70,7 @@ test('who changes a post: the organization news writers its posts, an operator p
 
 // Product news is written on the Super Admin pages only (`operator/news`, no organization).
 import { NewsController } from '../../apps/api/src/news.controller';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const req = (sub: string) => ({ user: { kind: 'local' as const, sub }, headers: {} }) as any;
 const texts = { de: { title: 'Neu', body: 'Text' } };

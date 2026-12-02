@@ -1,4 +1,4 @@
-import { staticValueLabel } from '@worktime3/shared/staticData';
+import { staticValueLabel } from '@apensum/shared/staticData';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,

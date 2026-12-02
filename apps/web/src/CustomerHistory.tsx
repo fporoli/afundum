@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Alert, Box, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
-import { CUSTOMER_NOTE_KINDS } from '@worktime3/shared/customers';
+import { CUSTOMER_NOTE_KINDS } from '@apensum/shared/customers';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { apiRequest } from './apiRequest';
 import { Button } from './Button';

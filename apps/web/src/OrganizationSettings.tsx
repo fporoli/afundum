@@ -33,7 +33,7 @@ import { LinkedLoginsPolicyPanel } from './LinkedLogins';
 import { ScimSettingsPanel } from './ScimSettingsPanel';
 import { EsignSettingsPanel } from './EsignSettingsPanel';
 import { SettingsSection } from './SettingsSection';
-import { COUNTRY_CODES } from '@worktime3/shared/country';
+import { COUNTRY_CODES } from '@apensum/shared/country';
 import { countryName, swissLocale } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';

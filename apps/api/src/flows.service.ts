@@ -1,8 +1,8 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { JobsService } from './jobs.service';
 import { sql, type SQL } from 'drizzle-orm';
-import { resolveModules } from '@worktime3/shared/modules';
-import { cleanDueDate } from '@worktime3/shared/flows';
+import { resolveModules } from '@apensum/shared/modules';
+import { cleanDueDate } from '@apensum/shared/flows';
 import { DbService, type Db } from './db.service';
 import { subjectValue } from './notification-text';
 import type { Executor } from './access';

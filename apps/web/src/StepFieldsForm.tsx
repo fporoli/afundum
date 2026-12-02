@@ -2,7 +2,7 @@
 // Workflow and Requests pages, and the answers as the request's thread shows them. The values are checked by the
 // shared `stepFieldValues` in the browser and again by the API.
 import { Box, Checkbox, FormControlLabel, TextField, Typography } from '@mui/material';
-import { stepFieldLabel, type StepField } from '@worktime3/shared/workflowConfig';
+import { stepFieldLabel, type StepField } from '@apensum/shared/workflowConfig';
 import { useI18n } from './i18n';
 import { formatLocaleDate, formatLocaleNumber } from './localeFormat';
 

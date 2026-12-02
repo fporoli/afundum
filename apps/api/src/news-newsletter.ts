@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Request } from 'express';
-import { escapeHtml, markdownPlain, renderMarkdown, safeHref, unescapeHtml } from '@worktime3/shared/markdown';
-import { newsImageId, newsTextFor, type NewsTexts } from '@worktime3/shared/news';
+import { escapeHtml, markdownPlain, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
+import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { purposeKey } from './jwt';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * Public product news (083) for the website and its newsletter: the HTML a post becomes, the mail

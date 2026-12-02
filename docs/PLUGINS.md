@@ -182,7 +182,7 @@ A plugin's static data lists may map each key to properties instead of a label (
 
 ## Notifications, mail and balances
 
-A plugin's providers and controllers may inject the core's `NotificationsService` (`notifyMany`: one row per recipient, pushed live; `changed(userIds, table, id)`: a silent push so their open lists load again, `useLive` in the web contract; the web part's `notificationSections` maps the source table to the section a click opens) and `BalancesService` (a person's `year` and `closings`, the year-end closings of the Time balances page), and `WorkTimeModelService` (a person's `model` and day `targets`: schedule, holidays of their location, approved absences; with `dayTargets` of `@worktime3/shared/worktime`).\
+A plugin's providers and controllers may inject the core's `NotificationsService` (`notifyMany`: one row per recipient, pushed live; `changed(userIds, table, id)`: a silent push so their open lists load again, `useLive` in the web contract; the web part's `notificationSections` maps the source table to the section a click opens) and `BalancesService` (a person's `year` and `closings`, the year-end closings of the Time balances page), and `WorkTimeModelService` (a person's `model` and day `targets`: schedule, holidays of their location, approved absences; with `dayTargets` of `@apensum/shared/worktime`).\
 The business clock comes from the contract too (`clock`, `sqlNow`, `sqlToday`, `todayIn`): a plugin's "now" and "today" are `clock.now()` and, in SQL, `sqlNow()` / `sqlToday()`, and its inserts write their times; real time only where it must be real, marked `// real time: <why>` (the core's `clock.test.ts` checks the plugins' code as well).\
 `sendMail` sends through the instance's SMTP and `appBaseUrl()` gives the web app's address for links; mail is best effort: catch and log, never fail a request on it, and never send a document itself, only a link.
 
@@ -278,7 +278,7 @@ A kind whose steps are done on the plugin's own page gives it as `page: { source
 ### Configurable workflows
 
 A plugin can let each organization arrange its workflow (Admin settings -> Workflows, owners only): it declares a kind in `workflows.kinds` and starts it with `WorkflowsService.start(db, { kind, organizationId, sourceTableUuid, actorUserId, workflowData, notification })` instead of `ensureDefinition` + `createWorkflow`.\
-A kind is a catalogue (`@worktime3/shared/workflowConfig`, `WorkflowKindCatalogue`): its building blocks (the action each runs, `returnAction` when it can be sent back, which assignees it allows, `once`, `after`, `last`), the facts a condition may test (with their types), the reject modes and the default configuration; plus `facts(db, id)`, which reads a record's facts when a step with a condition comes up.\
+A kind is a catalogue (`@apensum/shared/workflowConfig`, `WorkflowKindCatalogue`): its building blocks (the action each runs, `returnAction` when it can be sent back, which assignees it allows, `once`, `after`, `last`), the facts a condition may test (with their types), the reject modes and the default configuration; plus `facts(db, id)`, which reads a record's facts when a step with a condition comes up.\
 The organization's JSON only arranges what the catalogue offers; the checker (`validateWorkflowConfig`) refuses anything else, in the editor and in the API.\
 When the plugin's own page does a block's work, it calls `completeBlock(db, table, id, block, eventKey, callerId)`.\
 A kind can also have variants (`variants(db, orgId)`: one configuration each, e.g. per type of record; a variant without one has no workflow and `start` returns null), a catalogue per organization (`catalogueFor`, e.g. facts from the organization's form fields) and `onFinished(db, id, actorUserId)` when its last step is done.\
@@ -301,9 +301,9 @@ Leave out what must not reach the model: end-to-end encrypted data gets no tools
 
 `triggers` (a `TriggerSource`, types in the contract): events for Auslöser, the core's triggers (docs/dev/FLOWS.md).\
 Its `events` have ids that start with the plugin's id (`demo.anniversary`), labels in four languages, the placeholders they give the flow types' e-mail templates, a default lead time (`false`: as soon as known), the section their flows link to (`?user=<id>`) and `sensitive` (a permission object: only who edits it for everyone sees and sets up their triggers).\
-`templates` (optional, `TriggerTemplate` from `@worktime3/shared/triggerTemplates`) are Vorlagen for its own events: the Auslöser tab offers them while the module is on, and the core creates the flow type with its e-mail step and the trigger.\
+`templates` (optional, `TriggerTemplate` from `@apensum/shared/triggerTemplates`) are Vorlagen for its own events: the Auslöser tab offers them while the module is on, and the core creates the flow type with its e-mail step and the trigger.\
 `due(db, orgId, today, horizons)` returns the occurrences of the events asked for (key, the person, date, optional due date and department, values, `text(lang)`); the core opens, updates and closes the flows, and runs a plugin's events only while its module (`triggers.module`, else the plugin's id) is on.\
-The web part may show the same panel (`FlowTriggers` in `@worktime3/web/plugin`), e.g. in its settings.\
+The web part may show the same panel (`FlowTriggers` in `@apensum/web/plugin`), e.g. in its settings.\
 `permitReminders(db, orgId)` (deprecated): true when the plugin reminds of residence permits ending itself; an enabled `permitExpires` trigger silences the core's reminder now.\
 A plugin that changes someone's personal data does it through `BasicDataService` (in the contract), so the core keeps its history.
 
@@ -337,8 +337,8 @@ changeset. Use the plugin id as changeset author.
 - **Tables** may live in `public`. List them in the manifest (`"tables": ["<id>", "<id>_items", ...]`):
   `npm run dev:introspect` then leaves them out of the core's `schema.ts` and writes them into the
   plugin's own `api/db/schema.ts` (generated, never edit; it imports the core's tables it refers to
-  from `@worktime3/api/schema`). `db:checkschema` checks both. The plugin imports its tables from
-  `./db/schema`, the core's from `@worktime3/api/schema`.
+  from `@apensum/api/schema`). `db:checkschema` checks both. The plugin imports its tables from
+  `./db/schema`, the core's from `@apensum/api/schema`.
 - **Or a schema of its own** (`"dbSchema": "notes"`, instead of `tables`): the plugin's changelog creates
   the Postgres schema and its tables; introspection leaves the whole schema out of the core and writes it
   into the plugin's `api/db/schema.ts` (`export const notes = pgSchema("notes")`, tables named
@@ -393,8 +393,8 @@ Without such a module, or with it off in the organization, `available` is false 
 ## Rules
 
 - **Import the core only through the contracts.**
-  - API: `@worktime3/api/plugin` (services, access helpers, AI budget, ...) and `@worktime3/api/schema` (tables).
-  - Web: `@worktime3/web/plugin` (i18n, formatting, components, icons, form fields, TeamView, ...).
+  - API: `@apensum/api/plugin` (services, access helpers, AI budget, ...) and `@apensum/api/schema` (tables).
+  - Web: `@apensum/web/plugin` (i18n, formatting, components, icons, form fields, TeamView, ...).
 
   If a plugin needs something more, add it to `apps/api/src/plugin.ts` or `apps/web/src/plugin.ts`.
   Those files are the public surface, so change them with care.
@@ -425,7 +425,7 @@ Without such a module, or with it off in the organization, `available` is false 
 
 ## Licence of a plugin
 
-A plugin imports the core's contract (`@worktime3/api/plugin`, `@worktime3/web/plugin`) and runs in the core's process, so the core and the plugin are one work under the core's licence, the GNU AGPL-3.0.\
+A plugin imports the core's contract (`@apensum/api/plugin`, `@apensum/web/plugin`) and runs in the core's process, so the core and the plugin are one work under the core's licence, the GNU AGPL-3.0.\
 What that means for a plugin of your own:
 
 - You may write, run and change plugins without asking and without paying, in a private repository too.
@@ -440,7 +440,7 @@ The core's licence never depends on the plugins installed: it runs without any (
 
 ```sh
 git clone git@github.com:<you>/<plugin-repo>.git plugins/<id>   # gitignored in the core repo
-npm run build --workspace=@worktime3/api    # builds the core API and every plugin's api/
+npm run build --workspace=@apensum/api    # builds the core API and every plugin's api/
 npm run dev:api                             # log: "Loaded plugins: notes, <id>"
 npm run dev:web                             # Vite bundles plugins/*/web, with hot reload
 npm test                                    # core tests, then each plugin's test/
@@ -470,7 +470,7 @@ are limited to the catalogue (`mergePermissionRows` in access.ts).
 A plugin that records history (`core.versions.record`, `VersionsService.record` with its table's name, `<id>.items`) lets people read it by declaring the table in `historySources`: `{ table, fields, people?, refs?, access }` (`HistorySource`, docs/dev/FEATURES.md "Record history").\
 `fields` are the recorded fields shown, `access(db, { orgId, userId, id })` says whether the caller may see this record's history and must check that the record is the organization's.\
 The table starts with the plugin's id; the plugin's module must be on.\
-The page shows it with `RecordHistoryButton` (or `RecordHistoryDialog`) from `@worktime3/web/plugin`, with `labels` for the fields and `format` for values of its own (an enum's texts).
+The page shows it with `RecordHistoryButton` (or `RecordHistoryDialog`) from `@apensum/web/plugin`, with `labels` for the fields and `format` for values of its own (an enum's texts).
 
 ## Background jobs
 

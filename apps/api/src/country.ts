@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { countryOf } from '@worktime3/shared/country';
+import { countryOf } from '@apensum/shared/country';
 import type { Db } from './db.service';
 import { organizations } from './db/schema';
 

@@ -8,7 +8,7 @@ import { publicApiRoot, verifyNewsUnsubscribeToken } from './news-newsletter';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { allowedOrigins, clientIp, safeBackPath } from './site-contact.controller';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * The website's news (apps/site): subscribe with double opt-in, and unsubscribe. The site is static,

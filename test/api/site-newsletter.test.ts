@@ -6,7 +6,7 @@ import {
 } from '../../apps/api/src/site-newsletter.controller';
 import type { MailOptions } from '../../apps/api/src/mailer';
 import { newsUnsubscribeToken } from '../../apps/api/src/news-newsletter';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /** The table in memory, as the database store keeps it. */
 function memoryStore() {

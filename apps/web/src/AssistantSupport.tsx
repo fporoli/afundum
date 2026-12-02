@@ -7,7 +7,7 @@ import { useI18n, useT } from './i18n';
 import { ForumIcon } from './icons';
 import { formatLocaleDateTime } from './localeFormat';
 import { useApi } from './useApi';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 /**
  * The assistant's way to a person (support.controller.ts `assistant/support*`): a dialog that sends what the person

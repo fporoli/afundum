@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Put, Req } from '@nestjs/common';
-import { isWrappedKey, validateUserKeyRecord } from '@worktime3/shared/vault';
+import { isWrappedKey, validateUserKeyRecord } from '@apensum/shared/vault';
 import { DbService, type Db } from './db.service';
 import { callerUserId, can, isOrgMember } from './access';
 import { VersionsService } from './versions.service';

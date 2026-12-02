@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { registerModule } from '@worktime3/shared/modules';
+import { registerModule } from '@apensum/shared/modules';
 import { validateTrigger, withinLead, triggerFlowKey, triggerKeyPrefix, PERMIT_EVENT, CORE_TRIGGERS, type TriggerSource } from '../../apps/api/src/triggers';
 import { TriggersService } from '../../apps/api/src/triggers.service';
 import { FlowTriggersController } from '../../apps/api/src/flow-triggers.controller';

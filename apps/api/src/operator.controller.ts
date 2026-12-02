@@ -1,9 +1,9 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { parseAiSettings, validateAiSettings } from '@worktime3/shared/ai';
-import { MODULES } from '@worktime3/shared/modules';
-import { OPERATOR_ORG_ID } from '@worktime3/shared/operator';
-import { isIsoDate } from '@worktime3/shared/worktime';
+import { parseAiSettings, validateAiSettings } from '@apensum/shared/ai';
+import { MODULES } from '@apensum/shared/modules';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
+import { isIsoDate } from '@apensum/shared/worktime';
 import { callerUserId, isOperator, type Executor } from './access';
 import { azureAllowed, instanceBudgetChf, MONTH_START } from './ai-budget.service';
 import { AuditService } from './audit.service';

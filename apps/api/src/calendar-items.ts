@@ -1,7 +1,7 @@
 import type { Db } from './db.service';
 import type { NotificationsService } from './notifications.service';
 import { modulesOf } from './modules-of';
-import { PRODUCT_DOMAIN_PATTERN } from '@worktime3/shared/product';
+import { PRODUCT_DOMAIN_PATTERN } from '@apensum/shared/product';
 
 /**
  * An entry a module adds to the Termine calendar (Events.tsx, tab Kalender), e.g. a published shift of the roster:

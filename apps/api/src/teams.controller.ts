@@ -7,7 +7,7 @@ import { callerUserId, can, canManageItem, canManageTeamMembers, isOrgMember, re
 import type { AuthenticatedRequest } from './jwt.guard';
 import { teams, team_members, organization_memberships, users, roles, projects } from './db/schema';
 import { WorkflowsService } from './workflows.service';
-import { cleanUnitCode, codeFromName } from '@worktime3/shared/workflowConfig';
+import { cleanUnitCode, codeFromName } from '@apensum/shared/workflowConfig';
 import type { Db } from './db.service';
 
 const leadUsers = alias(users, 'lead_users');

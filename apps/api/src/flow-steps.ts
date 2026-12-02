@@ -1,8 +1,8 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { FLOW_FORM, mergeForm, flowTypeForm } from '@worktime3/shared/fields';
-import { flowTypeKeys } from '@worktime3/shared/flows';
-import type { FactType, WorkflowKindCatalogue } from '@worktime3/shared/workflowConfig';
+import { FLOW_FORM, mergeForm, flowTypeForm } from '@apensum/shared/fields';
+import { flowTypeKeys } from '@apensum/shared/flows';
+import type { FactType, WorkflowKindCatalogue } from '@apensum/shared/workflowConfig';
 import type { Db } from './db.service';
 import { DbService } from './db.service';
 import { FieldsService } from './fields.service';

@@ -20,8 +20,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { ConfirmDialog, EmptyState, EditIcon, ExpandLessIcon, ExpandMoreIcon, formatLocaleDateTime, LockIcon, MarkdownHelp, MarkdownView, PageHeader, SearchIcon, useI18n, Button, VisibilityIcon, VaultControl, createObjectKeyFor, forgetObjectKey, objectKeyFor, useKeyringState } from '@worktime3/web/plugin';
-import { decryptJson, encryptJson, isEnvelope, type Envelope } from '@worktime3/shared/vault';
+import { ConfirmDialog, EmptyState, EditIcon, ExpandLessIcon, ExpandMoreIcon, formatLocaleDateTime, LockIcon, MarkdownHelp, MarkdownView, PageHeader, SearchIcon, useI18n, Button, VisibilityIcon, VaultControl, createObjectKeyFor, forgetObjectKey, objectKeyFor, useKeyringState } from '@apensum/web/plugin';
+import { decryptJson, encryptJson, isEnvelope, type Envelope } from '@apensum/shared/vault';
 import { isMailAddress, MAX_MAIL_ADDRESSES, splitAddresses } from '../shared/mail';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';

@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { currentMasterKey, decryptDocument, encryptDocument, masterKeys, parseMasterKey, rewrapKey } from '../../apps/api/src/document-crypto';
 import { forwardMailText, parseForward, MAX_FORWARD_RECIPIENTS } from '../../apps/api/src/forward-mail.service';
 import { parsePersonnelFields } from '../../apps/api/src/personnel-documents.controller';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const keyA = randomBytes(32).toString('base64');
 const keyB = randomBytes(32).toString('base64');

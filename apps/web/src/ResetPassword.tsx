@@ -4,7 +4,7 @@ import { Button } from './Button';
 import { LOCALES, useI18n } from './i18n';
 import { CheckCircleIcon } from './icons';
 import { errorText } from './errorText';
-import { PRODUCT } from '@worktime3/shared/product';
+import { PRODUCT } from '@apensum/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
