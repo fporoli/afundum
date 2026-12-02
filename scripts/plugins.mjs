@@ -21,14 +21,14 @@
 //                                    copies each plugin's seed.sql to <dest>/<id>.sql (default
 //                                    infra/postgres/seeds/plugins) for the VPS and Azure seeders,
 //                                    which run them after seed.sql in the same transaction
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { inPluginOrder, pluginApiMismatch, PLUGIN_API_VERSION } from '../packages/shared/src/pluginApi.ts';
 import { MODULES } from '../packages/shared/src/modules.ts';
 import { PERMISSION_OBJECTS } from '../packages/shared/src/permissions.ts';
-import { writeFileSync } from 'node:fs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = process.env.APENSUM_PLUGINS_DIR?.trim() || join(root, 'plugins');
@@ -121,6 +121,19 @@ if (command === 'list') {
     run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', join(p.dir, 'tsconfig.api.json')], root);
   }
 } else if (command === 'test') {
+  /** A tsconfig for a plugin's tests: its own, with the core's API sources and the shared package included. */
+  function testTsconfig(dir) {
+    const own = join(dir, 'tsconfig.json');
+    const tmp = mkdtempSync(join(tmpdir(), 'plugin-tsconfig-'));
+    const file = join(tmp, 'tsconfig.json');
+    // A tsconfig's include is relative to the file that sets it, so the plugin's own include is repeated from here.
+    writeFileSync(file, JSON.stringify({
+      extends: own,
+      include: [join(dir, 'api/**/*.ts'), join(dir, 'shared/**/*.ts'), join(dir, 'test/**/*.ts'), join(root, 'apps/api/src/**/*.ts'), join(root, 'packages/shared/src/**/*.ts')],
+    }));
+    return file;
+  }
+
   for (const p of list) {
     const testDir = join(p.dir, 'test');
     if (!existsSync(testDir)) continue;
@@ -128,8 +141,10 @@ if (command === 'list') {
     const ts = files.filter((f) => f.endsWith('.test.ts')).map((f) => join(testDir, f));
     const mjs = files.filter((f) => f.endsWith('.test.mjs')).map((f) => join(testDir, f));
     console.log(`plugin ${p.manifest.id}: ${ts.length + mjs.length} test files`);
-    // tsx takes compiler options (decorators) from the tsconfig it is given, not from the file's folder.
-    const tsconfig = existsSync(join(p.dir, 'tsconfig.json')) ? ['--tsconfig', join(p.dir, 'tsconfig.json')] : [];
+    // tsx takes compiler options (decorators) from the tsconfig it is given, not from the file's folder, and only for
+    // the files that tsconfig includes: the plugin's tsconfig, extended to the core's sources the tests load through
+    // the contract (`source` condition), so a parameter decorator there (`@Optional()`) compiles as in the API.
+    const tsconfig = existsSync(join(p.dir, 'tsconfig.json')) ? ['--tsconfig', testTsconfig(p.dir)] : [];
     if (ts.length) run(join(root, 'node_modules/.bin/tsx'), [...tsconfig, '--conditions=source', '--test', ...ts], join(root, 'apps/api'));
     if (mjs.length) run(process.execPath, ['--conditions=source', '--test', ...mjs], root);
   }

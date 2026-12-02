@@ -208,7 +208,13 @@ export { historyEntries, type HistoryChange, type HistoryEntry, type HistorySour
 export { effectiveRates, exchangeRatesOf, FALLBACK_REPORTING_CURRENCY, reportingCurrencyOf } from './exchange-rates';
 export { AuditService } from './audit.service';
 // A push to the operator's phone (ntfy, NTFY_TOPIC_URL): never personal data.
-export { pushToOperator } from './operator-push';
+export { pushToOperator, type OperatorPush } from './operator-push';
+// Support conversations (Super Admin -> Support), e.g. a website chatbot's hand-over to a person (channel `website`).
+export { SupportService, cleanSupportText, cleanSupportToken, supportLink } from './support.service';
+// The product's website: the origins allowed to call the API's public website endpoints (CONTACT_SITE_ORIGINS), and
+// the address check the sign-up uses.
+export { allowedOrigins } from './site-contact.controller';
+export { isValidEmail } from './auth.controller';
 // Sealed fields: a record's sensitive values encrypted with a key wrapped by the organization's (key-store.ts).
 export { isSealed, openValue, readValue, sealValue, sealingAvailable, type Sealed } from './sealed';
 
