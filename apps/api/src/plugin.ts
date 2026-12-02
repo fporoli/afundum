@@ -123,6 +123,11 @@ export interface ApiPlugin {
    */
   assistantHint?: string;
   /**
+   * Who else a flow's step may go to (Flow-Designer, the blocks of `flows.flow`): the holders of a permission of the
+   * module, e.g. `permission:nav.billing` (Finance, for billing's "Kundenrechnung" flow). Only `permission:<object>`.
+   */
+  flowAssignees?: string[];
+  /**
    * Whether the plugin reminds of residence permits ending in this organization: the core's own reminder
    * (workflow-dues.service.ts, from My Data's `residencePermitValidUntil`) then stays silent there.
    * @deprecated the core's trigger event `permitExpires` (Auslöser) does it: an enabled trigger silences the reminder.

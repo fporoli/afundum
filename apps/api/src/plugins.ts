@@ -17,6 +17,7 @@ import { registerApiReport } from './report-sources';
 import { registerTeamView } from './team-overview.controller';
 import { registerPayrollItem } from './import-export.service';
 import { registerAssistantHint, registerAssistantTool } from './assistant-tools';
+import { registerFlowAssignees } from './flow-steps';
 
 /**
  * Finds the plugins under <repo>/plugins/<id> (a folder with a package.json that has an `apensum`
@@ -170,6 +171,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       for (const form of plugin.forms ?? []) registerForm(form);
       for (const tool of plugin.assistantTools ?? []) registerAssistantTool(tool);
       if (plugin.assistantHint) registerAssistantHint(`${manifest.id}_`, plugin.assistantHint);
+      if (plugin.flowAssignees) registerFlowAssignees(plugin.flowAssignees);
       DEMO_MODULES.push({ module: manifest.module?.id ?? manifest.id, demoCompany: plugin.demoCompany });
     }
     loaded.ids.push(manifest.id);

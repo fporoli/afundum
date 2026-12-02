@@ -23,7 +23,7 @@ plugins/<id>/
   tsconfig.api.json   the build: api/ -> dist/api (against the core's built declarations)
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
-  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, payroll, workflows, forms, documents, assistantTools, assistantHint, triggers, permitReminders, billables, projectBilling, historySources, vaultObjects, esignSources, demoCompany })
+  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, payroll, workflows, forms, documents, assistantTools, assistantHint, flowAssignees, triggers, permitReminders, billables, projectBilling, historySources, vaultObjects, esignSources, demoCompany })
   web/index.tsx       export default defineWebPlugin({ id, texts, pages, navGroups, orgSettings, publicRoutes, workflowKinds, notificationSections, projectDialog, projectActions, customerCards, homeCards, stepActions, teamViews, documentCategories, reports })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
@@ -296,7 +296,8 @@ so the endpoint's checks run unchanged; it returns `{ data, action? }` (`data` g
 controller's checks. `plugins/notes/api/assistant-tools.ts` is the example (list, add, delete one's notes).
 Leave out what must not reach the model: end-to-end encrypted data gets no tools.
 
-`assistantHint` is one line for the assistant's instructions about the plugin's data (what its tools cover, what not to mix up), given while the caller is offered one of its tools; the core's prompt names no module.
+`assistantHint` is one line for the assistant's instructions about the plugin's data (what its tools cover, what not to mix up), given while the caller is offered one of its tools; the core's prompt names no module.\
+`flowAssignees` names the module's permissions a flow's step may go to in the Flow-Designer (e.g. `permission:nav.billing`, Finance for billing's flows); the core's list knows only the core's.
 
 `triggers` (a `TriggerSource`, types in the contract): events for Auslöser, the core's triggers (docs/dev/FLOWS.md).\
 Its `events` have ids that start with the plugin's id (`demo.anniversary`), labels in four languages, the placeholders they give the flow types' e-mail templates, a default lead time (`false`: as soon as known), the section their flows link to (`?user=<id>`) and `sensitive` (a permission object: only who edits it for everyone sees and sets up their triggers).\
