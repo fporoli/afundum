@@ -2,7 +2,7 @@
 # collides with docker-compose.dev.yml (same directory => same default project name => Compose
 # would treat their same-named services, e.g. pg/mailpit, as one and recreate them).
 # pg data lives on the host under ../data-local (dev uses ../data-dev) so it survives
-# `docker compose down` and can be inspected directly. The host ports come from .env.local (environment N=4: 5430+N pg,
+# `docker compose down` and can be inspected directly. The host ports come from .env.local (environment N, 4 in afundum, 2 in apensum: 5430+N pg,
 # 1024+N/8024+N Mailpit, Caddy on 3000+N web, 8000+N API, 8090+N Dex), the project name from its COMPOSE_PROJECT_NAME
 # (below the default), so apensum's and afundum's stacks run side by side.
 name: afundum-local

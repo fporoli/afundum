@@ -1,7 +1,8 @@
 # Operations
 
 Running afundum: single sign-on, e-mail, monitoring, backups, two-step login, the operator and deploys (VPS, moving an instance, the website, Azure, releases).\
-Development, architecture and roles are in the [README](../README.md).
+Development, architecture and roles are in the [README](../README.md).\
+`<slug>` below is the product's slug (`packages/shared/src/product.ts`, docs/dev/PRODUCT.md): `afundum`, or `apensum` in apensum's repository.
 
 ## Single sign-on
 
@@ -24,7 +25,7 @@ Don't open Microsoft to every directory (`common`, `organizations`): there an ad
 
 Dex's configuration is written by `remote.sh` on every deploy: issuer `https://<AUTH_SUB>.<DOMAIN>`, the web host as the only client, and the connectors of the secret `DEX_CONNECTORS` (a YAML list as in [Dex's connector docs](https://dexidp.io/docs/connectors/), e.g. Microsoft Entra ID through the `oidc` connector).\
 Without `DEX_CONNECTORS` Dex offers only its test login (no password; it signs in as `kilgore@kilgore.trout`, a new account without organizations).\
-A connector Dex cannot open (wrong tenant, secret or address) stops Dex from starting: check `docker logs afundum-<env>-dex` after changing them.\
+A connector Dex cannot open (wrong tenant, secret or address) stops Dex from starting: check `docker logs <slug>-<env>-dex` after changing them.\
 Switching away from Keycloak removes its container; its `auth` schema stays in the database.
 
 On dev and local, `COMPOSE_PROFILES=dex` and `SSO_PROVIDER=dex` in `.env.dev` / `.env.local` start Dex with its test login (`infra/dex/test-login.yaml.tpl`, a template Dex's image renders with the env file's `DEX_PORT` and `WEB_PORT`; on dev also `JWT_ISSUER=http://localhost:8093`).\
@@ -39,7 +40,7 @@ Sends are best-effort: a missing or misconfigured server never fails a request.
 | --- | --- |
 | `dev` | Own [Mailpit](https://github.com/axllent/mailpit) catcher: SMTP `localhost:1027`, inbox UI `:8027` (`MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT`). The host-run API points at it via `.env.dev`. |
 | `local` | Own Mailpit: SMTP `:1028`, inbox UI `:8028` (offset so all four stacks, afundum's and apensum's, can run at once). The `api` container is wired to it in the compose file. |
-| `vps` | Without `SMTP_HOST`, the instance's own Mailpit (`afundum-<env>-mailpit`). Set `MAIL_SUB` to publish its inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`). |
+| `vps` | Without `SMTP_HOST`, the instance's own Mailpit (`<slug>-<env>-mailpit`). Set `MAIL_SUB` to publish its inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`). |
 | `azure` | `SMTP_HOST` is unset by default, so mail silently no-ops. See below to use a real relay. |
 
 Mailpit has no auth and nothing real is sent.
@@ -82,7 +83,7 @@ A backup does not stop the instance: `pg_dump` reads a consistent snapshot while
 A failed run is mailed to `OPERATOR_EMAIL` (else the sender address) through the environment's SMTP.
 
 On the 1st of each month the workflow tests the newest backup (`verify`): it restores it into a scratch database on the server, checks it and drops it, and reads the documents archive through.\
-`restore` (manual, confirmation `RESTORE <environment>`, from main) replaces the instance's database and documents with a backup (input `backup` = its stamp, empty = the newest): restored next to the live database first, then swapped while the API and Keycloak are stopped; the database before stays as `worktime_before_<time>` (the next restore drops it), the documents before as a tar in `~/afundum-<env>-db-backups`.\
+`restore` (manual, confirmation `RESTORE <environment>`, from main) replaces the instance's database and documents with a backup (input `backup` = its stamp, empty = the newest): restored next to the live database first, then swapped while the API and Keycloak are stopped; the database before stays as `worktime_before_<time>` (the next restore drops it), the documents before as a tar in `~/<slug>-<env>-db-backups`.\
 A backup of an older version is brought up to date by the next `deploy` (its migrations).\
 The documents stay encrypted with `DOCUMENTS_KEY` inside the backup: a restore needs that key too.\
 Sealed fields stay sealed in the backup: a restore needs the instance's Key Vault too (the keys are not in the backup; the vault keeps them).\
@@ -95,11 +96,11 @@ On the storage, a bucket and a user that may use only that bucket (MinIO client 
 
 ```sh
 mc alias set backup https://<host>:9000 <root user>      # asks for the root password
-mc mb backup/afundum-backups
+mc mb backup/<slug>-backups
 cat > afundum-backup-policy.json <<'EOF'
 { "Version": "2012-10-17", "Statement": [
-  { "Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": ["arn:aws:s3:::afundum-backups"] },
-  { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::afundum-backups/*"] } ] }
+  { "Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": ["arn:aws:s3:::<slug>-backups"] },
+  { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::<slug>-backups/*"] } ] }
 EOF
 mc admin policy create backup afundum-backup afundum-backup-policy.json
 mc admin user add backup afundum-backup                 # asks for its secret key (a long random one)
@@ -113,8 +114,8 @@ age-keygen -o afundum-backup.age          # prints the public key (age1...); kee
 gh secret set BACKUP_AGE_KEY --env prod < afundum-backup.age
 gh variable set BACKUP_AGE_RECIPIENT --env prod --body age1...
 gh variable set BACKUP_S3_ENDPOINT --env prod --body https://<host>:9000
-gh variable set BACKUP_S3_BUCKET --env prod --body afundum-backups
-gh variable set BACKUP_PATH --env prod --body afundum-backups      # optional, the default
+gh variable set BACKUP_S3_BUCKET --env prod --body <slug>-backups
+gh variable set BACKUP_PATH --env prod --body <slug>-backups      # optional, the default
 gh secret set BACKUP_S3_ACCESS_KEY --env prod --body afundum-backup
 gh secret set BACKUP_S3_SECRET_KEY --env prod                      # asks for the user's secret key
 ```
@@ -134,8 +135,8 @@ SSO logins keep their identity provider's own second step.\
 The authenticator secrets are encrypted with a key derived from `API_JWT_SECRET`: changing that secret leaves everyone with their recovery codes only.
 
 ```sh
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js twofactor status <e-mail>
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js twofactor reset <e-mail>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js twofactor status <e-mail>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js twofactor reset <e-mail>
 ```
 
 ## Sealed fields and the Key Vault
@@ -156,14 +157,14 @@ Deleting an organization's key (crypto-shredding) makes its sealed fields unread
 An organization's owners decide who is owner, admin and HR; an organization without an owner gets one from the instance's operator, who also gives the licenses of paid modules, on the server (no GitHub workflow: this repository's run logs are public).
 
 ```sh
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js owner list <slug or id>
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js owner set <slug or id> <e-mail>
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js license list <slug or id>
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js license grant <slug or id> <module> [--until YYYY-MM-DD]
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js license revoke <slug or id> <module>
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js operators list
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js operators grant <e-mail>
-docker exec afundum-<env>-api node apps/api/dist/cli/operator.js operators revoke <e-mail>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js owner list <slug or id>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js owner set <slug or id> <e-mail>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js license list <slug or id>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js license grant <slug or id> <module> [--until YYYY-MM-DD]
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js license revoke <slug or id> <module>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js operators list
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js operators grant <e-mail>
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js operators revoke <e-mail>
 ```
 
 An owner has to be an active member.\
@@ -190,7 +191,7 @@ What guards a deploy:
 - **Green CI:** `vps.yml` `deploy` and `deploy-reset` wait (up to 25 minutes) for the `ci` run of the commit they ship and refuse one that failed or never started; `skip_ci` (`npm run stack -- <env> start --skip-ci`) is for emergencies only and says so in the run's summary.\
   The private plugins, which the public CI never sees, are tested in `build-push` before their images are built: a failing test leaves nothing new to deploy.
 - **One job at a time per server:** each workflow has its own GitHub queue (`worktime3-vps-<environment>`, `worktime3-site-<domain>`), since GitHub keeps one waiting run per group and a newer one cancels it; on the server `infra/vps/remote.sh` and `infra/site/remote.sh` take a lock (`flock`, `/tmp/apensum-server.lock`, up to 20 minutes) before they touch the edge Caddy or an instance, as does the demo's scheduled reset.\
-  Each run ships its files to a directory of its own (`/tmp/afundum-release-<run id>`), so one waiting for the lock is not overwritten.
+  Each run ships its files to a directory of its own (`/tmp/<slug>-release-<run id>`), so one waiting for the lock is not overwritten.
 
 ### VPS
 
@@ -231,7 +232,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `DEMO_POOL` | Optional, demo only: how many demo companies of their own the instance keeps ready for visitors (docs/dev/DEMO_DATA.md "Demo companies"); with it the instance never resets and the web shows the demo start page |
 | `RESET_BACKUP` | Optional, `false` skips the backup before `reset-seed` (set on demo, preprod, test; only prod is backed up) |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_PATH`, `BACKUP_AGE_RECIPIENT` | Optional, the nightly backup (see Backups); secrets `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_AGE_KEY` |
-| `DEMO_RESET_EVERY_HOURS` | Optional, demo only (`2`): each deploy puts an entry into the deploy user's crontab that resets the instance every that many hours at minute 7 UTC, skipped within an hour of the last reset (`remote.sh` `demo_reset_timer`, log `/opt/afundum-<env>/demo-reset.log`; without the variable the entry is removed), and the app warns before and waits through the reset; `demo-reset.yml` resets by hand |
+| `DEMO_RESET_EVERY_HOURS` | Optional, demo only (`2`): each deploy puts an entry into the deploy user's crontab that resets the instance every that many hours at minute 7 UTC, skipped within an hour of the last reset (`remote.sh` `demo_reset_timer`, log `/opt/<slug>-<env>/demo-reset.log`; without the variable the entry is removed), and the app warns before and waits through the reset; `demo-reset.yml` resets by hand |
 | `DEMO_AUTO_LOGIN` | Optional, demo and test (`ueli@acme.com`; dev and local use it too: `scripts/with-env.mjs` sets it unless the env file does, empty = off, and the VS Code API launch sets it): a visitor without a session is signed in as that account, and the login page and the user menu list the people of its organization (roles, department) to switch to; only accounts whose password is the demo seed's (`<name>@...` / `<name>`) are listed, and each switch is an ordinary sign-in (`demo-switch.ts`) |
 | `WORKFLOW_RECALL_DAYS` | Optional, every instance (empty = `5`, `0`..`365`): how many days a flow someone did a step of (approved, sent back, done) stays under Flows -> Done for them after it moved on to someone else or finished (`workflows.controller.ts` `workflowRecallDays`, from the flow's history) |
 | `GHCR_USERNAME` | Optional |
@@ -249,7 +250,7 @@ Run the `vps` workflow from `main`, naming the environment and an `image_tag` (p
 | `deploy` | Ships the deploy files over SSH and runs `infra/vps/remote.sh`. |
 | `portainer` | (Re)deploys Portainer, the Docker UI for the whole server, at `portainer.<DOMAIN>`. It is its own stack in `/opt/edge/portainer`, so instance deploys never touch it. Run it once per server, with any environment of that server (it uses that environment's `DOMAIN`). |
 | `portainer-remove` | Takes Portainer down and keeps its data volume. |
-| `destroy` | **Destructive.** Removes the instance (containers, its Postgres and volume, `/opt/afundum-<env>`, its Caddy site, and its database on a leftover `edge-pg` if there is one). A last dump stays in the deploy user's home. The shared edge stack and other instances stay. Confirmation text: `DESTROY <environment>`. |
+| `destroy` | **Destructive.** Removes the instance (containers, its Postgres and volume, `/opt/<slug>-<env>`, its Caddy site, and its database on a leftover `edge-pg` if there is one). A last dump stays in the deploy user's home. The shared edge stack and other instances stay. Confirmation text: `DESTROY <environment>`. |
 | `seed` | Loads the demo data into a deployed instance, adding only what is missing: nothing is dropped, and demo data changed since (passwords, reporting lines) is kept. Use it after a release adds demo rows. It creates demo users with known passwords, so not for production. Confirmation text: `SEED <environment>`. |
 | `reset-seed` | **Destructive.** Backs up and recreates the `public` schema, migrates, loads the demo data and checks a demo login. Needs the confirmation text. A new instance has no users until you run it once. |
 | `deploy-reset` | **Destructive.** `deploy` and `reset-seed` in one run: the new images are pulled, the schemas dropped (backed up unless `RESET_BACKUP=false`), the new containers started (the migrations run once, on the empty database), then the demo data. Same confirmation text as `reset-seed`. The demo's scheduled reset takes its image from the newest `deploy` or `deploy-reset`. |
@@ -257,8 +258,8 @@ Run the `vps` workflow from `main`, naming the environment and an `image_tag` (p
 **What `remote.sh` does.**\
 It derives everything instance-specific from the environment name:
 
-- Containers (`afundum-<env>-api`, ...), Compose project and `/opt/afundum-<env>`.
-- Its own Postgres (`afundum-<env>-pg`, role and database `worktime`, volume per Compose project), bound to `127.0.0.1:PG_PORT` on the server.
+- Containers (`<slug>-<env>-api`, ...), Compose project and `/opt/<slug>-<env>`.
+- Its own Postgres (`<slug>-<env>-pg`, role and database `worktime`, volume per Compose project), bound to `127.0.0.1:PG_PORT` on the server.
 - Its own Caddy site at the three hostnames.
 - Writes `compose/.env` and `/opt/edge/.env`, creates the `edge` network if missing and brings up the edge stack (`infra/caddy/edge`: just the Caddy shared by all instances) before the instance's `pg`, `mailpit`, `migrate`, `api` and its single sign-on (Dex or Keycloak, if any).
 
@@ -275,7 +276,7 @@ Step by step on a fresh Ubuntu server: [docs/SERVER_SETUP.md](SERVER_SETUP.md).
 
 - Docker with the compose plugin.
 - `VPS_USER` is in the `docker` group and owns `/opt/edge` and each `/opt/afundum-*` directory.\
-  `remote.sh` creates a missing one with passwordless `sudo` (as `ubuntu` has on cloud images); without it, run `sudo install -d -o "$USER" /opt/afundum-<env>` once (and `sudo chown -R "$USER": /opt/edge /opt/afundum-*` after anything root created).
+  `remote.sh` creates a missing one with passwordless `sudo` (as `ubuntu` has on cloud images); without it, run `sudo install -d -o "$USER" /opt/<slug>-<env>` once (and `sudo chown -R "$USER": /opt/edge /opt/afundum-*` after anything root created).
 - DNS A records pointing at the server for the three hostnames, `<PORTAINER_SUB>.<DOMAIN>` (default `portainer`) and, if set, each `MAIL_SUB` hostname.
 - Create the Portainer admin right after its first start: it locks itself after 5 minutes without one (an existing admin survives the move out of the edge stack, because the data volume is reused).
 
@@ -345,7 +346,7 @@ Within the TTL everyone reaches the new server; Caddy fetches the certificates b
 **Afterwards**
 
 - The scheduled backups and `monitor.yml` follow by themselves (they use `VPS_HOST` and the public URLs).
-- If the old server comes back, stop its instance by hand (`docker compose -p afundum-<env> -f /opt/afundum-<env>/compose/docker-compose.vps.yml down`), so it sends no reminders or mails twice; the workflows reach only the new one now.
+- If the old server comes back, stop its instance by hand (`docker compose -p <slug>-<env> -f /opt/<slug>-<env>/compose/docker-compose.vps.yml down`), so it sends no reminders or mails twice; the workflows reach only the new one now.
 
 ### Website
 

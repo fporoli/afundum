@@ -48,7 +48,7 @@ function apensumPlugins(): Plugin {
   }
 
   // The dev server's ports come from the env file (`npm run dev:web` runs through scripts/with-env.mjs): WEB_PORT, and the
-  // host-run API on API_PORT, which the pages call unless VITE_API_URL says otherwise (afundum's dev, N=3: 3003, 8003).
+  // host-run API on API_PORT, which the pages call unless VITE_API_URL says otherwise (the defaults are afundum's dev, N=3).
   const webPort = Number(process.env.WEB_PORT || 3003);
   const apiPort = Number(process.env.API_PORT || 8003);
 

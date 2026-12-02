@@ -27,7 +27,7 @@ chmod 440 /etc/sudoers.d/ubuntu
 visudo -c                                              # checks the sudoers files; must say "parsed OK"
 ```
 
-Passwordless `sudo` lets `remote.sh` create a missing `/opt/afundum-<env>` and the backups install `age`.\
+Passwordless `sudo` lets `remote.sh` create a missing `/opt/<slug>-<env>` and the backups install `age`.\
 Without it, create those yourself (step 6) and install `age` by hand (step 5).
 
 ## 3. SSH key (as ubuntu)
@@ -121,7 +121,7 @@ sudo dpkg-reconfigure -plow unattended-upgrades       # answer Yes
 The shared Caddy (`/opt/edge`) and one directory per instance on this server, owned by the deploy user:
 
 ```sh
-sudo install -d -o ubuntu -g ubuntu /opt/edge /opt/afundum-prod /opt/afundum-demo /opt/afundum-preprod /opt/afundum-test
+sudo install -d -o ubuntu -g ubuntu /opt/edge /opt/afundum-prod /opt/afundum-demo /opt/afundum-preprod /opt/afundum-test   # <slug>-<env>: afundum here, apensum-… for apensum
 ```
 
 List only the instances this server will run.

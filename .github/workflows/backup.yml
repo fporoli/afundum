@@ -51,7 +51,8 @@ jobs:
       RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
       ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
       BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
-      BACKUP_PATH: ${{ vars.BACKUP_PATH || 'afundum-backups' }}
+      # Empty = <product slug>-backups (the Product step below).
+      BACKUP_PATH_SET: ${{ vars.BACKUP_PATH }}
       AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_KEY }}
       AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION || 'us-east-1' }}
@@ -75,7 +76,7 @@ jobs:
           [[ "$ENDPOINT" =~ ^https?://[A-Za-z0-9.:-]+/?$ ]] || { echo "BACKUP_S3_ENDPOINT must be like https://host:9000"; exit 1; }
           [[ "$ENDPOINT" == https://* ]] || echo "::warning::BACKUP_S3_ENDPOINT is not https: the files are encrypted, but use TLS."
           [[ "$BUCKET" =~ ^[a-z0-9.-]{3,63}$ ]] || { echo "BACKUP_S3_BUCKET is missing or not a bucket name"; exit 1; }
-          [[ "$BACKUP_PATH" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "BACKUP_PATH has odd characters"; exit 1; }
+          [[ -z "$BACKUP_PATH_SET" || "$BACKUP_PATH_SET" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "BACKUP_PATH has odd characters"; exit 1; }
           [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "BACKUP_S3_ACCESS_KEY / BACKUP_S3_SECRET_KEY are not set"; exit 1; }
           [[ -z "$STAMP" || "$STAMP" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { echo "backup must be a stamp like 20261123T013000Z"; exit 1; }
           if [ "$ACTION" = restore ] && [ "$CONFIRMATION" != "RESTORE $ENVIRONMENT" ]; then
@@ -90,6 +91,15 @@ jobs:
           sparse-checkout: |
             infra/vps
             scripts
+            packages/shared/src/product.ts
+          sparse-checkout-cone-mode: false
+      # The product's slug and name (packages/shared/src/product.ts): the instance's containers, the backups' folder.
+      - name: Product
+        if: steps.config.outputs.skip == 'false'
+        run: |
+          bash scripts/product.sh >> "$GITHUB_ENV"
+          slug="$(bash scripts/product.sh | sed -n 's/^PRODUCT_SLUG=//p')"
+          echo "BACKUP_PATH=${BACKUP_PATH_SET:-$slug-backups}" >> "$GITHUB_ENV"
 
       - name: Access
         if: steps.config.outputs.skip == 'false'
@@ -126,8 +136,8 @@ jobs:
           set -euo pipefail
           stamp=$(date -u +%Y%m%dT%H%M%SZ)
           prefix="$BACKUP_PATH/$ENVIRONMENT"
-          ssh vps "bash -s -- $ENVIRONMENT dump $RECIPIENT" < infra/vps/backup.sh > "$stamp-db.dump.age"
-          ssh vps "bash -s -- $ENVIRONMENT documents $RECIPIENT" < infra/vps/backup.sh > "$stamp-documents.tar.age"
+          ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT dump $RECIPIENT" < infra/vps/backup.sh > "$stamp-db.dump.age"
+          ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT documents $RECIPIENT" < infra/vps/backup.sh > "$stamp-documents.tar.age"
           test -s "$stamp-db.dump.age" && test -s "$stamp-documents.tar.age"
           # An S3 object appears only once its upload is complete, so a broken upload never looks like a backup.
           for f in "$stamp-db.dump.age" "$stamp-documents.tar.age"; do
@@ -160,17 +170,17 @@ jobs:
           echo "Using backup $stamp"
           aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$stamp-db.dump.age" db.dump.age
           aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$stamp-documents.tar.age" documents.tar.age
-          work="afundum-restore-$ENVIRONMENT"
+          work="$PRODUCT_SLUG-restore-$ENVIRONMENT"
           ssh vps "rm -rf ~/$work && install -d -m 700 ~/$work"
           scp -q db.dump.age documents.tar.age "vps:$work/"
           printf '%s\n' "$BACKUP_AGE_KEY" | ssh vps "umask 077 && cat > ~/$work/key"
-          ssh vps "bash -s -- $ENVIRONMENT $ACTION \$HOME/$work" < infra/vps/backup.sh
+          ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT $ACTION \$HOME/$work" < infra/vps/backup.sh
           echo "$ACTION of backup $stamp on $ENVIRONMENT: done." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up
         if: always() && steps.config.outputs.skip == 'false'
         run: |
-          ssh vps "rm -rf ~/afundum-restore-$ENVIRONMENT" 2>/dev/null || true
+          ssh vps "rm -rf ~/${PRODUCT_SLUG:-x}-restore-$ENVIRONMENT" 2>/dev/null || true
           rm -f ~/.ssh/vps *.age
 
       - name: Mail the operator
@@ -188,7 +198,7 @@ jobs:
           [ -n "$SMTP_HOST" ] || exit 0
           from_addr=$(printf '%s' "$SMTP_FROM" | sed -E 's/.*<([^>]+)>.*/\1/')
           to="${OPERATOR_EMAIL:-$from_addr}"
-          printf 'From: %s\r\nTo: %s\r\nSubject: [afundum] %s of %s failed\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe %s of %s failed: %s\r\n' \
-            "$SMTP_FROM" "$to" "$ACTION" "$ENVIRONMENT" "$ACTION" "$ENVIRONMENT" "$RUN_URL" > mail.txt
+          printf 'From: %s\r\nTo: %s\r\nSubject: [%s] %s of %s failed\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe %s of %s failed: %s\r\n' \
+            "$SMTP_FROM" "$to" "${PRODUCT_NAME:-backup}" "$ACTION" "$ENVIRONMENT" "$ACTION" "$ENVIRONMENT" "$RUN_URL" > mail.txt
           curl --silent --show-error --ssl-reqd --url "smtp://$SMTP_HOST:${SMTP_PORT:-587}" \
             --user "$SMTP_USER:$SMTP_PASSWORD" --mail-from "$from_addr" --mail-rcpt "$to" --upload-file mail.txt

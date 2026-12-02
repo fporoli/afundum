@@ -1,5 +1,5 @@
 # `dev` profile: pg + Mailpit in Docker (Dex too with COMPOSE_PROFILES=dex), API and web on the host. Data lives under
-# ../data-dev (the `local` profile uses ../data-local). The host ports come from .env.dev (environment N=3: 5430+N pg,
+# ../data-dev (the `local` profile uses ../data-local). The host ports come from .env.dev (environment N, 3 in afundum, 1 in apensum: 5430+N pg,
 # 1024+N/8024+N Mailpit, 8090+N Dex; the host-run API 8000+N and web 3000+N), the project name from its
 # COMPOSE_PROJECT_NAME (below the default), so apensum's and afundum's stacks run side by side.
 name: afundum-dev

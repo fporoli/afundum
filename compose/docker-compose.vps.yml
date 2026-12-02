@@ -1,5 +1,5 @@
-# One Compose project per instance, named like its containers: afundum-prod,
-# afundum-preprod, afundum-test, ... The prefix comes
+# One Compose project per instance, named like its containers: <product>-prod,
+# <product>-preprod, <product>-test, ... (the product's slug, packages/shared/src/product.ts). The prefix comes
 # from the GitHub Environment name via infra/vps/remote.sh (CONTAINER_PREFIX in compose/.env,
 # which also gets passed as `-p`). Without a distinct name per instance, Compose would derive
 # one from this directory ("compose") and instances would clobber each other's containers.
@@ -67,9 +67,9 @@ services:
     networks: [default, edge]
     volumes:
       # Rendered per instance by infra/vps/remote.sh (issuer, web host, connectors from DEX_CONNECTORS).
-      - ${DEX_CONFIG:?required}:/etc/dex/afundum.yaml:ro
+      - ${DEX_CONFIG:?required}:/etc/dex/config.yaml:ro
       - dex_data:/var/dex
-    command: ["dex", "serve", "/etc/dex/afundum.yaml"]
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
     restart: unless-stopped
   keycloak:
     image: quay.io/keycloak/keycloak:25.0
@@ -179,12 +179,12 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       # Website contact form (site-contact.controller.ts): the site origins allowed to post
-      # (empty = afundum.com, www.afundum.com) and the address it mails (empty = info@afundum.com).
+      # (empty = the product's site and www., packages/shared/src/product.ts) and the address it mails (empty = its mail).
       CONTACT_SITE_ORIGINS: ${CONTACT_SITE_ORIGINS:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       # Hints on the operator's phone through ntfy (operator-push.ts); empty = none.
       NTFY_TOPIC_URL: ${NTFY_TOPIC_URL:-}
-      # Termine by e-mail (docs/OPERATIONS.md): invitations from EVENTS_MAILBOX+<instance>_<slug> (empty = info@afundum.com,
+      # Termine by e-mail (docs/OPERATIONS.md): invitations from EVENTS_MAILBOX+<instance>_<slug> (empty = the product's mail,
       # `off` = none); answers read from IMAP when IMAP_HOST/USER/PASSWORD are set, else from this instance's Mailpit.
       EVENTS_MAILBOX: ${EVENTS_MAILBOX:-}
       EVENTS_INBOX: ${EVENTS_INBOX:-}

@@ -3,12 +3,15 @@
 // every product built on it: afundum here, apensum (afundum with its modules) with its own copy of this file. A product
 // owns this file, ProductMark.tsx, the web app's public/ icons and manifest (docs/dev/PRODUCT.md); a merge of the core
 // keeps the product's own ones (.gitattributes merge=ours there).
-// Never change domain or feedUidHost of a running product: they are part of the calendar entries' UIDs people's
-// calendars already hold, so a change would show every entry twice.
+// Never change domain, feedUidHost or slug of a running product: domain and feedUidHost are part of the calendar
+// entries' UIDs people's calendars already hold (a change would show every entry twice), and slug names its servers'
+// containers, folders and backups.
 
 export const PRODUCT = {
   /** The name, as it stands in texts and mails ("Open in afundum"). */
   name: 'afundum',
+  /** The deploys' prefix: an instance's containers, folders and backups are `<slug>-<env>` (scripts/product.sh). */
+  slug: 'afundum',
   /** The website, where "More about afundum" leads (VITE_INFO_URL overrides it per instance). */
   website: 'https://www.afundum.com',
   /** The website's host as shown in texts ("Website afundum.com"). */

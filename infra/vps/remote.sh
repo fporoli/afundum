@@ -17,7 +17,7 @@
 # One GitHub Environment = one instance. Everything instance-specific derives from its name
 # (ENVIRONMENT), its hostnames (DOMAIN + WEB_SUB/API_SUB/AUTH_SUB) and its Postgres port
 # (PG_PORT), so several instances (production, preprod, test, ...) can share a server: each
-# gets its own containers (afundum-<env>-*), Compose project, /opt/afundum-<env>,
+# gets its own containers (<product>-<env>-*, PRODUCT_SLUG from vps.yml), Compose project, /opt/<product>-<env>,
 # Postgres and Caddy site.
 #
 # Single sign-on: SSO_PROVIDER (GitHub Environment variable) is none (default), dex or keycloak. Only the chosen
@@ -30,7 +30,7 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"   # the files just shi
 EDGE=/opt/edge
 
 slug="$(printf '%s' "${ENVIRONMENT:?required}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | sed 's/-*$//')"
-PREFIX="afundum-$slug"
+PREFIX="${PRODUCT_SLUG:?PRODUCT_SLUG not set (vps.yml sets it)}-$slug"
 LEGACY_DB="worktime_${slug//-/_}"   # only used by `destroy`, for databases on the removed shared edge-pg
 ROOT="/opt/$PREFIX"
 PG="$PREFIX-pg"
@@ -97,7 +97,7 @@ dex_config() {
       printf 'storage:\n  type: sqlite3\n  config:\n    file: /var/dex/dex.db\n'
       printf "web:\n  http: 0.0.0.0:5556\n  allowedOrigins: ['https://%s']\n" "$WEB_HOST"
       printf 'oauth2:\n  skipApprovalScreen: true\n'
-      printf "staticClients:\n  - id: worktime-web\n    name: afundum\n    public: true\n    redirectURIs: ['https://%s/']\n" "$WEB_HOST"
+      printf "staticClients:\n  - id: worktime-web\n    name: %s\n    public: true\n    redirectURIs: ['https://%s/']\n" "${PRODUCT_NAME:-$PRODUCT_SLUG}" "$WEB_HOST"
       printf 'connectors:\n'
       printf '%s\n' "$connectors" | sed 's/^/  /'
     } > "$file"

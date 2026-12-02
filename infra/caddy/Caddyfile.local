@@ -1,5 +1,5 @@
 # Caddy (local): routes WEB_PORT -> web, API_PORT -> api, DEX_PORT -> dex (only with COMPOSE_PROFILES=dex);
-# the ports come from .env.local through compose/docker-compose.local.yml (afundum's local, N=4: 3004, 8004, 8094).
+# the ports come from .env.local through compose/docker-compose.local.yml (N=4 in afundum, 2 in apensum).
 :{$WEB_PORT} {
   reverse_proxy web:80
 }

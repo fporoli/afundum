@@ -20,9 +20,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SUBSCRIPTION="${AI_SUBSCRIPTION:-$(az account show --query id -o tsv)}"
-RG="${AI_RESOURCE_GROUP:-afundum-ai}"
+SLUG="$(bash "$(dirname "$0")/../../scripts/product.sh" | sed -n 's/^PRODUCT_SLUG=//p')"
+RG="${AI_RESOURCE_GROUP:-$SLUG-ai}"
 LOCATION="${AI_LOCATION:-switzerlandnorth}"
-OPENAI="${AI_OPENAI_NAME:-afundum-openai-ch}"         # also its custom subdomain: globally unique
+OPENAI="${AI_OPENAI_NAME:-$SLUG-openai-ch}"         # also its custom subdomain: globally unique
 DEPLOYMENT="${AI_DEPLOYMENT:-gpt-4.1-mini}"
 MODEL="${AI_MODEL:-gpt-4.1-mini}"
 MODEL_VERSION="${AI_MODEL_VERSION:-2025-04-14}"
@@ -45,7 +46,7 @@ resources() {
   for ns in Microsoft.CognitiveServices Microsoft.Consumption; do
     [ "$(az provider show -n "$ns" --query registrationState -o tsv 2>/dev/null)" = Registered ] || az provider register -n "$ns" --wait -o none
   done
-  az group create -n "$RG" -l "$LOCATION" --tags app=afundum purpose=cases-ai -o none
+  az group create -n "$RG" -l "$LOCATION" --tags app=$SLUG purpose=cases-ai -o none
   echo "  resource group $RG ($LOCATION)"
 
   if ! az cognitiveservices account show -g "$RG" -n "$OPENAI" -o none 2>/dev/null; then
@@ -88,7 +89,7 @@ resources() {
 EOF
 )"
   az rest --method put -o none \
-    --url "https://management.azure.com/subscriptions/$SUBSCRIPTION/resourceGroups/$RG/providers/Microsoft.Consumption/budgets/afundum-ai?api-version=2023-05-01" \
+    --url "https://management.azure.com/subscriptions/$SUBSCRIPTION/resourceGroups/$RG/providers/Microsoft.Consumption/budgets/$SLUG-ai?api-version=2023-05-01" \
     --body "$body"
   echo "  budget alert $AZURE_BUDGET/month on $RG -> $ALERT_EMAIL (50/80/100 %)"
 }
