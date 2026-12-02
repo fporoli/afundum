@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Deploys the website (apps/site) by dispatching the `site` GitHub workflow and waiting for it:
 //
-//   npm run site:deploy -- [site] [--remove]
+//   npm run site:deploy -- [site|sitetest|all] [--remove]
 //
-//   site    afundum.com, on the server of the `demo` environment (afundum has no prod instance)
+//   site      afundum.com, on the server of the `demo` environment (afundum has no prod instance)
+//   sitetest  wwwtest.afundum.com (noindex preview), on the server of the `test` environment
+//   all       both (the default)
 //   --remove  take the site down instead of deploying it
 //
 // The workflow builds what is pushed to GitHub (the default branch), not the working tree: commit
@@ -21,6 +23,12 @@ const TARGETS = {
     app_url: '',
     contact_url: '',
   },
+  sitetest: {
+    environment: 'test',
+    domain: 'wwwtest.afundum.com',
+    app_url: '',
+    contact_url: '',
+  },
 };
 
 const args = process.argv.slice(2);
@@ -28,7 +36,7 @@ const action = args.includes('--remove') ? 'remove' : 'deploy';
 const which = args.find((a) => !a.startsWith('--')) ?? 'all';
 const names = which === 'all' ? Object.keys(TARGETS) : [which];
 if (!names.every((n) => n in TARGETS)) {
-  console.error(`Unknown target "${which}". Use: site.`);
+  console.error(`Unknown target "${which}". Use: site, sitetest or all.`);
   process.exit(1);
 }
 

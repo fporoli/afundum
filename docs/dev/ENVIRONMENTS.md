@@ -7,6 +7,8 @@ Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere 
   Azure is `infra/azure/provision.sh` (no compose file).\
   `vps` and `azure` deploy only through GitHub Actions, with config in GitHub Environments (`azure`, and one per VPS instance: `prod`, `preprod`, `test`, ...).\
   A VPS GitHub Environment is one instance: its name sets the container prefix, `/opt/afundum-<env>`, its own Postgres, and `DOMAIN` + `WEB_SUB/API_SUB/AUTH_SUB` (optional `MAIL_SUB` for the Mailpit inbox, `PORTAINER_SUB` for Portainer, default `portainer`) set its hostnames.\
+  afundum.com runs two instances and no prod, on one server: `demo` (`appdemo`/`apidemo`, reset every two hours) and `test` (`apptest`/`apitest`), next to the website (`afundum.com`, preview `wwwtest`).\
+  What they share is set on the repository (server, `DOMAIN`, secrets, demo switches such as `SHOW_DEMO_ACCOUNTS`); each environment sets its own hostnames and `PG_PORT` (5434 demo, 5435 test), and `DEMO_RESET_EVERY_HOURS` only on `demo`. An environment's value overrides the repository's.\
   `VPS_HOST/USER` are variables, `VPS_SSH_KEY` a secret.\
   Never hand-edit files on the server; change `infra/vps/remote.sh` or `infra/caddy/edge/`.\
   `deploy` does not seed: use the `vps` workflow's `seed` (additive, needs `SEED <env>`), `reset-seed` (destructive) or `deploy-reset` (both in one run, the migrations once; the demo's scheduled reset takes its image from the newest `deploy` or `deploy-reset`).\
