@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   balanceRangeEnd,
   computeYearBalances,
+  employedSpan,
   liveAttendanceFrom,
   reportAlerts,
   type BalanceInputs,
@@ -75,6 +76,14 @@ test('computeYearBalances: months before the start are empty, open months run li
   assert.equal(b.months[11].status, 'future');
   assert.equal(b.overtime.pendingMinutes, 0);
   assert.equal(b.overtime.pendingSince, '2026-10-01');
+});
+
+test('employedSpan: a closed month counts only the days of the employment', () => {
+  assert.deepEqual(employedSpan('2026-03-01', '2026-04-01', '2026-03-16', null), { from: '2026-03-16', toExclusive: '2026-04-01' });
+  assert.deepEqual(employedSpan('2026-06-01', '2026-07-01', '2025-01-01', '2026-06-05'), { from: '2026-06-01', toExclusive: '2026-06-05' });
+  assert.deepEqual(employedSpan('2026-05-01', '2026-06-01', '2025-01-01', null), { from: '2026-05-01', toExclusive: '2026-06-01' });
+  assert.equal(employedSpan('2026-06-01', '2026-07-01', '2026-07-01', null), null);
+  assert.equal(employedSpan('2026-07-01', '2026-08-01', '2025-01-01', '2026-07-01'), null);
 });
 
 test('computeYearBalances: nothing is counted after the employment ends', () => {

@@ -231,6 +231,16 @@ export function employedFrom(day: string) {
   return sql`(${organization_memberships.exit_at} IS NULL OR ${organization_memberships.exit_at} >= ${day}::date - 1)`;
 }
 
+/**
+ * The part of a month (`from`, `toExclusive`) the person was employed in: from the start (`start`) up to the
+ * end (`until`, the day after the last, exclusive), as the live months count it. null: not employed in it.
+ */
+export function employedSpan(from: string, toExclusive: string, start: string, until: string | null): { from: string; toExclusive: string } | null {
+  const a = start > from ? start : from;
+  const b = until && until < toExclusive ? until : toExclusive;
+  return a < b ? { from: a, toExclusive: b } : null;
+}
+
 type BalanceContext = { settings: WorkTimeSettings; unpaidTypes: ReadonlySet<string> };
 
 const EMPTY_SUMMARY: MonthSummary = { scheduled: 0, holiday: 0, absenceByType: {}, target: 0, actual: 0, forfeited: 0, delta: 0, vacationDays: 0 };
@@ -544,8 +554,11 @@ export class BalancesService {
     if (!period) return;
     const { organization_id: orgId, user_id: userId, period_start: from, period_end: to } = period;
     const [settings, timeZone] = await Promise.all([this.workTime.settings(db, orgId), this.workTime.timeZone(db, userId)]);
+    // Only the days of the employment carry a target (a first or last month is partly before the start or after the end).
+    const { start, until } = await this.startDate(db, orgId, userId, settings, timeZone, localDate(clock.now(), timeZone));
+    const span = employedSpan(from, to, start, until);
     const [targets, allAttended, schedules] = await Promise.all([
-      this.workTime.targets(db, orgId, userId, from, to),
+      span ? this.workTime.targets(db, orgId, userId, span.from, span.toExclusive) : Promise.resolve([]),
       // From the week's Monday: Überzeit counts the whole calendar week.
       this.workTime.attendanceByDay(db, orgId, userId, weekStart(from), to, timeZone, false),
       this.workTime.schedules(db, orgId, userId),

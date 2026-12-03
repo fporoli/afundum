@@ -31,6 +31,8 @@ assert(Number.isInteger(HEADCOUNT) && HEADCOUNT >= 10 && HEADCOUNT <= 2000, `SIM
 const DOLPHIN = Number(process.env.SIM_DOLPHIN ?? 20);
 assert(Number.isInteger(DOLPHIN) && (DOLPHIN === 0 || (DOLPHIN >= 10 && DOLPHIN <= 200)), `SIM_DOLPHIN: 0 or a whole number from 10 to 200, not ${process.env.SIM_DOLPHIN}`);
 const SHARES = { hr: 0.05, finance: 0.05, lead: 0.1, it: 0.05 };
+/** A full day's target in minutes: the organization's default 40-hour week (DEFAULT_FULL_TIME_WEEKLY_MINUTES) over five days. */
+const DAY_TARGET = 480;
 /** Where people of each role work; members spread over the business departments. */
 const ROLE_DEPARTMENT = { hr: 'hr', finance: 'finance', it: 'it' };
 /**
@@ -152,6 +154,7 @@ class Sim {
     /** The company lived (COMPANIES); its business departments grow (`changes`). */
     this.co = company;
     this.business = [...company.business];
+    this.paidOut = { overtime: 0, legal: 0 };
     this.c = {};
     this.people = [];
     this.today = day(new Date());
@@ -516,6 +519,17 @@ class Sim {
       const summer = ['07', '08'].includes(ahead.slice(5, 7));
       if (chance(summer ? 0.55 : ahead.slice(5, 7) === '12' ? 0.4 : 0.17)) this.schedule(addDays(first, between(0, 25)), () => this.askVacation(p, ahead, summer));
     }
+    // Now and then a crunch week (from a Monday) for someone on customer projects.
+    for (const p of staff.filter((x) => !x.leaving && this.co.projectDepts.includes(x.dept) && chance(0.02))) {
+      const day = addDays(first, between(0, 20));
+      p.crunch = addDays(day, (8 - new Date(`${day}T00:00:00Z`).getUTCDay()) % 7);
+    }
+    // Each quarter HR pays out Überzeit and large overtime balances (after the month before is closed).
+    if (first > this.firstDay && [3, 6, 9, 12].includes(m)) this.schedule(this.workdayFrom(first, 17), () => this.payOut(monthStart(y, m - 1)), 'org');
+    // From 25 hours of overtime on, now and then a day off from it (Kompensation), two to four weeks ahead.
+    for (const p of staff.filter((x) => !x.leaving && (x.overtime ?? 0) > 25 * 60)) {
+      if (chance(0.5)) this.schedule(addDays(first, between(0, 25)), () => this.askCompensation(p, addDays(this.current, between(14, 28))));
+    }
     // The month before is handed in on the first working days (a few later); the year before is closed in January.
     if (first > this.firstDay) {
       const prev = monthStart(m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1);
@@ -715,6 +729,67 @@ class Sim {
     });
   }
 
+  /**
+   * How long a day is: around the target, and people keep an eye on their overtime (`p.overtime`, minutes): from
+   * 30 hours on their days are shorter, below minus 10 hours longer, so balances come and go instead of only growing.
+   */
+  dayLength(p, half, d) {
+    const target = half ? DAY_TARGET / 2 : DAY_TARGET;
+    const over = p.overtime ?? 0;
+    const [lo, hi] = over > 30 * 60 ? [-60, 5] : over < -10 * 60 ? [-5, 60] : [-25, 40];
+    // A crunch week before a deadline: ten-hour days, beyond the weekly maximum (Überzeit).
+    const crunch = !half && p.crunch && d >= p.crunch && d < addDays(p.crunch, 7);
+    const minutes = crunch ? between(570, 630) : target + Math.round(between(lo, hi) * (half ? 0.5 : 1));
+    p.overtime = over + minutes - target;
+    return minutes;
+  }
+
+  /**
+   * Each quarter HR looks at the time balances of the month before (closed by now): Überzeit is mostly paid out
+   * with the salary, a large overtime balance now and then down to 20 hours. People see it as a payout among their
+   * balance's adjustments.
+   */
+  async payOut(periodStart) {
+    const balances = this.ctrl('balances.controller', 'BalancesController');
+    const report = await must('balances.report', () => balances.report(this.org, as(this.hr(this.current)), periodStart.slice(0, 7)));
+    for (const row of report.rows ?? []) {
+      const p = this.people.find((x) => x.userId === row.userId);
+      if (!p || p.exit) continue;
+      const pay = (balance, minutes) => must('balances.payout', () => balances.addAdjustment(this.org, {
+        userId: p.userId, balance, kind: 'payout', effectiveDate: this.current, amount: -minutes, note: 'Paid out with the salary',
+      }, as(this.hr(this.current, p.userId))));
+      let over = row.month.overtimeBalance ?? 0;
+      const legal = row.month.legalOvertimeBalance ?? 0;
+      // Überzeit is a share of the overtime: paying it out lowers both.
+      if (legal > 0 && chance(0.8)) {
+        await pay('legal_overtime', legal);
+        over -= legal;
+        p.overtime = (p.overtime ?? 0) - legal;
+        this.paidOut.legal += legal;
+      }
+      if (over > 50 * 60 && chance(0.5)) {
+        const minutes = Math.floor((over - 20 * 60) / 60) * 60;
+        await pay('overtime', minutes);
+        p.overtime = (p.overtime ?? 0) - minutes;
+        this.paidOut.overtime += minutes;
+      }
+    }
+  }
+
+  /** A day off taken from the overtime balance (Kompensation), some weeks ahead; the manager decides in the next days. */
+  async askCompensation(p, from) {
+    const day = this.workdayFrom(from);
+    if ((p.exit && p.exit <= day) || p.off?.has(day)) return;
+    const absences = this.ctrl('absences.controller', 'AbsencesController');
+    const r = await call('absences.submit', () => absences.submit(this.org, { dateStart: day, dateEnd: day, absenceType: 'compensation', note: 'Overtime' }, as(p.userId)));
+    if (!r.ok) return;
+    this.schedule(this.workdayFrom(addDays(this.current, between(1, 3))), async () => {
+      if ((await this.decide('absences', r.id, 0.05)) === 'rejected') return;
+      (p.off ??= new Map()).set(day, 'full');
+      p.overtime = (p.overtime ?? 0) - DAY_TARGET;
+    });
+  }
+
   /** A working day of one person: ill now and then (recorded that morning), else the day's time and project hours. */
   async workDay(p, d) {
     const off = p.off?.get(d);
@@ -739,7 +814,7 @@ class Sim {
     }
     const work = this.ctrl('work-time.controller', 'WorkTimeController');
     const projectTime = this.ctrl('project-time.controller', 'ProjectTimeController');
-    const minutes = off === 'half' ? between(225, 260) : between(480, 540);
+    const minutes = this.dayLength(p, off === 'half', d);
     const checkIn = at(d, between(7, 9), pick([0, 15, 30, 45]));
     const checkOut = new Date(Date.parse(checkIn) + minutes * 60_000).toISOString();
     await must('work.addEntry', () => work.addEntry(this.org, p.userId, { checkIn, checkOut, comment: off === 'half' ? 'Half day' : undefined }, as(p.userId)));
@@ -854,7 +929,7 @@ class Sim {
     const work = this.ctrl('work-time.controller', 'WorkTimeController');
     for (const d of forgot.splice(0)) {
       const checkIn = at(d, 8, 0);
-      await call('work.addEntry', () => work.addEntry(this.org, p.userId, { checkIn, checkOut: new Date(Date.parse(checkIn) + 504 * 60_000).toISOString(), comment: 'Added after the review' }, as(p.userId)));
+      await call('work.addEntry', () => work.addEntry(this.org, p.userId, { checkIn, checkOut: new Date(Date.parse(checkIn) + DAY_TARGET * 60_000).toISOString(), comment: 'Added after the review' }, as(p.userId)));
     }
     const again = await call('timesheet.submit', () => timesheets.submit(this.org, { periodStart, note: 'Completed' }, as(p.userId)));
     if (!again.ok) return;
@@ -964,6 +1039,15 @@ async function verify(sim) {
   }, 0);
   console.log(`closed person-years: ${c.closed_years} of ${expectedYears}${sim.closeErrors?.length ? ` (${sim.closeErrors.length} not closed)` : ''}`);
   assert.equal(c.closed_years, expectedYears, 'year-end closings for every person and year');
+  // Overtime comes and goes (shorter days, Kompensation, payouts): nobody piles up more than 80 hours in the closed months.
+  const overtime = (await sim.q(`SELECT user_id, SUM(minutes)::int AS minutes FROM (
+      SELECT user_id, delta_minutes AS minutes FROM work_time_months WHERE organization_id = $1
+      UNION ALL SELECT user_id, amount FROM balance_adjustments WHERE organization_id = $1 AND balance IN ('overtime', 'legal_overtime')) x GROUP BY user_id`, [sim.org]))
+    .map((r) => r.minutes).sort((x, y) => x - y);
+  console.log(`paid out: overtime ${Math.round(sim.paidOut.overtime / 60)} h, Überzeit ${Math.round(sim.paidOut.legal / 60)} h`);
+  const hours = (m) => (m / 60).toFixed(0);
+  console.log(`overtime (closed months, hours): lowest ${hours(overtime[0] ?? 0)}, median ${hours(overtime[overtime.length >> 1] ?? 0)}, highest ${hours(overtime.at(-1) ?? 0)}`);
+  assert(Math.abs(overtime.at(-1) ?? 0) <= 80 * 60 && Math.abs(overtime[0] ?? 0) <= 80 * 60, 'overtime balances stay within 80 hours');
   // Every month ended more than a month ago is approved for everyone who worked in it.
   const [ty0, tm0] = sim.today.split('-').map(Number);
   const cutoff = tm0 <= 2 ? monthStart(ty0 - 1, tm0 + 10) : monthStart(ty0, tm0 - 2);
