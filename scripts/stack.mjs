@@ -35,6 +35,10 @@
 //
 // Remote steps only trigger the GitHub workflows (vps.yml, azure.yml, azure-deploy.yml,
 // build-push.yml) with the gh CLI and wait for them; config stays in GitHub Environments.
+//
+// For a product built on this core (docs/dev/PRODUCT.md), its repository runs this in its checkout of the core with
+// PRODUCT_ROOT set to the product's checkout: push, HEAD and the workflows are then the product's (its commit names its
+// images), and push first checks that the core commit the product names (core.json) is on GitHub.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -65,6 +69,19 @@ function run(command, args, { capture = false, allowFail = false } = {}) {
 
 const git = (...args) => run('git', args, { capture: true });
 const gh = (...args) => run('gh', args, { capture: true });
+
+/** A product's checkout, when its repository runs this in its core (docs/dev/PRODUCT.md); else null. */
+const PRODUCT_ROOT = process.env.PRODUCT_ROOT?.trim() || null;
+/** The repository that is pushed, built and deployed: the product's, or this one. */
+const repoArgs = (args) => (PRODUCT_ROOT ? ['-C', PRODUCT_ROOT, ...args] : args);
+const repoGit = (...args) => git(...repoArgs(args));
+if (PRODUCT_ROOT) {
+  // gh then dispatches and follows the product's workflows, wherever it runs.
+  const url = git('-C', PRODUCT_ROOT, 'remote', 'get-url', 'origin');
+  const m = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(url);
+  if (!m) usage(`PRODUCT_ROOT ${PRODUCT_ROOT}: its origin ${url} is not a GitHub repository`);
+  process.env.GH_REPO = m[1];
+}
 const npm = (...args) => run('npm', args);
 const withEnv = (env, ...args) => run('node', ['scripts/with-env.mjs', env, ...args]);
 const compose = (env, ...args) => withEnv(env, 'docker', 'compose', '-f', `compose/docker-compose.${env}.yml`, ...args);
@@ -114,9 +131,21 @@ function pluginRepos() {
   return readdirSync(dir).filter((id) => existsSync(join(dir, id, '.git'))).map((id) => ({ id, path: join(dir, id) }));
 }
 
+/** A product: the core commit it names must be on GitHub, as its workflows fetch it from there. */
+function checkProductCore() {
+  const { commit } = JSON.parse(readFileSync(join(PRODUCT_ROOT, 'core.json'), 'utf8'));
+  if (git('status', '--porcelain', '--untracked-files=no')) console.warn('\nNote: the core has uncommitted changes; a product builds only a pushed core commit (core.json).');
+  git('fetch', '--quiet', 'origin');
+  if (!run('git', ['branch', '-r', '--contains', commit], { capture: true, allowFail: true })) {
+    console.error(`\nThe core commit ${commit.slice(0, 7)} in core.json is not on the core's GitHub: push it there first.`);
+    process.exit(1);
+  }
+}
+
 function push() {
-  if (git('status', '--porcelain')) console.warn('\nNote: there are uncommitted changes; they are not pushed (or deployed).');
-  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+  if (PRODUCT_ROOT) checkProductCore();
+  if (repoGit('status', '--porcelain')) console.warn('\nNote: there are uncommitted changes; they are not pushed (or deployed).');
+  const branch = repoGit('rev-parse', '--abbrev-ref', 'HEAD');
   // The plugins first: a push to main starts a build that clones the plugins' HEADs at once, so a plugin pushed
   // after the core would be built at its old commit (or fail the build, e.g. on a new plugin API version).
   for (const { id, path } of pluginRepos()) {
@@ -124,14 +153,14 @@ function push() {
     const ahead = run('git', ['-C', path, 'rev-list', '--count', '@{u}..HEAD'], { capture: true, allowFail: true });
     if (ahead && ahead !== '0') run('git', ['-C', path, 'push']);
   }
-  run('git', ['push', 'origin', branch]);
+  run('git', repoArgs(['push', 'origin', branch]));
 }
 
 function headInfo() {
-  const sha = git('rev-parse', 'HEAD');
-  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-  git('fetch', '--quiet', 'origin');
-  const onRemote = run('git', ['branch', '-r', '--contains', sha], { capture: true, allowFail: true });
+  const sha = repoGit('rev-parse', 'HEAD');
+  const branch = repoGit('rev-parse', '--abbrev-ref', 'HEAD');
+  repoGit('fetch', '--quiet', 'origin');
+  const onRemote = run('git', repoArgs(['branch', '-r', '--contains', sha]), { capture: true, allowFail: true });
   if (!onRemote) {
     console.error(`\nHEAD ${sha.slice(0, 7)} is not on GitHub yet: add the "push" step (or git push first).`);
     process.exit(1);

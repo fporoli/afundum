@@ -56,6 +56,13 @@ jobs:
 - `uses: …@<commit>` cannot come from a variable: the commit stands in every caller and in `core_ref`.\
   So a product doesn't write its callers: `node scripts/product.mjs workflows <product>/.github/workflows <core commit>` makes them from the core's workflows at that commit (name, run-name, triggers and inputs as the core's, without `workflow_call`; the permissions the core's jobs ask for), and the product's own script runs it when it moves to another core commit.
 
+## A product's local development
+
+A product's checkout holds its own checkout of the core (apensum: `.core/`, ignored there), at the commit it builds, with its product folder applied and its modules cloned into the core's `plugins/<id>` (a plugin builds against the core's `node_modules` and `tsconfig.base.json`, so it sits there, as in the workflows).\
+Its env files (`.env.dev`, `.env.local`, with its numbers N and ports) are linked into the core's checkout, so the core's `dev:*`, `local:*` and `stack` scripts run there as they are, with the product's ports and data (`data-dev`, `data-local` in the core's checkout).\
+The product's own scripts run them in its core with `PRODUCT_ROOT` set to its checkout: `stack` then pushes the modules and the product's repository (not the core's), and builds and deploys the product's commit through its workflows (`GH_REPO`), after checking that the core commit it names is on GitHub.\
+A core change made in that checkout of the core is committed and pushed to afundum as any other: the files the product replaced are skip-worktree there and stay out of it.
+
 ## How the core names the product
 
 - Texts say `{{product}}` (the name) and `{{productSite}}` (the website's host); `t()` (`i18n.tsx`) and the report texts (`textsOf`, `reportTable.ts`) fill them in every text, also in the plugins' texts.
