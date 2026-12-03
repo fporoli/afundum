@@ -14,8 +14,9 @@
 // changes made in a product's checkout of the core can be committed as they are. `.product-applied` (ignored) records
 // what was done, for restore.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Product file (or folder, with a trailing /) -> the core's file it replaces. */
 export const PRODUCT_FILES = [
@@ -221,7 +222,7 @@ export function writeCallers(root, outDir, ref, repository) {
 }
 
 function main() {
-  const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const [cmd, dir, ref, repository] = process.argv.slice(2);
   try {
     if (cmd === 'workflows' && dir && ref) {
@@ -249,4 +250,5 @@ function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) main();
+// Real paths: the script may be reached through a symlink (macOS's temporary folder is one).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();
