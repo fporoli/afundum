@@ -37,7 +37,7 @@ import {
   type TeamAbsence,
 } from './teamOverview';
 import { PLUGIN_TEAM_VIEWS } from './plugins';
-import { SortHeader, TableSearch, useTableView } from './TableView';
+import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -293,15 +293,37 @@ function TeamTable({
   const money = (pairs: [string, number][]) => (pairs.length ? pairs.map(([c, v]) => `${c} ${formatLocaleNumber(Math.round(v * 100) / 100, locale)}`).join(' · ') : '—');
   const date = (iso: string | null) => (iso ? formatLocaleDate(iso.slice(0, 10), locale) : '—');
 
-  // Search and sort by person (the cells are rendered, not values); the caller first otherwise.
-  const view = useTableView(`core.team.${kind}`, data.people, [
-    { key: 'person', value: (p: Person) => p.name ?? p.email },
-    { key: 'email', value: (p: Person) => p.email },
-  ]);
+  // The absences' figures per person: shown in the cells and sorted by.
+  const absenceList = data.absences ?? [];
+  const absenceStats = (id: string) => {
+    const mine = absenceList.filter((a) => a.user_id === id);
+    return {
+      mine,
+      days: mine.filter((a) => a.status === 'approved').reduce((s, a) => s + absenceDaysInMonth(a, month, fullHolidays), 0),
+      pending: mine.filter((a) => a.status === 'pending').length,
+      types: [...new Set(mine.filter((a) => a.status !== 'rejected').map((a) => typeLabel(a.absence_type)))].join(', '),
+    };
+  };
+
+  // Search and sort by person (most cells are rendered, not values), and by the absences' columns; the caller first otherwise.
+  const columns: TableColumn<Person>[] = [
+    { key: 'person', value: (p) => p.name ?? p.email },
+    { key: 'email', value: (p) => p.email },
+  ];
+  if (kind === 'absences') {
+    columns.push(
+      { key: 'days', value: (p) => absenceStats(p.id).days, search: false },
+      { key: 'pending', value: (p) => absenceStats(p.id).pending || null, search: false },
+      { key: 'types', value: (p) => absenceStats(p.id).types || null },
+    );
+  }
+  const view = useTableView(`core.team.${kind}`, data.people, columns);
   const byUser = <T extends { user_id?: string; userId?: string }>(rows: T[], id: string) => rows.filter((r) => (r.user_id ?? r.userId) === id);
   const rows = data.rows as never[];
 
   let headers: string[];
+  // The column each header sorts by (useTableView's keys), where it sorts.
+  let sortKeys: (string | undefined)[] = [];
   let cells: (id: string) => ReactNode[];
   let details: ((id: string) => ReactNode) | null = null;
 
@@ -375,22 +397,20 @@ function TeamTable({
       break;
     }
     case 'absences': {
-      const list = data.absences ?? [];
       headers = [t('team.col.daysApproved'), t('team.col.pending'), t('team.col.types')];
+      sortKeys = ['days', 'pending', 'types'];
       cells = (id) => {
-        const mine = list.filter((a) => a.user_id === id);
-        const approved = mine.filter((a) => a.status === 'approved');
-        const pending = mine.filter((a) => a.status === 'pending');
+        const { days, pending, types } = absenceStats(id);
         return [
-          formatLocaleNumber(approved.reduce((s, a) => s + absenceDaysInMonth(a, month, fullHolidays), 0), locale),
-          pending.length ? <Chip size="small" color="warning" label={pending.length} /> : '—',
-          [...new Set(mine.filter((a) => a.status !== 'rejected').map((a) => typeLabel(a.absence_type)))].join(', ') || '—',
+          formatLocaleNumber(days, locale),
+          pending ? <Chip size="small" color="warning" label={pending} /> : '—',
+          types || '—',
         ];
       };
       details = (id) => (
         <DetailTable
           headers={[t('team.col.period'), t('team.col.type'), t('timesheet.status'), t('team.col.note')]}
-          rows={list.filter((a) => a.user_id === id).map((a) => [
+          rows={absenceStats(id).mine.sort((a, b) => a.date_start.localeCompare(b.date_start)).map((a) => [
             a.date_start === a.date_end ? date(a.date_start) : `${date(a.date_start)} – ${date(a.date_end)}${a.half_day ? ` (½)` : ''}`,
             typeLabel(a.absence_type),
             <StatusChip status={a.status} prefix="absences.status" />,
@@ -418,7 +438,10 @@ function TeamTable({
         <TableHead>
           <TableRow>
             <SortHeader view={view} column="person">{t('people.person')}</SortHeader>
-            {headers.map((h) => <TableCell key={h}>{h}</TableCell>)}
+            {headers.map((h, i) => {
+              const key = sortKeys[i];
+              return key ? <SortHeader key={h} view={view} column={key}>{h}</SortHeader> : <TableCell key={h}>{h}</TableCell>;
+            })}
             {expandable && <TableCell padding="checkbox" />}
           </TableRow>
         </TableHead>
