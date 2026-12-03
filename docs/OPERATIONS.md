@@ -197,7 +197,8 @@ What guards a deploy:
 ### VPS
 
 **One GitHub Environment = one instance.**\
-Production is the environment named `prod`; create another (e.g. `preprod`) to get a second instance, on the same server or another one: production (`wt`), `preprod` (`wtpp`) and `test` (`wttest`) can all run on one host.
+Production is the environment named `prod`; create another (e.g. `preprod`) to get a second instance, on the same server or another one: production (`wt`), `preprod` (`wtpp`) and `test` (`wttest`) can all run on one host.\
+An Environment without its own variables takes the repository's, i.e. another instance's hostnames and `PG_PORT`: a deploy (and `deploy-reset`) therefore first checks that no other instance on the server already serves one of its hostnames (in `/opt/edge/sites`) or holds its port, and stops before creating anything if one does (`check_unique` in `infra/vps/remote.sh`).
 
 **Whale simulation** (a company's life, test and preprod only; `test/simulation/README.md` says what it does and how): manually dispatch `test-simulation.yml` from main, e.g. `gh workflow run test-simulation.yml --ref main -f environment=preprod -f confirmation='SIMULATE preprod'` (preprod needs that confirmation), after `build-push` of that commit is done.\
 It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays the companies Whale (200 people) and Dolphin (20) day by day from their founding (2015, `founded`) to yesterday through the API's own services inside the API container, and checks them over HTTP; `admin@whale.com` and `admin@dolphin.com`, password `admin`, are their owners.

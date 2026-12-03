@@ -219,6 +219,32 @@ pg_up() {
   exit 1
 }
 
+# Before anything is created: no other instance on this server may already serve one of this instance's
+# hostnames (Caddy then refuses every reload: "ambiguous site definition") or hold its Postgres port. An
+# Environment without its own variables inherits the repository's, i.e. another instance's, and would collide.
+check_unique() {
+  local hosts=("$WEB_HOST" "$API_HOST") host file name taken=""
+  case "$SSO_PROVIDER" in dex|keycloak) hosts+=("$AUTH_HOST") ;; esac
+  [ -n "${MAIL_SUB:-}" ] && hosts+=("$MAIL_SUB.$DOMAIN")
+  for file in "$EDGE"/sites/*.caddy; do
+    [ -f "$file" ] && [ "$file" != "$EDGE/sites/$PREFIX.caddy" ] || continue
+    # Site addresses: unindented lines that open a block, e.g. `a.example.com, b.example.com {`.
+    for host in "${hosts[@]}"; do
+      if awk -v h="$host" '/^[^ \t#}].*\{[ \t]*$/ { sub(/\{[ \t]*$/, ""); n = split($0, a, /[ ,]+/); for (i = 1; i <= n; i++) if (a[i] == h) found = 1 } END { exit !found }' "$file"; then
+        taken="$taken\n  $host is served by $file"
+      fi
+    done
+  done
+  for name in $(docker ps --filter "publish=$PG_PORT" --format '{{.Names}}'); do
+    [ "$name" = "$PG" ] || taken="$taken\n  port $PG_PORT is held by $name"
+  done
+  if [ -n "$taken" ]; then
+    printf "Not deployed: %s collides with another instance on this server:%b\nGive the Environment %s its own WEB_SUB, API_SUB, AUTH_SUB, MAIL_SUB and PG_PORT (docs/OPERATIONS.md).\n" \
+      "$PREFIX" "$taken" "$ENVIRONMENT" >&2
+    exit 1
+  fi
+}
+
 ghcr_login() {
   [ -z "${GHCR_TOKEN:-}" ] && return 0
   printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USERNAME:?GHCR_USERNAME is required with GHCR_TOKEN}" --password-stdin
@@ -230,6 +256,7 @@ caddy_reload() {
 }
 
 deploy() {
+  check_unique
   install_files
   deployed_now
   write_app_env
@@ -486,6 +513,7 @@ scheduled_reset() {
 # then the schemas are dropped and the new containers start, so the migrations run once, on the empty
 # database, before the API; then the seed. An instance deployed for the first time has nothing to drop.
 deploy_reset() {
+  check_unique
   install_files
   deployed_now
   write_app_env
