@@ -47,7 +47,7 @@ test('standard role descriptions: the English text is what the migrations insert
   }
 });
 
-// The glossary (CLAUDE.md, "Terms"): one thing, one word. What someone starts and others work on is a "Flow"; the
+// The glossary (docs/dev/FLOWS.md, "Terms"): one thing, one word. What someone starts and others work on is a "Flow"; the
 // German texts never call it Anfrage, Anliegen or Workflow again (the assistant's requests to the AI are another thing).
 test('the German texts keep to the glossary: Flow, never Anfrage, Anliegen or Workflow', () => {
   const allowed = (key) => key.startsWith('assistant.');

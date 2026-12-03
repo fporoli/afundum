@@ -3,6 +3,8 @@
 Field configuration, modules, news, documents, directory, avatars, mail forwarding, personnel file, organization settings, reports, setup checklist, branding.\
 Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere and points here.
 
+- Tables (`TableView.tsx`, `useTableView(id, rows, columns)`, `SortHeader`, `TableSearch`, in the plugin contract): rules in `tableRows.ts`: every word in any searched column without case or accents, numbers as numbers, texts by the language with numbers in them, empty cells last, a third click back to the table's own order; kept per table in sessionStorage.\
+  Lists that grow (people, documents, records) use it, not where the order is the point (a day's sessions, a week, a month's balances); a table the server pages through searches on the server instead.
 - Configurable form fields (docs/FIELD_CONFIG.md): field definitions live in `packages/shared/src/fields.ts` (imported as `@apensum/shared/fields`) and are rendered by `ConfigField` / `ConfigFieldGroup` (`ConfigField.tsx`).\
   Number entry and display go through `localeFormat.ts`; date pickers are MUI X with dayjs, set up once by `DatePickerLocalization` in `main.tsx`.\
   The basic-data forms use them; other forms still have hand-written fields.
