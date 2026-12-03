@@ -6,11 +6,12 @@
 //   env    dev | local            this machine (.env.dev / .env.local, scripts/with-env.mjs)
 //          prod | preprod | test  a VPS instance (any GitHub Environment except azure)
 //          azure                  Azure Container Apps
-//   steps  push   git push the current branch, then the plugin repositories cloned into plugins/ (commit
-//                 first; uncommitted changes are not pushed)
+//   steps  push   git push the plugin repositories cloned into plugins/, then the current branch (commit
+//                 first; uncommitted changes are not pushed): the build a push to main starts clones the
+//                 plugins as it begins, so they must be on GitHub before it
 //          build  dev: npm run build. local: build the Docker images.
 //                 remote: wait for the GHCR images of HEAD (build-push), dispatching it off main; on main
-//                 the push's own build, built again only if it missed a plugin commit pushed after it
+//                 the push's own build, built again if it missed a plugin commit (also when it failed for it)
 //          reset  DESTRUCTIVE: drop the public schema, migrate, load the demo seed
 //                 (VPS: `reset-seed`, backed up first; Azure: drop and re-create the Postgres
 //                 server, which also resets Keycloak)
@@ -116,13 +117,14 @@ function pluginRepos() {
 function push() {
   if (git('status', '--porcelain')) console.warn('\nNote: there are uncommitted changes; they are not pushed (or deployed).');
   const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-  run('git', ['push', 'origin', branch]);
-  // The core first, then the plugins right after it, so the build the push starts already finds them.
+  // The plugins first: a push to main starts a build that clones the plugins' HEADs at once, so a plugin pushed
+  // after the core would be built at its old commit (or fail the build, e.g. on a new plugin API version).
   for (const { id, path } of pluginRepos()) {
     if (git('-C', path, 'status', '--porcelain')) console.warn(`\nNote: plugin ${id} has uncommitted changes; they are not pushed.`);
     const ahead = run('git', ['-C', path, 'rev-list', '--count', '@{u}..HEAD'], { capture: true, allowFail: true });
     if (ahead && ahead !== '0') run('git', ['-C', path, 'push']);
   }
+  run('git', ['push', 'origin', branch]);
 }
 
 function headInfo() {
@@ -146,6 +148,16 @@ async function sleep(ms) {
 
 /** Waits for a run to appear (newest first), then follows it until it ends; fails the script if it fails. Returns its id. */
 async function watch(listArgs, label) {
+  const { id, ok } = await follow(listArgs, label);
+  if (!ok) {
+    console.error(`\n${label} failed (run ${id}).`);
+    process.exit(1);
+  }
+  return id;
+}
+
+/** Waits for a run to show up and follows it to its end: its id and whether it succeeded. */
+async function follow(listArgs, label) {
   let id = '';
   for (let i = 0; i < 60 && !id; i++) {
     id = gh('run', 'list', ...listArgs, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // empty');
@@ -156,8 +168,8 @@ async function watch(listArgs, label) {
     process.exit(1);
   }
   console.log(`\n${label}: following run ${id}`);
-  run('gh', ['run', 'watch', id, '--exit-status', '--interval', '5']);
-  return id;
+  const status = run('gh', ['run', 'watch', id, '--exit-status', '--interval', '5'], { allowFail: true });
+  return { id, ok: status === 0 };
 }
 
 /** Dispatches a workflow and follows the run it created. */
@@ -225,8 +237,12 @@ async function remoteBuild() {
   const existing = gh('run', 'list', '--workflow', 'build-push.yml', '--commit', sha, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // empty');
   if (existing || branch === 'main') {
     // A push to main builds by itself (sha-<commit> and latest), cloning the private plugins' HEADs as it starts.
-    const id = await watch(['--workflow', 'build-push.yml', '--commit', sha], 'build-push');
+    const { id, ok } = await follow(['--workflow', 'build-push.yml', '--commit', sha], 'build-push');
     const stale = missedPlugins(id);
+    if (!ok && stale.length === 0) {
+      console.error(`\nbuild-push failed (run ${id}), and not for a missed plugin commit.`);
+      process.exit(1);
+    }
     if (stale.length > 0) {
       // A plugin commit came after that build (or only plugins changed): build again, which retags sha-<commit>.
       console.log(`\nThe build has older plugin commits (${stale.join(', ')}): building again.`);
