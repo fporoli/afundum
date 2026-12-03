@@ -24,6 +24,7 @@ import { formatDays, monthName, type MonthBalance } from './BalancesPanel';
 import { PageHeader, PersonPicker } from './components';
 import { ChevronLeftIcon, ChevronRightIcon } from './icons';
 import { errorText } from './errorText';
+import { TimesheetHistory } from './TimesheetHistory';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -292,9 +293,8 @@ export default function Timesheet({ orgId, userId, authHeaders, initialPersonId,
     return label === `absences.type.${type}` ? type : label;
   };
 
-  const history = [...periods]
-    .filter((p) => p.period_start !== period)
-    .sort((a, b) => (a.period_start < b.period_start ? 1 : -1));
+  // The timesheets' notes for the history (why a month was sent back).
+  const notes = useMemo(() => new Map(periods.map((p) => [p.period_start.slice(0, 10), p.review_note])), [periods]);
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
@@ -552,31 +552,7 @@ export default function Timesheet({ orgId, userId, authHeaders, initialPersonId,
         )}
       </Paper>
 
-      {history.length > 0 && (
-        <Paper sx={{ p: 2 }}>
-          <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>{t('timesheet.history')}</Typography>
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('time.period')}</TableCell>
-                  <TableCell>{t('timesheet.status')}</TableCell>
-                  <TableCell>{t('timesheet.note')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {history.map((p) => (
-                  <TableRow key={p.id} hover>
-                    <TableCell>{p.period_start.slice(0, 7)}</TableCell>
-                    <TableCell><Chip label={t(`timesheet.status.${p.status}`)} size="small" color={STATUS_COLOR[p.status]} /></TableCell>
-                    <TableCell>{p.review_note ?? '—'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Paper>
-      )}
+      <TimesheetHistory orgId={orgId} personId={personId} authHeaders={authHeaders} notes={notes} shown={period} onOpen={setPeriod} />
     </Box>
   );
 }
