@@ -12,6 +12,17 @@ export async function customerTerm(db: Db, orgId: string) {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** An entry a module adds to a customer's history (`addNote`). */
+export interface CustomerNoteInput {
+  kind: 'note' | 'call' | 'meeting' | 'mail';
+  /** The day it happened (YYYY-MM-DD, the organization's). */
+  happenedOn: string;
+  subject: string;
+  body?: string | null;
+  authorUserId: string | null;
+}
+const NOTE_KINDS = new Set(['note', 'call', 'meeting', 'mail']);
+
 /** A customer as plugins read it (127). */
 export interface CustomerRecord {
   id: string; name: string; street: string | null; houseNumber: string | null; zip: string | null; city: string | null; country: string;
@@ -50,6 +61,24 @@ export class CustomersService {
   async get(db: Db, orgId: string, id: string): Promise<CustomerRecord | null> {
     if (!UUID.test(id)) return null;
     return (await this.list(db, orgId, [id]))[0] ?? null;
+  }
+
+  /**
+   * Adds an entry to a customer's history (`customer_notes`) for a module, e.g. a mail it sent or a reply it received:
+   * the module has checked the caller (or runs as a job) and gives the author (null: none). Only for a customer of the
+   * organization; the subject is cut to 200 characters, the body to 5000. Answers the entry's id, or null.
+   */
+  async addNote(db: Db, orgId: string, customerId: string, note: CustomerNoteInput): Promise<string | null> {
+    if (!UUID.test(customerId) || !UUID.test(orgId) || !NOTE_KINDS.has(note.kind) || !/^\d{4}-\d{2}-\d{2}$/.test(note.happenedOn)) return null;
+    const subject = note.subject.replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!subject) return null;
+    const body = note.body?.trim().slice(0, 5000) || null;
+    const author = note.authorUserId && UUID.test(note.authorUserId) ? note.authorUserId : null;
+    const rows = (await db.execute(sql`INSERT INTO customer_notes (organization_id, customer_id, kind, happened_on, subject, body, author_user_id)
+      SELECT ${orgId}::uuid, c.id, ${note.kind}, ${note.happenedOn}::date, ${subject}, ${body}, ${author}::uuid
+      FROM customers c WHERE c.id = ${customerId}::uuid AND c.organization_id = ${orgId}::uuid
+      RETURNING id`)).rows as { id: string }[];
+    return rows[0]?.id ?? null;
   }
 
   /** What the organization calls its customers (Kunde, Auftraggeber, Mandant). */

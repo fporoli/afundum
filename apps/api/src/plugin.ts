@@ -284,7 +284,7 @@ export { EmploymentService, type Employment, type AssignmentRecord, type PermitR
 export { PersonnelFilesService, type PersonnelEntry, type PersonnelFiling } from './personnel-files.service';
 export { TimesheetsReadService, type ProjectMonth } from './timesheets-read.service';
 export { StaticDataService, type StaticDataEntry } from './static-data.service';
-export { CustomersService, type CustomerRecord } from './customers.service';
+export { CustomersService, type CustomerNoteInput, type CustomerRecord } from './customers.service';
 // Billables: what modules offer to bill (expenses), read by another module (billing) through the core only.
 export { BillablesService, type BillableItem, type BillableSource } from './billables.service';
 export { ProjectBillingService, PROJECT_BILLING_STATES, type ProjectBillingSource, type ProjectBillingState, type ProjectBillingStatus } from './project-billing.service';
