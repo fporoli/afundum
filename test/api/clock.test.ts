@@ -68,3 +68,8 @@ test("the business date is the organization's: its time zone, read in the same q
   assert.match(correlated.sql, /WHERE tz_org\.id = a\.organization_id\)/);
   assert.equal(correlated.params.length, 1, 'only the instant');
 });
+
+test('sqlToday takes an organization, not a time zone (the signature before plugin API 4)', async () => {
+  const { sqlToday } = await import('../../apps/api/src/clock');
+  assert.throws(() => sqlToday('Europe/Zurich'), /an organization's id, not "Europe\/Zurich"/);
+});

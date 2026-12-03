@@ -14,7 +14,10 @@
 // 3: requests are flows: RequestsService is FlowsService (its error 'requests-off' is 'flows-off'), the tables
 //    requests/request_messages are flows/flow_messages (@apensum/api/schema), the module and permission object are
 //    flows/nav.flows; the deprecated ApiPlugin.backup is gone.
-export const PLUGIN_API_VERSION = 3;
+// 4: country packs (docs/dev/COUNTRIES.md): the business date is the organization's, so sqlToday(org) takes the
+//    organization's id (or a column such as `a.organization_id`) and todayIn(timeZone) the zone (orgTimeZone), both
+//    without a default (Zurich before); swissLocale is regionalLocale (kept as an alias in the web contract).
+export const PLUGIN_API_VERSION = 4;
 
 /** Why a plugin's manifest does not fit this core, or null when it does. */
 export function pluginApiMismatch(id: string, declared: unknown): string | null {

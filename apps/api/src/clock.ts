@@ -37,6 +37,9 @@ export const clock = {
 };
 
 /** The business time now, for SQL (instead of `now()`). */
+/** A time zone's name (`Europe/Zurich`, `UTC`), never an organization's id. */
+const TIME_ZONE_NAME = /\/|^(UTC|GMT)$/;
+
 export function sqlNow(): SQL {
   return sql`${clock.now().toISOString()}::timestamptz`;
 }
@@ -46,6 +49,8 @@ export function sqlNow(): SQL {
  * or a column of the query (`sql\`a.organization_id\``). UTC for an unknown organization.
  */
 export function sqlOrgZone(org: string | SQL): SQL {
+  // A time zone where the id belongs (the signature before plugin API 4) would fail only in the database: say so here.
+  if (typeof org === 'string' && TIME_ZONE_NAME.test(org)) throw new Error(`sqlToday/sqlOrgZone: an organization's id, not ${JSON.stringify(org.slice(0, 40))}`);
   const id = typeof org === 'string' ? sql`${org}::uuid` : org;
   return sql`COALESCE((SELECT tz_org.time_zone FROM organizations tz_org WHERE tz_org.id = ${id}), 'UTC')`;
 }

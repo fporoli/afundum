@@ -10,7 +10,7 @@ function withPlugin(id: string, manifest: Record<string, unknown>, run: (dir: st
   const dir = mkdtempSync(join(tmpdir(), 'apensum-plugins-'));
   try {
     mkdirSync(join(dir, id));
-    writeFileSync(join(dir, id, 'package.json'), JSON.stringify({ name: id, apensum: { id, apensumApi: 3, ...manifest } }));
+    writeFileSync(join(dir, id, 'package.json'), JSON.stringify({ name: id, apensum: { id, apensumApi: 4, ...manifest } }));
     run(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -34,7 +34,7 @@ test('a plugin loads after the plugins it requires; a missing one stops the star
   try {
     for (const [id, extra] of [['alpha', { requires: ['zeta'] }], ['zeta', {}], ['mid', {}]] as const) {
       mkdirSync(join(dir, id));
-      writeFileSync(join(dir, id, 'package.json'), JSON.stringify({ name: id, apensum: { id, apensumApi: 3, ...extra } }));
+      writeFileSync(join(dir, id, 'package.json'), JSON.stringify({ name: id, apensum: { id, apensumApi: 4, ...extra } }));
     }
     assert.deepEqual(loadApiPlugins(dir).ids, ['mid', 'zeta', 'alpha']);
   } finally {

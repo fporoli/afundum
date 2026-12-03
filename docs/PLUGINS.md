@@ -35,7 +35,7 @@ plugins/<id>/
 ```json
 "apensum": {
   "id": "notes",
-  "apensumApi": 3,
+  "apensumApi": 4,
   "dbSchema": "notes",
   "permissions": [
     { "id": "nav.notes", "kind": "nav", "scopes": ["own"], "caption": "nav.notes" },
@@ -184,7 +184,9 @@ A plugin's static data lists may map each key to properties instead of a label (
 ## Notifications, mail and balances
 
 A plugin's providers and controllers may inject the core's `NotificationsService` (`notifyMany`: one row per recipient, pushed live; `changed(userIds, table, id)`: a silent push so their open lists load again, `useLive` in the web contract; the web part's `notificationSections` maps the source table to the section a click opens) and `BalancesService` (a person's `year` and `closings`, the year-end closings of the Time balances page), and `WorkTimeModelService` (a person's `model` and day `targets`: schedule, holidays of their location, approved absences; with `dayTargets` of `@apensum/shared/worktime`).\
-The business clock comes from the contract too (`clock`, `sqlNow`, `sqlToday`, `todayIn`): a plugin's "now" and "today" are `clock.now()` and, in SQL, `sqlNow()` / `sqlToday()`, and its inserts write their times; real time only where it must be real, marked `// real time: <why>` (the core's `clock.test.ts` checks the plugins' code as well).\
+The business clock comes from the contract too (`clock`, `sqlNow`, `sqlToday`, `todayIn`): a plugin's "now" and "today" are `clock.now()` and, in SQL, `sqlNow()` / `sqlToday(orgId)`, and its inserts write their times; real time only where it must be real, marked `// real time: <why>` (the core's `clock.test.ts` checks the plugins' code as well).\
+"Today" is the organization's, in its time zone (docs/dev/COUNTRIES.md): `sqlToday(orgId)` or `sqlToday(sql\`x.organization_id\`)` in SQL, `todayIn(await orgTimeZone(db, orgId))` in code, and `orgCountry(db, orgId)` for its country; never a fixed `Europe/Zurich`.\
+In the web, `regionalLocale(locale)` writes numbers and dates as the organization's country does and `orgTimeZone()` is its zone (`swissLocale` is the old name).\
 `sendMail` sends through the instance's SMTP and `appBaseUrl()` gives the web app's address for links; mail is best effort: catch and log, never fail a request on it, and never send a document itself, only a link.
 
 Tasks for people go through the flows module (`FlowsService`, injected like the others): `openTask({ organizationId, source: '<id>', key: '<id>:...', section, departmentId, subject, message, dueDate, flowType?, aboutUserId?, data? })` opens one Free Flow per key to a department, or brings an open one up to date (with `flowType` naming a type that has its own steps, the task goes through them; `aboutUserId` is the person it is about, `data` the values of its steps' e-mail templates, see `docs/dev/FLOWS.md`); `closeTasks(db, orgId, '<id>', keepKeys, dueFrom)` resolves the open ones that no longer apply.\
