@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from './db.service';
+import { sqlOrgZone } from './clock';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuidArray = (ids: readonly string[]) => `{${[...new Set(ids)].filter((id) => UUID.test(id)).join(',')}}`;
@@ -33,11 +34,11 @@ export class TimesheetsReadService {
     if (!q.userIds.length) return [];
     const rows = (await db.execute(sql`
       SELECT t.user_id, t.project_id, t.month::text AS month, COALESCE(p.status, 'open') AS status, approver.user_id AS approver_user_id
-      FROM (SELECT DISTINCT user_id, project_id, date_trunc('month', start_time AT TIME ZONE 'Europe/Zurich')::date AS month
+      FROM (SELECT DISTINCT user_id, project_id, date_trunc('month', start_time AT TIME ZONE ${sqlOrgZone(orgId)})::date AS month
             FROM project_times
             WHERE organization_id = ${orgId}::uuid AND project_id IS NOT NULL AND user_id = ANY(${uuidArray(q.userIds)}::uuid[])
-              AND start_time >= (${q.from}::date::timestamp AT TIME ZONE 'Europe/Zurich')
-              ${q.to ? sql`AND start_time < (${q.to}::date::timestamp AT TIME ZONE 'Europe/Zurich')` : sql``}) t
+              AND start_time >= (${q.from}::date::timestamp AT TIME ZONE ${sqlOrgZone(orgId)})
+              ${q.to ? sql`AND start_time < (${q.to}::date::timestamp AT TIME ZONE ${sqlOrgZone(orgId)})` : sql``}) t
       LEFT JOIN project_time_periods p ON p.organization_id = ${orgId}::uuid AND p.user_id = t.user_id AND p.project_id = t.project_id AND p.period_start = t.month
       LEFT JOIN LATERAL (
         SELECT w.assigned_to_user_id[1] AS user_id FROM workflows w

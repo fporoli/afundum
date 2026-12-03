@@ -64,6 +64,7 @@ import {
   DragIndicatorIcon,
   RestartAltIcon,
 } from './icons';
+import { LEGACY_VALIDATORS, countryValidators, packText } from '@apensum/shared/country';
 
 /** Width of the side panel on screens wide enough to show it next to the form. */
 export const DESIGN_PANEL_WIDTH = 420;
@@ -174,9 +175,11 @@ function FieldProperties({ designer, field }: { designer: FormDesigner; field: R
           {(field.type === 'text' || field.type === 'select') && (
             <>
               <PropRow designer={designer} field={field} prop="validator" label={t('design.prop.validator')}>
-                <TextField select size="small" fullWidth value={field.validator ?? ''} disabled={!!def.validator} onChange={(e) => set('validator', e.target.value || undefined)}>
+                <TextField select size="small" fullWidth value={field.validator ? (LEGACY_VALIDATORS[field.validator] ?? field.validator) : ''} disabled={!!def.validator} onChange={(e) => set('validator', e.target.value || undefined)}>
                   <MenuItem value="">{t('design.validator.none')}</MenuItem>
                   {VALIDATORS.map((v) => (<MenuItem key={v} value={v}>{t(`design.validator.${v}`)}</MenuItem>))}
+                  {/* The country packs' own (postcode:CH, ssn:DE, …), captioned by their pack. */}
+                  {Object.entries(countryValidators()).map(([v, own]) => (<MenuItem key={v} value={v}>{packText(own.label, locale)}</MenuItem>))}
                 </TextField>
               </PropRow>
               <PropRow designer={designer} field={field} prop="pattern" label={t('design.prop.pattern')}>

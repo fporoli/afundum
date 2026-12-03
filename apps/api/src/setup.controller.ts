@@ -111,7 +111,7 @@ export class SetupController {
         JOIN users u ON u.id = m.user_id
         LEFT JOIN (
           SELECT DISTINCT ON (user_id) user_id, manager_user_id FROM employee_assignments
-          WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday()}
+          WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday(orgId)}
           ORDER BY user_id, valid_from DESC
         ) a ON a.user_id = m.user_id
         WHERE m.organization_id = ${orgId} AND m.status = 'active'

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from './db.service';
-import { sqlToday } from './clock';
+import { sqlOrgZone, sqlToday } from './clock';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuidArray = (ids: readonly string[]) => `{${[...new Set(ids)].filter((id) => UUID.test(id)).join(',')}}`;
@@ -34,7 +34,7 @@ export class EmploymentService {
     const only = userIds ? sql`AND m.user_id = ANY(${uuidArray(userIds)}::uuid[])` : sql``;
     const rows = (await db.execute(sql`
       SELECT m.user_id, u.display_name,
-             COALESCE(m.start_date, (m.joined_at AT TIME ZONE 'Europe/Zurich')::date)::text AS start_date,
+             COALESCE(m.start_date, (m.joined_at AT TIME ZONE ${sqlOrgZone(orgId)})::date)::text AS start_date,
              (m.start_date IS NULL) AS start_missing,
              m.probation_until::text AS probation_until,
              ((m.exit_at AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), 'UTC')) - interval '1 microsecond')::date::text AS exit_date
@@ -69,7 +69,7 @@ export class EmploymentService {
       LEFT JOIN departments d ON d.id = a.department_id
       LEFT JOIN users m ON m.id = a.manager_user_id
       LEFT JOIN locations l ON l.id = a.location_id
-      WHERE a.organization_id = ${orgId}::uuid AND a.user_id = ${userId}::uuid AND a.valid_from <= ${sqlToday()}
+      WHERE a.organization_id = ${orgId}::uuid AND a.user_id = ${userId}::uuid AND a.valid_from <= ${sqlToday(orgId)}
       ORDER BY a.valid_from DESC LIMIT 1
     `)).rows as { department: string | null; job_function: string | null; manager: string | null; location: string | null }[] : [];
     const r = rows[0];
@@ -82,7 +82,7 @@ export class EmploymentService {
     const rows = (await db.execute(sql`
       SELECT DISTINCT ON (a.user_id) a.user_id, a.manager_user_id, u.display_name AS manager_name
       FROM employee_assignments a LEFT JOIN users u ON u.id = a.manager_user_id
-      WHERE a.organization_id = ${orgId}::uuid AND a.user_id = ANY(${uuidArray(userIds)}::uuid[]) AND a.valid_from <= ${sqlToday()}
+      WHERE a.organization_id = ${orgId}::uuid AND a.user_id = ANY(${uuidArray(userIds)}::uuid[]) AND a.valid_from <= ${sqlToday(orgId)}
       ORDER BY a.user_id, a.valid_from DESC`)).rows as { user_id: string; manager_user_id: string | null; manager_name: string | null }[];
     return new Map(rows.filter((r) => r.manager_user_id).map((r) => [r.user_id, { userId: r.manager_user_id as string, name: r.manager_name ?? '' }]));
   }

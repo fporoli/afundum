@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTRY_CODES, COUNTRY_PACKS, exemptionReasons, extraTimeRules, hasWorkingTimeChecks, isLateEntry, recordKeeping, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
+import { COUNTRY_CODES, COUNTRY_PACKS, FALLBACK_CURRENCY, FALLBACK_TIME_ZONE, countryCurrency, countryTimeZone, countryValidator, countryValidators, payrollExports, regionalLocale, residencePermits, vacationLaw, workingTimeChecks, exemptionReasons, extraTimeRules, hasWorkingTimeChecks, isLateEntry, recordKeeping, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
+import { applyValidator } from './fields.ts';
 
 test('an organization\'s country picks its pack; none set = the default, unknown = no pack', () => {
   assert.equal(DEFAULT_COUNTRY, 'CH');
@@ -108,4 +109,43 @@ test('record keeping: retention, late entries and exemptions by country', () => 
       for (const e of r.exemptions) assert.ok(e.label[lang] && e.help[lang], `${pack.code} ${e.key} ${lang}`);
     }
   }
+});
+
+test('the pack sets the locale, currency and time zone; no pack = the fallbacks', () => {
+  assert.equal(regionalLocale('de'), 'de-CH');
+  assert.equal(regionalLocale('de', 'DE'), 'de-DE');
+  assert.equal(regionalLocale('fr', 'US'), 'fr-US');
+  assert.equal(regionalLocale('de-AT', 'CH'), 'de-AT', 'a full tag stays');
+  assert.equal(countryCurrency('CH'), 'CHF');
+  assert.equal(countryCurrency('DE'), 'EUR');
+  assert.equal(countryCurrency('US'), FALLBACK_CURRENCY);
+  assert.equal(countryTimeZone('CH'), 'Europe/Zurich');
+  assert.equal(countryTimeZone('DE'), 'Europe/Berlin');
+  assert.equal(countryTimeZone('US'), FALLBACK_TIME_ZONE);
+});
+
+test('payroll exports, working-time checks and residence permits come from the pack', () => {
+  assert.deepEqual([...payrollExports('CH')], ['abacus', 'bexio']);
+  assert.deepEqual([...payrollExports('DE')], []);
+  assert.deepEqual([...payrollExports('US')], []);
+  assert.ok(workingTimeChecks('CH')?.checks.length);
+  assert.equal(workingTimeChecks('US'), null);
+  assert.equal(residencePermits('CH')?.C.de !== undefined, true);
+  assert.equal(residencePermits('US'), null);
+  assert.equal(vacationLaw('US'), null);
+});
+
+test('each pack\'s personal numbers: postcode and social security number, the old name ahv too', () => {
+  const v = countryValidators();
+  assert.ok(v['postcode:CH'] && v['postcode:DE'] && v['ssn:CH'] && v['ssn:DE']);
+  assert.equal(applyValidator('postcode:CH', ' 8001 '), '8001');
+  assert.equal(applyValidator('postcode:CH', '80011'), null);
+  assert.equal(applyValidator('postcode:DE', '10115'), '10115');
+  assert.equal(applyValidator('postcode:DE', '8001'), null);
+  assert.equal(applyValidator('ssn:DE', '15070649C103'), '15 070649 C 103');
+  assert.equal(applyValidator('ssn:DE', '15 070649 C 104'), null, 'wrong check digit');
+  assert.equal(applyValidator('ssn:DE', '15 073249 C 103'), null, 'no such month');
+  assert.equal(applyValidator('ssn:CH', '756.9217.0769.85'), applyValidator('ahv', '756.9217.0769.85'));
+  assert.notEqual(applyValidator('ahv', '756.9217.0769.85'), null);
+  assert.equal(countryValidator('ssn:US'), null);
 });

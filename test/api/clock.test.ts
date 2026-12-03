@@ -55,3 +55,16 @@ test('the API reads the real time only where it says why', () => {
   }
   assert.deepEqual(offenders, [], 'use the business clock, or say `// real time: <why>`');
 });
+
+test("the business date is the organization's: its time zone, read in the same query", async () => {
+  const { sql } = await import('drizzle-orm');
+  const { PgDialect } = await import('drizzle-orm/pg-core');
+  const { sqlToday } = await import('../../apps/api/src/clock');
+  const dialect = new PgDialect();
+  const byId = dialect.sqlToQuery(sqlToday('11111111-1111-1111-1111-111111111111'));
+  assert.match(byId.sql, /AT TIME ZONE COALESCE\(\(SELECT tz_org\.time_zone FROM organizations tz_org WHERE tz_org\.id = \$2::uuid\), 'UTC'\)\)::date/);
+  assert.equal(byId.params[1], '11111111-1111-1111-1111-111111111111');
+  const correlated = dialect.sqlToQuery(sqlToday(sql`a.organization_id`));
+  assert.match(correlated.sql, /WHERE tz_org\.id = a\.organization_id\)/);
+  assert.equal(correlated.params.length, 1, 'only the instant');
+});

@@ -29,7 +29,7 @@ import {
 import { Button } from './Button';
 import BalanceOverview from './BalanceOverview';
 import { useI18n } from './i18n';
-import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatSignedMinutes, formatWeekdayDate, swissLocale } from './localeFormat';
+import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatSignedMinutes, formatWeekdayDate, regionalLocale } from './localeFormat';
 import { CollapsibleCard, ConfirmDialog, PageHeader, PersonPicker, TableEmptyRow } from './components';
 import { LateReasonDialog } from './LateReasonDialog';
 import { HoursByDayChart, WorkDaysChart } from './HoursByDayChart';
@@ -76,7 +76,7 @@ interface DayContext {
 
 function formatTime(iso: string | null, locale: string): string {
   if (!iso) return '';
-  return new Date(iso).toLocaleTimeString(swissLocale(locale), { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' });
 }
 
 interface Balance {
@@ -115,12 +115,12 @@ function formatDuration(startIso: string, endIso: string | null): string {
 
 function formatDateTime(iso: string | null, locale: string): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString(swissLocale(locale), { dateStyle: 'short', timeStyle: 'short' });
+  return new Date(iso).toLocaleString(regionalLocale(locale), { dateStyle: 'short', timeStyle: 'short' });
 }
 
 /** The time of day only, where a heading already names the day (sessions grouped by day). */
 function formatClock(iso: string, locale: string): string {
-  return new Date(iso).toLocaleTimeString(swissLocale(locale), { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' });
 }
 
 /** A session as the dialog edits it: a day, a start, and an end time and duration kept in step. */
@@ -665,7 +665,7 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
               <IconButton size="small" aria-label={t('time.prev')} onClick={() => setRangeOffset((o) => o - 1)}><ChevronLeftIcon fontSize="small" /></IconButton>
               <Typography variant="body2" sx={{ minWidth: 170, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
                 {range === 'month'
-                  ? new Date(`${dayRange.from}T12:00:00`).toLocaleDateString(swissLocale(locale), { month: 'long', year: 'numeric' })
+                  ? new Date(`${dayRange.from}T12:00:00`).toLocaleDateString(regionalLocale(locale), { month: 'long', year: 'numeric' })
                   : `${formatLocaleDate(dayRange.from, locale)} – ${formatLocaleDate(dayRange.to, locale)}`}
               </Typography>
               <IconButton size="small" aria-label={t('time.next')} disabled={rangeOffset >= 0} onClick={() => setRangeOffset((o) => Math.min(0, o + 1))}><ChevronRightIcon fontSize="small" /></IconButton>
@@ -848,7 +848,7 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
               {draftPastMidnight && draftSession?.checkOut && (
                 <Alert severity="info">
                   {t('workTime.pastMidnight', {
-                    day: dayjs(draftSession.checkIn).toDate().toLocaleDateString(swissLocale(locale), { weekday: 'long', day: 'numeric', month: 'long' }),
+                    day: dayjs(draftSession.checkIn).toDate().toLocaleDateString(regionalLocale(locale), { weekday: 'long', day: 'numeric', month: 'long' }),
                     end: formatDateTime(draftSession.checkOut, locale),
                   })}
                 </Alert>
@@ -929,7 +929,7 @@ function DayPanel({ context, date, homeOfficeEnabled, absenceLabel }: {
   // Working on a day off is allowed (it counts as attendance), but worth a word: holiday or approved absence.
   const approvedAbsence = context.absences.find((a) => a.status === 'approved');
   const holidayLabel = context.holiday
-    ? `${holidayName(context.holiday, locale)}${context.holiday.fraction < 1 ? ` (${t('workTime.holidayPart', { share: new Intl.NumberFormat(swissLocale(locale), { style: 'percent' }).format(context.holiday.fraction) })})` : ''}`
+    ? `${holidayName(context.holiday, locale)}${context.holiday.fraction < 1 ? ` (${t('workTime.holidayPart', { share: new Intl.NumberFormat(regionalLocale(locale), { style: 'percent' }).format(context.holiday.fraction) })})` : ''}`
     : null;
   if (!hasDay && context.findings.length === 0 && context.overlaps.length === 0) return null;
   return (

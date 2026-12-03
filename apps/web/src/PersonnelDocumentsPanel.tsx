@@ -28,7 +28,7 @@ import { ConfirmDialog, EmptyState } from './components';
 import { EsignDialog } from './EsignDialog';
 import { DeleteIcon, DescriptionIcon, DownloadIcon, EditIcon, VerifiedUserIcon, VisibilityIcon } from './icons';
 import { DropZone, useAttachmentDraft } from './attachments';
-import { formatFileSize, formatLocaleDate } from './localeFormat';
+import { formatFileSize, formatLocaleDate, orgTimeZone, todayInZone } from './localeFormat';
 import { DateInput } from './ConfigField';
 import { TableSearch, useTableView } from './TableView';
 import { errorText } from './errorText';
@@ -67,7 +67,8 @@ interface Draft {
   requireAck: boolean;
 }
 
-const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+/** Today in the organization's time zone. */
+const today = () => todayInZone(orgTimeZone());
 
 /** A new draft in `category`, with what the category asks for by default. */
 function draftFor(category: string, categories: CategoryRow, base?: Partial<Draft>): Draft {

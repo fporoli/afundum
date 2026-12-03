@@ -3,11 +3,11 @@ import { Alert, Stack, type SxProps, type Theme } from '@mui/material';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { errorDetails, errorText, isServerError, pageOf } from './errorText';
-import { swissLocale } from './localeFormat';
+import { regionalLocale } from './localeFormat';
 
 /** Now, with seconds, in the app's locale: support looks for the moment in the log. */
 export function nowForDetails(locale: string): string {
-  return new Date().toLocaleString(swissLocale(locale), { dateStyle: 'short', timeStyle: 'medium' });
+  return new Date().toLocaleString(regionalLocale(locale), { dateStyle: 'short', timeStyle: 'medium' });
 }
 
 /** The build the browser runs (AboutDialog shows the same). */

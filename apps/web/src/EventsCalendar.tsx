@@ -3,7 +3,7 @@ import { Autocomplete, Box, Chip, IconButton, Paper, Stack, TextField, Tooltip, 
 import type { EventAnswer } from '@apensum/shared/events';
 import { Button } from './Button';
 import { useI18n } from './i18n';
-import { swissLocale } from './localeFormat';
+import { regionalLocale, orgTimeZone } from './localeFormat';
 import { ChevronLeftIcon, ChevronRightIcon, ScheduleIcon } from './icons';
 import { kindKeyOf, useOrgKind } from './orgKind';
 import type { CalendarItem, EventRow } from './Events';
@@ -13,8 +13,8 @@ export { monthGrid, type CalendarFilter };
 
 interface Option { kind: 'team' | 'person'; id: string; name: string }
 
-/** The Swiss local day (yyyy-mm-dd) of an instant. */
-const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date(iso));
+/** The local day (yyyy-mm-dd) of an instant in the organization's time zone. */
+const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: orgTimeZone() }).format(new Date(iso));
 
 const COLOR: Record<EventAnswer, string> = { yes: 'success.main', maybe: 'warning.main', no: 'error.main' };
 
@@ -31,7 +31,7 @@ export function EventsCalendar({ month, onMonth, events, items = [], teams, memb
 }) {
   const { t, locale } = useI18n();
   const orgKind = useOrgKind();
-  const loc = swissLocale(locale);
+  const loc = regionalLocale(locale);
   const days = useMemo(() => monthGrid(month), [month]);
   const today = dayOf(new Date().toISOString()); // real time: today's box in the calendar
   const options: Option[] = useMemo(() => [
@@ -55,7 +55,7 @@ export function EventsCalendar({ month, onMonth, events, items = [], teams, memb
   const nameOf = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
 
   const weekdays = days.slice(0, 7).map((d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc, { weekday: 'short', timeZone: 'UTC' }));
-  const time = (iso: string) => new Date(iso).toLocaleTimeString(loc, { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' });
+  const time = (iso: string) => new Date(iso).toLocaleTimeString(loc, { timeZone: orgTimeZone(), hour: '2-digit', minute: '2-digit' });
   const title = new Date(`${month}-15T12:00:00Z`).toLocaleDateString(loc, { month: 'long', year: 'numeric' });
 
   return (

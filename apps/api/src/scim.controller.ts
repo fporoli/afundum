@@ -207,7 +207,7 @@ export class ScimController {
       LEFT JOIN (
         SELECT DISTINCT ON (ea.user_id) ea.user_id, ea.department_id, ea.manager_user_id
         FROM employee_assignments ea
-        WHERE ea.organization_id = ${orgId}::uuid AND ea.valid_from <= ${sqlToday()}
+        WHERE ea.organization_id = ${orgId}::uuid AND ea.valid_from <= ${sqlToday(orgId)}
         ORDER BY ea.user_id, ea.valid_from DESC
       ) a ON a.user_id = u.id
       LEFT JOIN departments d ON d.id = a.department_id

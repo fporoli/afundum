@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Checkbox,
   Chip,
@@ -33,8 +34,9 @@ import { LinkedLoginsPolicyPanel } from './LinkedLogins';
 import { ScimSettingsPanel } from './ScimSettingsPanel';
 import { EsignSettingsPanel } from './EsignSettingsPanel';
 import { SettingsSection } from './SettingsSection';
-import { COUNTRY_CODES } from '@apensum/shared/country';
-import { countryName, swissLocale } from './localeFormat';
+import { COUNTRY_CODES, countryTimeZone } from '@apensum/shared/country';
+import { ORG_PLACE_EVENT, countryName, regionalLocale, type OrgPlaceDetail } from './localeFormat';
+import { errorText } from './errorText';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -46,6 +48,8 @@ interface OrgDetails {
   default_currency: string;
   /** ISO 3166-1 alpha-2: picks the country pack (holidays and their regions). */
   country: string;
+  /** IANA zone: the organization's days (today, due dates, events) are counted in it. */
+  time_zone: string;
 }
 
 interface DomainItem {
@@ -82,8 +86,14 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
   const [defaultCurrency, setDefaultCurrency] = useState('');
   const [country, setCountry] = useState('');
   const [savedCountry, setSavedCountry] = useState('');
+  const [timeZone, setTimeZone] = useState('');
+  // Every zone the browser knows, the current one included even if it does not.
+  const timeZones = useMemo(() => {
+    const known = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
+    return timeZone && !known.includes(timeZone) ? [timeZone, ...known] : known;
+  }, [timeZone]);
   const countries = useMemo(
-    () => COUNTRY_CODES.map((code) => ({ code, name: countryName(code, locale) })).sort((a, b) => a.name.localeCompare(b.name, swissLocale(locale))),
+    () => COUNTRY_CODES.map((code) => ({ code, name: countryName(code, locale) })).sort((a, b) => a.name.localeCompare(b.name, regionalLocale(locale))),
     [locale],
   );
   // The org's currency list (static_data expenses/currency), edited in Admin settings.
@@ -107,6 +117,7 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
         setDefaultCurrency(data.default_currency ?? '');
         setCountry(data.country ?? '');
         setSavedCountry(data.country ?? '');
+        setTimeZone(data.time_zone ?? '');
         setSavedCurrency(data.default_currency ?? '');
       }
     } catch { /* offline fallback */ }
@@ -157,14 +168,18 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
       const res = await fetch(`${API}/organizations/${orgId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-        body: JSON.stringify({ name: orgName.trim(), defaultCurrency: defaultCurrency.toUpperCase(), ...(country ? { country } : {}) }),
+        body: JSON.stringify({ name: orgName.trim(), defaultCurrency: defaultCurrency.toUpperCase(), ...(country ? { country } : {}), ...(timeZone ? { timeZone } : {}) }),
       });
       const data = await res.json();
       if (!data.ok) {
-        setError(data.error === 'forbidden' ? t('orgSettings.forbiddenProfile') : t('orgSettings.saveFailed'));
+        setError(data.error === 'forbidden' ? t('orgSettings.forbiddenProfile') : data.error === 'invalid-time-zone' ? errorText(t, data) : t('orgSettings.saveFailed'));
         return;
       }
       setSuccess(t('orgSettings.saved'));
+      // Numbers, dates and days follow the organization's country and time zone at once.
+      if (country && timeZone) {
+        window.dispatchEvent(new CustomEvent<OrgPlaceDetail>(ORG_PLACE_EVENT, { detail: { orgId, country, timeZone } }));
+      }
       await reloadOrg();
     } catch {
       setError(t('orgSettings.saveFailed'));
@@ -275,13 +290,26 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
             select
             label={t('orgSettings.country')}
             value={country}
-            onChange={(e) => setCountry(e.target.value)}
+            onChange={(e) => {
+              setCountry(e.target.value);
+              // Another country starts from its own time zone (its pack's); it can still be changed.
+              if (e.target.value !== savedCountry) setTimeZone(countryTimeZone(e.target.value));
+            }}
             size="small"
             sx={{ minWidth: 220 }}
             helperText={t('orgSettings.countryHelper')}
           >
             {countries.map((c) => <MenuItem key={c.code} value={c.code}>{c.name}</MenuItem>)}
           </TextField>
+          <Autocomplete
+            options={timeZones}
+            value={timeZone || null}
+            onChange={(_, v) => v && setTimeZone(v)}
+            disableClearable={!!timeZone}
+            size="small"
+            sx={{ minWidth: 240 }}
+            renderInput={(params) => <TextField {...params} label={t('orgSettings.timeZone')} helperText={t('orgSettings.timeZoneHelper')} />}
+          />
           <Button type="submit" variant="contained" sx={{ height: 40 }} disabled={!orgName.trim() || !/^[A-Za-z]{3}$/.test(defaultCurrency)}>
             {t('common.save')}
           </Button>
@@ -302,7 +330,7 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
         <WorkTimeSettings key={savedCountry} orgId={orgId} authHeaders={authHeaders} />
       </SettingsSection>
 
-      <SettingsSection id="org.exchangeRates" title={t('exchangeRates.title')} subtitle={t('exchangeRates.subtitle', { currency: savedCurrency || 'CHF' })}>
+      <SettingsSection id="org.exchangeRates" title={t('exchangeRates.title')} subtitle={t('exchangeRates.subtitle', { currency: savedCurrency })}>
         <ExchangeRateSettings orgId={orgId} authHeaders={authHeaders} />
       </SettingsSection>
 

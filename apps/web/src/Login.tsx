@@ -21,6 +21,9 @@ export interface Membership {
   /** Every role this membership holds — `role` collapses this to a single display role, which hides e.g. a `billing_admin`-only membership. */
   roles: string[];
   status: string;
+  /** The organization's country (ISO) and time zone: numbers and dates as it writes them, its days (localeFormat.ts). */
+  country?: string;
+  timeZone?: string;
 }
 
 export interface Session {

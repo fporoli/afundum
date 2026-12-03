@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from './db.service';
-import { sqlNow, sqlToday } from './clock';
+import { sqlNow, sqlOrgZone, sqlToday } from './clock';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuidArray = (ids: readonly string[]) => `{${[...new Set(ids)].filter((id) => UUID.test(id)).join(',')}}`;
@@ -62,7 +62,7 @@ export class PeopleService {
           OR EXISTS (SELECT 1 FROM employee_assignments a WHERE a.organization_id = m.organization_id AND a.user_id = m.user_id
                        AND a.department_id = ANY(${depts}::uuid[])
                        AND a.valid_from = (SELECT max(b.valid_from) FROM employee_assignments b
-                                           WHERE b.organization_id = a.organization_id AND b.user_id = a.user_id AND b.valid_from <= ${sqlToday()})))`);
+                                           WHERE b.organization_id = a.organization_id AND b.user_id = a.user_id AND b.valid_from <= ${sqlToday(sql`a.organization_id`)})))`);
     return (rows.rows as { user_id: string }[]).map((r) => r.user_id);
   }
 
@@ -88,7 +88,7 @@ export class PeopleService {
     const only = userIds ? sql`AND m.user_id = ANY(${uuidArray(userIds)}::uuid[])` : sql``;
     const rows = await db.execute(sql`
       SELECT m.user_id, u.display_name AS name, m.start_date::text AS start_date, u.locale,
-        ((m.exit_at AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), 'Europe/Zurich')) - interval '1 microsecond')::date::text AS last_day
+        ((m.exit_at AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)})) - interval '1 microsecond')::date::text AS last_day
       FROM organization_memberships m JOIN users u ON u.id = m.user_id
       WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' ${only}
       ORDER BY u.display_name`);

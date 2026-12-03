@@ -4,13 +4,13 @@
 // anybody's answers (only the link): the thread keeps those.
 import { messageText, stepFieldLabel, type StepField, type StepMessage } from '@apensum/shared/workflowConfig';
 import { appBaseUrl } from './app-url';
+import { regionalLocale } from '@apensum/shared/country';
 
 type Lang = 'de' | 'fr' | 'it' | 'en';
 const langOf = (locale: string | null | undefined): Lang => {
   const l = (locale ?? '').slice(0, 2);
   return l === 'en' || l === 'fr' || l === 'it' ? l : 'de';
 };
-const SWISS: Record<Lang, string> = { de: 'de-CH', fr: 'fr-CH', it: 'it-CH', en: 'en-CH' };
 
 const TEXTS: Record<Lang, { request: string; confidential: string; answers: string; total: string; open: string }> = {
   de: { request: 'Flow', confidential: 'Vertraulicher Flow', answers: 'Beiträge', total: 'Summe', open: 'Öffnen' },
@@ -28,13 +28,16 @@ export interface MailAnswer {
 export function workflowMail(
   input: { message: StepMessage; request: { id: string; subject: string; confidential: boolean }; answers: MailAnswer[] },
   locale: string | null | undefined,
+  /** The organization's country: its way of writing numbers and dates. */
+  country?: string,
 ): { subject: string; text: string } {
   const lang = langOf(locale);
+  const loc = regionalLocale(lang, country);
   const x = TEXTS[lang];
-  const number = (n: number) => n.toLocaleString(SWISS[lang], { maximumFractionDigits: 2 });
+  const number = (n: number) => n.toLocaleString(loc, { maximumFractionDigits: 2 });
   const format = (v: MailAnswer['values'][number]) =>
     v.type === 'number' && typeof v.value === 'number' ? number(v.value)
-      : v.type === 'date' && typeof v.value === 'string' ? new Date(`${v.value}T12:00:00Z`).toLocaleDateString(SWISS[lang], { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })
+      : v.type === 'date' && typeof v.value === 'string' ? new Date(`${v.value}T12:00:00Z`).toLocaleDateString(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })
         : v.type === 'checkbox' ? (v.value === true ? '✓' : '') : String(v.value);
   const lines: string[] = [];
   const text = messageText(input.message.text, lang);

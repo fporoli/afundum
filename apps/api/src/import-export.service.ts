@@ -24,6 +24,7 @@ import { buildCsv, buildXlsx, type Cell, type SheetColumn } from '@apensum/share
 import { AuditService } from './audit.service';
 import { randomUUID } from 'node:crypto';
 import { clock } from './clock';
+import { reportingCurrencyOf } from './exchange-rates';
 
 /** Absence types the payroll export counts as sick leave (the global types' keys). */
 export const SICK_LEAVE_TYPES: ReadonlySet<string> = new Set(['sickness', 'accident']);
@@ -214,6 +215,8 @@ export class ImportExportService {
     const lastDayOfMonth = new Date(year, monthNum, 0).getDate();
     const periodEnd = `${month}-${String(lastDayOfMonth).padStart(2, '0')}`;
     const periodStart = `${month}-01`;
+    // A plugin's amount without its own currency is in the organization's (its country's where it set none).
+    const orgCurrency = await reportingCurrencyOf(db, orgId);
 
     // 1. Fetch all members with their basicdata and assignment
     const members = await db
@@ -305,8 +308,8 @@ export class ImportExportService {
       const assigned = assignmentMap.get(member.userId);
       const items: PayrollRow['items'] = {};
       for (const [key, amounts] of itemAmounts) {
-        const a = amounts.get(member.userId) ?? { amount: 0, currency: 'CHF' };
-        items[key] = { amount: Number.isFinite(a.amount) ? Math.round(a.amount * 100) / 100 : 0, currency: a.currency || 'CHF' };
+        const a = amounts.get(member.userId) ?? { amount: 0, currency: orgCurrency };
+        items[key] = { amount: Number.isFinite(a.amount) ? Math.round(a.amount * 100) / 100 : 0, currency: a.currency || orgCurrency };
       }
       const name = member.displayName || member.email;
       const dept = assigned?.department ?? '';

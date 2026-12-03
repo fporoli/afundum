@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crossesMonthEnd, dayContextFrom, dayContextTo, dayFindings, overlappingSessions, sessionsOverlap, splitAtMonthEnds } from '../../apps/api/src/work-time-day';
+import { CH_WORKING_TIME_CHECKS } from '../../packages/shared/src/country/ch-working-time-act.ts';
 
 const tz = 'Europe/Zurich';
-const opts = { timeZone: tz, maxWeeklyMinutes: 45 * 60, yearLimitMinutes: 170 * 60 };
+const opts = { checks: CH_WORKING_TIME_CHECKS, timeZone: tz, maxWeeklyMinutes: 45 * 60, yearLimitMinutes: 170 * 60 };
 // Zurich is UTC+1 in November.
 const at = (day: string, hm: string) => new Date(`${day}T${hm}:00+01:00`).toISOString();
 const session = (id: string, day: string, from: string, to: string | null) => ({ id, check_in: at(day, from), check_out: to ? at(day, to) : null });

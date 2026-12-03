@@ -14,7 +14,7 @@ export const EVENT_REASON_CHARS = 500;
 /** Occurrences a weekly series may have at most (a year of weekly trainings). */
 export const EVENT_SERIES_MAX = 60;
 
-/** A date as entered: local day and times (Europe/Zurich), who it is for, a weekly repetition until a day. */
+/** A date as entered: local day and times (in the organization's time zone), who it is for, a weekly repetition until a day. */
 export interface EventInput {
   title: string;
   description: string;
@@ -79,8 +79,8 @@ function offsetMinutes(utcMs: number, timeZone: string): number {
   return Math.round((asUtc - utcMs) / 60_000);
 }
 
-/** The instant (ISO, UTC) of a local wall time in the zone (Europe/Zurich by default). */
-export function wallTimeToUtc(date: string, time: string, timeZone = 'Europe/Zurich'): string {
+/** The instant (ISO, UTC) of a local wall time in the zone (the organization's, `organizations.time_zone`). */
+export function wallTimeToUtc(date: string, time: string, timeZone: string): string {
   const [y, m, d] = date.split('-').map(Number);
   const [h, mi] = time.split(':').map(Number);
   const guess = Date.UTC(y, m - 1, d, h, mi);
@@ -99,16 +99,17 @@ function addDays(date: string, n: number): string {
 
 /**
  * The occurrences of a date (its instants, UTC): one, or one a week on the same weekday and local time until
- * `repeatUntil`; null when a series would have more than EVENT_SERIES_MAX.
+ * `repeatUntil`; null when a series would have more than EVENT_SERIES_MAX. Wall times are in `timeZone`, the
+ * organization's.
  */
-export function eventOccurrences(e: Pick<EventInput, 'date' | 'start' | 'end' | 'allDay' | 'repeatUntil'>): { day: string; startsAt: string; endsAt: string | null }[] | null {
+export function eventOccurrences(e: Pick<EventInput, 'date' | 'start' | 'end' | 'allDay' | 'repeatUntil'>, timeZone: string): { day: string; startsAt: string; endsAt: string | null }[] | null {
   const days: string[] = [];
   for (let day = e.date; days.length <= EVENT_SERIES_MAX && day <= (e.repeatUntil || e.date); day = addDays(day, 7)) days.push(day);
   if (days.length > EVENT_SERIES_MAX) return null;
   return days.map((day) => ({
     day,
-    startsAt: wallTimeToUtc(day, e.allDay ? '00:00' : e.start),
-    endsAt: e.allDay || !e.end ? null : wallTimeToUtc(day, e.end),
+    startsAt: wallTimeToUtc(day, e.allDay ? '00:00' : e.start, timeZone),
+    endsAt: e.allDay || !e.end ? null : wallTimeToUtc(day, e.end, timeZone),
   }));
 }
 

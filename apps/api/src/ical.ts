@@ -1,4 +1,5 @@
 import { PRODUCT, PRODUCT_DOMAIN_PATTERN } from '@apensum/shared/product';
+import { validZone, zoneOffsetMinutes } from '@apensum/shared/zones';
 
 // Termine by e-mail (docs/dev/FEATURES.md "Events"): calendar mails as iTIP (RFC 5546) over iCalendar (RFC 5545).
 // An invitation (REQUEST) or cancellation (CANCEL) goes from the instance's mailbox, the organizer, to each person a
@@ -53,20 +54,56 @@ export interface IcalEvent {
   cancelled?: boolean;
 }
 
-const ZONE = 'Europe/Zurich';
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
-/** The zone's rules (central European time, summer time from the last Sunday of March to that of October). */
-const VTIMEZONE = [
-  'BEGIN:VTIMEZONE', `TZID:${ZONE}`,
-  'BEGIN:DAYLIGHT', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'TZNAME:CEST', 'DTSTART:19700329T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
-  'BEGIN:STANDARD', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'TZNAME:CET', 'DTSTART:19701025T030000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
-  'END:VTIMEZONE',
-];
+/** An offset in minutes as iCalendar writes it: +0100. */
+const offset = (m: number) => `${m < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(m) / 60))}${pad(Math.abs(m) % 60)}`;
 
-/** An instant as Zurich's wall time: yyyymmddThhmmss (and the day alone). */
-function local(iso: string): { stamp: string; day: string } {
+/** An instant shifted by an offset, as yyyymmddThhmmss. */
+const wall = (ms: number, offsetMinutes: number) => {
+  const d = new Date(ms + offsetMinutes * 60_000);
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
+};
+
+/**
+ * The zone's rules for the years `from` to `to`, as a VTIMEZONE (RFC 5545 3.6.5): every change of its offset (summer
+ * time) in those years, found from Intl, so any organization's zone is written right (Zurich, Berlin, New York, ...).
+ * A component from 1970 gives the offset before the first change.
+ */
+export function vtimezone(zone: string, from: number, to: number): string[] {
+  const offsetAt = (ms: number) => zoneOffsetMinutes(new Date(ms), zone);
+  const changes: { at: number; from: number; to: number }[] = [];
+  for (let y = from; y <= to; y++) {
+    for (let m = 0; m < 12; m++) {
+      let lo = Date.UTC(y, m, 1);
+      let hi = Date.UTC(y, m + 1, 1);
+      const a = offsetAt(lo);
+      const b = offsetAt(hi);
+      if (a === b) continue;
+      // The first minute of the new offset.
+      while (hi - lo > 60_000) {
+        const mid = lo + Math.floor((hi - lo) / 120_000) * 60_000;
+        if (offsetAt(mid) === a) lo = mid;
+        else hi = mid;
+      }
+      changes.push({ at: hi, from: a, to: b });
+    }
+  }
+  const first = offsetAt(Date.UTC(from, 0, 1));
+  const lines = ['BEGIN:VTIMEZONE', `TZID:${zone}`];
+  const component = (kind: 'STANDARD' | 'DAYLIGHT', start: string, fromOffset: number, toOffset: number) =>
+    lines.push(`BEGIN:${kind}`, `DTSTART:${start}`, `TZOFFSETFROM:${offset(fromOffset)}`, `TZOFFSETTO:${offset(toOffset)}`, `END:${kind}`);
+  component(changes.length && first > Math.min(...changes.map((c) => c.to)) ? 'DAYLIGHT' : 'STANDARD', '19700101T000000', first, first);
+  // The onset in the local time before it (RFC 5545: DTSTART is in TZOFFSETFROM).
+  for (const c of changes) component(c.to > c.from ? 'DAYLIGHT' : 'STANDARD', wall(c.at, c.from), c.from, c.to);
+  lines.push('END:VTIMEZONE');
+  return lines;
+}
+
+/** An instant as the zone's wall time: yyyymmddThhmmss (and the day alone). */
+function local(iso: string, zone: string): { stamp: string; day: string } {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
   }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
   const day = `${p.year}${p.month}${p.day}`;
   return { stamp: `${day}T${p.hour}${p.minute}${p.second}`, day };
@@ -98,13 +135,13 @@ export function fold(line: string): string {
 const param = (v: string) => `"${v.replace(/["\r\n]/g, ' ').trim()}"`;
 
 /** When a date starts or a series' occurrence was set to start, as DTSTART / RECURRENCE-ID / EXDATE write it. */
-function when(name: string, iso: string, allDay: boolean): string {
-  return allDay ? `${name};VALUE=DATE:${local(iso).day}` : `${name};TZID=${ZONE}:${local(iso).stamp}`;
+function when(name: string, iso: string, allDay: boolean, zone: string): string {
+  return allDay ? `${name};VALUE=DATE:${local(iso, zone).day}` : `${name};TZID=${zone}:${local(iso, zone).stamp}`;
 }
 
 /** The day after an all-day date (its DTEND). */
-function nextDay(iso: string): string {
-  const d = local(iso).day;
+function nextDay(iso: string, zone: string): string {
+  const d = local(iso, zone).day;
   const n = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(4, 6)) - 1, Number(d.slice(6, 8)) + 1));
   return n.toISOString().slice(0, 10).replace(/-/g, '');
 }
@@ -121,17 +158,24 @@ export function buildCalendar(o: {
   events: IcalEvent[];
   /** The instant written as DTSTAMP (the time the mail is made). */
   stamp: string;
+  /** The organization's time zone (`organizations.time_zone`): the dates' wall times are in it. */
+  timeZone: string;
 }): string {
+  const zone = validZone(o.timeZone);
   const lines: string[] = ['BEGIN:VCALENDAR', `PRODID:-//${PRODUCT.name}//Termine//DE`, 'VERSION:2.0', 'CALSCALE:GREGORIAN', `METHOD:${o.method}`];
-  if (o.events.some((e) => !e.allDay)) lines.push(...VTIMEZONE);
+  const timed = o.events.filter((e) => !e.allDay);
+  if (timed.length) {
+    const years = timed.flatMap((e) => [e.startsAt, e.endsAt, e.repeatUntil, e.recurrenceId].filter((x): x is string => !!x).map((x) => new Date(x).getUTCFullYear()));
+    lines.push(...vtimezone(zone, Math.min(...years) - 1, Math.max(...years) + 1));
+  }
   for (const e of o.events) {
     lines.push('BEGIN:VEVENT', `UID:${e.uid}@${PRODUCT.domain}`, `DTSTAMP:${utc(o.stamp)}`, `SEQUENCE:${e.sequence}`);
-    if (e.recurrenceId) lines.push(when('RECURRENCE-ID', e.recurrenceId, e.allDay));
-    lines.push(when('DTSTART', e.startsAt, e.allDay));
-    if (e.allDay) lines.push(`DTEND;VALUE=DATE:${nextDay(e.startsAt)}`);
-    else if (e.endsAt) lines.push(when('DTEND', e.endsAt, false));
-    if (e.repeatUntil && !e.recurrenceId) lines.push(`RRULE:FREQ=WEEKLY;UNTIL=${e.allDay ? local(e.repeatUntil).day : utc(e.repeatUntil)}`);
-    for (const x of e.exdates ?? []) lines.push(when('EXDATE', x, e.allDay));
+    if (e.recurrenceId) lines.push(when('RECURRENCE-ID', e.recurrenceId, e.allDay, zone));
+    lines.push(when('DTSTART', e.startsAt, e.allDay, zone));
+    if (e.allDay) lines.push(`DTEND;VALUE=DATE:${nextDay(e.startsAt, zone)}`);
+    else if (e.endsAt) lines.push(when('DTEND', e.endsAt, false, zone));
+    if (e.repeatUntil && !e.recurrenceId) lines.push(`RRULE:FREQ=WEEKLY;UNTIL=${e.allDay ? local(e.repeatUntil, zone).day : utc(e.repeatUntil)}`);
+    for (const x of e.exdates ?? []) lines.push(when('EXDATE', x, e.allDay, zone));
     lines.push(`SUMMARY:${escapeText(e.title)}`);
     if (e.description) lines.push(`DESCRIPTION:${escapeText(e.description)}`);
     if (e.location) lines.push(`LOCATION:${escapeText(e.location)}`);
@@ -176,17 +220,21 @@ export function contentLines(text: string): Prop[] {
 
 const unescapeText = (v: string) => v.replace(/\\n/gi, '\n').replace(/\\([;,\\])/g, '$1');
 
-/** An iCalendar date or date-time as an instant (ISO): UTC (Z), in a TZID (Zurich's rules for any), or a day. */
+/**
+ * An iCalendar date or date-time as an instant (ISO): UTC (Z), in its TZID (an IANA zone, as the invitations name the
+ * organization's), or a day; a floating time is read as UTC.
+ */
 export function instantOf(p: Prop): string | null {
   const v = p.value.trim();
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(v);
   if (!m) return null;
   const [, y, mo, d, h = '00', mi = '00', s = '00', z] = m;
   if (z) return new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)).toISOString();
-  // A floating time or one in a zone: read as Zurich's (the zone the invitation named).
+  // A time in a zone: read in the zone the invitation named.
+  const zone = validZone((p.params.TZID ?? 'UTC').replace(/^"|"$/g, ''));
   const guess = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s);
   const offset = (at: number) => {
-    const l = local(new Date(at).toISOString()).stamp;
+    const l = local(new Date(at).toISOString(), zone).stamp;
     return Date.UTC(+l.slice(0, 4), +l.slice(4, 6) - 1, +l.slice(6, 8), +l.slice(9, 11), +l.slice(11, 13), +l.slice(13, 15)) - at;
   };
   let at = guess - offset(guess);

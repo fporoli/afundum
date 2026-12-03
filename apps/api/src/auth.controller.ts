@@ -26,6 +26,7 @@ import {
 import { dexConnectorOf, linkedLoginsAllowed } from './linked-logins';
 import { TWO_FACTOR_CHALLENGE_SEC, twoFactorChallengeKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
 import { clock, sqlNow } from './clock';
+import { countryOf } from '@apensum/shared/country';
 
 /** Second-step attempts per account within an hour (in memory, per API process). */
 export const TWO_FACTOR_ATTEMPTS_PER_HOUR = 10;
@@ -118,6 +119,9 @@ export interface SessionMembership {
   /** Every role this membership currently holds — a membership can carry more than one. */
   roles: string[];
   status: string;
+  /** The organization's country (its pack) and time zone: the web writes numbers and dates and counts days by them. */
+  country: string;
+  timeZone: string;
 }
 
 export interface Session {
@@ -153,6 +157,8 @@ export async function membershipsOf(db: Db, userId: string): Promise<SessionMemb
       organizationId: organization_memberships.organization_id,
       slug: organizations.slug,
       name: organizations.name,
+      country: organizations.country,
+      timeZone: organizations.time_zone,
       status: organization_memberships.status,
       roleName: roles.name,
     })
@@ -167,7 +173,7 @@ export async function membershipsOf(db: Db, userId: string): Promise<SessionMemb
   for (const row of rows) {
     let entry = byOrg.get(row.organizationId);
     if (!entry) {
-      entry = { organizationId: row.organizationId, slug: row.slug, name: row.name, role: '', roles: [], status: row.status };
+      entry = { organizationId: row.organizationId, slug: row.slug, name: row.name, role: '', roles: [], status: row.status, country: countryOf(row.country), timeZone: row.timeZone };
       byOrg.set(row.organizationId, entry);
     }
     if (row.roleName) entry.roles.push(row.roleName);

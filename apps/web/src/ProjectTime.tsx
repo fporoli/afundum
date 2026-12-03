@@ -29,7 +29,7 @@ import { Button } from './Button';
 import { HoursByDayChart } from './HoursByDayChart';
 import { bucket, entryDay, groupByDay, minutes, periodLabel, periodRange, shiftPeriod, todayDate, type Entry, type PeriodType } from './aggregate';
 import { useI18n } from './i18n';
-import { formatDurationMinutes, formatLocaleDate, formatWeekdayDate, swissLocale } from './localeFormat';
+import { formatDurationMinutes, formatLocaleDate, formatWeekdayDate, regionalLocale } from './localeFormat';
 import { CollapsibleCard, ConfirmDialog, PageHeader, PersonPicker, TableEmptyRow } from './components';
 import BalanceOverview from './BalanceOverview';
 import { AddIcon, ChevronLeftIcon, ChevronRightIcon, ContentCopyIcon, DeleteIcon, EditIcon, ScheduleIcon } from './icons';
@@ -98,7 +98,7 @@ function splitLocal(iso: string): { date: string; time: string } {
 }
 
 function timeOf(iso: string, locale: string): string {
-  return new Date(iso).toLocaleTimeString(swissLocale(locale), { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' });
 }
 
 function minutesBetween(startIso: string, endIso: string): number {
@@ -406,7 +406,7 @@ export default function ProjectTime({ orgId, userId, useProjectTimeRanges, authH
                 const entryLocked = lockOf(e.project_id, splitLocal(e.start_time).date) !== null;
                 return (
                   <TableRow key={e.id} hover>
-                    <TableCell>{showDate ? new Date(e.start_time).toLocaleDateString(swissLocale(locale)) : ''}</TableCell>
+                    <TableCell>{showDate ? new Date(e.start_time).toLocaleDateString(regionalLocale(locale)) : ''}</TableCell>
                     <TableCell>{timeOf(e.start_time, locale)} – {timeOf(e.end_time, locale)}</TableCell>
                     <TableCell align="right">{formatDurationMinutes(minutes(e))}</TableCell>
                     <TableCell>{e.project_name ?? '—'}</TableCell>
@@ -480,7 +480,7 @@ export default function ProjectTime({ orgId, userId, useProjectTimeRanges, authH
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
             <Typography variant="h6">
-              {t('time.overview')} — {periodLabel(periodType, periodAnchor, locale)}
+              {t('time.overview')} — {periodLabel(periodType, periodAnchor, regionalLocale(locale))}
             </Typography>
             <Chip
               color="primary"

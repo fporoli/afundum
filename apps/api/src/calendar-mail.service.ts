@@ -36,7 +36,7 @@ export class CalendarMailService {
     askResponse?: boolean;
   }): Promise<boolean> {
     if (m.events.length === 0 || !/^[a-z][a-z0-9]*$/.test(m.module)) return false;
-    const [org] = (await db.execute(sql`SELECT name, slug::text AS slug FROM organizations WHERE id = ${m.orgId}::uuid`)).rows as { name: string; slug: string }[];
+    const [org] = (await db.execute(sql`SELECT name, slug::text AS slug, time_zone FROM organizations WHERE id = ${m.orgId}::uuid`)).rows as { name: string; slug: string; time_zone: string }[];
     const mailbox = org ? eventsMailbox(org.slug) : null;
     if (!org || !mailbox) return false;
     const [who] = (await db.execute(sql`
@@ -52,6 +52,7 @@ export class CalendarMailService {
       askResponse: m.askResponse === true,
       events: m.events.map((e) => ({ ...e, uid: `${m.module}-${e.uid}` })),
       stamp: clock.now().toISOString(),
+      timeZone: org.time_zone,
     });
     try {
       await sendMail({

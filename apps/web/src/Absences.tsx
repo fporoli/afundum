@@ -37,7 +37,7 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useI18n } from './i18n';
 import { useLive } from './liveEvents';
-import { formatFileSize, formatLocaleDate, formatRelativeTime, swissLocale } from './localeFormat';
+import { formatFileSize, formatLocaleDate, formatRelativeTime, regionalLocale } from './localeFormat';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import {
   BeachAccessIcon,
@@ -588,7 +588,7 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>{viewingDocument.file_name}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {t('absences.fileSize', { size: formatFileSize(viewingDocument.size_bytes, locale) })} · {new Date(viewingDocument.created_at).toLocaleString(swissLocale(locale))}
+                    {t('absences.fileSize', { size: formatFileSize(viewingDocument.size_bytes, locale) })} · {new Date(viewingDocument.created_at).toLocaleString(regionalLocale(locale))}
                   </Typography>
                 </Box>
                 <Button

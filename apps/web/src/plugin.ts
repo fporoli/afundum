@@ -372,7 +372,9 @@ export const SHOW_DEMO_HINTS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS !== 'fals
 export { useI18n, useT, LOCALES, type Locale, type TFunction } from './i18n';
 export {
   formatDurationMinutes, formatFileSize, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatMoney, formatSignedMinutes, parseLocaleNumber,
-  swissLocale,
+  // Numbers and dates as the current organization's country writes them; its time zone for its days. `swissLocale` is
+  // the old name of `regionalLocale`, kept for plugins.
+  orgTimeZone, regionalLocale, swissLocale,
 } from './localeFormat';
 export { ConfigFieldGroup, DateInput, useGroupTitle, type FieldOption } from './ConfigField';
 export { FieldDesignScope, useFormTemplate, type FormTemplate } from './designMode';

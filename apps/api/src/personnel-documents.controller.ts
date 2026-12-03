@@ -342,7 +342,7 @@ export class PersonnelDocumentsController {
     const rows = await db.execute(sql`
       SELECT a.manager_user_id, coalesce(u.display_name, u.email) AS name
       FROM employee_assignments a JOIN users u ON u.id = a.user_id
-      WHERE a.organization_id = ${orgId} AND a.user_id = ${userId} AND a.valid_from <= ${sqlToday()}
+      WHERE a.organization_id = ${orgId} AND a.user_id = ${userId} AND a.valid_from <= ${sqlToday(orgId)}
       ORDER BY a.valid_from DESC LIMIT 1`);
     const r = rows.rows[0] as { manager_user_id: string | null; name: string } | undefined;
     if (!r?.manager_user_id || r.manager_user_id === userId) return;

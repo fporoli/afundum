@@ -11,15 +11,15 @@ import { NotificationsService } from './notifications.service';
 import { VersionsService } from './versions.service';
 import { sendMail } from './mailer';
 import { appBaseUrl } from './app-url';
-import { localDate } from './work-time-model.service';
 import { FLOW_STEPS_KIND, workflowParticipants } from './flow-steps';
 import { WorkflowsService } from './workflows.service';
-import { clock, sqlNow, sqlToday } from './clock';
+import { clock, sqlNow, sqlOrgZone, sqlToday } from './clock';
+import { regionalLocale } from '@apensum/shared/country';
 
 /** Assignments in force today, one row per person of the organization. */
 export function currentAssignments(orgId: string): SQL {
   return sql`SELECT DISTINCT ON (user_id) user_id, department_id, manager_user_id FROM employee_assignments
-             WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday()}
+             WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday(orgId)}
              ORDER BY user_id, valid_from DESC`;
 }
 
@@ -120,7 +120,6 @@ const URGENT_UNTAKEN: Record<Lang, { subject: string; body: string; open: string
   fr: { subject: 'Urgent, personne ne l’a encore pris : {{subject}}', body: 'Ce flow urgent attend depuis {{hours}} heures sans que personne ne l’ait pris. Pouvez-vous le faire ?', open: 'Ouvrir', confidential: 'Flow confidentiel' },
   it: { subject: 'Urgente, nessuno l’ha ancora preso: {{subject}}', body: 'Questo flow urgente attende da {{hours}} ore senza che nessuno l’abbia preso. Può farlo lei?', open: 'Apri', confidential: 'Flow confidenziale' },
 };
-const SWISS: Record<Lang, string> = { en: 'en-CH', de: 'de-CH', fr: 'fr-CH', it: 'it-CH' };
 const fill = (text: string, v: Record<string, string>) => text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => v[k] ?? '');
 const langOf = (locale: string | null | undefined): Lang => {
   const l = (locale ?? '').slice(0, 2);
@@ -153,10 +152,11 @@ export function urgentUntakenMail(r: { subject: string; confidential?: boolean; 
   return { subject: fill(m.subject, vars).slice(0, 250), title: fill(m.subject, vars), text: `${fill(m.body, vars)}\n\n${shown}\n\n${m.open}: ${link}\n` };
 }
 
-export function overdueMail(r: { subject: string; confidential?: boolean; due_date: string; id: string }, locale: string | null | undefined): { subject: string; text: string; title: string } {
+export function overdueMail(r: { subject: string; confidential?: boolean; due_date: string; id: string }, locale: string | null | undefined, country?: string): { subject: string; text: string; title: string } {
   const lang = langOf(locale);
   const m = OVERDUE[lang];
-  const date = new Date(`${r.due_date}T12:00:00Z`).toLocaleDateString(SWISS[lang], { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' });
+  // The date as the organization's country writes it.
+  const date = new Date(`${r.due_date}T12:00:00Z`).toLocaleDateString(regionalLocale(lang, country), { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' });
   const shown = r.confidential ? m.confidential : r.subject;
   const vars = { subject: shown, date };
   const link = `${appBaseUrl()}/#/flows?id=${r.id}`;
@@ -439,7 +439,7 @@ export class FlowsService implements OnModuleInit {
 
   /**
    * Mails the handlers (the assignee, else everyone who handles it) of each open request whose due
-   * date has passed in Zurich, once per due date, and notifies them.
+   * date has passed in its organization's time zone, once per due date, and notifies them.
    */
   async alertOverdue(now: Date = clock.now()): Promise<number> {
     const db = this.db.getDb();
@@ -447,15 +447,15 @@ export class FlowsService implements OnModuleInit {
     this.running = true;
     let sent = 0;
     try {
-      const today = localDate(now, 'Europe/Zurich');
       // Claim them first, so a second instance or the next tick never mails twice.
       const due = (
         await db.execute(
           sql`UPDATE flows SET overdue_alerted_at = ${sqlNow()}
-              WHERE due_date < ${today}::date AND overdue_alerted_at IS NULL AND status <> 'resolved' AND archived_at IS NULL
-              RETURNING id, organization_id, requester_user_id, about_user_id, target_kind, target_department_id, assignee_user_id, subject, confidential, urgent, due_date::text AS due_date`,
+              WHERE due_date < (${now.toISOString()}::timestamptz AT TIME ZONE ${sqlOrgZone(sql`flows.organization_id`)})::date AND overdue_alerted_at IS NULL AND status <> 'resolved' AND archived_at IS NULL
+              RETURNING id, organization_id, requester_user_id, about_user_id, target_kind, target_department_id, assignee_user_id, subject, confidential, urgent, due_date::text AS due_date,
+                (SELECT o.country FROM organizations o WHERE o.id = flows.organization_id) AS country`,
         )
-      ).rows as unknown as (FlowTarget & { id: string; assignee_user_id: string | null; subject: string; confidential: boolean; urgent: boolean; due_date: string })[];
+      ).rows as unknown as (FlowTarget & { id: string; assignee_user_id: string | null; subject: string; confidential: boolean; urgent: boolean; due_date: string; country: string })[];
       for (const r of due) {
         if (!(await this.enabled(db, r.organization_id))) continue;
         const handlers = !r.assignee_user_id || r.urgent ? await this.handlerIds(db, r) : [];
@@ -469,7 +469,7 @@ export class FlowsService implements OnModuleInit {
           )
         ).rows as { id: string; email: string | null; locale: string | null }[];
         for (const u of users) {
-          const mail = overdueMail(r, u.locale);
+          const mail = overdueMail(r, u.locale, r.country);
           await this.notifications
             .notifyMany({
               organizationId: r.organization_id,

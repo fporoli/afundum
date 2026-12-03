@@ -107,7 +107,7 @@ export class AbsencesController implements OnModuleInit {
     const probationUntil = await probationUntilOf(db, a.organization_id, a.user_id);
     const rows = await db.execute(sql`
       SELECT d.code, ea.is_management FROM employee_assignments ea LEFT JOIN departments d ON d.id = ea.department_id
-      WHERE ea.organization_id = ${a.organization_id}::uuid AND ea.user_id = ${a.user_id}::uuid AND ea.valid_from <= ${sqlToday()}
+      WHERE ea.organization_id = ${a.organization_id}::uuid AND ea.user_id = ${a.user_id}::uuid AND ea.valid_from <= ${sqlToday(a.organization_id)}
       ORDER BY ea.valid_from DESC LIMIT 1`);
     const assignment = rows.rows[0] as { code: string | null; is_management: boolean | null } | undefined;
     return {

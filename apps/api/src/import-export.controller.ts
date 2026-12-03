@@ -5,7 +5,7 @@ import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { ImportExportService, payrollItems, type RawEmployeeImportRow } from './import-export.service';
 import { clock } from './clock';
-import { extraTimeRules } from '@apensum/shared/country';
+import { extraTimeRules, payrollExports } from '@apensum/shared/country';
 import { orgCountry } from './country';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -43,11 +43,13 @@ export class ImportExportController {
     const rows = await this.importExport.getPayrollData(db, orgId, selectedMonth);
     // The plugins' columns (e.g. expenses): each row has their amounts under `items`.
     const items = payrollItems().map((i) => ({ key: i.key, caption: i.caption }));
-    return { ok: true, month: selectedMonth, rows, items };
+    // The country's own payroll formats (its pack's `payrollExports`), beside the generic CSV and Excel files.
+    const formats = payrollExports(await orgCountry(db, orgId));
+    return { ok: true, month: selectedMonth, rows, items, formats };
   }
 
   /**
-   * Generates and downloads an Abacus-compatible CSV file.
+   * Generates and downloads an Abacus-compatible CSV file, where the country's pack offers it (Switzerland).
    */
   @Get('export/payroll/abacus')
   async downloadAbacus(
@@ -60,6 +62,7 @@ export class ImportExportController {
     if (!db) return res.status(503).json({ ok: false, error: 'offline' });
     const auth = await this.canAccess(db, orgId, req, 'see');
     if (!auth.ok) return res.status(403).json({ ok: false, error: auth.error });
+    if (!payrollExports(await orgCountry(db, orgId)).includes('abacus')) return res.status(404).json({ ok: false, error: 'unsupported-export' });
 
     const selectedMonth = month && MONTH_RE.test(month) ? month : clock.now().toISOString().slice(0, 7);
     const rows = await this.importExport.getPayrollData(db, orgId, selectedMonth);
@@ -73,7 +76,7 @@ export class ImportExportController {
   }
 
   /**
-   * Generates and downloads a Bexio-compatible CSV file.
+   * Generates and downloads a Bexio-compatible CSV file, where the country's pack offers it (Switzerland).
    */
   @Get('export/payroll/bexio')
   async downloadBexio(
@@ -86,6 +89,7 @@ export class ImportExportController {
     if (!db) return res.status(503).json({ ok: false, error: 'offline' });
     const auth = await this.canAccess(db, orgId, req, 'see');
     if (!auth.ok) return res.status(403).json({ ok: false, error: auth.error });
+    if (!payrollExports(await orgCountry(db, orgId)).includes('bexio')) return res.status(404).json({ ok: false, error: 'unsupported-export' });
 
     const selectedMonth = month && MONTH_RE.test(month) ? month : clock.now().toISOString().slice(0, 7);
     const rows = await this.importExport.getPayrollData(db, orgId, selectedMonth);

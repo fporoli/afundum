@@ -3,8 +3,7 @@ import { and, asc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { DbService } from './db.service';
 import { BalancesService, type MonthBalance } from './balances.service';
 import { WorkTimeModelService } from './work-time-model.service';
-import { hasWorkingTimeChecks } from '@apensum/shared/country';
-import { checkWorkingTimeAct } from './working-time-act';
+import { workingTimeChecks } from '@apensum/shared/country';
 import { weekStart } from '@apensum/shared/worktime';
 import { can, isOrgMember, listableUserIds } from './access';
 import { employee_assignments, organization_memberships, project_times, projects, users, work_times } from './db/schema';
@@ -132,7 +131,7 @@ export class ReportsService {
       const inDept = await db
         .selectDistinctOn([employee_assignments.user_id], { userId: employee_assignments.user_id, departmentId: employee_assignments.department_id })
         .from(employee_assignments)
-        .where(and(eq(employee_assignments.organization_id, orgId), sql`${employee_assignments.valid_from} <= ${sqlToday()}`))
+        .where(and(eq(employee_assignments.organization_id, orgId), sql`${employee_assignments.valid_from} <= ${sqlToday(orgId)}`))
         .orderBy(employee_assignments.user_id, sql`${employee_assignments.valid_from} DESC`);
       const members = new Set(inDept.filter((a) => a.departmentId === departmentId).map((a) => a.userId));
       people = people.filter((p) => members.has(p.id));
@@ -222,7 +221,8 @@ export class ReportsService {
     const settings = await this.workTime.settings(db, orgId);
     // Only where the country's pack has these checks (the report requires `workingTimeChecks`).
     const maxWeeklyMinutes = settings.legalMaxWeeklyMinutes;
-    if (!hasWorkingTimeChecks(settings.country) || maxWeeklyMinutes === null) return [];
+    const checks = workingTimeChecks(settings.country);
+    if (!checks || maxWeeklyMinutes === null) return [];
     const from = `${first}-01`;
     const [ly, lm] = last.split('-').map(Number);
     const toExclusive = lm === 12 ? `${ly + 1}-01-01` : `${ly}-${String(lm + 1).padStart(2, '0')}-01`;
@@ -243,7 +243,7 @@ export class ReportsService {
             lt(work_times.check_in, sql`${toExclusive}::date + interval '1 day'`),
           ),
         );
-      const findings = checkWorkingTimeAct(sessions as { start: string; end: string }[], {
+      const findings = checks.check(sessions as { start: string; end: string }[], {
         timeZone,
         from,
         toExclusive,

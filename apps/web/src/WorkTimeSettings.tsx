@@ -21,7 +21,7 @@ import { Button } from './Button';
 import { holidayEveId, holidayName, type Holiday, type OrgHolidayRow } from '@apensum/shared/worktime';
 import { countryPack, extraTimeRules, packText, recordKeeping, regionName, type CountryPack } from '@apensum/shared/country';
 import { useI18n } from './i18n';
-import { countryName, formatLocaleDate, swissLocale } from './localeFormat';
+import { countryName, formatLocaleDate, regionalLocale } from './localeFormat';
 import { formatHm } from './WorkSchedulePanel';
 import { AddIcon, ChevronLeftIcon, ChevronRightIcon, DeleteIcon, EditIcon } from './icons';
 import { TableEmptyRow } from './components';
@@ -407,7 +407,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
               return (
                 <TableRow key={h.date}>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                    {new Date(`${h.date}T00:00:00Z`).toLocaleDateString(swissLocale(locale), { weekday: 'short', timeZone: 'UTC' })} {formatLocaleDate(h.date, locale)}
+                    {new Date(`${h.date}T00:00:00Z`).toLocaleDateString(regionalLocale(locale), { weekday: 'short', timeZone: 'UTC' })} {formatLocaleDate(h.date, locale)}
                   </TableCell>
                   <TableCell>{holidayName(h, locale)}</TableCell>
                   <TableCell>{h.fraction < 1 ? t('workTimeSettings.halfDay') : t('workTimeSettings.fullDay')}</TableCell>

@@ -7,7 +7,8 @@ import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';
 import { organizations } from './db/schema';
 import { probationUntilOf } from './vacation';
-import { parseVacationSettings, validateVacationSettings } from '@apensum/shared/vacation';
+import { minimumBaseDays, minimumStepAge, parseVacationSettings, probationLimits, validateVacationSettings } from '@apensum/shared/vacation';
+import { countryOf, vacationLaw } from '@apensum/shared/country';
 
 /** The vacation rules are the people side: whoever edits everyone's employment (HR) sets them. */
 const EDIT_OBJECT = 'section.people.employment';
@@ -27,10 +28,14 @@ export class VacationController {
     if (!db) return { ok: true, offline: true, settings: parseVacationSettings(null), probationUntil: null, canEdit: false };
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId || !(await isOrgMember(db, orgId, callerId))) return { ok: false, error: 'forbidden' };
-    const [row] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, orgId));
+    const [row] = await db.select({ settings: organizations.settings, country: organizations.country }).from(organizations).where(eq(organizations.id, orgId));
+    const country = countryOf(row?.country);
     return {
       ok: true,
-      settings: parseVacationSettings(row?.settings),
+      country,
+      // What the country's law sets, for the form's limits and its note.
+      law: vacationLawOf(country),
+      settings: parseVacationSettings(row?.settings, country),
       probationUntil: await probationUntilOf(db, orgId, callerId),
       canEdit: await reachesAll(db, orgId, callerId, EDIT_OBJECT, 'edit'),
     };
@@ -42,7 +47,8 @@ export class VacationController {
     if (!db) return { ok: true, offline: true };
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId || !(await reachesAll(db, orgId, callerId, EDIT_OBJECT, 'edit'))) return { ok: false, error: 'forbidden' };
-    const checked = validateVacationSettings(body);
+    const [org] = await db.select({ country: organizations.country }).from(organizations).where(eq(organizations.id, orgId));
+    const checked = validateVacationSettings(body, countryOf(org?.country));
     if (!checked.ok) return checked;
     await db
       .update(organizations)
@@ -52,4 +58,16 @@ export class VacationController {
     void this.versions.record('organizations', orgId, 'update_delta', callerId, { settings: { vacation: checked.value } }).catch(() => {});
     return { ok: true, settings: checked.value };
   }
+}
+
+/** What the country's vacation law sets, as the settings form needs it; null where it sets none. */
+function vacationLawOf(country: string) {
+  const law = vacationLaw(country);
+  return {
+    minimumBaseDays: minimumBaseDays(country),
+    minimumStepAge: minimumStepAge(country),
+    probation: probationLimits(country),
+    unpaidLeaveCut: !!law?.unpaidLeaveMonthDays,
+    summary: law?.summary ?? null,
+  };
 }

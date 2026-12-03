@@ -111,15 +111,15 @@ export function zonedLocal(instant: string | Date, timeZone: string): { date: st
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
-/** The zone when Intl knows it, else Europe/Zurich (the app's home). */
-export function assistantZone(timeZone: string | null | undefined): string {
+/** The person's zone when Intl knows it, else the organization's (`organizations.time_zone`). */
+export function assistantZone(timeZone: string | null | undefined, orgZone: string): string {
   if (timeZone) {
     try {
       zoneFormatter('date', timeZone);
       return timeZone;
     } catch { /* unknown zone */ }
   }
-  return 'Europe/Zurich';
+  return orgZone;
 }
 
 /** Minutes between two instants. */

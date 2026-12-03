@@ -3,18 +3,77 @@
  * in one canonical form: numbers as JS numbers, dates as 'YYYY-MM-DD', date-times as ISO UTC.
  * Kept free of JSX so Node can import it in tests.
  *
- * The app's language (`de`, `fr`, `it`, `en`) picks the texts; numbers and dates follow the Swiss
- * conventions of that language (`swissLocale`): 2'848.77, 17.11.2026, 24-hour times.
+ * The app's language (`de`, `fr`, `it`, `en`) picks the texts; numbers and dates follow the conventions of that
+ * language in the current organization's country (`regionalLocale`): in Switzerland 2'848.77, 17.11.2026, in Germany
+ * 2.848,77. App.tsx sets the organization's country and time zone (`setFormatPlace`) when it changes.
  */
 
-/** The formatting locale for a language: its Swiss variant (`de` -> `de-CH`); a full tag stays as is. */
-export function swissLocale(locale: string): string {
-  return /^[a-z]{2}$/.test(locale) ? `${locale}-CH` : locale;
+import { DEFAULT_COUNTRY, countryOf, countryTimeZone, regionalLocale as localeOfCountry } from '@apensum/shared/country';
+
+/** Where the current organization is: its country (how numbers and dates are written) and time zone (its days). */
+export interface FormatPlace {
+  country: string;
+  timeZone: string;
 }
+
+let place: FormatPlace = { country: DEFAULT_COUNTRY, timeZone: countryTimeZone(DEFAULT_COUNTRY) };
+const listeners = new Set<() => void>();
+
+/** The current organization's place (`useFormatPlace` re-renders with it). */
+export function formatPlace(): FormatPlace {
+  return place;
+}
+
+/**
+ * Sets the current organization's country and time zone; App.tsx calls it whenever the organization changes (while
+ * rendering, with `notify` false, then `notifyFormatPlace` from an effect).
+ */
+export function setFormatPlace(country: unknown, timeZone?: string | null, notify = true): void {
+  const c = countryOf(country);
+  const next = { country: c, timeZone: timeZone || countryTimeZone(c) };
+  if (next.country === place.country && next.timeZone === place.timeZone) return;
+  place = next;
+  if (notify) notifyFormatPlace();
+}
+
+/** Tells the subscribers (`useFormatPlace`) that the place changed. */
+export function notifyFormatPlace(): void {
+  for (const l of listeners) l();
+}
+
+/** Calls `listener` when the place changes; returns the unsubscribe. */
+export function subscribeFormatPlace(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The event an organization's settings send when its country or time zone changed (App.tsx updates the session). */
+export const ORG_PLACE_EVENT = 'org-place';
+export interface OrgPlaceDetail extends FormatPlace {
+  orgId: string;
+}
+
+/** The current organization's time zone: its days (today, an event's day) are counted in it. */
+export function orgTimeZone(): string {
+  return place.timeZone;
+}
+
+/** Today's date (YYYY-MM-DD) in a time zone (the organization's: `todayInZone(orgTimeZone())`). */
+export function todayInZone(timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+/** The formatting locale for a language in the current organization's country (`de` -> `de-CH`, `de-DE`); a full tag stays as is. */
+export function regionalLocale(locale: string): string {
+  return localeOfCountry(locale, place.country);
+}
+
+/** @deprecated The old name of `regionalLocale`, kept for plugins (it no longer means Switzerland only). */
+export const swissLocale = regionalLocale;
 
 /** The decimal and grouping separators `Intl` uses for a locale. */
 export function numberSeparators(locale: string): { decimal: string; group: string } {
-  const parts = new Intl.NumberFormat(swissLocale(locale)).formatToParts(12345.6);
+  const parts = new Intl.NumberFormat(regionalLocale(locale)).formatToParts(12345.6);
   return {
     decimal: parts.find((p) => p.type === 'decimal')?.value ?? '.',
     group: parts.find((p) => p.type === 'group')?.value ?? ',',
@@ -57,26 +116,26 @@ export function parseLocaleNumber(text: string, locale: string): number | null |
 
 /** A number as the user's language writes it in Switzerland, e.g. 1234.5 -> "1'234.5" in German. */
 export function formatLocaleNumber(value: number, locale: string): string {
-  return new Intl.NumberFormat(swissLocale(locale), { maximumFractionDigits: 10 }).format(value);
+  return new Intl.NumberFormat(regionalLocale(locale), { maximumFractionDigits: 10 }).format(value);
 }
 
 /** A money amount with exactly two decimals, as the user's language writes it in Switzerland: 1234.5 -> "1'234.50". */
 export function formatMoney(value: number, locale: string): string {
-  return new Intl.NumberFormat(swissLocale(locale), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  return new Intl.NumberFormat(regionalLocale(locale), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
 
 /** A 'YYYY-MM-DD' date in the user's language; anything else is returned unchanged. */
 export function formatLocaleDate(isoDate: string, locale: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (!m) return isoDate;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(swissLocale(locale));
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(regionalLocale(locale));
 }
 
 /** An ISO date-time in the user's language and time zone; an invalid value is returned unchanged. */
 export function formatLocaleDateTime(iso: string, locale: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(swissLocale(locale), { dateStyle: 'short', timeStyle: 'short' });
+  return d.toLocaleString(regionalLocale(locale), { dateStyle: 'short', timeStyle: 'short' });
 }
 
 /** Formats non-negative minutes as "Xh YYm", e.g. 95 -> "1h 35m", 60 -> "1h 00m". */
@@ -99,8 +158,8 @@ export function formatSignedMinutes(minutes: number): string {
 export function formatFileSize(bytes: number, locale = 'en'): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${new Intl.NumberFormat(swissLocale(locale), { maximumFractionDigits: 1 }).format(bytes / 1024)} KB`;
-  return `${new Intl.NumberFormat(swissLocale(locale), { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
+  if (bytes < 1024 * 1024) return `${new Intl.NumberFormat(regionalLocale(locale), { maximumFractionDigits: 1 }).format(bytes / 1024)} KB`;
+  return `${new Intl.NumberFormat(regionalLocale(locale), { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
 }
 
 /** Relative timestamp for notifications (falls back to localized date beyond 7 days). */
@@ -117,20 +176,20 @@ export function formatRelativeTime(iso: string, locale: string, nowMs = Date.now
   if (Math.abs(diffHours) < 24) return rtf.format(diffHours, 'hour');
   const diffDays = Math.round(diffHours / 24);
   if (Math.abs(diffDays) <= 7) return rtf.format(diffDays, 'day');
-  return d.toLocaleDateString(swissLocale(locale));
+  return d.toLocaleDateString(regionalLocale(locale));
 }
 
 /** A day with its weekday ('Mo., 17.11.2026'), in the app's Swiss locale: the heading of a day in a list. */
 export function formatWeekdayDate(day: string, locale: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
   if (!m) return day;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(swissLocale(locale), { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(regionalLocale(locale), { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 /** A country's name (ISO 3166-1 alpha-2 code) in the app's language; the code where the browser has none. */
 export function countryName(code: string, locale: string): string {
   try {
-    return new Intl.DisplayNames([swissLocale(locale)], { type: 'region' }).of(code) ?? code;
+    return new Intl.DisplayNames([regionalLocale(locale)], { type: 'region' }).of(code) ?? code;
   } catch {
     return code;
   }

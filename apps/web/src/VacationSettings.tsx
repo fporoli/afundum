@@ -15,7 +15,8 @@ import {
   Typography,
 } from '@mui/material';
 import { Button } from './Button';
-import { MAX_AGE_STEPS, MAX_PROBATION_MONTHS, type VacationRule, type VacationSettings as Settings } from '@apensum/shared/vacation';
+import { MAX_AGE_STEPS, type VacationRule, type VacationSettings as Settings } from '@apensum/shared/vacation';
+import { packText, type Texts } from '@apensum/shared/country';
 import { useI18n } from './i18n';
 import { formatLocaleDate, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { AddIcon, DeleteIcon, EditIcon } from './icons';
@@ -33,6 +34,13 @@ interface Draft {
   steps: { age: string; days: string }[];
 }
 
+/** What the organization's country's law sets (its pack's `laborLaw.vacation`), as `GET vacation-settings` gives it. */
+interface Law {
+  probation: { defaultMonths: number; maxMonths: number };
+  /** The minimum in a few words with its law; null where the country sets none. */
+  summary: Texts | null;
+}
+
 interface Props {
   orgId: string;
   authHeaders: () => Promise<Record<string, string>>;
@@ -43,6 +51,7 @@ export default function VacationSettings({ orgId, authHeaders }: Props) {
   const { t, locale } = useI18n();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  const [law, setLaw] = useState<Law | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<VacationRule | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +70,7 @@ export default function VacationSettings({ orgId, authHeaders }: Props) {
         if (body?.ok) {
           setSettings(body.settings);
           setCanEdit(!!body.canEdit);
+          setLaw(body.law ?? null);
         } else setError(t('vacation.error.failed'));
       } catch {
         if (!cancelled) setError(t('common.cannotReachApi'));
@@ -239,7 +249,10 @@ export default function VacationSettings({ orgId, authHeaders }: Props) {
         </Box>
       )}
 
-      <Typography variant="caption" color="text.secondary">{t('vacation.legal')}</Typography>
+      <Typography variant="caption" color="text.secondary">
+        {t('vacation.legal')}{' '}
+        {law?.summary ? t('vacation.legalMinimum', { minimum: packText(law.summary, locale) }) : t('vacation.noLegalMinimum')}
+      </Typography>
 
       <TextField
         select size="small" label={t('vacation.probation')} value={settings.probationMonths} disabled={!canEdit || busy}
@@ -247,7 +260,7 @@ export default function VacationSettings({ orgId, authHeaders }: Props) {
         onChange={(e) => void save({ ...settings, probationMonths: Number(e.target.value) })}
         sx={{ maxWidth: 420 }}
       >
-        {Array.from({ length: MAX_PROBATION_MONTHS + 1 }, (_, n) => (
+        {Array.from({ length: Math.max(law?.probation.maxMonths ?? 0, settings.probationMonths) + 1 }, (_, n) => (
           <MenuItem key={n} value={n}>{n === 0 ? t('vacation.noProbation') : t('vacation.months', { count: String(n) })}</MenuItem>
         ))}
       </TextField>

@@ -12,7 +12,7 @@ import { absences, organization_memberships, users, work_times } from './db/sche
 import { clientIp } from './client-ip';
 import { crossesMonthEnd, dayContextFrom, dayContextTo, dayFindings, overlappingSessions, splitAtMonthEnds } from './work-time-day';
 import { WorkTimeModelService } from './work-time-model.service';
-import { hasWorkingTimeChecks, isLateEntry, recordKeeping } from '@apensum/shared/country';
+import { isLateEntry, recordKeeping, workingTimeChecks } from '@apensum/shared/country';
 import { orgCountry } from './country';
 import { zonedDate, zonedTime } from './report-schedule';
 import { clock, todayIn } from './clock';
@@ -420,8 +420,9 @@ export class WorkTimeController {
     const candidates = open && open.organization_id === orgId && !sessions.some((x) => x.id === open.id) ? [...sessions, open] : sessions;
     const overlaps = draft ? overlappingSessions(candidates, draft.checkIn, draft.checkOut, draft.id).map((x) => x.id) : [];
     // The country's working-time checks (Switzerland's ArG), none where its pack has none.
-    const findings = hasWorkingTimeChecks(settings.country) && settings.legalMaxWeeklyMinutes !== null
-      ? dayFindings(sessions, draft, date, { timeZone, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes, yearLimitMinutes: settings.legalOvertimeYearLimitMinutes })
+    const checks = workingTimeChecks(settings.country);
+    const findings = checks && settings.legalMaxWeeklyMinutes !== null
+      ? dayFindings(sessions, draft, date, { checks, timeZone, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes, yearLimitMinutes: settings.legalOvertimeYearLimitMinutes })
       : [];
     return { ok: true, timeZone, entries, absences: dayAbsences, holiday: holidays.get(date) ?? null, overlaps, findings };
   }

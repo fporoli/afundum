@@ -8,7 +8,7 @@ import { ChartsLegend } from '@mui/x-charts/ChartsLegend';
 import { ChartsTooltip } from '@mui/x-charts/ChartsTooltip';
 import { Typography, useTheme } from '@mui/material';
 import { useI18n } from './i18n';
-import { formatSignedMinutes, swissLocale } from './localeFormat';
+import { formatSignedMinutes, regionalLocale } from './localeFormat';
 import { planDifference, type WorkDayBar } from './workDays';
 
 /**
@@ -27,7 +27,7 @@ export function HoursByDayChart({ rows, weekdays, onPickDay }: {
   const data = rows.map((r) => {
     const [y, m, d] = r.label.split('-').map(Number);
     return {
-      day: new Date(y, m - 1, d).toLocaleDateString(swissLocale(locale), weekdays ? { weekday: 'short', day: 'numeric' } : { day: 'numeric', month: 'numeric' }),
+      day: new Date(y, m - 1, d).toLocaleDateString(regionalLocale(locale), weekdays ? { weekday: 'short', day: 'numeric' } : { day: 'numeric', month: 'numeric' }),
       hours: Math.round((r.minutes / 60) * 100) / 100,
     };
   });
@@ -63,7 +63,7 @@ export function WorkDaysChart({ bars, weekdays, onPickDay }: {
     const [y, m, d] = b.date.split('-').map(Number);
     return {
       attended: b.attended, absence: b.absence, holiday: b.holiday, missing: b.missing, forfeited: b.forfeited, planned: b.planned,
-      day: new Date(y, m - 1, d).toLocaleDateString(swissLocale(locale), weekdays ? { weekday: 'short', day: 'numeric' } : { day: 'numeric', month: 'numeric' }),
+      day: new Date(y, m - 1, d).toLocaleDateString(regionalLocale(locale), weekdays ? { weekday: 'short', day: 'numeric' } : { day: 'numeric', month: 'numeric' }),
     };
   });
   const fmt = (v: number | null) => (v ? `${v}h` : null);

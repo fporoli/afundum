@@ -59,15 +59,92 @@ export interface RecordKeeping {
   source: Texts;
 }
 
+/**
+ * Statutory vacation and what goes with it. Where a country has no pack (or the pack no `vacation`), there is no
+ * minimum, no probation unless the organization sets one, and unpaid leave cuts nothing.
+ */
+export interface VacationLaw {
+  /**
+   * The minimum days of a full-time year (five working days a week) for a person of `age` on the day, `ageAtYearStart`
+   * on 1 January of its year (some laws count that one); null = the birth date is unknown: the adults' minimum.
+   */
+  minimumDays(age: number | null, ageAtYearStart: number | null): number;
+  /** From this age the adults' minimum applies: an organization's age steps start there. */
+  adultFrom: number;
+  /** Probation in months: what a new organization starts with and the most the law allows. */
+  probation: { defaultMonths: number; maxMonths: number };
+  /**
+   * Unpaid leave cuts the year's entitlement by a twelfth per full month of this many calendar days (Switzerland:
+   * 30, CO art. 329b); absent = no cut.
+   */
+  unpaidLeaveMonthDays?: number;
+  /** The minimum in a few words with its law, for the settings' note ("20 days, 25 until the 20th birthday (…)"). */
+  summary: Texts;
+}
+
+/** A check of recorded attendance against the country's working-time law, on a local day. */
+export interface WorkingTimeFinding {
+  /** Which rule (`dailyRest`, `breaks`, …): the web names it by `reports.act.<check>`. */
+  check: string;
+  /** The local day concerned ('YYYY-MM-DD'): the working day, the week's Monday, the day a limit was passed. */
+  date: string;
+  /** The minutes concerned: short by (rest, breaks), beyond the limit (span, week, year), worked (night, Sunday). */
+  minutes: number;
+}
+
+export interface WorkingTimeCheckOptions {
+  timeZone: string;
+  /** Days reported: [from, toExclusive). Sessions from before `from` are used as context. */
+  from: string;
+  toExclusive: string;
+  /** The organization's statutory weekly maximum and yearly limit for extra time (`extraTime`). */
+  maxWeeklyMinutes: number;
+  yearLimitMinutes: number;
+}
+
+/** The country's checks: closed sessions (`start`/`end` instants) in, findings out, sorted by date. */
+export interface WorkingTimeChecks {
+  /** Every check it can find, in the order findings of one day are listed. */
+  checks: readonly string[];
+  /** Checks the day editor leaves to the whole day's sessions (night and Sunday work: a shift brings its hours along). */
+  perShift: readonly string[];
+  check(sessions: readonly { start: Date | string; end: Date | string }[], options: WorkingTimeCheckOptions): WorkingTimeFinding[];
+}
+
 /** A country's working-time law, as far as the core applies it. */
 export interface LaborLaw {
   recordKeeping?: RecordKeeping;
   extraTime?: ExtraTimeRules;
+  vacation?: VacationLaw;
   /**
    * The country's checks of recorded attendance against its working-time law (rest, breaks, day span, night and
-   * Sunday work), offered as the report `workingTimeAct` (Switzerland's: apps/api/src/working-time-act.ts).
+   * Sunday work), offered as the report `workingTimeAct` and as the day editor's hints (Switzerland's:
+   * `country/ch-working-time-act.ts`).
    */
-  workingTimeChecks?: boolean;
+  workingTimeChecks?: WorkingTimeChecks;
+}
+
+/** A personal-data value the country defines: checked and written as the country writes it. */
+export interface PersonalNumber {
+  /** The validator's caption in the field designer (AHV number, Sozialversicherungsnummer, …). */
+  label: Texts;
+  /** What a person reads when a value is not one ("Not a valid AHV number (756.xxxx.xxxx.xx)"). */
+  error: Texts;
+  /** The value written the country's way, or null when it is not one. */
+  normalize(value: string): string | null;
+}
+
+/** What the country's personal data looks like. */
+export interface PersonalData {
+  /** Its postcodes: the validator `postcode:<code>`. */
+  postcode?: PersonalNumber;
+  /** Its social security number: the validator `ssn:<code>`. */
+  socialSecurityNumber?: PersonalNumber;
+  /**
+   * Its residence permits for foreign employees, by key (Switzerland's B, C, G, L, …): the options of the field
+   * `residencePermitCode` where the organization keeps no list of its own (static data `users`/`residence_permits`).
+   */
+  residencePermits?: Readonly<Record<string, Texts>>;
 }
 
 export interface CountryPack {
@@ -90,6 +167,16 @@ export interface CountryPack {
   holidayNames: Readonly<Record<string, Texts>>;
   /** The country's working-time law; absent = none of it applies. */
   laborLaw?: LaborLaw;
-  /** What a new organization in the country starts with. */
+  /** Its personal data's formats and lists; absent = none (the generic validators still apply). */
+  personalData?: PersonalData;
+  /**
+   * The payroll formats of the country's payroll software, beside the generic CSV and Excel files (Switzerland:
+   * `abacus`, `bexio`): the API's formatters by key (`apps/api/src/import-export.service.ts`).
+   */
+  payrollExports?: readonly string[];
+  /**
+   * What an organization in the country starts with: its currency (also where none is set) and its time zone, the one
+   * its business date follows (`organizations.time_zone`).
+   */
   defaults: { currency: string; timeZone: string };
 }

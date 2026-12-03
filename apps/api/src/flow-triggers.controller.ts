@@ -148,7 +148,7 @@ export class FlowTriggersController {
     if (!old) return { ok: false, error: 'not-found' };
     if (!a.editable.has(old.event)) return { ok: false, error: 'forbidden' };
     // Its open flows end with it (as a disabled trigger's do).
-    const today = ((await db.execute(sql`SELECT ${sqlToday()}::text AS d`)).rows[0] as { d: string }).d;
+    const today = ((await db.execute(sql`SELECT ${sqlToday(orgId)}::text AS d`)).rows[0] as { d: string }).d;
     await this.flows.closeTasks(db, orgId, 'trigger', [], today, triggerKeyPrefix(id));
     await db.execute(sql`DELETE FROM flow_triggers WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid`);
     void this.versions.record('flow_triggers', id, 'delete', a.callerId, { organization_id: orgId, event: old.event }).catch(() => {});

@@ -168,6 +168,8 @@
     <include file="150-operator-org-name.sql" relativeToChangelogFile="true"/>
     <include file="151-country-regions.sql" relativeToChangelogFile="true"/>
     <include file="152-work-time-late-reason.sql" relativeToChangelogFile="true"/>
+    <include file="153-residence-permits-in-pack.sql" relativeToChangelogFile="true"/>
+    <include file="154-organization-time-zone.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

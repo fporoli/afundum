@@ -10,7 +10,7 @@ import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { errorText } from './errorText';
 import { useI18n } from './i18n';
-import { swissLocale } from './localeFormat';
+import { regionalLocale, orgTimeZone } from './localeFormat';
 import { PageHeader } from './components';
 import { AddIcon, BlockIcon, CalendarMonthIcon, DeleteIcon, EditIcon, EventIcon, GroupIcon, HistoryIcon, PlaceIcon } from './icons';
 import { EventsCalendar, monthGrid, type CalendarFilter } from './EventsCalendar';
@@ -65,25 +65,25 @@ interface EventsAnswer {
 type View = 'upcoming' | 'past' | 'calendar';
 const FILTER_KEY = 'events.calendarFilter';
 
-/** A local day (yyyy-mm-dd) `n` days from today, in Swiss time. */
+/** A local day (yyyy-mm-dd) `n` days from today, in the organization's time zone. */
 export function dayFromToday(n: number): string {
   const d = new Date(Date.now() + n * 86_400_000); // real time: the dates shown start today, by the calendar
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(d);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: orgTimeZone() }).format(d);
 }
 
-/** Swiss local day and time (HH:MM) of an instant. */
+/** The local day and time (HH:MM) of an instant in the organization's time zone. */
 function local(iso: string): { day: string; time: string } {
   const d = new Date(iso);
   return {
-    day: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(d),
-    time: new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }).format(d),
+    day: new Intl.DateTimeFormat('en-CA', { timeZone: orgTimeZone() }).format(d),
+    time: new Intl.DateTimeFormat(regionalLocale('de'), { timeZone: orgTimeZone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d),
   };
 }
 
 /** "Do, 3.12. · 18:30–20:00" or "Sa, 5.12. · ganztägig" in the app's language. */
 export function eventWhen(e: Pick<EventRow, 'startsAt' | 'endsAt' | 'allDay'>, locale: string, allDayLabel: string): string {
   const start = local(e.startsAt);
-  const day = new Date(e.startsAt).toLocaleDateString(swissLocale(locale), { timeZone: 'Europe/Zurich', weekday: 'short', day: 'numeric', month: 'numeric' });
+  const day = new Date(e.startsAt).toLocaleDateString(regionalLocale(locale), { timeZone: orgTimeZone(), weekday: 'short', day: 'numeric', month: 'numeric' });
   if (e.allDay) return `${day} · ${allDayLabel}`;
   return `${day} · ${start.time}${e.endsAt ? `–${local(e.endsAt).time}` : ''}`;
 }
@@ -235,7 +235,7 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
             </Paper>
   );
 
-  const monthName = (key: string) => new Date(`${key}-15T12:00:00Z`).toLocaleDateString(swissLocale(locale), { month: 'long', year: 'numeric' });
+  const monthName = (key: string) => new Date(`${key}-15T12:00:00Z`).toLocaleDateString(regionalLocale(locale), { month: 'long', year: 'numeric' });
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>

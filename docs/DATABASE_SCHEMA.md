@@ -73,6 +73,7 @@ erDiagram
         uuid created_by_user_id FK
         boolean is_active
         varchar country
+        text time_zone "154: business date, default Europe/Zurich"
         boolean enforce_sso
         boolean enforce_mfa
         text_array allowed_email_domains

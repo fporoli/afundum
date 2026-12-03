@@ -14,8 +14,10 @@ import { sendMail } from './mailer';
 import { departments, projects, report_runs, report_schedules, saved_reports, static_data, teams, users } from './db/schema';
 import { reportById, type ReportDefinition, type SavedReportSettings } from '@apensum/shared/reports';
 import { REPORT_TEXTS } from '@apensum/shared/reportTexts';
-import { buildReportTable, labelFor, periodText, presetRange, sortRows, staticDataLabelsOf, swissLocale, textsOf, type LabelSources, type Preset, type StaticLabels } from '@apensum/shared/reportTable';
+import { buildReportTable, labelFor, periodText, presetRange, sortRows, staticDataLabelsOf, textsOf, type LabelSources, type Preset, type StaticLabels } from '@apensum/shared/reportTable';
 import { buildXlsx } from '@apensum/shared/xlsx';
+import { regionalLocale } from '@apensum/shared/country';
+import { orgCountry } from './country';
 
 type Schedule = typeof report_schedules.$inferSelect;
 
@@ -116,6 +118,8 @@ export class ReportSchedulesService implements OnModuleInit {
             AND u.id IN (${sql.join(schedule.recipient_user_ids.map((id) => sql`${id}::uuid`), sql`, `)})`)
       : { rows: [] };
     const labels = await this.staticLabels(db, orgId, def);
+    // Numbers and dates as the organization's country writes them.
+    const country = await orgCountry(db, orgId);
     const filterNames = await this.filterNames(db, settings);
     const outcome: RunOutcome = { delivered: 0, failed: 0 };
 
@@ -137,12 +141,13 @@ export class ReportSchedulesService implements OnModuleInit {
         await db.insert(report_runs).values({ id: runId, organization_id: orgId, schedule_id: schedule.id, user_id: r.id, title: saved.name, period_from: from, period_to: to, ran_at: now.toISOString(), error: result.error ?? 'failed' });
         continue;
       }
-      const label = labelFor(def, lang, t, labels);
-      const rows = sortRows(result.rows, result.groupBy, label, lang);
-      const table = buildReportTable(def, { groupBy: result.groupBy, rows, totals: result.totals }, lang, t, label);
-      const period = periodText(def, from, to, lang, t, runDay);
+      const loc = regionalLocale(lang, country);
+      const label = labelFor(def, loc, t, labels);
+      const rows = sortRows(result.rows, result.groupBy, label, loc);
+      const table = buildReportTable(def, { groupBy: result.groupBy, rows, totals: result.totals }, loc, t, label);
+      const period = periodText(def, from, to, loc, t, runDay);
       const subtitle = [period, ...filterNames].join(' · ');
-      const stamp = new Intl.DateTimeFormat(swissLocale(lang), { dateStyle: 'short', timeStyle: 'short', timeZone: schedule.time_zone }).format(now);
+      const stamp = new Intl.DateTimeFormat(loc, { dateStyle: 'short', timeStyle: 'short', timeZone: schedule.time_zone }).format(now);
       const base = `${saved.name}-${from}${from === to ? '' : `-${to}`}`.replace(/[^\p{L}\p{N}-]+/gu, '-');
       const file =
         schedule.format === 'xlsx'

@@ -44,11 +44,11 @@ FROM (VALUES
 ) AS v(id, phone, avatar)
 WHERE u.id = v.id::uuid AND (u.avatar_url IS NULL OR NOT u.basicdata ? 'phone1');
 
-INSERT INTO organizations (id, slug, name, type, country, created_by_user_id, is_active)
+INSERT INTO organizations (id, slug, name, type, country, time_zone, created_by_user_id, is_active)
 VALUES
-  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'acme', 'Acme Corp', 'enterprise', 'CH', '11111111-1111-1111-1111-111111111111', TRUE),
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'acme', 'Acme Corp', 'enterprise', 'CH', 'Europe/Zurich', '11111111-1111-1111-1111-111111111111', TRUE),
   -- Second org so the web app's organization switcher has something to switch between in the demo.
-  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'globx', 'Globx Inc', 'team', 'US', '11111111-1111-1111-1111-111111111111', TRUE)
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'globx', 'Globx Inc', 'team', 'US', 'America/New_York', '11111111-1111-1111-1111-111111111111', TRUE)
 ON CONFLICT (slug) DO NOTHING;
 
 -- Look and feel (organizations.settings.branding, edited in Organization settings). Logos are
@@ -70,6 +70,12 @@ UPDATE organizations o
 SET settings = o.settings || jsonb_build_object('holidayRegion', v.region)
 FROM (VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'ZH')) AS v(id, region)
 WHERE o.id = v.id::uuid AND NOT jsonb_exists(o.settings, 'holidayRegion');
+
+-- Globx is in New York and pays in US dollars: the US has no country pack, so neither comes from one (Acme and Social
+-- get Zurich and CHF from Switzerland's). Only while unset: a database seeded before changeset 154 has UTC there.
+UPDATE organizations SET time_zone = 'America/New_York' WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' AND time_zone = 'UTC';
+UPDATE organizations SET settings = settings || '{"defaultCurrency": "USD"}'::jsonb
+WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' AND NOT jsonb_exists(settings, 'defaultCurrency');
 
 -- Acme marks home-office sessions (work-time settings `homeOffice`, off by default). Only set while unset.
 UPDATE organizations SET settings = settings || '{"homeOffice": true}'::jsonb

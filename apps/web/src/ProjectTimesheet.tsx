@@ -18,7 +18,7 @@ import { Button } from './Button';
 import { periodLabel } from './aggregate';
 import { useI18n } from './i18n';
 import { useLive } from './liveEvents';
-import { formatDurationMinutes } from './localeFormat';
+import { formatDurationMinutes, regionalLocale } from './localeFormat';
 import { PageHeader, PersonPicker, TableEmptyRow } from './components';
 import { ChevronLeftIcon, ChevronRightIcon, WorkspacesIcon } from './icons';
 
@@ -187,7 +187,7 @@ export default function ProjectTimesheet({
           </Button>
           <Box sx={{ flex: 1 }} />
           <Typography variant="body2" color="text.secondary">
-            {periodLabel('month', `${month}-01`, locale)} · {t('projectTimesheet.total', { value: formatDurationMinutes(total) })}
+            {periodLabel('month', `${month}-01`, regionalLocale(locale))} · {t('projectTimesheet.total', { value: formatDurationMinutes(total) })}
           </Typography>
         </Box>
 

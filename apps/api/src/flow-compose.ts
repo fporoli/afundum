@@ -16,6 +16,7 @@ import type { Db } from './db.service';
 import { parseForward, type ForwardInput } from './forward-mail.service';
 import { sendMail } from './mailer';
 import { WorkflowsService } from './workflows.service';
+import { orgCountry } from './country';
 
 /** The copies of a written e-mail: active members' ids, at most 10, none of them also a recipient; null = invalid. */
 export function parseCc(raw: unknown, to: readonly string[]): string[] | null {
@@ -91,7 +92,7 @@ export class FlowComposeService {
     const values = composeValues({
       aboutName: about?.name ?? null, aboutFirstName: about?.first_name ?? null, subject: flow.subject, confidential: flow.confidential,
       taskData: flow.task_data, senderName: sender?.name ?? '',
-    }, lang);
+    }, lang, await orgCountry(db, orgId));
     const message = pending.step.message;
     return {
       ok: true as const,

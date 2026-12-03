@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, unique, uuid, varchar, boolean, jsonb, text, integer, inet, timestamp, check, date, uniqueIndex, numeric, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, unique, uuid, varchar, jsonb, timestamp, boolean, check, text, integer, inet, date, uniqueIndex, numeric, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -18,38 +18,6 @@ export const subproject_type = pgEnum("subproject_type", ['phase', 'work_package
 export const timesheet_status = pgEnum("timesheet_status", ['open', 'submitted', 'approved', 'rejected'])
 export const user_status = pgEnum("user_status", ['active', 'suspended', 'deactivated'])
 
-
-export const organizations = pgTable("organizations", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	parent_organization_id: uuid(),
-	slug: citext("slug").notNull(),
-	name: varchar({ length: 100 }).notNull(),
-	type: organization_type().default('personal').notNull(),
-	avatar_url: varchar({ length: 1024 }),
-	created_by_user_id: uuid().notNull(),
-	is_active: boolean().default(true).notNull(),
-	country: varchar({ length: 2 }).default('CH'),
-	settings: jsonb().default({}).notNull(),
-	enforce_sso: boolean().default(false).notNull(),
-	enforce_mfa: boolean().default(false).notNull(),
-	allowed_email_domains: text().array().default(sql`'{}'`).notNull(),
-	session_duration_minutes: integer().default(1440).notNull(),
-	ip_allowlist: inet().array().default(sql`'{}'`).notNull(),
-	sso_config: jsonb().default({}).notNull(),
-}, (table) => [
-	index("idx_organizations_parent").using("btree", table.parent_organization_id.asc().nullsLast()),
-	foreignKey({
-			columns: [table.parent_organization_id],
-			foreignColumns: [table.id],
-			name: "organizations_parent_organization_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.created_by_user_id],
-			foreignColumns: [users.id],
-			name: "organizations_created_by_user_id_fkey"
-		}),
-	unique("organizations_slug_key").on(table.slug),
-]);
 
 export const user_identities = pgTable("user_identities", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
@@ -105,6 +73,40 @@ export const organization_domains = pgTable("organization_domains", {
 	unique("uq_org_domain").on(table.domain),
 ]);
 
+export const organizations = pgTable("organizations", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	parent_organization_id: uuid(),
+	slug: citext("slug").notNull(),
+	name: varchar({ length: 100 }).notNull(),
+	type: organization_type().default('personal').notNull(),
+	avatar_url: varchar({ length: 1024 }),
+	created_by_user_id: uuid().notNull(),
+	is_active: boolean().default(true).notNull(),
+	country: varchar({ length: 2 }).default('CH'),
+	settings: jsonb().default({}).notNull(),
+	enforce_sso: boolean().default(false).notNull(),
+	enforce_mfa: boolean().default(false).notNull(),
+	allowed_email_domains: text().array().default(sql`'{}'`).notNull(),
+	session_duration_minutes: integer().default(1440).notNull(),
+	ip_allowlist: inet().array().default(sql`'{}'`).notNull(),
+	sso_config: jsonb().default({}).notNull(),
+	time_zone: text().default('Europe/Zurich').notNull(),
+}, (table) => [
+	index("idx_organizations_parent").using("btree", table.parent_organization_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.created_by_user_id],
+			foreignColumns: [users.id],
+			name: "organizations_created_by_user_id_fkey"
+		}),
+	foreignKey({
+			columns: [table.parent_organization_id],
+			foreignColumns: [table.id],
+			name: "organizations_parent_organization_id_fkey"
+		}).onDelete("set null"),
+	unique("organizations_slug_key").on(table.slug),
+	check("chk_organizations_time_zone", sql`(char_length(time_zone) >= 1) AND (char_length(time_zone) <= 64)`),
+]);
+
 export const permissions = pgTable("permissions", {
 	id: varchar({ length: 64 }).primaryKey().notNull(),
 	description: varchar({ length: 255 }).notNull(),
@@ -128,6 +130,11 @@ export const organization_memberships = pgTable("organization_memberships", {
 	index("idx_memberships_scim").using("btree", table.scim_external_id.asc().nullsLast()),
 	index("idx_memberships_user").using("btree", table.user_id.asc().nullsLast()),
 	foreignKey({
+			columns: [table.deputy_user_id],
+			foreignColumns: [users.id],
+			name: "organization_memberships_deputy_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "organization_memberships_organization_id_fkey"
@@ -137,14 +144,9 @@ export const organization_memberships = pgTable("organization_memberships", {
 			foreignColumns: [users.id],
 			name: "organization_memberships_user_id_fkey"
 		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.deputy_user_id],
-			foreignColumns: [users.id],
-			name: "organization_memberships_deputy_user_id_fkey"
-		}).onDelete("set null"),
 	unique("uq_org_user_membership").on(table.organization_id, table.user_id),
-	check("chk_membership_exit_after_joined", sql`(exit_at IS NULL) OR (joined_at IS NULL) OR (exit_at > joined_at)`),
 	check("chk_membership_deputy_not_self", sql`(deputy_user_id IS NULL) OR (deputy_user_id <> user_id)`),
+	check("chk_membership_exit_after_joined", sql`(exit_at IS NULL) OR (joined_at IS NULL) OR (exit_at > joined_at)`),
 ]);
 
 export const roles = pgTable("roles", {
@@ -178,6 +180,11 @@ export const organization_invitations = pgTable("organization_invitations", {
 	index("idx_invitations_email").using("btree", table.email.asc().nullsLast()),
 	index("idx_invitations_token").using("btree", table.token.asc().nullsLast()),
 	foreignKey({
+			columns: [table.invited_by_user_id],
+			foreignColumns: [users.id],
+			name: "organization_invitations_invited_by_user_id_fkey"
+		}),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "organization_invitations_organization_id_fkey"
@@ -186,11 +193,6 @@ export const organization_invitations = pgTable("organization_invitations", {
 			columns: [table.role_id],
 			foreignColumns: [roles.id],
 			name: "organization_invitations_role_id_fkey"
-		}),
-	foreignKey({
-			columns: [table.invited_by_user_id],
-			foreignColumns: [users.id],
-			name: "organization_invitations_invited_by_user_id_fkey"
 		}),
 	unique("organization_invitations_token_key").on(table.token),
 ]);
@@ -208,15 +210,15 @@ export const audit_logs = pgTable("audit_logs", {
 	index("idx_audit_logs_actor").using("btree", table.actor_user_id.asc().nullsLast()),
 	index("idx_audit_logs_org_date").using("btree", table.organization_id.asc().nullsLast(), table.created_at.desc().nullsFirst()),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "audit_logs_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.actor_user_id],
 			foreignColumns: [users.id],
 			name: "audit_logs_actor_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "audit_logs_organization_id_fkey"
+		}).onDelete("cascade"),
 ]);
 
 export const projects = pgTable("projects", {
@@ -233,6 +235,16 @@ export const projects = pgTable("projects", {
 	index("idx_projects_customer").using("btree", table.customer_id.asc().nullsLast()),
 	index("idx_projects_org").using("btree", table.organization_id.asc().nullsLast()),
 	foreignKey({
+			columns: [table.customer_contact_id],
+			foreignColumns: [customer_contacts.id],
+			name: "projects_customer_contact_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.customer_id],
+			foreignColumns: [customers.id],
+			name: "projects_customer_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "projects_organization_id_fkey"
@@ -241,16 +253,6 @@ export const projects = pgTable("projects", {
 			columns: [table.owner_user_id],
 			foreignColumns: [users.id],
 			name: "projects_owner_user_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.customer_id],
-			foreignColumns: [customers.id],
-			name: "projects_customer_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.customer_contact_id],
-			foreignColumns: [customer_contacts.id],
-			name: "projects_customer_contact_id_fkey"
 		}).onDelete("set null"),
 	check("projects_customer_reference_check", sql`(customer_reference IS NULL) OR (char_length(customer_reference) <= 70)`),
 ]);
@@ -275,15 +277,15 @@ export const timesheet_periods = pgTable("timesheet_periods", {
 			name: "timesheet_periods_organization_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "timesheet_periods_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.reviewed_by_user_id],
 			foreignColumns: [users.id],
 			name: "timesheet_periods_reviewed_by_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "timesheet_periods_user_id_fkey"
+		}).onDelete("cascade"),
 	unique("uq_timesheet_period").on(table.organization_id, table.user_id, table.period_start),
 	check("chk_timesheet_period_order", sql`period_end > period_start`),
 ]);
@@ -303,11 +305,6 @@ export const project_times = pgTable("project_times", {
 	index("idx_project_times_project").using("btree", table.project_id.asc().nullsLast()),
 	index("idx_project_times_user_start").using("btree", table.user_id.asc().nullsLast(), table.start_time.asc().nullsLast()),
 	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "project_times_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "project_times_organization_id_fkey"
@@ -322,6 +319,11 @@ export const project_times = pgTable("project_times", {
 			foreignColumns: [subprojects.id],
 			name: "project_times_subproject_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "project_times_user_id_fkey"
+		}).onDelete("cascade"),
 	check("chk_project_time_order", sql`end_time > start_time`),
 ]);
 
@@ -413,11 +415,6 @@ export const workflows = pgTable("workflows", {
 	index("idx_workflows_source").using("btree", table.source_table.asc().nullsLast(), table.source_table_uuid.asc().nullsLast()),
 	index("idx_workflows_team").using("btree", table.assigned_to_team_id.asc().nullsLast()),
 	foreignKey({
-			columns: [table.workflow_def_id],
-			foreignColumns: [workflow_definitions.workflow_def_id],
-			name: "workflows_workflow_def_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.assigned_to_team_id],
 			foreignColumns: [teams.id],
 			name: "workflows_assigned_to_team_id_fkey"
@@ -426,6 +423,11 @@ export const workflows = pgTable("workflows", {
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "workflows_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.workflow_def_id],
+			foreignColumns: [workflow_definitions.workflow_def_id],
+			name: "workflows_workflow_def_id_fkey"
 		}).onDelete("cascade"),
 	check("chk_workflows_assignee_required", sql`(assigned_to_user_id IS NOT NULL) OR (assigned_to_team_id IS NOT NULL)`),
 ]);
@@ -478,14 +480,14 @@ export const work_times = pgTable("work_times", {
 	index("idx_work_times_user_check_in").using("btree", table.user_id.asc().nullsLast(), table.check_in.asc().nullsLast()),
 	uniqueIndex("uq_work_times_one_open_session").using("btree", table.user_id.asc().nullsLast()).where(sql`(check_out IS NULL)`),
 	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "work_times_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "work_times_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "work_times_user_id_fkey"
 		}).onDelete("cascade"),
 	check("chk_work_time_order", sql`(check_out IS NULL) OR (check_out > check_in)`),
 	check("chk_work_times_late_reason", sql`(late_reason IS NULL) OR ((char_length(late_reason) >= 1) AND (char_length(late_reason) <= 500))`),
@@ -502,14 +504,14 @@ export const org_holidays = pgTable("org_holidays", {
 }, (table) => [
 	uniqueIndex("uq_org_holidays").using("btree", sql`organization_id`, sql`date`, sql`COALESCE(location_id, '00000000-0000-0000-0000-000000000000'::uuid)`),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "org_holidays_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.location_id],
 			foreignColumns: [locations.id],
 			name: "org_holidays_location_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "org_holidays_organization_id_fkey"
 		}).onDelete("cascade"),
 	check("chk_org_holidays_fraction", sql`(fraction > (0)::numeric) AND (fraction <= (1)::numeric)`),
 ]);
@@ -542,17 +544,17 @@ export const absences = pgTable("absences", {
 			name: "absences_organization_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "absences_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.reviewed_by_user_id],
 			foreignColumns: [users.id],
 			name: "absences_reviewed_by_user_id_fkey"
 		}).onDelete("set null"),
-	check("chk_absence_order", sql`date_end >= date_start`),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "absences_user_id_fkey"
+		}).onDelete("cascade"),
 	check("chk_absence_half_day_single_day", sql`(NOT half_day) OR (date_start = date_end)`),
+	check("chk_absence_order", sql`date_end >= date_start`),
 ]);
 
 export const field_config = pgTable("field_config", {
@@ -584,6 +586,11 @@ export const balance_adjustments = pgTable("balance_adjustments", {
 }, (table) => [
 	index("idx_balance_adjustments_user").using("btree", table.organization_id.asc().nullsLast(), table.user_id.asc().nullsLast(), table.effective_date.asc().nullsLast()),
 	foreignKey({
+			columns: [table.created_by_user_id],
+			foreignColumns: [users.id],
+			name: "balance_adjustments_created_by_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "balance_adjustments_organization_id_fkey"
@@ -593,13 +600,8 @@ export const balance_adjustments = pgTable("balance_adjustments", {
 			foreignColumns: [users.id],
 			name: "balance_adjustments_user_id_fkey"
 		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.created_by_user_id],
-			foreignColumns: [users.id],
-			name: "balance_adjustments_created_by_user_id_fkey"
-		}).onDelete("set null"),
-	check("chk_balance_adjustments_kind", sql`kind = ANY (ARRAY['opening'::text, 'correction'::text, 'payout'::text])`),
 	check("chk_balance_adjustments_balance", sql`balance = ANY (ARRAY['overtime'::text, 'vacation'::text, 'legal_overtime'::text])`),
+	check("chk_balance_adjustments_kind", sql`kind = ANY (ARRAY['opening'::text, 'correction'::text, 'payout'::text])`),
 ]);
 
 export const work_time_months = pgTable("work_time_months", {
@@ -620,14 +622,14 @@ export const work_time_months = pgTable("work_time_months", {
 	legal_overtime_minutes: integer(),
 }, (table) => [
 	foreignKey({
+			columns: [table.closed_by_user_id],
+			foreignColumns: [users.id],
+			name: "work_time_months_closed_by_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "work_time_months_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "work_time_months_user_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
 			columns: [table.timesheet_period_id],
@@ -635,10 +637,10 @@ export const work_time_months = pgTable("work_time_months", {
 			name: "work_time_months_timesheet_period_id_fkey"
 		}).onDelete("set null"),
 	foreignKey({
-			columns: [table.closed_by_user_id],
+			columns: [table.user_id],
 			foreignColumns: [users.id],
-			name: "work_time_months_closed_by_user_id_fkey"
-		}).onDelete("set null"),
+			name: "work_time_months_user_id_fkey"
+		}).onDelete("cascade"),
 	unique("uq_work_time_months").on(table.organization_id, table.user_id, table.month),
 	check("chk_work_time_months_first", sql`EXTRACT(day FROM month) = (1)::numeric`),
 ]);
@@ -694,9 +696,9 @@ export const work_schedules = pgTable("work_schedules", {
 		}).onDelete("cascade"),
 	unique("uq_work_schedules").on(table.organization_id, table.user_id, table.valid_from),
 	check("chk_work_schedules_days", sql`array_length(day_minutes, 1) = 7`),
-	check("chk_work_schedules_workload", sql`(workload_percent >= (0)::numeric) AND (workload_percent <= (100)::numeric)`),
-	check("chk_work_schedules_recording", sql`time_recording = ANY (ARRAY['full'::text, 'daily'::text, 'none'::text])`),
 	check("chk_work_schedules_exemption", sql`((time_recording = 'none'::text) AND (exemption_reason IS NOT NULL) AND (exemption_reason = ANY (ARRAY['senior_executive'::text, 'waiver'::text]))) OR ((time_recording <> 'none'::text) AND (exemption_reason IS NULL))`),
+	check("chk_work_schedules_recording", sql`time_recording = ANY (ARRAY['full'::text, 'daily'::text, 'none'::text])`),
+	check("chk_work_schedules_workload", sql`(workload_percent >= (0)::numeric) AND (workload_percent <= (100)::numeric)`),
 ]);
 
 export const vacation_entitlements = pgTable("vacation_entitlements", {
@@ -718,8 +720,8 @@ export const vacation_entitlements = pgTable("vacation_entitlements", {
 			name: "vacation_entitlements_user_id_fkey"
 		}).onDelete("cascade"),
 	unique("uq_vacation_entitlements").on(table.organization_id, table.user_id, table.year),
-	check("chk_vacation_entitlements_year", sql`(year >= 2000) AND (year <= 2100)`),
 	check("chk_vacation_entitlements_days", sql`(days >= (0)::numeric) AND (days <= (366)::numeric)`),
+	check("chk_vacation_entitlements_year", sql`(year >= 2000) AND (year <= 2100)`),
 ]);
 
 export const project_time_periods = pgTable("project_time_periods", {
@@ -742,11 +744,6 @@ export const project_time_periods = pgTable("project_time_periods", {
 			name: "project_time_periods_organization_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "project_time_periods_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.project_id],
 			foreignColumns: [projects.id],
 			name: "project_time_periods_project_id_fkey"
@@ -756,6 +753,11 @@ export const project_time_periods = pgTable("project_time_periods", {
 			foreignColumns: [users.id],
 			name: "project_time_periods_reviewed_by_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "project_time_periods_user_id_fkey"
+		}).onDelete("cascade"),
 	unique("uq_project_time_periods").on(table.organization_id, table.user_id, table.project_id, table.period_start),
 	check("chk_project_time_periods_range", sql`period_end > period_start`),
 ]);
@@ -773,6 +775,21 @@ export const employee_assignments = pgTable("employee_assignments", {
 }, (table) => [
 	index("idx_employee_assignments_manager").using("btree", table.organization_id.asc().nullsLast(), table.manager_user_id.asc().nullsLast()),
 	foreignKey({
+			columns: [table.department_id],
+			foreignColumns: [departments.id],
+			name: "employee_assignments_department_id_fkey"
+		}).onDelete("restrict"),
+	foreignKey({
+			columns: [table.location_id],
+			foreignColumns: [locations.id],
+			name: "employee_assignments_location_id_fkey"
+		}).onDelete("restrict"),
+	foreignKey({
+			columns: [table.manager_user_id],
+			foreignColumns: [users.id],
+			name: "employee_assignments_manager_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "employee_assignments_organization_id_fkey"
@@ -782,21 +799,6 @@ export const employee_assignments = pgTable("employee_assignments", {
 			foreignColumns: [users.id],
 			name: "employee_assignments_user_id_fkey"
 		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.department_id],
-			foreignColumns: [departments.id],
-			name: "employee_assignments_department_id_fkey"
-		}).onDelete("restrict"),
-	foreignKey({
-			columns: [table.manager_user_id],
-			foreignColumns: [users.id],
-			name: "employee_assignments_manager_user_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.location_id],
-			foreignColumns: [locations.id],
-			name: "employee_assignments_location_id_fkey"
-		}).onDelete("restrict"),
 	unique("uq_employee_assignments").on(table.organization_id, table.user_id, table.valid_from),
 	check("chk_employee_assignments_manager", sql`(manager_user_id IS NULL) OR (manager_user_id <> user_id)`),
 ]);
@@ -812,15 +814,15 @@ export const departments = pgTable("departments", {
 }, (table) => [
 	uniqueIndex("departments_org_code_key").using("btree", table.organization_id.asc().nullsLast(), table.code.asc().nullsLast()).where(sql`(code IS NOT NULL)`),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "departments_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.leader_user_id],
 			foreignColumns: [users.id],
 			name: "departments_leader_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "departments_organization_id_fkey"
+		}).onDelete("cascade"),
 	unique("uq_departments_name").on(table.organization_id, table.name),
 	check("chk_departments_name", sql`length(btrim(name)) > 0`),
 ]);
@@ -836,15 +838,15 @@ export const flow_messages = pgTable("flow_messages", {
 }, (table) => [
 	index("idx_flow_messages_flow").using("btree", table.flow_id.asc().nullsLast(), table.posted_at.asc().nullsLast()),
 	foreignKey({
-			columns: [table.flow_id],
-			foreignColumns: [flows.id],
-			name: "flow_messages_flow_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.author_user_id],
 			foreignColumns: [users.id],
 			name: "flow_messages_author_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.flow_id],
+			foreignColumns: [flows.id],
+			name: "flow_messages_flow_id_fkey"
+		}).onDelete("cascade"),
 	check("chk_flow_messages_kind", sql`kind = ANY (ARRAY['message'::text, 'event'::text])`),
 ]);
 
@@ -863,24 +865,24 @@ export const timesheet_documents = pgTable("timesheet_documents", {
 	uniqueIndex("uq_timesheet_documents_current_project").using("btree", table.organization_id.asc().nullsLast(), table.user_id.asc().nullsLast(), table.period_start.asc().nullsLast()).where(sql`((superseded_at IS NULL) AND (kind = 'project_timesheet'::text))`),
 	uniqueIndex("uq_timesheet_documents_current_ts").using("btree", table.timesheet_period_id.asc().nullsLast()).where(sql`((superseded_at IS NULL) AND (timesheet_period_id IS NOT NULL))`),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "timesheet_documents_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "timesheet_documents_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.document_id],
 			foreignColumns: [documents.id],
 			name: "timesheet_documents_document_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "timesheet_documents_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
 			columns: [table.timesheet_period_id],
 			foreignColumns: [timesheet_periods.id],
 			name: "timesheet_documents_timesheet_period_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "timesheet_documents_user_id_fkey"
 		}).onDelete("cascade"),
 	check("chk_timesheet_documents_kind", sql`((kind = 'timesheet'::text) AND (timesheet_period_id IS NOT NULL)) OR ((kind = 'project_timesheet'::text) AND (timesheet_period_id IS NULL))`),
 ]);
@@ -935,9 +937,9 @@ export const report_schedules = pgTable("report_schedules", {
 			name: "report_schedules_saved_report_id_fkey"
 		}).onDelete("cascade"),
 	unique("report_schedules_saved_report_id_key").on(table.saved_report_id),
+	check("chk_report_schedules_format", sql`format = ANY (ARRAY['pdf'::text, 'xlsx'::text])`),
 	check("chk_report_schedules_frequency", sql`((frequency = 'weekly'::text) AND ((weekday >= 1) AND (weekday <= 7))) OR ((frequency = 'monthly'::text) AND ((month_day >= 1) AND (month_day <= 28)))`),
 	check("chk_report_schedules_hour", sql`(hour >= 0) AND (hour <= 23)`),
-	check("chk_report_schedules_format", sql`format = ANY (ARRAY['pdf'::text, 'xlsx'::text])`),
 ]);
 
 export const report_runs = pgTable("report_runs", {
@@ -955,6 +957,11 @@ export const report_runs = pgTable("report_runs", {
 	index("idx_report_runs_schedule").using("btree", table.schedule_id.asc().nullsLast(), table.ran_at.asc().nullsLast()),
 	index("idx_report_runs_user").using("btree", table.organization_id.asc().nullsLast(), table.user_id.asc().nullsLast(), table.ran_at.asc().nullsLast()),
 	foreignKey({
+			columns: [table.document_id],
+			foreignColumns: [documents.id],
+			name: "report_runs_document_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "report_runs_organization_id_fkey"
@@ -968,11 +975,6 @@ export const report_runs = pgTable("report_runs", {
 			columns: [table.user_id],
 			foreignColumns: [users.id],
 			name: "report_runs_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.document_id],
-			foreignColumns: [documents.id],
-			name: "report_runs_document_id_fkey"
 		}).onDelete("cascade"),
 	unique("report_runs_document_id_key").on(table.document_id),
 ]);
@@ -995,28 +997,28 @@ export const personnel_documents = pgTable("personnel_documents", {
 }, (table) => [
 	index("idx_personnel_documents_user").using("btree", table.organization_id.asc().nullsLast(), table.user_id.asc().nullsLast()),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "personnel_documents_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "personnel_documents_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.document_id],
 			foreignColumns: [documents.id],
 			name: "personnel_documents_document_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "personnel_documents_organization_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
 			columns: [table.uploaded_by_user_id],
 			foreignColumns: [users.id],
 			name: "personnel_documents_uploaded_by_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "personnel_documents_user_id_fkey"
+		}).onDelete("cascade"),
 	unique("personnel_documents_document_id_key").on(table.document_id),
-	check("chk_personnel_documents_title", sql`length(btrim(title)) > 0`),
 	check("chk_personnel_documents_category", sql`category = ANY (ARRAY['evaluation'::text, 'bonus'::text, 'contract'::text, 'certificate'::text, 'salary'::text, 'other'::text])`),
+	check("chk_personnel_documents_title", sql`length(btrim(title)) > 0`),
 ]);
 
 export const exchange_rates = pgTable("exchange_rates", {
@@ -1034,8 +1036,8 @@ export const exchange_rates = pgTable("exchange_rates", {
 		}).onDelete("cascade"),
 	unique("uq_exchange_rates").on(table.organization_id, table.currency, table.target_currency, table.valid_from),
 	check("chk_exchange_rates_currency", sql`currency ~ '^[A-Z]{3}$'::text`),
-	check("chk_exchange_rates_target", sql`(target_currency ~ '^[A-Z]{3}$'::text) AND (target_currency <> currency)`),
 	check("chk_exchange_rates_rate", sql`rate > (0)::numeric`),
+	check("chk_exchange_rates_target", sql`(target_currency ~ '^[A-Z]{3}$'::text) AND (target_currency <> currency)`),
 ]);
 
 export const ai_usage = pgTable("ai_usage", {
@@ -1130,6 +1132,11 @@ export const balance_years = pgTable("balance_years", {
 	closed_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
 	foreignKey({
+			columns: [table.closed_by_user_id],
+			foreignColumns: [users.id],
+			name: "balance_years_closed_by_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "balance_years_organization_id_fkey"
@@ -1139,11 +1146,6 @@ export const balance_years = pgTable("balance_years", {
 			foreignColumns: [users.id],
 			name: "balance_years_user_id_fkey"
 		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.closed_by_user_id],
-			foreignColumns: [users.id],
-			name: "balance_years_closed_by_user_id_fkey"
-		}).onDelete("set null"),
 	unique("uq_balance_years").on(table.organization_id, table.user_id, table.year),
 	check("chk_balance_years_year", sql`(year >= 2000) AND (year <= 2100)`),
 ]);
@@ -1158,15 +1160,15 @@ export const teams = pgTable("teams", {
 }, (table) => [
 	uniqueIndex("teams_org_code_key").using("btree", table.organization_id.asc().nullsLast(), table.code.asc().nullsLast()).where(sql`(code IS NOT NULL)`),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "teams_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.lead_user_id],
 			foreignColumns: [users.id],
 			name: "teams_lead_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "teams_organization_id_fkey"
+		}).onDelete("cascade"),
 	unique("uq_org_team_name").on(table.organization_id, table.name),
 ]);
 
@@ -1199,15 +1201,15 @@ export const news_posts = pgTable("news_posts", {
 	index("idx_news_posts_product").using("btree", table.published_at.desc().nullsFirst()).where(sql`(organization_id IS NULL)`),
 	index("idx_news_posts_public").using("btree", table.published_at.desc().nullsFirst()).where(sql`is_public`),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "news_posts_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.author_user_id],
 			foreignColumns: [users.id],
 			name: "news_posts_author_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "news_posts_organization_id_fkey"
+		}).onDelete("cascade"),
 	check("chk_news_posts_public", sql`(organization_id IS NULL) OR (NOT is_public)`),
 	check("chk_news_posts_texts", sql`jsonb_typeof(texts) = 'object'::text`),
 ]);
@@ -1225,8 +1227,8 @@ export const locations = pgTable("locations", {
 			foreignColumns: [organizations.id],
 			name: "locations_organization_id_fkey"
 		}).onDelete("cascade"),
-	check("chk_locations_name", sql`(char_length(name) >= 1) AND (char_length(name) <= 100)`),
 	check("chk_locations_canton", sql`(canton IS NULL) OR ((canton)::text ~ '^[A-Z0-9]{1,3}$'::text)`),
+	check("chk_locations_name", sql`(char_length(name) >= 1) AND (char_length(name) <= 100)`),
 ]);
 
 export const flows = pgTable("flows", {
@@ -1261,6 +1263,16 @@ export const flows = pgTable("flows", {
 	index("idx_flows_requester").using("btree", table.organization_id.asc().nullsLast(), table.requester_user_id.asc().nullsLast()),
 	uniqueIndex("uq_flows_source_key").using("btree", table.organization_id.asc().nullsLast(), table.source_key.asc().nullsLast()).where(sql`(source_key IS NOT NULL)`),
 	foreignKey({
+			columns: [table.about_user_id],
+			foreignColumns: [users.id],
+			name: "flows_about_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.assignee_user_id],
+			foreignColumns: [users.id],
+			name: "flows_assignee_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "flows_organization_id_fkey"
@@ -1275,21 +1287,11 @@ export const flows = pgTable("flows", {
 			foreignColumns: [departments.id],
 			name: "flows_target_department_id_fkey"
 		}).onDelete("restrict"),
-	foreignKey({
-			columns: [table.assignee_user_id],
-			foreignColumns: [users.id],
-			name: "flows_assignee_user_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.about_user_id],
-			foreignColumns: [users.id],
-			name: "flows_about_user_id_fkey"
-		}).onDelete("set null"),
+	check("chk_flows_link_url", sql`(link_url IS NULL) OR ((link_url ~* '^https?://'::text) AND (length(link_url) <= 2000))`),
+	check("chk_flows_requester_or_source", sql`(requester_user_id IS NOT NULL) OR ((source IS NOT NULL) AND ((target_kind = ANY (ARRAY['department'::text, 'workflow'::text])) OR ((target_kind = ANY (ARRAY['manager'::text, 'person'::text])) AND (about_user_id IS NOT NULL))))`),
 	check("chk_flows_status", sql`status = ANY (ARRAY['open'::text, 'in_progress'::text, 'resolved'::text])`),
 	check("chk_flows_subject", sql`length(btrim(subject)) > 0`),
 	check("chk_flows_target", sql`((target_kind = 'manager'::text) AND (target_department_id IS NULL)) OR ((target_kind = 'department'::text) AND (target_department_id IS NOT NULL)) OR ((target_kind = 'workflow'::text) AND (target_department_id IS NULL)) OR ((target_kind = 'person'::text) AND (target_department_id IS NULL) AND (about_user_id IS NOT NULL))`),
-	check("chk_flows_requester_or_source", sql`(requester_user_id IS NOT NULL) OR ((source IS NOT NULL) AND ((target_kind = ANY (ARRAY['department'::text, 'workflow'::text])) OR ((target_kind = ANY (ARRAY['manager'::text, 'person'::text])) AND (about_user_id IS NOT NULL))))`),
-	check("chk_flows_link_url", sql`(link_url IS NULL) OR ((link_url ~* '^https?://'::text) AND (length(link_url) <= 2000))`),
 ]);
 
 export const flow_triggers = pgTable("flow_triggers", {
@@ -1306,15 +1308,15 @@ export const flow_triggers = pgTable("flow_triggers", {
 }, (table) => [
 	index("idx_flow_triggers_org").using("btree", table.organization_id.asc().nullsLast()),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "flow_triggers_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.department_id],
 			foreignColumns: [departments.id],
 			name: "flow_triggers_department_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "flow_triggers_organization_id_fkey"
+		}).onDelete("cascade"),
 	check("chk_flow_triggers_label", sql`(label IS NULL) OR (char_length(label) <= 100)`),
 	check("chk_flow_triggers_lead", sql`(lead_days >= 0) AND (lead_days <= 365)`),
 	check("chk_flow_triggers_target", sql`target = ANY (ARRAY['department'::text, 'manager'::text, 'person'::text])`),
@@ -1333,15 +1335,15 @@ export const flow_trigger_runs = pgTable("flow_trigger_runs", {
 }, (table) => [
 	index("idx_flow_trigger_runs_org").using("btree", table.organization_id.asc().nullsLast(), table.ran_at.desc().nullsFirst()),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "flow_trigger_runs_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.by_user_id],
 			foreignColumns: [users.id],
 			name: "flow_trigger_runs_by_user_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "flow_trigger_runs_organization_id_fkey"
+		}).onDelete("cascade"),
 ]);
 
 export const subprojects = pgTable("subprojects", {
@@ -1359,10 +1361,10 @@ export const subprojects = pgTable("subprojects", {
 	index("idx_subprojects_org").using("btree", table.organization_id.asc().nullsLast()),
 	index("idx_subprojects_project").using("btree", table.project_id.asc().nullsLast()),
 	foreignKey({
-			columns: [table.project_id],
-			foreignColumns: [projects.id],
-			name: "subprojects_project_id_fkey"
-		}).onDelete("cascade"),
+			columns: [table.customer_contact_id],
+			foreignColumns: [customer_contacts.id],
+			name: "subprojects_customer_contact_id_fkey"
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
@@ -1374,10 +1376,10 @@ export const subprojects = pgTable("subprojects", {
 			name: "subprojects_owner_user_id_fkey"
 		}).onDelete("set null"),
 	foreignKey({
-			columns: [table.customer_contact_id],
-			foreignColumns: [customer_contacts.id],
-			name: "subprojects_customer_contact_id_fkey"
-		}).onDelete("set null"),
+			columns: [table.project_id],
+			foreignColumns: [projects.id],
+			name: "subprojects_project_id_fkey"
+		}).onDelete("cascade"),
 	check("subprojects_customer_reference_check", sql`(customer_reference IS NULL) OR (char_length(customer_reference) <= 70)`),
 ]);
 
@@ -1406,19 +1408,19 @@ export const customer_contacts = pgTable("customer_contacts", {
 }, (table) => [
 	index("idx_customer_contacts_customer").using("btree", table.customer_id.asc().nullsLast(), table.sort.asc().nullsLast()),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "customer_contacts_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.customer_id],
 			foreignColumns: [customers.id],
 			name: "customer_contacts_customer_id_fkey"
 		}).onDelete("cascade"),
-	check("customer_contacts_name_check", sql`(char_length(name) >= 1) AND (char_length(name) <= 70)`),
-	check("customer_contacts_role_check", sql`(role IS NULL) OR (char_length(role) <= 70)`),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "customer_contacts_organization_id_fkey"
+		}).onDelete("cascade"),
 	check("customer_contacts_email_check", sql`(email IS NULL) OR (char_length(email) <= 200)`),
+	check("customer_contacts_name_check", sql`(char_length(name) >= 1) AND (char_length(name) <= 70)`),
 	check("customer_contacts_phone_check", sql`(phone IS NULL) OR (char_length(phone) <= 40)`),
+	check("customer_contacts_role_check", sql`(role IS NULL) OR (char_length(role) <= 70)`),
 ]);
 
 export const vault_user_keys = pgTable("vault_user_keys", {
@@ -1535,14 +1537,14 @@ export const esign_requests = pgTable("esign_requests", {
 			name: "esign_requests_organization_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
-			columns: [table.signed_document_id],
-			foreignColumns: [documents.id],
-			name: "esign_requests_signed_document_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
 			columns: [table.requested_by_user_id],
 			foreignColumns: [users.id],
 			name: "esign_requests_requested_by_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.signed_document_id],
+			foreignColumns: [documents.id],
+			name: "esign_requests_signed_document_id_fkey"
 		}).onDelete("set null"),
 	check("esign_requests_provider_check", sql`(provider)::text = ANY ((ARRAY['skribble'::character varying, 'deepsign'::character varying])::text[])`),
 	check("esign_requests_quality_check", sql`(quality)::text = ANY ((ARRAY['FES'::character varying, 'QES'::character varying])::text[])`),
@@ -1592,20 +1594,20 @@ export const support_conversations = pgTable("support_conversations", {
 	index("idx_support_conversations_last").using("btree", table.last_message_at.asc().nullsLast()),
 	index("idx_support_conversations_user").using("btree", table.user_id.asc().nullsLast(), table.last_message_at.asc().nullsLast()),
 	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "support_conversations_user_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "support_conversations_organization_id_fkey"
 		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "support_conversations_user_id_fkey"
+		}).onDelete("cascade"),
 	unique("support_conversations_token_hash_key").on(table.token_hash),
 	check("support_conversations_channel_check", sql`channel = ANY (ARRAY['website'::text, 'assistant'::text, 'order'::text])`),
-	check("support_conversations_status_check", sql`status = ANY (ARRAY['open'::text, 'closed'::text])`),
 	check("support_conversations_check", sql`(channel = 'website'::text) = (token_hash IS NOT NULL)`),
 	check("support_conversations_check1", sql`(channel = ANY (ARRAY['assistant'::text, 'order'::text])) = (user_id IS NOT NULL)`),
+	check("support_conversations_status_check", sql`status = ANY (ARRAY['open'::text, 'closed'::text])`),
 ]);
 
 export const customers = pgTable("customers", {
@@ -1641,20 +1643,20 @@ export const customers = pgTable("customers", {
 			foreignColumns: [users.id],
 			name: "customers_owner_user_id_fkey"
 		}).onDelete("set null"),
-	check("customers_name_check", sql`(char_length(name) >= 1) AND (char_length(name) <= 70)`),
-	check("customers_street_check", sql`(street IS NULL) OR (char_length(street) <= 70)`),
-	check("customers_house_number_check", sql`(house_number IS NULL) OR (char_length(house_number) <= 16)`),
-	check("customers_zip_check", sql`(zip IS NULL) OR (char_length(zip) <= 16)`),
+	check("customers_category_check", sql`category = ANY (ARRAY['customer'::text, 'prospect'::text, 'supplier'::text, 'partner'::text])`),
 	check("customers_city_check", sql`(city IS NULL) OR (char_length(city) <= 35)`),
 	check("customers_email_check", sql`(email IS NULL) OR (char_length(email) <= 200)`),
-	check("customers_phone_check", sql`(phone IS NULL) OR (char_length(phone) <= 40)`),
+	check("customers_house_number_check", sql`(house_number IS NULL) OR (char_length(house_number) <= 16)`),
 	check("customers_language_check", sql`language = ANY (ARRAY['de'::text, 'fr'::text, 'it'::text, 'en'::text])`),
-	check("customers_number_check", sql`(number IS NULL) OR (number > 0)`),
-	check("customers_category_check", sql`category = ANY (ARRAY['customer'::text, 'prospect'::text, 'supplier'::text, 'partner'::text])`),
-	check("customers_website_check", sql`(website IS NULL) OR (char_length(website) <= 200)`),
-	check("customers_vat_number_check", sql`(vat_number IS NULL) OR (char_length(vat_number) <= 40)`),
-	check("customers_register_number_check", sql`(register_number IS NULL) OR (char_length(register_number) <= 40)`),
+	check("customers_name_check", sql`(char_length(name) >= 1) AND (char_length(name) <= 70)`),
 	check("customers_notes_check", sql`(notes IS NULL) OR (char_length(notes) <= 2000)`),
+	check("customers_number_check", sql`(number IS NULL) OR (number > 0)`),
+	check("customers_phone_check", sql`(phone IS NULL) OR (char_length(phone) <= 40)`),
+	check("customers_register_number_check", sql`(register_number IS NULL) OR (char_length(register_number) <= 40)`),
+	check("customers_street_check", sql`(street IS NULL) OR (char_length(street) <= 70)`),
+	check("customers_vat_number_check", sql`(vat_number IS NULL) OR (char_length(vat_number) <= 40)`),
+	check("customers_website_check", sql`(website IS NULL) OR (char_length(website) <= 200)`),
+	check("customers_zip_check", sql`(zip IS NULL) OR (char_length(zip) <= 16)`),
 ]);
 
 export const customer_notes = pgTable("customer_notes", {
@@ -1671,28 +1673,28 @@ export const customer_notes = pgTable("customer_notes", {
 	index("idx_customer_notes_customer").using("btree", table.customer_id.asc().nullsLast(), table.happened_on.desc().nullsFirst()),
 	index("idx_customer_notes_org").using("btree", table.organization_id.asc().nullsLast()),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "customer_notes_organization_id_fkey"
-		}).onDelete("cascade"),
+			columns: [table.author_user_id],
+			foreignColumns: [users.id],
+			name: "customer_notes_author_user_id_fkey"
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.customer_id],
 			foreignColumns: [customers.id],
 			name: "customer_notes_customer_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "customer_notes_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
 			columns: [table.project_id],
 			foreignColumns: [projects.id],
 			name: "customer_notes_project_id_fkey"
 		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.author_user_id],
-			foreignColumns: [users.id],
-			name: "customer_notes_author_user_id_fkey"
-		}).onDelete("set null"),
+	check("customer_notes_body_check", sql`(body IS NULL) OR (char_length(body) <= 5000)`),
 	check("customer_notes_kind_check", sql`kind = ANY (ARRAY['note'::text, 'call'::text, 'meeting'::text, 'mail'::text])`),
 	check("customer_notes_subject_check", sql`(char_length(subject) >= 1) AND (char_length(subject) <= 200)`),
-	check("customer_notes_body_check", sql`(body IS NULL) OR (char_length(body) <= 5000)`),
 ]);
 
 export const events = pgTable("events", {
@@ -1716,15 +1718,15 @@ export const events = pgTable("events", {
 	index("idx_events_org_start").using("btree", table.organization_id.asc().nullsLast(), table.starts_at.asc().nullsLast()),
 	index("idx_events_series").using("btree", table.series_id.asc().nullsLast()).where(sql`(series_id IS NOT NULL)`),
 	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "events_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.created_by],
 			foreignColumns: [users.id],
 			name: "events_created_by_fkey"
 		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "events_organization_id_fkey"
+		}).onDelete("cascade"),
 	check("chk_events_end", sql`(ends_at IS NULL) OR (ends_at >= starts_at)`),
 ]);
 
@@ -1733,14 +1735,14 @@ export const role_permissions = pgTable("role_permissions", {
 	permission_id: varchar({ length: 64 }).notNull(),
 }, (table) => [
 	foreignKey({
-			columns: [table.role_id],
-			foreignColumns: [roles.id],
-			name: "role_permissions_role_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.permission_id],
 			foreignColumns: [permissions.id],
 			name: "role_permissions_permission_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.role_id],
+			foreignColumns: [roles.id],
+			name: "role_permissions_role_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.role_id, table.permission_id], name: "role_permissions_pkey"}),
 ]);
@@ -1787,14 +1789,14 @@ export const team_members = pgTable("team_members", {
 	team_role_id: uuid(),
 }, (table) => [
 	foreignKey({
-			columns: [table.team_id],
-			foreignColumns: [teams.id],
-			name: "team_members_team_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
 			columns: [table.membership_id],
 			foreignColumns: [organization_memberships.id],
 			name: "team_members_membership_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.team_id],
+			foreignColumns: [teams.id],
+			name: "team_members_team_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
 			columns: [table.team_role_id],
@@ -1830,6 +1832,11 @@ export const membership_roles = pgTable("membership_roles", {
 }, (table) => [
 	index("idx_membership_roles_role").using("btree", table.role_id.asc().nullsLast()),
 	foreignKey({
+			columns: [table.granted_by_user_id],
+			foreignColumns: [users.id],
+			name: "membership_roles_granted_by_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.membership_id],
 			foreignColumns: [organization_memberships.id],
 			name: "membership_roles_membership_id_fkey"
@@ -1839,11 +1846,6 @@ export const membership_roles = pgTable("membership_roles", {
 			foreignColumns: [roles.id],
 			name: "membership_roles_role_id_fkey"
 		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.granted_by_user_id],
-			foreignColumns: [users.id],
-			name: "membership_roles_granted_by_user_id_fkey"
-		}).onDelete("set null"),
 	primaryKey({ columns: [table.membership_id, table.role_id], name: "membership_roles_pkey"}),
 ]);
 
@@ -1951,6 +1953,11 @@ export const vault_object_keys = pgTable("vault_object_keys", {
 	index("idx_vault_object_keys_org").using("btree", table.organization_id.asc().nullsLast()),
 	index("idx_vault_object_keys_user").using("btree", table.user_id.asc().nullsLast()),
 	foreignKey({
+			columns: [table.granted_by],
+			foreignColumns: [users.id],
+			name: "vault_object_keys_granted_by_fkey"
+		}).onDelete("set null"),
+	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
 			name: "vault_object_keys_organization_id_fkey"
@@ -1960,11 +1967,6 @@ export const vault_object_keys = pgTable("vault_object_keys", {
 			foreignColumns: [users.id],
 			name: "vault_object_keys_user_id_fkey"
 		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.granted_by],
-			foreignColumns: [users.id],
-			name: "vault_object_keys_granted_by_fkey"
-		}).onDelete("set null"),
 	primaryKey({ columns: [table.object_kind, table.object_id, table.user_id], name: "vault_object_keys_pkey"}),
 	check("vault_object_keys_object_kind_check", sql`object_kind ~ '^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$'::text`),
 ]);

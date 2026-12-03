@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, CircularProgress, Paper, Typography } from '@mui/material';
 import { useI18n } from './i18n';
-import { swissLocale } from './localeFormat';
+import { regionalLocale } from './localeFormat';
 import { demoResetWarning, inDemoResetWindow } from './demoReset';
 import { setResetOverlay } from './connection';
 
@@ -82,7 +82,7 @@ export default function DemoResetNotice() {
   }
 
   if (!warning) return null;
-  const time = new Intl.DateTimeFormat(swissLocale(locale), { hour: '2-digit', minute: '2-digit' }).format(new Date(warning.at));
+  const time = new Intl.DateTimeFormat(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' }).format(new Date(warning.at));
   return (
     <Alert severity="warning" sx={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: 16, zIndex: (th) => th.zIndex.snackbar, maxWidth: 'calc(100vw - 32px)', boxShadow: 3 }}>
       {t('demoReset.soon', { time, minutes: String(warning.minutes) })}

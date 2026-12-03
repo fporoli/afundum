@@ -4,7 +4,6 @@
  * so 06:00 stays 06:00 across daylight saving time. Pure, so it is tested without a database.
  */
 
-import { zoneFormatter } from './zone-format';
 
 export interface ScheduleRule {
   frequency: 'weekly' | 'monthly';
@@ -14,30 +13,9 @@ export interface ScheduleRule {
   timeZone: string;
 }
 
-/** Minutes the zone is ahead of UTC at `instant` (e.g. 60 for Zurich in winter). */
-export function zoneOffsetMinutes(instant: Date, timeZone: string): number {
-  const parts = Object.fromEntries(
-    zoneFormatter('parts', timeZone)
-      .formatToParts(instant)
-      .map((p) => [p.type, p.value]),
-  );
-  const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
-  return Math.round((asUtc - Math.floor(instant.getTime() / 1000) * 1000) / 60_000);
-}
-
-/** The instant of a wall-clock time (date yyyy-mm-dd, hour) in a zone. */
-export function zonedTime(date: string, hour: number, timeZone: string): Date {
-  const [y, m, d] = date.split('-').map(Number);
-  const guess = Date.UTC(y, m - 1, d, hour);
-  const first = guess - zoneOffsetMinutes(new Date(guess), timeZone) * 60_000;
-  // Once more with the offset in force at the result (differs around a daylight saving switch).
-  return new Date(guess - zoneOffsetMinutes(new Date(first), timeZone) * 60_000);
-}
-
-/** The calendar date (yyyy-mm-dd) of an instant in a zone. */
-export function zonedDate(instant: Date, timeZone: string): string {
-  return zoneFormatter('date', timeZone).format(instant);
-}
+// The zone helpers live in @apensum/shared/zones (the country packs use them too).
+export { zoneOffsetMinutes, zonedTime, zonedDate } from '@apensum/shared/zones';
+import { zonedTime, zoneOffsetMinutes, zonedDate } from '@apensum/shared/zones';
 
 const addDays = (date: string, days: number) => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + days)).toISOString().slice(0, 10);
 

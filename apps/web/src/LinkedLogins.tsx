@@ -6,7 +6,7 @@ import { useI18n } from './i18n';
 import { apiRequest } from './apiRequest';
 import { errorText } from './errorText';
 import { completeSsoLogin, isSsoCallback, startSsoLink, takeSsoLinkTicket } from './auth';
-import { swissLocale } from './localeFormat';
+import { regionalLocale } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 type Headers = () => Promise<Record<string, string>>;
@@ -97,7 +97,7 @@ export function LinkedLoginsPanel({ authHeaders, linkResult }: { authHeaders: He
   };
 
   if (!data?.sso) return null;
-  const when = (iso: string) => new Date(iso).toLocaleDateString(swissLocale(locale));
+  const when = (iso: string) => new Date(iso).toLocaleDateString(regionalLocale(locale));
   return (
     <>
     <Divider />

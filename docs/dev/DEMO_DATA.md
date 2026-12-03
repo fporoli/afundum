@@ -39,6 +39,7 @@ By hand: `node apps/api/dist/cli/demo-company.js create [<Name>]` / `drop <Name>
 ## Globx (no country pack)
 
 Globx Inc (`globx`, kind `team`) is in the US, a country without a pack (docs/dev/COUNTRIES.md): Admin and Alice, no built-in holidays, only its own days (Independence Day observed, Thanksgiving and Christmas Day 2026).\
+Its time zone is America/New_York and its currency USD (filled in where a database seeded before has UTC and no currency).\
 A database seeded before keeps the Geneva region it had then; the US has no regions, so it gives no built-in days.
 
 ## Social (a club)

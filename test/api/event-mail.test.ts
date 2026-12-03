@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  answerOf, buildCalendar, contentLines, eventsMailbox, fold, idOfUid, instanceTag, instantOf, parseReply, slugOfMailbox,
+  answerOf, buildCalendar, contentLines, eventsMailbox, fold, idOfUid, instanceTag, instantOf, parseReply, slugOfMailbox, vtimezone,
 } from '../../apps/api/src/ical';
 import { calendarEvents, eventMailText, type MailEvent } from '../../apps/api/src/event-mail.service';
 import { inboxSource } from '../../apps/api/src/event-inbox.service';
@@ -44,7 +44,7 @@ test('a new weekly series goes as one event with a rule, in Zurich time across s
   assert.equal(e.uid, series);
   assert.equal(e.repeatUntil, occ[2].startsAt);
   const ics = buildCalendar({
-    method: 'REQUEST', organizer: { email: `info+demo_acme@${PRODUCT.domain}`, name: 'Acme' }, attendee: { email: 'ueli@acme.com', name: 'Ueli' },
+    timeZone: 'Europe/Zurich', method: 'REQUEST', organizer: { email: `info+demo_acme@${PRODUCT.domain}`, name: 'Acme' }, attendee: { email: 'ueli@acme.com', name: 'Ueli' },
     askResponse: true, events: [e], stamp: '2026-11-30T10:00:00.000Z',
   });
   assert.match(ics, /METHOD:REQUEST\r\n/);
@@ -57,7 +57,7 @@ test('a new weekly series goes as one event with a rule, in Zurich time across s
   // Every line at most 75 octets.
   for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75, line);
   // Summer time: a date in July is 18:30 local too.
-  const july = buildCalendar({ method: 'REQUEST', organizer: { email: 'o@x', name: 'O' }, attendee: { email: 'a@x', name: 'A' }, askResponse: false, events: calendarEvents('changed', [{ ...base, startsAt: '2027-07-01T16:30:00.000Z', endsAt: null }]), stamp: base.startsAt });
+  const july = buildCalendar({ timeZone: 'Europe/Zurich', method: 'REQUEST', organizer: { email: 'o@x', name: 'O' }, attendee: { email: 'a@x', name: 'A' }, askResponse: false, events: calendarEvents('changed', [{ ...base, startsAt: '2027-07-01T16:30:00.000Z', endsAt: null }]), stamp: base.startsAt });
   assert.match(july, /DTSTART;TZID=Europe\/Zurich:20270701T183000/);
   assert.match(july, /RSVP=FALSE/);
 });
@@ -66,13 +66,13 @@ test('a change or cancellation names each occurrence of a series by its original
   const moved = { ...base, seriesId: '22222222-2222-2222-2222-222222222222', startsAt: '2026-12-04T17:30:00.000Z', sequence: 2 };
   const [e] = calendarEvents('changed', [moved]);
   assert.equal(e.recurrenceId, base.originalStart);
-  const ics = buildCalendar({ method: 'CANCEL', organizer: { email: 'o@x', name: 'O' }, attendee: { email: 'a@x', name: 'A' }, askResponse: true, events: [e], stamp: base.startsAt });
+  const ics = buildCalendar({ timeZone: 'Europe/Zurich', method: 'CANCEL', organizer: { email: 'o@x', name: 'O' }, attendee: { email: 'a@x', name: 'A' }, askResponse: true, events: [e], stamp: base.startsAt });
   assert.match(ics, /RECURRENCE-ID;TZID=Europe\/Zurich:20261203T183000/);
   assert.match(ics, /DTSTART;TZID=Europe\/Zurich:20261204T183000/);
   assert.match(ics, /STATUS:CANCELLED/);
   assert.match(ics, /SEQUENCE:2/);
   // An all-day date counts by days.
-  const allDay = buildCalendar({ method: 'REQUEST', organizer: { email: 'o@x', name: 'O' }, attendee: { email: 'a@x', name: 'A' }, askResponse: true, events: calendarEvents('new', [{ ...base, allDay: true, startsAt: '2026-12-02T23:00:00.000Z', endsAt: null }]), stamp: base.startsAt });
+  const allDay = buildCalendar({ timeZone: 'Europe/Zurich', method: 'REQUEST', organizer: { email: 'o@x', name: 'O' }, attendee: { email: 'a@x', name: 'A' }, askResponse: true, events: calendarEvents('new', [{ ...base, allDay: true, startsAt: '2026-12-02T23:00:00.000Z', endsAt: null }]), stamp: base.startsAt });
   assert.match(allDay, /DTSTART;VALUE=DATE:20261203\r\nDTEND;VALUE=DATE:20261204/);
   assert.doesNotMatch(allDay, /VTIMEZONE/);
 });
@@ -112,4 +112,22 @@ test('a calendar\'s answer is read: attendee, PARTSTAT, occurrence, comment', ()
   // Folded lines and UTC times.
   assert.equal(instantOf(contentLines('X:20260701T120000Z')[0]), '2026-07-01T12:00:00.000Z');
   assert.equal(contentLines('ATTENDEE;PARTSTAT=ACCEPTED:mailto:ue\r\n li@acme.com')[0].value, 'mailto:ueli@acme.com');
+});
+
+test("an invitation carries the organization's time zone, with its summer time where it has one", () => {
+  const ny = vtimezone('America/New_York', 2027, 2027).join('\n');
+  assert.match(ny, /TZID:America\/New_York/);
+  assert.match(ny, /BEGIN:DAYLIGHT\nDTSTART:20270314T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400/);
+  assert.match(ny, /BEGIN:STANDARD\nDTSTART:20271107T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500/);
+  const zh = vtimezone('Europe/Zurich', 2027, 2027).join('\n');
+  assert.match(zh, /DTSTART:20270328T020000\nTZOFFSETFROM:\+0100\nTZOFFSETTO:\+0200/);
+  assert.match(zh, /DTSTART:20271031T030000\nTZOFFSETFROM:\+0200\nTZOFFSETTO:\+0100/);
+  const utc = vtimezone('UTC', 2027, 2027);
+  assert.deepEqual(utc.filter((l) => l.startsWith('BEGIN:')), ['BEGIN:VTIMEZONE', 'BEGIN:STANDARD'], 'no change, one component');
+  const ics = buildCalendar({
+    timeZone: 'America/New_York', method: 'REQUEST', organizer: { email: 'o@x', name: 'O' }, attendee: { email: 'a@x', name: 'A' }, askResponse: true,
+    events: calendarEvents('new', [{ ...base, startsAt: '2027-07-01T13:00:00.000Z', endsAt: null }]), stamp: '2027-06-01T00:00:00.000Z',
+  });
+  assert.match(ics, /DTSTART;TZID=America\/New_York:20270701T090000/);
+  assert.equal(instantOf(contentLines('DTSTART;TZID=America/New_York:20270701T090000')[0]), '2027-07-01T13:00:00.000Z');
 });

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { checkWorkingTimeAct, requiredBreakMinutes, type ActFinding } from '../../apps/api/src/working-time-act';
+import { checkWorkingTimeAct, requiredBreakMinutes, type ActFinding } from '../../packages/shared/src/country/ch-working-time-act.ts';
 
 /** Zurich in November is UTC+1: local "2026-11-10 08:00" is 07:00Z. */
 const z = (local: string) => {

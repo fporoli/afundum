@@ -6,7 +6,8 @@ import { DbService, type Db } from './db.service';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
 import { customerTerm } from './customers.service';
-import { sqlToday, todayIn } from './clock';
+import { sqlOrgZone, sqlToday, todayIn } from './clock';
+import { orgTimeZone } from './country';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -226,12 +227,12 @@ export class CustomersController {
       db.execute(sql`
         WITH t AS (
           SELECT pt.project_id, pt.subproject_id, EXTRACT(EPOCH FROM (pt.end_time - pt.start_time)) / 60 AS minutes,
-            (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), 'Europe/Zurich'))::date AS day
+            (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)}))::date AS day
           FROM project_times pt JOIN users u ON u.id = pt.user_id
           WHERE pt.organization_id = ${orgId}::uuid AND pt.project_id = ANY(${ids}::uuid[]))
         SELECT project_id, subproject_id,
-          COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('month', ${sqlToday()})::date), 0) AS month,
-          COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('year', ${sqlToday()})::date), 0) AS year,
+          COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('month', ${sqlToday(orgId)})::date), 0) AS month,
+          COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('year', ${sqlToday(orgId)})::date), 0) AS year,
           COALESCE(sum(minutes), 0) AS total
         FROM t GROUP BY project_id, subproject_id`),
     ]) : [{ rows: [] }, { rows: [] }];
@@ -300,7 +301,7 @@ export class CustomersController {
   async addNote(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const a = await this.noteAccess(orgId, req, id);
     if (!a) return { ok: false, error: 'forbidden' };
-    const n = cleanCustomerNote(body, todayIn());
+    const n = cleanCustomerNote(body, todayIn(await orgTimeZone(a.db, orgId)));
     if (!n.ok) return n;
     if (n.value.projectId && !(await this.projectOf(a.db, orgId, id, n.value.projectId))) return { ok: false, error: 'unknown-project' };
     const v = n.value;
@@ -317,7 +318,7 @@ export class CustomersController {
     const own = await this.noteOf(a.db, orgId, id, noteId);
     if (!own) return { ok: false, error: 'not-found' };
     if (!a.editsAll && own.author_user_id !== a.userId) return { ok: false, error: 'forbidden' };
-    const n = cleanCustomerNote(body, todayIn());
+    const n = cleanCustomerNote(body, todayIn(await orgTimeZone(a.db, orgId)));
     if (!n.ok) return n;
     if (n.value.projectId && !(await this.projectOf(a.db, orgId, id, n.value.projectId))) return { ok: false, error: 'unknown-project' };
     const v = n.value;

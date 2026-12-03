@@ -108,7 +108,7 @@ export function landHolidays(year: number, land: Land): BuiltInHoliday[] {
 /**
  * Recording working time: required for everyone since BAG 1 ABR 22/21 (2022; EuGH C-55/18); only senior executives are
  * outside the Arbeitszeitgesetz (§18 Abs. 1 Nr. 1 ArbZG). Entries within seven days and kept two years (§17 MiLoG, §16
- * Abs. 2 ArbZG). No statutory extra time in the Swiss sense, no working-time checks yet.
+ * Abs. 2 ArbZG). No statutory extra time in the Swiss sense, no working-time checks yet. Vacation: below.
  */
 export const DE_LABOR_LAW: LaborLaw = {
   recordKeeping: {
@@ -128,7 +128,50 @@ export const DE_LABOR_LAW: LaborLaw = {
     ],
     source: { en: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG', de: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG', fr: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG', it: 'BAG 1 ABR 22/21, §16 ArbZG, §17 MiLoG' },
   },
+  // §3 BUrlG: 24 working days on a six-day week, 20 on five. §19 JArbSchG: 30 / 27 / 25 working days (six-day week)
+  // for who is not yet 16 / 17 / 18 at the start of the calendar year: 25 / 22.5 / 20.83 on five. §622 (3) BGB:
+  // probation at most six months. Unpaid leave: no statutory cut.
+  vacation: {
+    minimumDays: (_age, ageAtYearStart) => {
+      const a = ageAtYearStart;
+      const sixDayWeek = a === null || a >= 18 ? 24 : a < 16 ? 30 : a < 17 ? 27 : 25;
+      return Math.round(((sixDayWeek * 5) / 6) * 100) / 100;
+    },
+    adultFrom: 18,
+    probation: { defaultMonths: 6, maxMonths: 6 },
+    summary: {
+      en: '20 days on a five-day week (§3 BUrlG), up to 25 for young people under 18 (§19 JArbSchG)',
+      de: '20 Tage bei einer Fünftagewoche (§3 BUrlG), bis 25 für Jugendliche unter 18 (§19 JArbSchG)',
+      fr: '20 jours sur une semaine de cinq jours (§3 BUrlG), jusqu’à 25 pour les jeunes de moins de 18 ans (§19 JArbSchG)',
+      it: '20 giorni su una settimana di cinque giorni (§3 BUrlG), fino a 25 per i giovani sotto i 18 anni (§19 JArbSchG)',
+    },
+  },
 };
+
+/**
+ * Rentenversicherungsnummer: area (2 digits), birth date DDMMYY, the birth name's initial, serial (2 digits) and a
+ * check digit: the letter as its place in the alphabet (two digits), the first twelve digits weighted 2 1 2 5 7 1 2 1
+ * 2 1 2 1, the products' digit sums added up, modulo 10. Written 15 070649 C 103.
+ */
+export function normalizeRentenversicherungsnummer(value: string): string | null {
+  const v = value.replace(/\s/g, '').toUpperCase();
+  const m = /^(\d{2})(\d{6})([A-Z])(\d{2})(\d)$/.exec(v);
+  if (!m) return null;
+  const [, area, birth, letter, serial, check] = m;
+  const day = Number(birth.slice(0, 2));
+  const month = Number(birth.slice(2, 4));
+  // Day + 50 marks a second number for the same date; months 1-12.
+  if (month < 1 || month > 12 || day < 1 || day > 81 || (day > 31 && day < 51)) return null;
+  const digits = `${area}${birth}${String(letter.charCodeAt(0) - 64).padStart(2, '0')}${serial}`;
+  const weights = [2, 1, 2, 5, 7, 1, 2, 1, 2, 1, 2, 1];
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    const p = Number(digits[i]) * weights[i];
+    sum += Math.floor(p / 10) + (p % 10);
+  }
+  if (sum % 10 !== Number(check)) return null;
+  return `${area} ${birth} ${letter} ${serial}${check}`;
+}
 
 export const DE: CountryPack = {
   code: 'DE',
@@ -139,5 +182,22 @@ export const DE: CountryPack = {
   holidays: (year, region) => (isLand(region) ? landHolidays(year, region) : []),
   holidayNames: DE_HOLIDAY_NAMES,
   laborLaw: DE_LABOR_LAW,
+  personalData: {
+    postcode: {
+      label: { en: 'German postcode', de: 'Deutsche Postleitzahl', fr: 'Code postal allemand', it: 'CAP tedesco' },
+      error: { en: 'German postcodes have five digits', de: 'Deutsche Postleitzahlen haben fünf Ziffern', fr: 'Les codes postaux allemands ont cinq chiffres', it: 'I CAP tedeschi hanno cinque cifre' },
+      normalize: (value) => (/^\d{5}$/.test(value.trim()) && value.trim() !== '00000' ? value.trim() : null),
+    },
+    socialSecurityNumber: {
+      label: { en: 'German pension insurance number', de: 'Rentenversicherungsnummer', fr: 'Numéro d’assurance pension allemand', it: 'Numero di assicurazione pensionistica tedesco' },
+      error: {
+        en: 'Not a valid pension insurance number (12 characters: 15 070649 C 103)',
+        de: 'Keine gültige Rentenversicherungsnummer (12 Zeichen: 15 070649 C 103)',
+        fr: 'Numéro d’assurance pension non valide (12 caractères : 15 070649 C 103)',
+        it: 'Numero di assicurazione pensionistica non valido (12 caratteri: 15 070649 C 103)',
+      },
+      normalize: normalizeRentenversicherungsnummer,
+    },
+  },
   defaults: { currency: 'EUR', timeZone: 'Europe/Berlin' },
 };

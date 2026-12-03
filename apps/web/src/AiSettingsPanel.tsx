@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { Button } from './Button';
 import { AI_LEVELS, AI_REASONING, type AiLevel, type AiOwnAzure, type AiSettings } from '@apensum/shared/ai';
-import { swissLocale } from './localeFormat';
+import { regionalLocale } from './localeFormat';
 import { useI18n } from './i18n';
 import { formatMoney } from './localeFormat';
 
@@ -193,7 +193,7 @@ function OwnAzure({ url, own, keyStored, keyHint, canEdit, possible, authHeaders
       <Typography variant="body2" color="text.secondary">{t('ai.own.intro')}</Typography>
       {own && (
         <Alert severity="success">
-          {t('ai.own.active', { region: own.region, date: own.checkedAt ? new Date(own.checkedAt).toLocaleDateString(swissLocale(locale)) : '–' })}
+          {t('ai.own.active', { region: own.region, date: own.checkedAt ? new Date(own.checkedAt).toLocaleDateString(regionalLocale(locale)) : '–' })}
         </Alert>
       )}
       {!possible && <Alert severity="info">{t('ai.own.notPossible')}</Alert>}

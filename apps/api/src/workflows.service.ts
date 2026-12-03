@@ -636,7 +636,7 @@ export class WorkflowsService {
             SELECT 1 FROM employee_assignments a WHERE a.organization_id = w.organization_id
               AND a.user_id = (w.workflow_data->>'submittedByUserId')::uuid AND a.manager_user_id = ${scope.userId}::uuid
               AND a.valid_from = (SELECT max(b.valid_from) FROM employee_assignments b
-                                  WHERE b.organization_id = a.organization_id AND b.user_id = a.user_id AND b.valid_from <= ${sqlToday()})))` : sql``}`);
+                                  WHERE b.organization_id = a.organization_id AND b.user_id = a.user_id AND b.valid_from <= ${sqlToday(sql`a.organization_id`)})))` : sql``}`);
     const pending = pendingResult.rows as { workflow_id: string; organization_id: string; source_table: string; source_table_uuid: string; assignee: string; subject: string; assignee_present: boolean }[];
     const moved: { workflow_id: string; source_table: string; source_table_uuid: string; organization_id: string; manager: string }[] = [];
     for (const p of pending) {
@@ -1060,7 +1060,7 @@ export class WorkflowsService {
         JOIN organization_memberships m ON m.organization_id = a.organization_id AND m.user_id = a.user_id AND m.status = 'active'
         WHERE a.organization_id = ${organizationId}::uuid AND a.department_id = (SELECT id FROM dep)
           AND a.valid_from = (SELECT max(b.valid_from) FROM employee_assignments b
-                              WHERE b.organization_id = a.organization_id AND b.user_id = a.user_id AND b.valid_from <= ${sqlToday()})`);
+                              WHERE b.organization_id = a.organization_id AND b.user_id = a.user_id AND b.valid_from <= ${sqlToday(organizationId)})`);
       ids = (rows.rows as { user_id: string }[]).map((r) => r.user_id);
     } else if (step.assignTo.startsWith('team:')) {
       // By its code: its lead and its active members.

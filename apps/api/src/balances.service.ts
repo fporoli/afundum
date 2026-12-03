@@ -6,6 +6,7 @@ import { WorkTimeModelService, localDate, type WorkTimeSettings } from './work-t
 import { VersionsService } from './versions.service';
 import { vacationProfile, type VacationProfile } from './vacation';
 import { unpaidLeaveCut, unpaidLeaveDays, vacationDaysOn, type VacationDays } from '@apensum/shared/vacation';
+import { vacationLaw } from '@apensum/shared/country';
 import { resolveAbsenceTypes, unpaidAbsenceTypes } from './absence-types';
 import {
   addDays,
@@ -142,7 +143,7 @@ export interface BalanceInputs {
   start: string;
   /** Exclusive end of the membership, when it ends. */
   until: string | null;
-  settings: Pick<WorkTimeSettings, 'fullTimeWeeklyMinutes' | 'vacationDaysPerYear' | 'legalMaxWeeklyMinutes' | 'legalOvertimeYearLimitMinutes'>;
+  settings: Pick<WorkTimeSettings, 'fullTimeWeeklyMinutes' | 'vacationDaysPerYear' | 'legalMaxWeeklyMinutes' | 'legalOvertimeYearLimitMinutes'> & { country?: string };
   /** Covers [min(start, 1 Jan of year), balanceRangeEnd(year, today)). */
   model: WorkTimeModel;
   /** Attended minutes per day of closed sessions, before today (from the Monday of `start`'s week, for Überzeit). */
@@ -152,7 +153,7 @@ export interface BalanceInputs {
   periodStatus: ReadonlyMap<string, string>;
   adjustments: readonly Adjustment[];
   entitlementOverrides: ReadonlyMap<number, number>;
-  /** Absence types marked unpaid: a full month of them in a year cuts a twelfth of its entitlement. */
+  /** Absence types marked unpaid: where the country's law says so, a full month of them cuts a twelfth of the year's entitlement. */
   unpaidTypes?: ReadonlySet<string>;
   /** The vacation rules and what they depend on; without it `settings.vacationDaysPerYear` applies. */
   vacation?: VacationProfile;
@@ -365,6 +366,8 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
   const firstYear = opening ? opening.year + 1 : Math.min(startYear, year);
   let carryOver = opening?.vacation ?? 0;
   let current = { entitlement: 0, calculated: 0, overridden: false, adjustments: 0, taken: 0, planned: 0, unpaidDays: 0, unpaidCut: 0 };
+  // Only where the country's law cuts the entitlement for unpaid leave (its pack's `vacation.unpaidLeaveMonthDays`).
+  const cutsForUnpaidLeave = !!vacationLaw(settings.country)?.unpaidLeaveMonthDays;
   const unpaidSpans = input.unpaidTypes?.size ? model.absences.filter((a) => a.type !== undefined && input.unpaidTypes!.has(a.type)) : [];
   for (let y = firstYear; y <= year; y++) {
     const ys = `${y}-01-01`;
@@ -373,8 +376,8 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
     // An override replaces the calculated days; the year asked for still says what they would be.
     const prorated =
       y < startYear || (override !== undefined && y < year) ? 0 : vacationEntitlement(y, daysOn, model.schedules, model.fallback, start, input.until);
-    const unpaidDays = unpaidSpans.length ? unpaidLeaveDays(y, unpaidSpans) : 0;
-    const unpaidCut = unpaidLeaveCut(prorated, unpaidDays);
+    const unpaidDays = unpaidSpans.length && cutsForUnpaidLeave ? unpaidLeaveDays(y, unpaidSpans) : 0;
+    const unpaidCut = unpaidLeaveCut(prorated, unpaidDays, settings.country);
     const calculated = roundDays(prorated - unpaidCut);
     const entitlement = y < startYear ? 0 : override ?? calculated;
     const adjustments = vacationAdjustments

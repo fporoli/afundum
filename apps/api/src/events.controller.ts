@@ -7,11 +7,12 @@ import { DbService, type Db } from './db.service';
 import { callerUserId, can, isOrgMember, permissionIdsOf } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
-import { clock } from './clock';
+import { clock, todayIn } from './clock';
 import { EventMailService, type Invitee } from './event-mail.service';
 import { eventsMailbox } from './ical';
 import { answerCalendarItem, calendarItemsOf, calendarPeopleOf, moduleOfItem } from './calendar-items';
 import { NotificationsService } from './notifications.service';
+import { orgTimeZone } from './country';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -131,7 +132,9 @@ export class EventsController {
   ) {
     const a = await this.caller(req, orgId);
     if (!a || !a.r.see) return { ok: true, events: [], teams: [], canCreate: false, items: [] };
-    const today = clock.now().toISOString().slice(0, 10);
+    // Days in the organization's time zone.
+    const zone = await orgTimeZone(a.db, orgId);
+    const today = todayIn(zone);
     const first = from && DATE.test(from) ? from : today;
     const last = to && DATE.test(to) ? to : new Date(Date.parse(`${first}T12:00:00Z`) + 92 * 86_400_000).toISOString().slice(0, 10);
     const rows = (await a.db.execute(sql`
@@ -144,8 +147,8 @@ export class EventsController {
       FROM events e
       LEFT JOIN event_responses r ON r.event_id = e.id AND r.user_id = ${a.callerId}::uuid
       WHERE e.organization_id = ${orgId}::uuid
-        AND e.starts_at >= (${first}::date::timestamp AT TIME ZONE 'Europe/Zurich')
-        AND e.starts_at < ((${last}::date + 1)::timestamp AT TIME ZONE 'Europe/Zurich')
+        AND e.starts_at >= (${first}::date::timestamp AT TIME ZONE ${zone})
+        AND e.starts_at < ((${last}::date + 1)::timestamp AT TIME ZONE ${zone})
       ORDER BY e.starts_at, e.title`)).rows as Record<string, any>[];
     const events: EventRow[] = [];
     for (const e of rows) {
@@ -223,7 +226,7 @@ export class EventsController {
     const e = c.value;
     if (!this.maySet(a.r, e.teamIds)) return { ok: false, error: 'forbidden' };
     if (!(await this.teamsOf(a.db, orgId, e.teamIds))) return { ok: false, error: 'invalid-team' };
-    const occurrences = eventOccurrences(e);
+    const occurrences = eventOccurrences(e, await orgTimeZone(a.db, orgId));
     if (!occurrences) return { ok: false, error: 'too-many-occurrences' };
     const seriesId = occurrences.length > 1 ? randomUUID() : null;
     const ids: string[] = [];
@@ -255,7 +258,7 @@ export class EventsController {
     const e = c.value;
     if (!this.maySet(a.r, e.teamIds)) return { ok: false, error: 'forbidden' };
     if (!(await this.teamsOf(a.db, orgId, e.teamIds))) return { ok: false, error: 'invalid-team' };
-    const [o] = eventOccurrences(e) ?? [];
+    const [o] = eventOccurrences(e, await orgTimeZone(a.db, orgId)) ?? [];
     // Who it was for: whoever is no longer gets a cancellation.
     const before = (await this.mail.invitees(a.db, orgId, [id])).get(id) ?? [];
     const [wasMailed] = await this.mail.load(a.db, orgId, [id]);

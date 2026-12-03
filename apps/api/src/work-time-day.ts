@@ -6,11 +6,11 @@
  */
 
 import { addDays, weekStart } from '@apensum/shared/worktime';
-import { checkWorkingTimeAct, type ActFinding } from './working-time-act';
+import type { WorkingTimeChecks, WorkingTimeFinding } from '@apensum/shared/country';
 import { zonedDate, zonedTime } from './report-schedule';
 
 /** A finding on the edited day; `after` marks a too short rest before the next day's work. */
-export type DayFinding = ActFinding & { after?: boolean };
+export type DayFinding = WorkingTimeFinding & { after?: boolean };
 
 export interface StoredSession {
   id: string;
@@ -52,31 +52,34 @@ export function dayContextTo(date: string): string {
 }
 
 /**
- * The Working Hours Act findings that concern `date`, with the draft in place of the stored session it
- * edits: that day's breaks, span, night and Sunday work, the rest before it and after it (shown on
- * `date`), the week's maximum and the year's Überzeit. Sessions are the person's, from `dayContextFrom`
+ * The country's working-time findings (its pack's `workingTimeChecks`; Switzerland's Working Hours Act)
+ * that concern `date`, with the draft in place of the stored session it edits: that day's breaks, span,
+ * night and Sunday work, the rest before it and after it (shown on `date`), the week's maximum and the
+ * year's Überzeit. Sessions are the person's, from `dayContextFrom`
  * to `dayContextTo`; only closed ones count.
  */
 export function dayFindings(
   sessions: readonly StoredSession[],
   draft: { id?: string | null; checkIn: string; checkOut: string | null } | null,
   date: string,
-  o: { timeZone: string; maxWeeklyMinutes: number; yearLimitMinutes: number },
+  o: { checks: WorkingTimeChecks; timeZone: string; maxWeeklyMinutes: number; yearLimitMinutes: number },
 ): DayFinding[] {
   const spans = sessions
     .filter((s) => s.check_out && s.id !== draft?.id)
     .map((s) => ({ start: s.check_in, end: s.check_out as string }));
   if (draft?.checkOut) spans.push({ start: draft.checkIn, end: draft.checkOut });
   const next = addDays(date, 1);
-  const findings = checkWorkingTimeAct(spans, { ...o, from: date, toExclusive: dayContextTo(date) })
-    .filter((f) => f.check !== 'night' && f.check !== 'sunday')
+  const { checks, ...options } = o;
+  const findings: DayFinding[] = checks
+    .check(spans, { ...options, from: date, toExclusive: dayContextTo(date) })
+    .filter((f) => !checks.perShift.includes(f.check))
     .filter((f) => f.date === date || (f.check === 'dailyRest' && f.date === next))
     .map((f): DayFinding => (f.date === next ? { ...f, date, after: true } : f));
   // Night and Sunday work of the sessions that start on the day, in full: a shift 22:00 to 03:00
   // brings its hours after midnight along (they would otherwise count for the next day only).
   const ownSpans = spans.filter((x) => zonedDate(new Date(x.start), o.timeZone) === date);
-  const own = checkWorkingTimeAct(ownSpans, { ...o, from: date, toExclusive: addDays(date, 2) });
-  for (const check of ['night', 'sunday'] as const) {
+  const own = checks.check(ownSpans, { ...options, from: date, toExclusive: addDays(date, 2) });
+  for (const check of checks.perShift) {
     const minutes = own.filter((f) => f.check === check).reduce((sum, f) => sum + f.minutes, 0);
     if (minutes > 0) findings.push({ check, date, minutes });
   }

@@ -28,7 +28,7 @@ import { Button } from './Button';
 import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
 import { DescriptionIcon, DownloadIcon, SearchIcon, VisibilityIcon } from './icons';
-import { formatFileSize, formatLocaleDate, formatLocaleDateTime, swissLocale } from './localeFormat';
+import { formatFileSize, formatLocaleDate, formatLocaleDateTime, regionalLocale } from './localeFormat';
 import { SortHeader, useTableView } from './TableView';
 
 import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
@@ -184,7 +184,7 @@ export default function Documents({ orgId, authHeaders }: { orgId: string; authH
   const keyOf = (d: PersonalDocument) => d.documentId;
 
   const monthLabel = useCallback(
-    (date: string) => new Intl.DateTimeFormat(swissLocale(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)),
+    (date: string) => new Intl.DateTimeFormat(regionalLocale(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)),
     [locale],
   );
 

@@ -36,7 +36,7 @@ import { PRESETS, buildReportTable, detailsShown, formatMeasure, labelFor, perio
 import { useI18n } from './i18n';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { DeleteIcon, DownloadIcon, SaveIcon, ScheduleIcon, BarChartIcon, BeachAccessIcon, PeopleIcon, VerifiedUserIcon } from './icons';
-import { formatLocaleDate, formatLocaleDateTime, swissLocale } from './localeFormat';
+import { formatLocaleDate, formatLocaleDateTime, regionalLocale, orgTimeZone, todayInZone } from './localeFormat';
 import { roleLabel, type OrgRole } from './roleLabel';
 import { PRODUCT } from '@apensum/shared/product';
 
@@ -236,7 +236,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
   /** A dimension value as people read it (shared with scheduled reports: packages/shared/src/reportTable.ts). */
   const label = useMemo(
     () =>
-      labelFor(def, locale, t, {
+      labelFor(def, regionalLocale(locale), t, {
         static: staticLabels,
         fallback: (dim, v) => {
           const key = `absences.type.${v}`;
@@ -245,11 +245,11 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
       }),
     [def, reportId, locale, t, staticLabels],
   );
-  const number = useCallback((n: number, m?: Pick<ReportMeasure, 'kind'>) => formatMeasure(n, m, locale), [locale]);
+  const number = useCallback((n: number, m?: Pick<ReportMeasure, 'kind'>) => formatMeasure(n, m, regionalLocale(locale)), [locale]);
 
   const shownDims = result?.groupBy ?? dims;
   // The API sorts by stored values (category and type keys); sort by what people read, months in order.
-  const rows = useMemo(() => sortRows(result?.rows ?? [], result?.groupBy ?? [], label, locale), [result, label, locale]);
+  const rows = useMemo(() => sortRows(result?.rows ?? [], result?.groupBy ?? [], label, regionalLocale(locale)), [result, label, locale]);
   const details = detailsShown(def, shownDims);
   const detail = (key: string, r: ReportRow) => {
     const v = String(r[key] ?? '');
@@ -441,14 +441,14 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
   }
 
   const weekdays = useMemo(
-    () => [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: d, label: new Date(Date.UTC(2024, 0, d)).toLocaleDateString(swissLocale(locale), { weekday: 'long', timeZone: 'UTC' }) })),
+    () => [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: d, label: new Date(Date.UTC(2024, 0, d)).toLocaleDateString(regionalLocale(locale), { weekday: 'long', timeZone: 'UTC' }) })),
     [locale],
   );
 
   // ---- Downloads -----------------------------------------------------------------------------
 
   const subtitle = () => {
-    const parts = [periodText(def, from, to, locale, t, new Date().toLocaleDateString('sv'))];
+    const parts = [periodText(def, from, to, regionalLocale(locale), t, todayInZone(orgTimeZone()))];
     const person = options.people.find((p) => p.id === userId);
     if (person) parts.push(person.name);
     const dept = options.departments.find((d) => d.id === departmentId);
@@ -459,7 +459,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
     if (project && def.projectFilter) parts.push(project.name);
     return parts.join(' · ');
   };
-  const table = () => buildReportTable(def, { groupBy: shownDims, rows, totals: result?.totals ?? {} }, locale, t, label);
+  const table = () => buildReportTable(def, { groupBy: shownDims, rows, totals: result?.totals ?? {} }, regionalLocale(locale), t, label);
   const fileName = (ext: string) => `${`${PRODUCT.name}-${current?.name ?? t(`reports.report.${reportId}`)}-${from}${from === to ? '' : `-${to}`}`.replace(/[^\p{L}\p{N}-]+/gu, '-')}.${ext}`;
 
   function save(blob: Blob, name: string) {
@@ -633,7 +633,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
             height={260}
             dataset={chart}
             xAxis={[{ scaleType: 'band', dataKey: 'label', tickLabelStyle: { fontSize: 11 } }]}
-            yAxis={[{ valueFormatter: (v: number) => new Intl.NumberFormat(swissLocale(locale), { maximumFractionDigits: 0 }).format(v) }]}
+            yAxis={[{ valueFormatter: (v: number) => new Intl.NumberFormat(regionalLocale(locale), { maximumFractionDigits: 0 }).format(v) }]}
             series={def.chart.map((c, i) => ({ dataKey: c, label: t(`reports.measure.${c}`), color: palette[i % palette.length], valueFormatter: (v: number | null) => (v == null ? '' : number(v, def.measures.find((m) => m.key === c))) }))}
             margin={{ top: 40, right: 16, bottom: 40, left: 56 }}
           />

@@ -27,7 +27,7 @@ import { minutes, periodLabel, periodRange, type Entry } from './aggregate';
 import { useI18n, type TFunction } from './i18n';
 import { stepFieldLabel, stepFieldValues, type StepField } from '@apensum/shared/workflowConfig';
 import { StepFieldsForm, type StepValues } from './StepFieldsForm';
-import { formatDurationMinutes, formatFileSize, formatLocaleDate, formatLocaleDateTime, formatSignedMinutes, swissLocale } from './localeFormat';
+import { formatDurationMinutes, formatFileSize, formatLocaleDate, formatLocaleDateTime, formatSignedMinutes, regionalLocale } from './localeFormat';
 import { getSourceTitle } from './Timesheet';
 import { PLUGIN_WORKFLOW_KINDS } from './plugins';
 import type { PluginWorkflowKind, PluginWorkflowRecord } from './plugin';
@@ -660,7 +660,7 @@ export default function Approvals({ orgId, role, canDecide, authHeaders, onChang
       <Dialog open={!!inspectingMonth} onClose={() => setInspectingMonth(null)} maxWidth="md" fullWidth>
         <DialogTitle>
           {inspectingMonth
-            ? t('approvals.reviewTimesheetFor', { name: inspectingMonth.user_display_name, period: periodLabel('month', inspectingMonth.period_start.slice(0, 10), locale) })
+            ? t('approvals.reviewTimesheetFor', { name: inspectingMonth.user_display_name, period: periodLabel('month', inspectingMonth.period_start.slice(0, 10), regionalLocale(locale)) })
             : t('approvals.reviewTimesheet')}
         </DialogTitle>
         <DialogContent dividers>
@@ -695,7 +695,7 @@ export default function Approvals({ orgId, role, canDecide, authHeaders, onChang
                   const note = [d.holidayInfo?.name ?? '', d.absence > 0 && d.absenceType ? formatAbsenceType(d.absenceType, t) : ''].filter(Boolean).join(' · ');
                   return (
                     <TableRow key={d.date} sx={{ opacity: d.target === 0 && d.attended === 0 ? 0.5 : 1 }}>
-                      <TableCell>{new Date(y, m - 1, dd).toLocaleDateString(swissLocale(locale), { weekday: 'short', day: 'numeric', month: 'short' })}</TableCell>
+                      <TableCell>{new Date(y, m - 1, dd).toLocaleDateString(regionalLocale(locale), { weekday: 'short', day: 'numeric', month: 'short' })}</TableCell>
                       <TableCell align="right">{d.target ? formatDurationMinutes(d.target) : '—'}</TableCell>
                       <TableCell align="right">{d.attended ? formatDurationMinutes(d.attended) : '—'}</TableCell>
                       <TableCell align="right" sx={{ color: d.attended - d.target < 0 ? 'error.main' : undefined }}>
@@ -744,7 +744,7 @@ export default function Approvals({ orgId, role, canDecide, authHeaders, onChang
             ? t('approvals.reviewProjectTimeFor', {
                 name: inspectingPeriod.user_display_name,
                 project: inspectingProject ?? '',
-                period: periodLabel('month', inspectingPeriod.period_start.slice(0, 10), locale),
+                period: periodLabel('month', inspectingPeriod.period_start.slice(0, 10), regionalLocale(locale)),
               })
             : t('approvals.reviewTimesheet')}
         </DialogTitle>
@@ -782,11 +782,11 @@ export default function Approvals({ orgId, role, canDecide, authHeaders, onChang
                 </TableHead>
                 <TableBody>
                   {inspectingEntries.map((e) => {
-                    const startTime = new Date(e.start_time).toLocaleTimeString(swissLocale(locale), { hour: '2-digit', minute: '2-digit' });
-                    const endTime = new Date(e.end_time).toLocaleTimeString(swissLocale(locale), { hour: '2-digit', minute: '2-digit' });
+                    const startTime = new Date(e.start_time).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' });
+                    const endTime = new Date(e.end_time).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' });
                     return (
                       <TableRow key={e.id}>
-                        <TableCell>{new Date(e.start_time).toLocaleDateString(swissLocale(locale))}</TableCell>
+                        <TableCell>{new Date(e.start_time).toLocaleDateString(regionalLocale(locale))}</TableCell>
                         <TableCell>{`${startTime} – ${endTime}`}</TableCell>
                         <TableCell align="right">{formatDurationMinutes(minutes(e))}</TableCell>
                         <TableCell>{e.project_name ?? '—'}</TableCell>
@@ -861,7 +861,7 @@ export default function Approvals({ orgId, role, canDecide, authHeaders, onChang
                 <Box>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>{absenceDocument.file_name}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {t('absences.fileSize', { size: formatFileSize(absenceDocument.size_bytes, locale) })} · {new Date(absenceDocument.created_at).toLocaleString(swissLocale(locale))}
+                    {t('absences.fileSize', { size: formatFileSize(absenceDocument.size_bytes, locale) })} · {new Date(absenceDocument.created_at).toLocaleString(regionalLocale(locale))}
                   </Typography>
                 </Box>
                 <Button

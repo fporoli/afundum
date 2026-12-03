@@ -12,14 +12,13 @@ import { API_PLUGINS } from './plugin-registrar';
 import { PERMIT_EVENT } from './triggers';
 import type { ApiPlugin } from './plugin';
 import { WorkflowsService, stepNameValue, workflowHistory, type WorkflowEvent, type WorkflowStepDefinition } from './workflows.service';
-import { clock, sqlNow } from './clock';
+import { clock, sqlNow, sqlToday } from './clock';
 
 /** How often pending steps are looked at (deputies, reminders, escalations). */
 const TICK_MS = 10 * 60_000;
 /** How many days before a residence permit ends HR and the person are reminded. */
 export const PERMIT_REMIND_DAYS = 60;
 /** The organizations' day (absences, working days since a step started). */
-const TIME_ZONE = 'Europe/Zurich';
 
 type Lang = 'de' | 'fr' | 'it' | 'en';
 const langOf = (locale: string | null | undefined): Lang => {
@@ -130,6 +129,8 @@ interface PendingRow {
   assignees: string[];
   data: Record<string, unknown> | null;
   steps: unknown;
+  /** The organization's (`organizations.time_zone`): its days count the working days and today. */
+  time_zone: string;
 }
 
 /** `workflow_data.due`: the reminder and escalation done for the step that waits now (by its key and start). */
@@ -172,29 +173,31 @@ export class WorkflowDuesService implements OnModuleInit {
     if (!db || this.running) return done;
     this.running = true;
     try {
-      const today = localDate(now, TIME_ZONE);
       // Dated manager changes that came into force: the lists and decisions only look at what concerns them.
       await this.workflowsSvc.rerouteToCurrentManagers(db).catch(() => 0);
-      done.permits = await this.remindPermits(db, today).catch((err) => {
+      done.permits = await this.remindPermits(db).catch((err) => {
         this.log.warn(`permit reminders failed: ${err instanceof Error ? err.message : err}`);
         return 0;
       });
       const rows = (await db.execute(sql`
         SELECT w.workflow_id AS id, w.organization_id, w.source_table, w.source_table_uuid, w.step,
                w.workflow_step_started AS started, w.workflow_started, w.assigned_to_user_id AS assignees, w.workflow_data AS data,
-               COALESCE(w.steps, d.steps) AS steps
+               COALESCE(w.steps, d.steps) AS steps, o.time_zone
         FROM workflows w JOIN workflow_definitions d ON d.workflow_def_id = w.workflow_def_id
+        JOIN organizations o ON o.id = w.organization_id
         WHERE w.step_status = 'pending' AND w.organization_id IS NOT NULL AND w.workflow_step_started IS NOT NULL
           AND cardinality(w.assigned_to_user_id) > 0`)).rows as unknown as PendingRow[];
       if (rows.length === 0) return done;
       const people = [...new Set(rows.flatMap((r) => r.assignees ?? []))];
-      const absent = await this.absentToday(db, people, today);
+      const absent = await this.absentToday(db, people);
       const deputies = await this.deputies(db, [...new Set([...absent.values()].flatMap((s) => [...s]))]);
       for (const row of rows) {
         const steps = Array.isArray(row.steps) ? (row.steps as WorkflowStepDefinition[]) : [];
         const step = steps.find((s) => s.key === row.step);
         if (!step || step.automatic) continue;
         try {
+          // Today in the organization's time zone.
+          const today = localDate(now, row.time_zone);
           const r = await this.handle(db, row, step, { absent: absent.get(row.organization_id) ?? new Set(), deputyOf: deputies.get(row.organization_id) ?? new Map(), today });
           done.deputies += r.deputies;
           done.reminded += r.reminded ? 1 : 0;
@@ -220,7 +223,7 @@ export class WorkflowDuesService implements OnModuleInit {
     const data = row.data ?? {};
     const submittedBy = typeof data.submittedByUserId === 'string' ? data.submittedByUserId : undefined;
     const startedAt = new Date(row.started).toISOString();
-    const startedDay = localDate(row.started, TIME_ZONE);
+    const startedDay = localDate(row.started, row.time_zone);
     const prior = data.due as DueState | undefined;
     const due: DueState = prior && prior.step === row.step && prior.started === startedAt ? { ...prior } : { step: row.step, started: startedAt };
     const history: WorkflowEvent[] = workflowHistory(data, { started: row.workflow_started, finished: null, status: 'pending' });
@@ -295,12 +298,12 @@ export class WorkflowDuesService implements OnModuleInit {
    * each organization they work in (`section.basicdata.personalien` edit on everyone) are told, by the bell and by
    * mail, once per end date (a notification of type `basicdata.permit` with that date is the mark).
    */
-  private async remindPermits(db: Db, today: string): Promise<number> {
+  private async remindPermits(db: Db): Promise<number> {
     const due = (await db.execute(sql`
       SELECT u.id AS user_id, coalesce(u.display_name, u.email) AS name, m.organization_id, u.basicdata->>'residencePermitValidUntil' AS until
       FROM users u JOIN organization_memberships m ON m.user_id = u.id AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
       WHERE u.basicdata->>'residencePermitValidUntil' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-        AND (u.basicdata->>'residencePermitValidUntil')::date BETWEEN ${today}::date AND ${today}::date + ${PERMIT_REMIND_DAYS}::int
+        AND (u.basicdata->>'residencePermitValidUntil')::date BETWEEN ${sqlToday(sql`m.organization_id`)} AND ${sqlToday(sql`m.organization_id`)} + ${PERMIT_REMIND_DAYS}::int
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.type = 'basicdata.permit' AND n.organization_id = m.organization_id
                           AND n.source_table_uuid = u.id AND n.data->>'validUntil' = u.basicdata->>'residencePermitValidUntil')`)).rows as { user_id: string; name: string; organization_id: string; until: string }[];
     let sent = 0;
@@ -359,13 +362,14 @@ export class WorkflowDuesService implements OnModuleInit {
     }
   }
 
-  /** Per organization, who of `people` is away the whole of `today` (an approved absence, not a half day). */
-  private async absentToday(db: Db, people: string[], today: string): Promise<Map<string, Set<string>>> {
+  /** Per organization, who of `people` is away the whole of its today (an approved absence, not a half day). */
+  private async absentToday(db: Db, people: string[]): Promise<Map<string, Set<string>>> {
     const out = new Map<string, Set<string>>();
     if (!people.length) return out;
     const rows = (await db.execute(sql`
       SELECT DISTINCT organization_id, user_id FROM absences
-      WHERE status = 'approved' AND NOT half_day AND date_start <= ${today}::date AND date_end >= ${today}::date
+      WHERE status = 'approved' AND NOT half_day
+        AND date_start <= ${sqlToday(sql`absences.organization_id`)} AND date_end >= ${sqlToday(sql`absences.organization_id`)}
         AND user_id = ANY(${`{${people.join(',')}}`}::uuid[])`)).rows as { organization_id: string; user_id: string }[];
     for (const r of rows) {
       if (!out.has(r.organization_id)) out.set(r.organization_id, new Set());

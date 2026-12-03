@@ -150,9 +150,10 @@ function ownHandlesCondition(orgId: string, callerId: string): SQL {
 /** A timestamptz column as an ISO string (raw queries otherwise return Postgres's text format). */
 const iso = (column: string) => sql.raw(`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`);
 
-const LIST_COLUMNS = sql`r.id, r.subject, r.status, r.flow_type, r.urgent, r.link_url, r.target_kind, r.target_department_id, d.name AS department_name,
+/** The list's columns; a function, so `overdue` is by today's date (the organization's), not the API's start. */
+const LIST_COLUMNS = () => sql`r.id, r.subject, r.status, r.flow_type, r.urgent, r.link_url, r.target_kind, r.target_department_id, d.name AS department_name,
   r.due_date::text AS due_date, r.source, r.source_section, r.about_user_id, r.confidential, r.custom,
-  (r.due_date < ${sqlToday()} AND r.status <> 'resolved' AND r.archived_at IS NULL) AS overdue,
+  (r.due_date < ${sqlToday(sql`r.organization_id`)} AND r.status <> 'resolved' AND r.archived_at IS NULL) AS overdue,
   r.requester_user_id, ru.display_name AS requester_name, ru.email AS requester_email,
   r.assignee_user_id, au.display_name AS assignee_name,
   ${iso('r.opened_at')} AS opened_at, ${iso('r.last_activity_at')} AS last_activity_at,
@@ -448,8 +449,8 @@ export class FlowsController {
     const order = limit
       ? sql`${activity} DESC, r.id DESC LIMIT ${limit}`
       : sql`(r.urgent AND r.status <> 'resolved') DESC,
-            (r.due_date < ${sqlToday()} AND r.status <> 'resolved') DESC, r.last_activity_at DESC LIMIT 500`;
-    const rows = await db.execute(sql`SELECT ${LIST_COLUMNS} ${LIST_FROM(orgId)} WHERE ${sql.join(conditions, sql` AND `)} ORDER BY ${order}`);
+            (r.due_date < ${sqlToday(sql`r.organization_id`)} AND r.status <> 'resolved') DESC, r.last_activity_at DESC LIMIT 500`;
+    const rows = await db.execute(sql`SELECT ${LIST_COLUMNS()} ${LIST_FROM(orgId)} WHERE ${sql.join(conditions, sql` AND `)} ORDER BY ${order}`);
     return { ok: true, flows: (rows.rows as { id: string; last_activity_at: string | null }[]).map((r) => ({ ...r, cursor: cursorOf({ id: r.id, at: r.last_activity_at }) })) };
   }
 
@@ -481,7 +482,7 @@ export class FlowsController {
     if (!callerId) return { ok: false, error: 'forbidden' };
     const a = await this.access(db, orgId, callerId, id);
     if (!a) return { ok: false, error: 'not-found' };
-    const [flow] = (await db.execute(sql`SELECT ${LIST_COLUMNS} ${LIST_FROM(orgId)} WHERE r.id = ${id}`)).rows;
+    const [flow] = (await db.execute(sql`SELECT ${LIST_COLUMNS()} ${LIST_FROM(orgId)} WHERE r.id = ${id}`)).rows;
     const messages = (
       await db.execute(
         sql`SELECT m.id, m.kind, m.body, m.data, ${iso('m.posted_at')} AS posted_at, m.author_user_id, u.display_name AS author_name

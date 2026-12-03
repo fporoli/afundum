@@ -6,6 +6,7 @@ import { buildCalendar, eventsMailbox, type IcalEvent } from './ical';
 import { sendMail } from './mailer';
 import { clock } from './clock';
 import { PRODUCT } from '@apensum/shared/product';
+import { DEFAULT_COUNTRY, countryTimeZone, regionalLocale } from '@apensum/shared/country';
 
 /** A date's row as a calendar mail needs it. */
 export interface MailEvent {
@@ -64,23 +65,31 @@ const TEXTS: Record<string, { subject: Record<Kind, string>; when: string; where
   },
 };
 
-const LOCALES: Record<string, string> = { de: 'de-CH', fr: 'fr-CH', it: 'it-CH', en: 'en-CH' };
+/** Where the organization is: its time zone (the dates' wall times) and country (how it writes them). */
+export interface EventPlace {
+  timeZone: string;
+  country: string;
+}
 
-/** When a date is, as the reader's language writes it in Switzerland (Do., 03.12.2026, 18:30–20:00). */
-export function eventWhen(e: Pick<MailEvent, 'startsAt' | 'endsAt' | 'allDay'>, locale: string): string {
-  const loc = LOCALES[locale] ?? 'de-CH';
-  const day = new Intl.DateTimeFormat(loc, { timeZone: 'Europe/Zurich', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(e.startsAt));
+/** The default country's place, where none is given. */
+const DEFAULT_PLACE: EventPlace = { timeZone: countryTimeZone(DEFAULT_COUNTRY), country: DEFAULT_COUNTRY };
+
+/** When a date is, in the organization's zone as the reader's language writes it in its country (Do., 03.12.2026, 18:30–20:00). */
+export function eventWhen(e: Pick<MailEvent, 'startsAt' | 'endsAt' | 'allDay'>, locale: string, place: EventPlace = DEFAULT_PLACE): string {
+  const loc = regionalLocale(TEXTS[locale] ? locale : 'de', place.country);
+  const timeZone = place.timeZone;
+  const day = new Intl.DateTimeFormat(loc, { timeZone, weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(e.startsAt));
   if (e.allDay) return day;
-  const time = (iso: string) => new Intl.DateTimeFormat(loc, { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  const time = (iso: string) => new Intl.DateTimeFormat(loc, { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
   return `${day}, ${time(e.startsAt)}${e.endsAt ? `–${time(e.endsAt)}` : ''}`;
 }
 
 /** The mail's subject and text for one reader: what happened, the date, when and where, how to answer. */
-export function eventMailText(kind: Kind, events: MailEvent[], locale: string, link: string): { subject: string; text: string } {
+export function eventMailText(kind: Kind, events: MailEvent[], locale: string, link: string, place: EventPlace = DEFAULT_PLACE): { subject: string; text: string } {
   const t = TEXTS[locale] ?? TEXTS.de;
   const first = events[0];
-  const subject = `${t.subject[kind]}: ${first.title.replace(/[\r\n]+/g, ' ')}, ${eventWhen(first, locale)}`;
-  const lines = [first.title, '', `${t.when}: ${eventWhen(first, locale)}`];
+  const subject = `${t.subject[kind]}: ${first.title.replace(/[\r\n]+/g, ' ')}, ${eventWhen(first, locale, place)}`;
+  const lines = [first.title, '', `${t.when}: ${eventWhen(first, locale, place)}`];
   if (events.length > 1) lines.push(t.series(events.length));
   if (first.location) lines.push(`${t.where}: ${first.location}`);
   if (first.description) lines.push('', first.description);
@@ -145,9 +154,10 @@ export class EventMailService {
   }
 
   private async deliver(db: Db, orgId: string, actorId: string, kind: Kind, events: MailEvent[], to?: Map<string, Invitee[]>): Promise<void> {
-    const [org] = (await db.execute(sql`SELECT name, slug::text AS slug FROM organizations WHERE id = ${orgId}::uuid`)).rows as { name: string; slug: string }[];
+    const [org] = (await db.execute(sql`SELECT name, slug::text AS slug, time_zone, country FROM organizations WHERE id = ${orgId}::uuid`)).rows as { name: string; slug: string; time_zone: string; country: string }[];
     const mailbox = org ? eventsMailbox(org.slug) : null;
     if (!org || !mailbox) return;
+    const place: EventPlace = { timeZone: org.time_zone, country: org.country };
     const [actor] = (await db.execute(sql`SELECT email::text AS email, COALESCE(NULLIF(display_name, ''), email::text) AS name FROM users WHERE id = ${actorId}::uuid`)).rows as { email: string; name: string }[];
     const invited = to ?? (await this.invitees(db, orgId, events.map((e) => e.id)));
     // Each person's dates: one mail each.
@@ -171,8 +181,9 @@ export class EventMailService {
         askResponse: mine.some((e) => e.askResponse),
         events: calendarEvents(kind, mine),
         stamp: clock.now().toISOString(),
+        timeZone: place.timeZone,
       });
-      const mail = eventMailText(kind, mine, who.locale, link);
+      const mail = eventMailText(kind, mine, who.locale, link, place);
       await sendMail({
         to: who.email, from: `"${fromName}" <${mailbox}>`, replyTo: actor?.email, subject: mail.subject, text: mail.text,
         icalEvent: { method, content },

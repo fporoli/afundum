@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Box, Tooltip, Typography } from '@mui/material';
 import { useI18n } from './i18n';
-import { formatLocaleDateTime, swissLocale } from './localeFormat';
+import { formatLocaleDateTime, regionalLocale } from './localeFormat';
 import { demoResetCountdown as countdown, nextDemoReset } from './demoReset';
 import { instanceName, loadHealth } from './instance';
 
@@ -74,7 +74,7 @@ export default function InstanceInfo() {
           arrow
           title={t('demoReset.countdown', {
             time: `${left.hours}:${left.minutes}`,
-            at: new Intl.DateTimeFormat(swissLocale(locale), { hour: '2-digit', minute: '2-digit' }).format(new Date(resetAt)),
+            at: new Intl.DateTimeFormat(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' }).format(new Date(resetAt)),
           })}
         >
           <Typography

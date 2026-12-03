@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ageOn, parseVacationSettings, probationEnd, unpaidLeaveCut, unpaidLeaveDays, vacationDaysOn, validateVacationSettings } from './vacation.ts';
+import { ageOn, minimumBaseDays, minimumStepAge, parseVacationSettings, probationEnd, probationLimits, unpaidLeaveCut, unpaidLeaveDays, vacationDaysOn, validateVacationSettings } from './vacation.ts';
 import { vacationEntitlement, defaultSchedule, validateSchedule } from './worktime.ts';
 
 const rules = [{ validFrom: '2000-01-01', baseDays: 25, managementDays: 28, ageSteps: [{ age: 50, days: 2 }, { age: 60, days: 5 }] }];
@@ -98,4 +98,32 @@ test('unpaid leave cuts a twelfth per full month, never before one (Art. 329b pa
   assert.equal(unpaidLeaveCut(25, 30), 2.08);
   assert.equal(unpaidLeaveCut(25, 75), 4.17);
   assert.equal(unpaidLeaveCut(25, 400), 25);
+});
+
+test('the minimum is the country\'s: Germany 20 days, more for young people by their age at the start of the year', () => {
+  const low = [{ validFrom: '2000-01-01', baseDays: 10, managementDays: null, ageSteps: [] }];
+  const de = (birthDate) => ({ ...person(birthDate), country: 'DE' });
+  assert.equal(days('2026-06-01', de(null), low), 20);
+  assert.equal(days('2026-06-01', de('2010-06-01'), low), 25, 'not yet 16 on 1 January');
+  assert.equal(days('2026-06-01', de('2010-01-01'), low), 22.5, '16 on 1 January');
+  assert.equal(days('2026-06-01', de('2009-01-01'), low), 20.83, '17 on 1 January');
+  assert.equal(days('2026-12-31', de('2008-06-01'), low), 20.83, 'turning 18 in the year counts from the next one');
+  assert.equal(minimumBaseDays('DE'), 20);
+  assert.equal(minimumStepAge('DE'), 18);
+  assert.deepEqual(probationLimits('DE'), { defaultMonths: 6, maxMonths: 6 });
+});
+
+test('a country without a pack sets no minimum, no probation limit and no cut for unpaid leave', () => {
+  const low = [{ validFrom: '2000-01-01', baseDays: 10, managementDays: null, ageSteps: [] }];
+  assert.equal(days('2026-06-01', { ...person('2010-06-01'), country: 'US' }, low), 10);
+  assert.equal(minimumBaseDays('US'), 0);
+  assert.equal(probationLimits('US').maxMonths, 12);
+  assert.equal(unpaidLeaveCut(20, 365, 'US'), 0);
+  assert.equal(unpaidLeaveCut(20, 365, 'DE'), 0);
+  assert.equal(unpaidLeaveCut(24, 60, 'CH'), 4);
+  const rule = { ...rules[0], baseDays: 10, managementDays: null };
+  assert.equal(validateVacationSettings({ rules: [rule], probationMonths: 1 }).error, 'invalid-days', 'Switzerland by default');
+  assert.equal(validateVacationSettings({ rules: [rule], probationMonths: 1 }, 'US').ok, true);
+  assert.equal(validateVacationSettings({ rules: [{ ...rules[0], baseDays: 20, managementDays: null }], probationMonths: 6 }, 'CH').ok, false, 'Swiss probation is at most 3 months');
+  assert.equal(validateVacationSettings({ rules: [{ ...rules[0], baseDays: 20, managementDays: null }], probationMonths: 6 }, 'DE').ok, true);
 });

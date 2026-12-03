@@ -2,19 +2,36 @@
 // period. A person's days depend on the date: the rule in force, whether they are management then
 // (their employment assignment) and their age then. Used by the API, the web app and plugins.
 //
-// Dates are 'YYYY-MM-DD'. Keep this file erasable TypeScript (no enums, no imports).
+// What the law sets (the minimum days, probation, unpaid leave) comes from the organization's country pack
+// (`laborLaw.vacation`, docs/dev/COUNTRIES.md); a country without one has no minimum and no cut. `country` is the
+// organization's (`organizations.country`), the default country where it is not given.
+//
+// Dates are 'YYYY-MM-DD'. Keep this file erasable TypeScript (no enums); relative imports name the `.ts` file.
 
-/** Art. 329a CO: four weeks a year, five until the 20th birthday, in full-time days. */
-export const LEGAL_VACATION_DAYS = 20;
-export const LEGAL_VACATION_DAYS_YOUTH = 25;
-export const YOUTH_UNTIL_AGE = 20;
+import { vacationLaw } from './country/index.ts';
 
 export const MAX_VACATION_DAYS = 100;
 export const MAX_VACATION_RULES = 20;
 export const MAX_AGE_STEPS = 5;
-/** Art. 335b CO: one month unless agreed otherwise, at most three. */
-export const DEFAULT_PROBATION_MONTHS = 1;
-export const MAX_PROBATION_MONTHS = 3;
+/** Where the country sets no probation: none unless the organization sets one, at most a year. */
+const NO_PROBATION_LAW = { defaultMonths: 0, maxMonths: 12 };
+/** The youngest age an age step may start at where the country sets no adults' minimum. */
+const MIN_STEP_AGE = 16;
+
+/** The probation the country's law sets: what an organization starts with and the most it may set. */
+export function probationLimits(country?: unknown): { defaultMonths: number; maxMonths: number } {
+  return vacationLaw(country)?.probation ?? NO_PROBATION_LAW;
+}
+
+/** The least base days an organization's rule may give: the adults' minimum, 0 where the country sets none. */
+export function minimumBaseDays(country?: unknown): number {
+  return vacationLaw(country)?.minimumDays(null, null) ?? 0;
+}
+
+/** The youngest age an age step may start at: where the country's adults' minimum applies. */
+export function minimumStepAge(country?: unknown): number {
+  return vacationLaw(country)?.adultFrom ?? MIN_STEP_AGE;
+}
 
 /** From this age on (the birthday), this many days more. */
 export interface AgeStep {
@@ -39,6 +56,8 @@ export interface VacationSettings {
 
 /** What a person's days depend on. */
 export interface VacationPerson {
+  /** The organization's country: its minimum applies. */
+  country?: string | null;
   birthDate: string | null;
   /** From which days on they are management or not (their assignments), in any order. */
   management: readonly { validFrom: string; management: boolean }[];
@@ -72,7 +91,7 @@ function isDays(value: unknown, min: number, max = MAX_VACATION_DAYS): value is 
 
 export type VacationSettingsError = 'invalid-rules' | 'invalid-date' | 'invalid-days' | 'invalid-age-step' | 'invalid-probation';
 
-export function validateVacationSettings(input: unknown): { ok: true; value: VacationSettings } | { ok: false; error: VacationSettingsError } {
+export function validateVacationSettings(input: unknown, country?: unknown): { ok: true; value: VacationSettings } | { ok: false; error: VacationSettingsError } {
   if (!isObject(input) || !Array.isArray(input.rules) || input.rules.length === 0 || input.rules.length > MAX_VACATION_RULES) {
     return { ok: false, error: 'invalid-rules' };
   }
@@ -82,14 +101,14 @@ export function validateVacationSettings(input: unknown): { ok: true; value: Vac
     const { validFrom, baseDays } = r;
     const managementDays = r.managementDays ?? null;
     if (!isDate(validFrom) || rules.some((x) => x.validFrom === validFrom)) return { ok: false, error: 'invalid-date' };
-    if (!isDays(baseDays, LEGAL_VACATION_DAYS) || (managementDays !== null && !isDays(managementDays, baseDays))) return { ok: false, error: 'invalid-days' };
+    if (!isDays(baseDays, minimumBaseDays(country)) || (managementDays !== null && !isDays(managementDays, baseDays))) return { ok: false, error: 'invalid-days' };
     const steps = r.ageSteps ?? [];
     if (!Array.isArray(steps) || steps.length > MAX_AGE_STEPS) return { ok: false, error: 'invalid-age-step' };
     const ageSteps: AgeStep[] = [];
     for (const s of steps) {
       if (!isObject(s)) return { ok: false, error: 'invalid-age-step' };
       const { age, days } = s;
-      if (typeof age !== 'number' || !Number.isInteger(age) || age < YOUTH_UNTIL_AGE || age > 80 || !isDays(days, 0.5) || ageSteps.some((x) => x.age === age)) {
+      if (typeof age !== 'number' || !Number.isInteger(age) || age < minimumStepAge(country) || age > 80 || !isDays(days, 0.5) || ageSteps.some((x) => x.age === age)) {
         return { ok: false, error: 'invalid-age-step' };
       }
       ageSteps.push({ age, days });
@@ -97,18 +116,19 @@ export function validateVacationSettings(input: unknown): { ok: true; value: Vac
     rules.push({ validFrom, baseDays, managementDays: managementDays as number | null, ageSteps: ageSteps.sort((a, b) => a.age - b.age) });
   }
   const months = input.probationMonths;
-  if (typeof months !== 'number' || !Number.isInteger(months) || months < 0 || months > MAX_PROBATION_MONTHS) return { ok: false, error: 'invalid-probation' };
+  if (typeof months !== 'number' || !Number.isInteger(months) || months < 0 || months > probationLimits(country).maxMonths) return { ok: false, error: 'invalid-probation' };
   return { ok: true, value: { rules: rules.sort((a, b) => a.validFrom.localeCompare(b.validFrom)), probationMonths: months } };
 }
 
 /** An organization's rules from its settings; without any, the one number it had (`vacationDaysPerYear`). */
-export function parseVacationSettings(orgSettings: unknown): VacationSettings {
+export function parseVacationSettings(orgSettings: unknown, country?: unknown): VacationSettings {
   const s = isObject(orgSettings) ? orgSettings : {};
   const stored = isObject(s.vacation) ? s.vacation : {};
   const months = stored.probationMonths;
+  const limits = probationLimits(country);
   const probationMonths =
-    typeof months === 'number' && Number.isInteger(months) && months >= 0 && months <= MAX_PROBATION_MONTHS ? months : DEFAULT_PROBATION_MONTHS;
-  const checked = validateVacationSettings({ rules: stored.rules, probationMonths });
+    typeof months === 'number' && Number.isInteger(months) && months >= 0 && months <= limits.maxMonths ? months : limits.defaultMonths;
+  const checked = validateVacationSettings({ rules: stored.rules, probationMonths }, country);
   if (checked.ok) return checked.value;
   const days = s.vacationDaysPerYear;
   const baseDays = typeof days === 'number' && Number.isFinite(days) && days >= 0 ? days : 25;
@@ -137,12 +157,9 @@ export function vacationDaysOn(date: string, rules: readonly VacationRule[], per
   let ageStep: AgeStep | null = null;
   if (age !== null) for (const s of rule.ageSteps) if (s.age <= age && (!ageStep || s.age > ageStep.age)) ageStep = s;
   const agreed = (managementDays ?? rule.baseDays) + (ageStep?.days ?? 0);
-  const minimum = age !== null && age < YOUTH_UNTIL_AGE ? LEGAL_VACATION_DAYS_YOUTH : LEGAL_VACATION_DAYS;
+  const minimum = vacationLaw(person.country)?.minimumDays(age, ageOn(person.birthDate, `${date.slice(0, 4)}-01-01`)) ?? 0;
   return { days: Math.max(agreed, minimum), baseDays: rule.baseDays, managementDays, ageStep, legalMinimum: minimum > agreed };
 }
-
-/** Art. 329b para. 1 CO: a full month of absence, counted as 30 calendar days. */
-export const UNPAID_MONTH_DAYS = 30;
 
 /**
  * Calendar days of `year` covered by unpaid leave (`[dateStart, dateEnd]` inclusive; a half day
@@ -166,11 +183,14 @@ export function unpaidLeaveDays(year: number, spans: readonly { dateStart: strin
 }
 
 /**
- * Days the year's entitlement is cut for unpaid leave: one twelfth per full month (Art. 329b
- * para. 1 CO, which never cuts before a full month); at most the whole entitlement.
+ * Days the year's entitlement is cut for unpaid leave: one twelfth per full month, as the country's law counts a
+ * month (Switzerland: 30 calendar days, CO art. 329b para. 1, which never cuts before a full month); at most the
+ * whole entitlement. Nothing where the country's law cuts nothing.
  */
-export function unpaidLeaveCut(entitlement: number, days: number): number {
-  const months = Math.min(12, Math.floor(days / UNPAID_MONTH_DAYS));
+export function unpaidLeaveCut(entitlement: number, days: number, country?: unknown): number {
+  const monthDays = vacationLaw(country)?.unpaidLeaveMonthDays;
+  if (!monthDays) return 0;
+  const months = Math.min(12, Math.floor(days / monthDays));
   return Math.round(((entitlement * months) / 12) * 100) / 100;
 }
 

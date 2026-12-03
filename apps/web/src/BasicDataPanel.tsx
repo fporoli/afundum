@@ -31,14 +31,12 @@ import { FieldDesignScope, useFormTemplate } from './designMode';
 import { DESIGN_PANEL_WIDTH, FormDesignPanel } from './FormDesigner';
 import { useI18n } from './i18n';
 import { ConfigFieldGroup, useGroupTitle } from './ConfigField';
-import { formatLocaleDate, swissLocale } from './localeFormat';
+import { formatLocaleDate, regionalLocale } from './localeFormat';
 import { AddIcon, CloseIcon, DeleteIcon, EditIcon, HistoryIcon, PersonIcon, GroupIcon } from './icons';
 import { errorText } from './errorText';
+import { COUNTRY_PACKS, packText, regionName } from '@apensum/shared/country';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
-
-/** ISO 3166-2:CH canton codes — a fixed list, unlike countries this never needs org customization. */
-const SWISS_CANTONS = ['AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GE', 'GL', 'GR', 'JU', 'LU', 'NE', 'NW', 'OW', 'SG', 'SH', 'SO', 'SZ', 'TG', 'TI', 'UR', 'VD', 'VS', 'ZG', 'ZH'];
 
 interface BankAccount { bank: string; iban: string }
 interface EmergencyContact { name: string; phone: string; relation: string }
@@ -339,7 +337,6 @@ export function BasicDataPanel({ orgId, userId, isSelf, embedded = false, authHe
 
   const localeOptions = useMemo(() => optionsFromRow(staticRows.find((r) => r.enum_name === 'locales'), locale), [staticRows, locale]);
   const countryOptions = useMemo(() => optionsFromRow(staticRows.find((r) => r.enum_name === 'countries'), locale), [staticRows, locale]);
-  const cantonOptions = useMemo(() => SWISS_CANTONS.map((c) => ({ value: c, label: c })), []);
   // The dropdowns kept in static data (entity `users`): gender, permit, civil status.
   const listOptions = useMemo(() => ({
     genders: optionsFromRow(staticRows.find((r) => r.enum_name === 'genders'), locale),
@@ -408,7 +405,7 @@ export function BasicDataPanel({ orgId, userId, isSelf, embedded = false, authHe
           <Alert severity="warning" sx={{ my: 1.5 }}>
             <Typography variant="subtitle2">{t('home.pendingReviewTitle')}</Typography>
             <Typography variant="body2" sx={{ mb: 1 }}>
-              {t('home.pendingReviewFrom', { name: pendingIsMine ? '—' : pending.requested_by_user_id, date: new Date(pending.requested_at).toLocaleString(swissLocale(locale)) })}
+              {t('home.pendingReviewFrom', { name: pendingIsMine ? '—' : pending.requested_by_user_id, date: new Date(pending.requested_at).toLocaleString(regionalLocale(locale)) })}
             </Typography>
             <Typography variant="body2" sx={{ mb: 1 }}>{t('home.reviewQueue.viewedFields', { fields: Object.keys(pending.data).join(', ') })}</Typography>
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -459,7 +456,6 @@ export function BasicDataPanel({ orgId, userId, isSelf, embedded = false, authHe
               editing={address.editing}
               onChange={address.setDraft}
               countryOptions={countryOptions}
-              cantonOptions={cantonOptions}
             />
             <Box sx={{ mt: 1 }}><GroupActions t={t} group={address} /></Box>
           </Box>
@@ -497,7 +493,7 @@ export function BasicDataPanel({ orgId, userId, isSelf, embedded = false, authHe
                       <TableCell>
                         <Chip label={t(`home.historyStatus.${h.status}`)} size="small" color={HISTORY_STATUS_COLOR[h.status]} />
                       </TableCell>
-                      <TableCell>{new Date(h.requested_at).toLocaleString(swissLocale(locale))}</TableCell>
+                      <TableCell>{new Date(h.requested_at).toLocaleString(regionalLocale(locale))}</TableCell>
                       <TableCell>{Object.keys(h.data ?? {}).join(', ') || '—'}</TableCell>
                       <TableCell>{h.note ?? '—'}</TableCell>
                     </TableRow>
@@ -608,11 +604,20 @@ function PersonalienSection({
 }
 
 function AddressSection({
-  t, form, group, data, editing, onChange, countryOptions, cantonOptions,
+  t, locale, form, group, data, editing, onChange, countryOptions,
 }: {
-  t: T; locale: string; form: ResolvedForm; group: EditableGroup; data: BasicData; editing: boolean; onChange: (d: BasicData) => void; countryOptions: Option[]; cantonOptions: Option[];
+  t: T; locale: string; form: ResolvedForm; group: EditableGroup; data: BasicData; editing: boolean; onChange: (d: BasicData) => void; countryOptions: Option[];
 }) {
   const title = useGroupTitle(form, 'address');
+  // The regions of the address's country (Switzerland's cantons, Germany's Länder), from its pack; none without one.
+  const addressCountry = typeof data.country === 'string' ? data.country : '';
+  const cantonOptions = useMemo(() => {
+    const pack = COUNTRY_PACKS[addressCountry];
+    return pack ? pack.regions.map((r) => ({ value: r, label: pack.regionNames ? `${regionName(pack, r, locale)} (${r})` : r })) : [];
+  }, [addressCountry, locale]);
+  // The region's caption as the country calls it (Kanton, Bundesland); the dictionary's neutral one without a pack.
+  const regionPack = COUNTRY_PACKS[addressCountry];
+  const captions = useMemo(() => (regionPack ? { canton: packText(regionPack.regionLabel, locale) } : undefined), [regionPack, locale]);
   const bankAccounts = data.bankAccounts ?? [];
   const emergencyContacts = data.emergencyContacts ?? [];
   const getKey = useRowKey();
@@ -634,6 +639,7 @@ function AddressSection({
           editing={editing}
           onChange={(key, value) => onChange({ ...data, [key]: value })}
           options={{ countries: countryOptions, cantons: cantonOptions }}
+          captions={captions}
         />
       </Box>
 
@@ -859,7 +865,7 @@ export function ReviewQueue({ orgId, authHeaders, onResolved }: { orgId: string;
                 <TableCell>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.display_name}</Typography>
                   <Typography variant="caption" color="text.secondary" display="block">
-                    {new Date(row.entry.requested_at).toLocaleString(swissLocale(locale))}
+                    {new Date(row.entry.requested_at).toLocaleString(regionalLocale(locale))}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" display="block">
                     {t('home.reviewQueue.viewedFields', { fields: Object.keys(row.entry.data).join(', ') })}

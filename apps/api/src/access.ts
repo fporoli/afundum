@@ -182,7 +182,7 @@ export async function membershipManagerId(db: Executor, organizationId: string, 
   const rows = await db.execute(
     sql`SELECT manager_user_id FROM employee_assignments
         WHERE organization_id = ${organizationId} AND user_id = ${userId}
-          AND valid_from <= COALESCE(${onDate ?? null}::date, ${sqlToday()})
+          AND valid_from <= COALESCE(${onDate ?? null}::date, ${sqlToday(organizationId)})
         ORDER BY valid_from DESC LIMIT 1`,
   );
   return (rows.rows[0]?.manager_user_id as string | null) ?? null;
@@ -209,11 +209,11 @@ export async function actingManagerId(db: Executor, organizationId: string, user
   const rows = await db.execute(
     sql`WITH RECURSIVE chain(manager_user_id, depth) AS (
           SELECT (SELECT a.manager_user_id FROM employee_assignments a
-                  WHERE a.organization_id = ${organizationId}::uuid AND a.user_id = ${userId}::uuid AND a.valid_from <= ${sqlToday()}
+                  WHERE a.organization_id = ${organizationId}::uuid AND a.user_id = ${userId}::uuid AND a.valid_from <= ${sqlToday(organizationId)}
                   ORDER BY a.valid_from DESC LIMIT 1), 0
           UNION ALL
           SELECT (SELECT a.manager_user_id FROM employee_assignments a
-                  WHERE a.organization_id = ${organizationId}::uuid AND a.user_id = chain.manager_user_id AND a.valid_from <= ${sqlToday()}
+                  WHERE a.organization_id = ${organizationId}::uuid AND a.user_id = chain.manager_user_id AND a.valid_from <= ${sqlToday(organizationId)}
                   ORDER BY a.valid_from DESC LIMIT 1), chain.depth + 1
           FROM chain
           WHERE chain.manager_user_id IS NOT NULL AND chain.depth < ${ACTING_DEPTH}
@@ -254,7 +254,7 @@ export async function isManagerOf(db: Executor, organizationId: string, managerI
 /** Assignments in force today, one row per person of the organization (user, manager). */
 function currentManagers(organizationId: string): SQL {
   return sql`SELECT DISTINCT ON (user_id) user_id, manager_user_id FROM employee_assignments
-             WHERE organization_id = ${organizationId} AND valid_from <= ${sqlToday()}
+             WHERE organization_id = ${organizationId} AND valid_from <= ${sqlToday(organizationId)}
              ORDER BY user_id, valid_from DESC`;
 }
 
@@ -296,7 +296,7 @@ export async function directReportUserIds(db: Executor, organizationId: string, 
   const rows = await db.execute(
     sql`SELECT user_id FROM (
           SELECT DISTINCT ON (user_id) user_id, manager_user_id FROM employee_assignments
-          WHERE organization_id = ${organizationId} AND valid_from <= ${sqlToday()}
+          WHERE organization_id = ${organizationId} AND valid_from <= ${sqlToday(organizationId)}
           ORDER BY user_id, valid_from DESC
         ) current_assignment WHERE manager_user_id = ${managerId}`,
   );

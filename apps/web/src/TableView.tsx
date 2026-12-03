@@ -5,7 +5,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { InputAdornment, TableCell, TableSortLabel, TextField, type TableCellProps } from '@mui/material';
 import { useI18n } from './i18n';
 import { SearchIcon } from './icons';
-import { swissLocale } from './localeFormat';
+import { regionalLocale } from './localeFormat';
 import { filterRows, nextSort, sortRows, type TableColumn, type TableSort } from './tableRows';
 
 export type { TableColumn, TableSort } from './tableRows';
@@ -50,7 +50,7 @@ export function useTableView<R>(id: string, rows: readonly R[] | null | undefine
   };
   const all = rows ?? [];
   const shown = useMemo(
-    () => sortRows(filterRows(all, state.search, columns), state.sort, columns, swissLocale(locale)),
+    () => sortRows(filterRows(all, state.search, columns), state.sort, columns, regionalLocale(locale)),
     // columns are read through their keys; a new array each render must not resort for nothing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [all, state.search, state.sort, locale, columns.map((c) => c.key).join('|')],

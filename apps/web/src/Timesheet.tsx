@@ -18,7 +18,7 @@ import { Button } from './Button';
 import { minutes, periodLabel, periodRange, type Entry } from './aggregate';
 import { useI18n } from './i18n';
 import { useLive } from './liveEvents';
-import { formatDurationMinutes, formatLocaleDate, formatSignedMinutes, swissLocale } from './localeFormat';
+import { formatDurationMinutes, formatLocaleDate, formatSignedMinutes, regionalLocale } from './localeFormat';
 import { holidayName, type Holiday } from '@apensum/shared/worktime';
 import { formatDays, monthName, type MonthBalance } from './BalancesPanel';
 import { PageHeader, PersonPicker } from './components';
@@ -300,7 +300,7 @@ export default function Timesheet({ orgId, userId, authHeaders, initialPersonId,
     <Box sx={{ display: 'grid', gap: 2 }}>
       <PageHeader
         title={t('timesheet.title')}
-        subtitle={periodLabel('month', period, locale)}
+        subtitle={periodLabel('month', period, regionalLocale(locale))}
         end={
           <>
             <PersonPicker orgId={orgId} kind="timesheet" selfId={userId} value={personId} onChange={setPersonId} authHeaders={authHeaders} highlight={!!initialPersonId} onEditableChange={setPickedEditable} />
@@ -451,7 +451,7 @@ export default function Timesheet({ orgId, userId, authHeaders, initialPersonId,
                 const [y, m, dd] = d.date.split('-').map(Number);
                 return (
                   <TableRow key={d.date} sx={{ opacity: free && d.attended === 0 ? 0.5 : 1, bgcolor: d.date === today ? 'action.selected' : undefined }}>
-                    <TableCell>{new Date(y, m - 1, dd).toLocaleDateString(swissLocale(locale), { weekday: 'short', day: 'numeric', month: 'short' })}</TableCell>
+                    <TableCell>{new Date(y, m - 1, dd).toLocaleDateString(regionalLocale(locale), { weekday: 'short', day: 'numeric', month: 'short' })}</TableCell>
                     <TableCell align="right">{d.target ? formatDurationMinutes(d.target) : '—'}</TableCell>
                     <TableCell align="right">{d.attended ? formatDurationMinutes(d.attended) : past && d.target ? formatDurationMinutes(0) : '—'}</TableCell>
                     <TableCell align="right" sx={{ color: past && diff < 0 ? 'error.main' : undefined }}>

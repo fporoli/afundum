@@ -63,7 +63,7 @@ export class DirectoryController {
       JOIN users u ON u.id = m.user_id
       LEFT JOIN (
         SELECT DISTINCT ON (user_id) user_id, department_id, job_function, manager_user_id, location_id FROM employee_assignments
-        WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday()}
+        WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday(orgId)}
         ORDER BY user_id, valid_from DESC
       ) a ON a.user_id = m.user_id
       LEFT JOIN departments d ON d.id = a.department_id
@@ -77,11 +77,11 @@ export class DirectoryController {
       LEFT JOIN LATERAL (
         SELECT max(date_end) AS date_end FROM absences
         WHERE organization_id = ${orgId} AND user_id = m.user_id AND status = 'approved'
-          AND date_start <= ${sqlToday()} AND date_end >= ${sqlToday()}
+          AND date_start <= ${sqlToday(orgId)} AND date_end >= ${sqlToday(orgId)}
       ) ab ON TRUE
       LEFT JOIN LATERAL (
         SELECT time_recording FROM work_schedules
-        WHERE organization_id = ${orgId} AND user_id = m.user_id AND valid_from <= ${sqlToday()}
+        WHERE organization_id = ${orgId} AND user_id = m.user_id AND valid_from <= ${sqlToday(orgId)}
         ORDER BY valid_from DESC LIMIT 1
       ) rec ON TRUE
       WHERE m.organization_id = ${orgId} AND m.status = 'active' AND u.is_active

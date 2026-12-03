@@ -34,7 +34,7 @@ import { ScreenSharer, ScreenViewer, type ShareRequest } from './ScreenShare';
 import { DesignModeNotice, DesignModeProvider, useDesignAccess } from './designMode';
 import NotificationBell from './NotificationBell';
 import { useNotifications, type Notification } from './useNotifications';
-import { formatDurationMinutes } from './localeFormat';
+import { ORG_PLACE_EVENT, formatDurationMinutes, notifyFormatPlace, setFormatPlace, type OrgPlaceDetail } from './localeFormat';
 import { PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
 import { ProductMark } from './ProductMark';
 import InstanceInfo from './InstanceInfo';
@@ -159,6 +159,25 @@ export default function App() {
 
   const orgId = currentOrgId;
   const flags = useMemo(() => resolveRoleFlags(session, orgId), [session, orgId]);
+  // The organization's country and time zone: numbers and dates as it writes them, its days (localeFormat.ts). Set
+  // while rendering, so its pages format right at once; who subscribed (the date pickers) hears it after.
+  const currentMembership = session?.memberships.find((m) => m.organizationId === orgId);
+  setFormatPlace(currentMembership?.country, currentMembership?.timeZone, false);
+  useEffect(() => notifyFormatPlace(), [currentMembership?.country, currentMembership?.timeZone]);
+  // Organization settings changed its country or time zone: the session's membership follows (and is kept).
+  useEffect(() => {
+    const changed = (e: Event) => {
+      const d = (e as CustomEvent<OrgPlaceDetail>).detail;
+      setSession((s) => {
+        if (!s) return s;
+        const next = { ...s, memberships: s.memberships.map((m) => (m.organizationId === d.orgId ? { ...m, country: d.country, timeZone: d.timeZone } : m)) };
+        saveSession(next);
+        return next;
+      });
+    };
+    window.addEventListener(ORG_PLACE_EVENT, changed);
+    return () => window.removeEventListener(ORG_PLACE_EVENT, changed);
+  }, []);
   // The caller's permission ids in the current org; null until loaded (or offline). Re-fetched per org.
   const [loadedPermissions, setPermissions] = useState<{ orgId: string; ids: Set<string> } | null>(null);
   const permissions = loadedPermissions && loadedPermissions.orgId === orgId ? loadedPermissions.ids : null;

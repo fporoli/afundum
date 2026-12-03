@@ -6,8 +6,10 @@
  * (a later step) only override properties of these definitions.
  *
  * Erasable TypeScript only (no enums or namespaces), so Node can import this file in tests
- * without a build step.
+ * without a build step. Relative imports name the `.ts` file.
  */
+
+import { countryValidator, countryValidators } from './country/index.ts';
 
 /** Entry types a template may choose. */
 export const ENTRY_TYPES = ['checkbox', 'text', 'number', 'date', 'datetime'] as const;
@@ -341,9 +343,22 @@ export function writableKeys(form: { fields: (FieldDef & { retired?: boolean })[
 /** Text per language, e.g. `{ en: 'Place of birth', de: 'Geburtsort' }`. */
 export type Texts = Record<string, string>;
 
-/** Named validators; `postcode:CH` is tied to a country, not a language. */
-export const VALIDATORS = ['email', 'phone', 'iban', 'postcode:CH', 'ahv', 'currency'] as const;
+/**
+ * Named validators every country has. A country pack adds its own (`postcode:CH`, `ssn:DE`, …: `countryValidators`
+ * in country/, tied to a country, not a language); `ahv` is the old name of `ssn:CH`.
+ */
+export const VALIDATORS = ['email', 'phone', 'iban', 'currency'] as const;
 export type ValidatorName = (typeof VALIDATORS)[number];
+
+/** Every validator a field may name: the generic ones, then the packs'. */
+export function validatorNames(): string[] {
+  return [...VALIDATORS, ...Object.keys(countryValidators())];
+}
+
+/** Whether a field may name the validator (an old name of a pack's one too). */
+export function isValidatorName(value: unknown): value is string {
+  return typeof value === 'string' && ((VALIDATORS as readonly string[]).includes(value) || countryValidator(value) !== null);
+}
 
 /** What one template layer sets for one field: only the properties it changes. */
 export interface FieldOverride {
@@ -610,7 +625,7 @@ export function checkFieldOverride(form: FormDef, fieldKey: string, input: unkno
         break;
       }
       case 'validator':
-        if (!(VALIDATORS as readonly unknown[]).includes(v)) return fail('invalid-value', prop);
+        if (!isValidatorName(v)) return fail('invalid-value', prop);
         if (def.validator && v !== def.validator) return fail('loosens-code', prop);
         out.validator = v as string;
         break;
@@ -741,25 +756,16 @@ export function applyValidator(name: string, value: string): string | null {
       for (const d of digits) rest = (rest * 10 + Number(d)) % 97;
       return rest === 1 ? v : null;
     }
-    case 'postcode:CH': {
-      const v = value.trim();
-      return /^[1-9]\d{3}$/.test(v) ? v : null;
-    }
-    case 'ahv': {
-      const v = value.replace(/[\s.]/g, '');
-      if (!/^756\d{10}$/.test(v)) return null;
-      let sum = 0;
-      for (let i = 0; i < 12; i++) sum += Number(v[i]) * (i % 2 === 0 ? 1 : 3);
-      if ((10 - (sum % 10)) % 10 !== Number(v[12])) return null;
-      return `${v.slice(0, 3)}.${v.slice(3, 7)}.${v.slice(7, 11)}.${v.slice(11)}`;
-    }
     case 'currency': {
       // ISO 4217 shape only (three letters); the list of real codes is not checked.
       const v = value.trim().toUpperCase();
       return /^[A-Z]{3}$/.test(v) ? v : null;
     }
-    default:
-      return null;
+    default: {
+      // A country pack's (postcode:CH, ssn:DE, the old ahv).
+      const own = countryValidator(name);
+      return own ? own.normalize(value) : null;
+    }
   }
 }
 

@@ -230,11 +230,12 @@ export class BalancesController {
     if (status.closing) return { ok: false, error: 'year-closed' };
     const start = Number((await this.balances.year(db, orgId, userId, year)).start.slice(0, 4));
     const closed = new Set((await this.balances.closings(db, orgId, userId)).map((c) => c.year));
+    const country = await orgCountry(db, orgId);
     for (let y = start; y <= year; y++) {
       if (closed.has(y)) continue;
       const res = await this.balances.closeYear(db, orgId, userId, y, callerId, force);
       if (!res.ok) return { ...res, year: y };
-      void this.notifyPerson(db, orgId, userId, res.id, (locale) => yearClosedNotice(locale, y, res.values)).catch(() => {});
+      void this.notifyPerson(db, orgId, userId, res.id, (locale) => yearClosedNotice(locale, y, res.values, country)).catch(() => {});
     }
     return { ok: true };
   }

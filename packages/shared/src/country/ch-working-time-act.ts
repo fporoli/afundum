@@ -1,6 +1,7 @@
 /**
- * Checks of recorded attendance against the Swiss Working Hours Act (ArG), for the "Working Hours
- * Act" report (packages/shared/src/reports.ts, id `workingTimeAct`). Pure: sessions in, findings
+ * Switzerland's checks of recorded attendance against the Working Hours Act (ArG), the Swiss pack's
+ * `laborLaw.workingTimeChecks`: the "Working Hours Act" report (reports.ts, id `workingTimeAct`) and
+ * the day editor's hints. Pure: sessions in, findings
  * out, so it is tested without a database. Rules as SECO summarises them ("Arbeits- und
  * Ruhezeiten – das Wichtigste in Kürze", 710.224.d, 2016):
  *
@@ -19,11 +20,14 @@
  * A working day is the sessions that start on that local date (a night shift belongs to the day it
  * starts); breaks are the gaps between them. Only closed sessions count. The checks see what was
  * recorded: a break taken without checking out is not visible.
+ *
+ * Erasable TypeScript; relative imports name the `.ts` file.
  */
 
-import { addDays, legalOvertimeByDay, weekdayIndex, weekStart } from '@apensum/shared/worktime';
-import { zonedDate, zonedTime } from './report-schedule';
-import { minutesByLocalDay, type TimeSpan } from './work-time-model.service';
+import { addDays, weekdayIndex } from '../dates.ts';
+import { legalOvertimeByDay, weekStart } from '../extraTime.ts';
+import { minutesByLocalDay, zonedDate, zonedTime, type TimeSpan } from '../zones.ts';
+import type { WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding } from './types.ts';
 
 export type ActCheck = 'dailyRest' | 'breaks' | 'span' | 'weeklyMaximum' | 'yearlyOvertime' | 'night' | 'sunday';
 export const ACT_CHECKS: readonly ActCheck[] = ['dailyRest', 'breaks', 'span', 'weeklyMaximum', 'yearlyOvertime', 'night', 'sunday'];
@@ -41,25 +45,11 @@ export const MIN_BREAK_PART_MINUTES = 15;
 const NIGHT_START_HOUR = 23;
 const NIGHT_END_HOUR = 6;
 
-export interface ActFinding {
+export interface ActFinding extends WorkingTimeFinding {
   check: ActCheck;
-  /** The local day concerned ('YYYY-MM-DD'): the working day, the week's Monday, the day a limit was passed. */
-  date: string;
-  /**
-   * The minutes concerned: short by (rest, breaks), beyond the limit (span, week, year), worked
-   * (night, Sunday).
-   */
-  minutes: number;
 }
 
-export interface ActOptions {
-  timeZone: string;
-  /** Days reported: [from, toExclusive). Sessions from before `from` are used as context. */
-  from: string;
-  toExclusive: string;
-  maxWeeklyMinutes: number;
-  yearLimitMinutes: number;
-}
+export type ActOptions = WorkingTimeCheckOptions;
 
 /** The minimum break for `workedMinutes` of work in a day. */
 export function requiredBreakMinutes(workedMinutes: number): number {
@@ -179,3 +169,10 @@ export function checkWorkingTimeAct(sessions: readonly TimeSpan[], o: ActOptions
 
   return out.sort((a, b) => (a.date === b.date ? ACT_CHECKS.indexOf(a.check) - ACT_CHECKS.indexOf(b.check) : a.date < b.date ? -1 : 1));
 }
+
+/** The pack's entry: night and Sunday work are counted per shift in the day editor. */
+export const CH_WORKING_TIME_CHECKS: WorkingTimeChecks = {
+  checks: ACT_CHECKS,
+  perShift: ['night', 'sunday'],
+  check: checkWorkingTimeAct,
+};

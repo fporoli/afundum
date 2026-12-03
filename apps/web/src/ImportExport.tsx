@@ -21,7 +21,7 @@ import {
 } from '@mui/material';
 import { Button } from './Button';
 import { useI18n } from './i18n';
-import { formatDurationMinutes, formatMoney, formatSignedMinutes, swissLocale } from './localeFormat';
+import { formatDurationMinutes, formatMoney, formatSignedMinutes, regionalLocale } from './localeFormat';
 import { PageHeader } from './components';
 import { errorText } from './errorText';
 import {
@@ -141,6 +141,8 @@ export default function ImportExport({ orgId, authHeaders }: ImportExportProps) 
   });
   const [payrollRows, setPayrollRows] = useState<PayrollPreviewRow[]>([]);
   const [payrollItems, setPayrollItems] = useState<PayrollItemColumn[]>([]);
+  // The country's own payroll formats (its pack's `payrollExports`: Switzerland's Abacus and Bexio).
+  const [countryFormats, setCountryFormats] = useState<string[]>([]);
   const [payrollLoading, setPayrollLoading] = useState(false);
   const [payrollError, setPayrollError] = useState<string | null>(null);
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
@@ -156,6 +158,7 @@ export default function ImportExport({ orgId, authHeaders }: ImportExportProps) 
       if (data.ok) {
         setPayrollRows(data.rows ?? []);
         setPayrollItems(Array.isArray(data.items) ? data.items : []);
+        setCountryFormats(Array.isArray(data.formats) ? data.formats : []);
       } else {
         setPayrollError(errorText(t, data));
       }
@@ -493,30 +496,34 @@ export default function ImportExport({ orgId, authHeaders }: ImportExportProps) 
               />
 
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25 }}>
-                <Button
-                  variant="contained"
-                  color="primary"
-                  size="small"
-                  startIcon={<DownloadIcon fontSize="small" />}
-                  disabled={downloadingFormat !== null}
-                  onClick={() =>
-                    handleDownloadPayroll('abacus', 'abacus', `payroll_abacus_${selectedMonth}.csv`)
-                  }
-                  sx={{ fontWeight: 600 }}
-                >
-                  {t('importExport.payroll.downloadAbacus')}
-                </Button>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  startIcon={<DownloadIcon fontSize="small" />}
-                  disabled={downloadingFormat !== null}
-                  onClick={() =>
-                    handleDownloadPayroll('bexio', 'bexio', `payroll_bexio_${selectedMonth}.csv`)
-                  }
-                >
-                  {t('importExport.payroll.downloadBexio')}
-                </Button>
+                {countryFormats.includes('abacus') && (
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    size="small"
+                    startIcon={<DownloadIcon fontSize="small" />}
+                    disabled={downloadingFormat !== null}
+                    onClick={() =>
+                      handleDownloadPayroll('abacus', 'abacus', `payroll_abacus_${selectedMonth}.csv`)
+                    }
+                    sx={{ fontWeight: 600 }}
+                  >
+                    {t('importExport.payroll.downloadAbacus')}
+                  </Button>
+                )}
+                {countryFormats.includes('bexio') && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<DownloadIcon fontSize="small" />}
+                    disabled={downloadingFormat !== null}
+                    onClick={() =>
+                      handleDownloadPayroll('bexio', 'bexio', `payroll_bexio_${selectedMonth}.csv`)
+                    }
+                  >
+                    {t('importExport.payroll.downloadBexio')}
+                  </Button>
+                )}
                 <Button
                   variant="outlined"
                   size="small"
@@ -542,9 +549,11 @@ export default function ImportExport({ orgId, authHeaders }: ImportExportProps) 
               </Box>
             </Box>
 
-            <Alert severity="info" sx={{ mb: 2.5, borderRadius: 1.5, fontSize: '0.85rem' }}>
-              {t('importExport.payroll.abacusHint')}
-            </Alert>
+            {countryFormats.includes('abacus') && (
+              <Alert severity="info" sx={{ mb: 2.5, borderRadius: 1.5, fontSize: '0.85rem' }}>
+                {t('importExport.payroll.abacusHint')}
+              </Alert>
+            )}
 
             {payrollError && (
               <Alert severity="error" sx={{ mb: 2.5, borderRadius: 1.5 }}>
@@ -638,7 +647,7 @@ export default function ImportExport({ orgId, authHeaders }: ImportExportProps) 
                             {payoutMin !== 0 ? formatSignedMinutes(payoutMin) : '—'}
                           </TableCell>
                           <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                            {vacationDays.toLocaleString(swissLocale(locale), {
+                            {vacationDays.toLocaleString(regionalLocale(locale), {
                               maximumFractionDigits: 1,
                             })}
                           </TableCell>
@@ -647,7 +656,7 @@ export default function ImportExport({ orgId, authHeaders }: ImportExportProps) 
                             const amount = value && Number.isFinite(value.amount) ? value.amount : 0;
                             return (
                               <TableCell key={item.key} align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
-                                {value?.currency ?? 'CHF'} {formatMoney(amount, locale)}
+                                {value?.currency ?? ''} {formatMoney(amount, locale)}
                               </TableCell>
                             );
                           })}

@@ -38,8 +38,8 @@ function rerouteDb(opts: {
       }
       if (query.sql.includes('WITH RECURSIVE chain(manager_user_id')) return { rows: [{ manager_user_id: opts.acting[query.params[1] as string] ?? null }] };
       if (query.sql.includes('WITH RECURSIVE cur')) {
-        // isAboveInReportingLine: organization, today, the person, the one above.
-        const [, , subject, manager] = query.params as string[];
+        // isAboveInReportingLine: ..., the person, the one above (the last two).
+        const [subject, manager] = (query.params as string[]).slice(-2);
         return { rows: (opts.above ?? []).some(([m, s]) => m === manager && s === subject) ? [{ '?column?': 1 }] : [] };
       }
       if (query.sql.startsWith('SELECT 1 FROM employee_assignments')) {

@@ -1,9 +1,13 @@
 import { sql } from 'drizzle-orm';
 import type { ExchangeRate } from '@apensum/shared/exchangeRates';
 import type { Executor } from './access';
+import { FALLBACK_CURRENCY, countryCurrency } from '@apensum/shared/country';
 
-/** Reporting currency when an organization has no `settings.defaultCurrency` (as orgs.controller.ts). */
-export const FALLBACK_REPORTING_CURRENCY = 'CHF';
+/**
+ * Reporting currency when an organization has no `settings.defaultCurrency` and its country no pack (as
+ * orgs.controller.ts); with a pack, the pack's currency (`countryCurrency`).
+ */
+export const FALLBACK_REPORTING_CURRENCY = FALLBACK_CURRENCY;
 
 /**
  * The exchange rates in force for an organization: its own, and the defaults for every organization
@@ -14,11 +18,11 @@ export function effectiveRates(orgId: string) {
     SELECT 1 FROM exchange_rates o WHERE o.organization_id = ${orgId}::uuid AND o.currency = r.currency AND o.target_currency = r.target_currency)))`;
 }
 
-/** The organization's reporting currency (`settings.defaultCurrency`), else CHF. */
+/** The organization's reporting currency (`settings.defaultCurrency`), else its country's (`countryCurrency`). */
 export async function reportingCurrencyOf(db: Executor, orgId: string): Promise<string> {
-  const rows = await db.execute(sql`SELECT settings->>'defaultCurrency' AS currency FROM organizations WHERE id = ${orgId}::uuid`);
-  const currency = (rows.rows[0] as { currency?: string | null } | undefined)?.currency;
-  return typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? currency : FALLBACK_REPORTING_CURRENCY;
+  const rows = await db.execute(sql`SELECT settings->>'defaultCurrency' AS currency, country FROM organizations WHERE id = ${orgId}::uuid`);
+  const row = rows.rows[0] as { currency?: string | null; country?: string | null } | undefined;
+  return typeof row?.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) ? row.currency : countryCurrency(row?.country);
 }
 
 /** The rates in force for an organization (`exchangeRateOn` picks the one for a date). */

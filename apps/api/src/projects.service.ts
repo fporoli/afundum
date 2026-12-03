@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { cleanReference } from '@apensum/shared/customers';
 import type { Db } from './db.service';
 import { VersionsService } from './versions.service';
-import { sqlNow } from './clock';
+import { sqlNow, sqlOrgZone } from './clock';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -189,14 +189,14 @@ export class ProjectsService {
       SELECT pt.id, pt.project_id, p.name AS project_name, pt.subproject_id, pt.user_id, COALESCE(u.display_name, u.email) AS user_name,
         EXTRACT(EPOCH FROM (pt.end_time - pt.start_time)) / 60 AS minutes,
         COALESCE(ptp.status::text = 'approved', false) AS approved,
-        (pt.start_time AT TIME ZONE COALESCE(u.timezone, 'Europe/Zurich'))::date::text AS date
+        (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)}))::date::text AS date
       FROM project_times pt
       JOIN projects p ON p.id = pt.project_id
       JOIN users u ON u.id = pt.user_id
       LEFT JOIN project_time_periods ptp ON ptp.organization_id = pt.organization_id AND ptp.user_id = pt.user_id AND ptp.project_id = pt.project_id
-        AND ptp.period_start = date_trunc('month', (pt.start_time AT TIME ZONE COALESCE(u.timezone, 'Europe/Zurich')))::date
+        AND ptp.period_start = date_trunc('month', (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)})))::date
       WHERE pt.organization_id = ${orgId}::uuid AND pt.project_id = ANY(${`{${q.projectIds.filter((id) => UUID.test(id)).join(',')}}`}::uuid[])
-        AND (pt.start_time AT TIME ZONE COALESCE(u.timezone, 'Europe/Zurich'))::date BETWEEN ${q.from}::date AND ${q.to}::date ${sub}`);
+        AND (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)}))::date BETWEEN ${q.from}::date AND ${q.to}::date ${sub}`);
     return (rows.rows as { id: string; project_id: string; project_name: string; subproject_id: string | null; user_id: string; user_name: string; minutes: string; approved: boolean; date: string }[])
       .map((r) => ({ id: r.id, projectId: r.project_id, projectName: r.project_name, subprojectId: r.subproject_id, userId: r.user_id, userName: r.user_name, minutes: Number(r.minutes), approved: r.approved, date: r.date }));
   }
@@ -244,7 +244,7 @@ export class ProjectsService {
     const ok = ids.filter((id) => UUID.test(id));
     if (!ok.length) return [];
     const rows = await db.execute(sql`
-      SELECT pt.id, (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), 'Europe/Zurich'))::date::text AS date,
+      SELECT pt.id, (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)}))::date::text AS date,
         COALESCE(u.display_name, u.email) AS user_name, p.name AS project_name, sp.name AS subproject_name,
         EXTRACT(EPOCH FROM (pt.end_time - pt.start_time)) / 60 AS minutes, pt.description
       FROM project_times pt

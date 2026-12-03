@@ -3,7 +3,7 @@ import { Avatar, Badge, Box, Card, CardContent, Chip, CircularProgress, InputAdo
 import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
 import { ContactsIcon, MailIcon, PhoneIcon, PlaceIcon, SearchIcon } from './icons';
-import { formatLocaleDate, swissLocale } from './localeFormat';
+import { formatLocaleDate, regionalLocale } from './localeFormat';
 import { useApi } from './useApi';
 import { CANNOT_REACH_API } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -123,7 +123,7 @@ export default function Directory({ orgId, authHeaders }: { orgId: string; authH
   }, [people, query, department, onlyPresent]);
 
   const present = (people ?? []).filter((p) => p.checkedInSince).length;
-  const time = (iso: string) => new Intl.DateTimeFormat(swissLocale(locale), { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const time = (iso: string) => new Intl.DateTimeFormat(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>

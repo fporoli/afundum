@@ -8,6 +8,7 @@ import { DocumentsService } from './documents.service';
 import { WorkTimeModelService } from './work-time-model.service';
 import { VersionsService } from './versions.service';
 import { clock, sqlNow } from './clock';
+import { regionalLocale } from '@apensum/shared/country';
 
 /**
  * The PDF frozen when a month is approved (Documents page): the working-time timesheet
@@ -188,7 +189,8 @@ export function pdfLang(locale: string | null | undefined): Lang {
   return l === 'de' || l === 'fr' || l === 'it' ? l : 'en';
 }
 
-const intlLocale = (lang: Lang) => `${lang}-CH`;
+/** Numbers and dates as the organization's country writes them in the reader's language (`de` in CH: 17.11.2026, 2'848.5). */
+const intlLocale = (lang: Lang, country?: string) => regionalLocale(lang, country);
 
 /** Signed hours and minutes, e.g. `-1:05`. */
 export function hm(minutes: number): string {
@@ -203,16 +205,16 @@ function humanize(key: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-function formatDate(date: string, lang: Lang, opts: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' }): string {
-  return new Intl.DateTimeFormat(intlLocale(lang), { ...opts, timeZone: 'UTC' }).format(new Date(`${date.slice(0, 10)}T00:00:00Z`));
+function formatDate(date: string, loc: string, opts: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' }): string {
+  return new Intl.DateTimeFormat(loc, { ...opts, timeZone: 'UTC' }).format(new Date(`${date.slice(0, 10)}T00:00:00Z`));
 }
 
-function formatInstant(iso: string, lang: Lang, timeZone: string): string {
-  return new Intl.DateTimeFormat(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso));
+function formatInstant(iso: string, loc: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(loc, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso));
 }
 
-export function monthTitle(periodStart: string, lang: Lang): string {
-  return formatDate(periodStart, lang, { month: 'long', year: 'numeric' });
+export function monthTitle(periodStart: string, loc: string): string {
+  return formatDate(periodStart, loc, { month: 'long', year: 'numeric' });
 }
 
 export interface TimesheetPdfData {
@@ -224,6 +226,8 @@ export interface TimesheetPdfData {
   submittedAt: string | null;
   autoApproved: boolean;
   timeZone: string;
+  /** The organization's country: how dates and numbers are written. */
+  country?: string;
   /** `forfeited`: worked beyond the target on a day that earns no overtime (sickness), not in the difference. */
   days: { date: string; target: number; actual: number; forfeited?: number; holiday?: string; absence?: string }[];
   totals: { scheduled: number; holiday: number; absenceByType: Record<string, number>; target: number; actual: number; delta: number; vacationDays: number };
@@ -236,6 +240,8 @@ export interface ProjectReportPdfData {
   person: string;
   periodStart: string;
   timeZone: string;
+  /** The organization's country: how dates and numbers are written. */
+  country?: string;
   /** Every project with hours in the month (`project` null: hours without a project), with its own approval. */
   projects: {
     project: string | null;
@@ -357,17 +363,18 @@ export class Sheet {
   }
 }
 
-function approvalFacts(L: Record<string, string>, d: { approvedBy: string | null; approvedAt: string | null; submittedAt: string | null; autoApproved: boolean; timeZone: string }, lang: Lang): [string, string][] {
+function approvalFacts(L: Record<string, string>, d: { approvedBy: string | null; approvedAt: string | null; submittedAt: string | null; autoApproved: boolean; timeZone: string }, loc: string): [string, string][] {
   const out: [string, string][] = [];
-  if (d.submittedAt) out.push([L.submittedOn, formatInstant(d.submittedAt, lang, d.timeZone)]);
-  if (d.approvedAt) out.push([L.approvedOn, formatInstant(d.approvedAt, lang, d.timeZone) + (d.autoApproved ? ` (${L.autoApproved})` : '')]);
+  if (d.submittedAt) out.push([L.submittedOn, formatInstant(d.submittedAt, loc, d.timeZone)]);
+  if (d.approvedAt) out.push([L.approvedOn, formatInstant(d.approvedAt, loc, d.timeZone) + (d.autoApproved ? ` (${L.autoApproved})` : '')]);
   if (d.approvedBy && !d.autoApproved) out.push([L.approvedBy, d.approvedBy]);
   return out;
 }
 
 export async function renderTimesheetPdf(d: TimesheetPdfData, lang: Lang, issuedAt = clock.now().toISOString()): Promise<Buffer> {
+  const loc = intlLocale(lang, d.country);
   const L = LABELS[lang];
-  const sheet = new Sheet(L.timesheet, monthTitle(d.periodStart, lang));
+  const sheet = new Sheet(L.timesheet, monthTitle(d.periodStart, loc));
   sheet.facts([[L.person, d.person], [L.organization, d.organization], ...approvalFacts(L, d, lang)]);
   const w = sheet.width;
   const columns: Column[] = [
@@ -381,7 +388,7 @@ export async function renderTimesheetPdf(d: TimesheetPdfData, lang: Lang, issued
   sheet.table(columns, [
     ...d.days.map((day) => ({
       cells: [
-        formatDate(day.date, lang, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }),
+        formatDate(day.date, loc, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }),
         day.target ? hm(day.target) : '',
         day.actual ? hm(day.actual) : '',
         day.target || day.actual ? hm(day.actual - (day.forfeited ?? 0) - day.target) : '',
@@ -400,14 +407,15 @@ export async function renderTimesheetPdf(d: TimesheetPdfData, lang: Lang, issued
     [L.target, hm(t.target)],
     [L.attendance, hm(t.actual)],
     [L.difference, hm(t.delta)],
-    ...(t.vacationDays ? [[L.vacationDays, new Intl.NumberFormat(intlLocale(lang), { maximumFractionDigits: 2 }).format(t.vacationDays)] as [string, string]] : []),
+    ...(t.vacationDays ? [[L.vacationDays, new Intl.NumberFormat(loc, { maximumFractionDigits: 2 }).format(t.vacationDays)] as [string, string]] : []),
   ]);
-  return sheet.finish(`${d.organization} · ${d.person} · ${L.issued} ${formatInstant(issuedAt, lang, d.timeZone)}`);
+  return sheet.finish(`${d.organization} · ${d.person} · ${L.issued} ${formatInstant(issuedAt, loc, d.timeZone)}`);
 }
 
 export async function renderProjectReportPdf(d: ProjectReportPdfData, lang: Lang, issuedAt = clock.now().toISOString()): Promise<Buffer> {
+  const loc = intlLocale(lang, d.country);
   const L = LABELS[lang];
-  const sheet = new Sheet(L.projectTimesheet, monthTitle(d.periodStart, lang));
+  const sheet = new Sheet(L.projectTimesheet, monthTitle(d.periodStart, loc));
   sheet.facts([[L.person, d.person], [L.organization, d.organization]]);
   const w = sheet.width;
   const name = (p: ProjectReportPdfData['projects'][number]) => p.project ?? L.noProject;
@@ -428,8 +436,8 @@ export async function renderProjectReportPdf(d: ProjectReportPdfData, lang: Lang
     ],
   );
 
-  const time = (iso: string) => new Intl.DateTimeFormat(intlLocale(lang), { hour: '2-digit', minute: '2-digit', timeZone: d.timeZone }).format(new Date(iso));
-  const day = (iso: string) => new Intl.DateTimeFormat(intlLocale(lang), { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: d.timeZone }).format(new Date(iso));
+  const time = (iso: string) => new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', timeZone: d.timeZone }).format(new Date(iso));
+  const day = (iso: string) => new Intl.DateTimeFormat(loc, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: d.timeZone }).format(new Date(iso));
   const columns: Column[] = [
     { label: L.date, width: w * 0.2 },
     { label: L.time, width: w * 0.16 },
@@ -442,15 +450,15 @@ export async function renderProjectReportPdf(d: ProjectReportPdfData, lang: Lang
     const facts: [string, string][] = [];
     if (p.owner) facts.push([L.owner, p.owner]);
     if (p.project) facts.push([L.status, statusText(p)]);
-    if (p.status === 'approved') facts.push(...approvalFacts(L, { ...p, timeZone: d.timeZone }, lang));
-    else if (p.submittedAt) facts.push([L.submittedOn, formatInstant(p.submittedAt, lang, d.timeZone)]);
+    if (p.status === 'approved') facts.push(...approvalFacts(L, { ...p, timeZone: d.timeZone }, loc));
+    else if (p.submittedAt) facts.push([L.submittedOn, formatInstant(p.submittedAt, loc, d.timeZone)]);
     if (facts.length) sheet.facts(facts);
     sheet.table(columns, [
       ...p.entries.map((e) => ({ cells: [day(e.start), `${time(e.start)}–${time(e.end)}`, hm(e.minutes), e.subproject ?? '', e.comment ?? ''] })),
       { cells: [`${L.total} (${p.entries.length} ${L.entries})`, '', hm(minutesOf(p)), '', ''], bold: true },
     ]);
   }
-  return sheet.finish(`${d.organization} · ${d.person} · ${L.issued} ${formatInstant(issuedAt, lang, d.timeZone)}`);
+  return sheet.finish(`${d.organization} · ${d.person} · ${L.issued} ${formatInstant(issuedAt, loc, d.timeZone)}`);
 }
 
 /** `timesheet-2026-10.pdf`, `project-report-2026-10.pdf`. */
@@ -463,6 +471,7 @@ interface Owner {
   organization_id: string;
   user_id: string;
   org_name: string;
+  country: string;
   person: string;
   locale: string | null;
 }
@@ -554,7 +563,7 @@ export class TimesheetDocumentsService {
 
   private async owner(db: Db, orgId: string, userId: string): Promise<Owner | undefined> {
     const rows = await db.execute(sql`
-      SELECT o.id AS organization_id, u.id AS user_id, o.name AS org_name, coalesce(u.display_name, u.email) AS person, u.locale
+      SELECT o.id AS organization_id, u.id AS user_id, o.name AS org_name, o.country, coalesce(u.display_name, u.email) AS person, u.locale
       FROM organizations o, users u WHERE o.id = ${orgId} AND u.id = ${userId}`);
     return rows.rows[0] as unknown as Owner | undefined;
   }
@@ -626,6 +635,7 @@ export class TimesheetDocumentsService {
     const buffer = await renderTimesheetPdf(
       {
         organization: owner.org_name,
+        country: owner.country,
         person: owner.person,
         periodStart: p.period_start,
         approvedBy: p.reviewer,
@@ -703,7 +713,7 @@ export class TimesheetDocumentsService {
       });
     }
     const timeZone = await this.workTime.timeZone(db, userId);
-    const buffer = await renderProjectReportPdf({ organization: owner.org_name, person: owner.person, periodStart, timeZone, projects }, pdfLang(owner.locale));
+    const buffer = await renderProjectReportPdf({ organization: owner.org_name, country: owner.country, person: owner.person, periodStart, timeZone, projects }, pdfLang(owner.locale));
     return this.link(db, owner, 'project_timesheet', periodStart, null, buffer, actorUserId, { table: 'project_time_periods', id: [...byProject.keys()][0] });
   }
 }

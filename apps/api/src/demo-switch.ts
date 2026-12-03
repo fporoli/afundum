@@ -67,7 +67,7 @@ export async function demoPeopleOf(db: Db, organizationId: string, now = Date.no
     JOIN user_identities i ON i.user_id = u.id AND i.provider = 'password'
     LEFT JOIN (
       SELECT DISTINCT ON (a.user_id) a.user_id, a.department_id, a.manager_user_id FROM employee_assignments a
-      WHERE a.organization_id = ${organizationId}::uuid AND a.valid_from <= ${sqlToday()}
+      WHERE a.organization_id = ${organizationId}::uuid AND a.valid_from <= ${sqlToday(organizationId)}
       ORDER BY a.user_id, a.valid_from DESC
     ) a ON a.user_id = u.id
     LEFT JOIN departments d ON d.id = a.department_id

@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import type { Db } from './db.service';
-import { zonedDate, zonedTime } from './report-schedule';
-import { zoneFormatter } from './zone-format';
+import { localDate, minutesByLocalDay, validZone, zonedDate, zonedTime, type TimeSpan } from '@apensum/shared/zones';
 import { isTimeNotRecorded } from './time-recording';
 import { modulesOf } from './modules-of';
 import { absences, employee_assignments, locations, org_holidays, organizations, users, work_schedules } from './db/schema';
@@ -103,62 +102,8 @@ export function parseWorkTimeSettings(settings: unknown, orgCountry?: unknown): 
   };
 }
 
-/** 'YYYY-MM-DD' of an instant in a time zone (falls back to UTC for an unknown zone). */
-export function localDate(instant: Date | string, timeZone: string): string {
-  const d = typeof instant === 'string' ? new Date(instant) : instant;
-  try {
-    return zoneFormatter('date', timeZone).format(d);
-  } catch {
-    return d.toISOString().slice(0, 10);
-  }
-}
-
-/** The zone itself when Intl knows it, else UTC (as `localDate` falls back). */
-function validZone(timeZone: string): string {
-  try {
-    zoneFormatter('date', timeZone);
-    return timeZone;
-  } catch {
-    return 'UTC';
-  }
-}
-
-/** A stretch of time: a check-in/check-out session or a project-time entry. */
-export interface TimeSpan {
-  start: Date | string;
-  end: Date | string;
-}
-
-/**
- * Minutes per local day ('YYYY-MM-DD' in `timeZone`) of `spans`, each split at local midnight, so
- * a night shift from 22:00 to 06:00 counts 2 hours on its first day and 6 on the next. Only days
- * from `from` to `toExclusive` are kept; days with no time are left out. Midnight is taken from the
- * zone, so the split stays right across a daylight saving switch.
- */
-export function minutesByLocalDay(spans: readonly TimeSpan[], from: string, toExclusive: string, zone: string): Map<string, number> {
-  const timeZone = validZone(zone);
-  const ms = new Map<string, number>();
-  for (const span of spans) {
-    const end = new Date(span.end).getTime();
-    let start = new Date(span.start).getTime();
-    if (Number.isNaN(start) || Number.isNaN(end)) continue;
-    let day = zonedDate(new Date(start), timeZone);
-    while (start < end) {
-      const nextMidnight = zonedTime(addDays(day, 1), 0, timeZone).getTime();
-      const pieceEnd = Math.min(end, nextMidnight);
-      if (day >= from && day < toExclusive && pieceEnd > start) ms.set(day, (ms.get(day) ?? 0) + (pieceEnd - start));
-      start = nextMidnight;
-      day = addDays(day, 1);
-      if (day >= toExclusive) break;
-    }
-  }
-  const out = new Map<string, number>();
-  for (const [day, total] of ms) {
-    const minutes = Math.round(total / 60000);
-    if (minutes > 0) out.set(day, minutes);
-  }
-  return out;
-}
+// The zone helpers live in @apensum/shared/zones (the country packs use them too).
+export { localDate, minutesByLocalDay, type TimeSpan } from '@apensum/shared/zones';
 
 /** The local days ('YYYY-MM-DD') a span touches; a span ending at 00:00 does not touch that day. */
 export function localDaysOf(span: TimeSpan, zone: string): string[] {

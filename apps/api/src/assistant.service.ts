@@ -14,6 +14,7 @@ import {
 } from './assistant-tools';
 import { clock } from './clock';
 import { PRODUCT } from '@apensum/shared/product';
+import { orgTimeZone } from './country';
 
 export interface AssistantMessage {
   role: 'user' | 'assistant';
@@ -111,7 +112,7 @@ export class AssistantService {
     }
 
     const [me] = await db.select({ name: users.display_name, timezone: users.timezone }).from(users).where(eq(users.id, callerId));
-    const timeZone = assistantZone(me?.timezone);
+    const timeZone = assistantZone(me?.timezone, await orgTimeZone(db, orgId));
     const today = zonedLocal(clock.now(), timeZone).date;
     const ctx: AssistantToolContext = {
       db, orgId, callerId, timeZone, today,

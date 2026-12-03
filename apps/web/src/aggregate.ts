@@ -98,9 +98,12 @@ export function periodRange(type: PeriodType, anchor: string): { from: string; t
   return { from: start.toISOString(), to: end.toISOString() };
 }
 
-/** A human-readable label for the period of `type` containing `anchor`, formatted in `locale` (defaults to the browser's). */
+/**
+ * A human-readable label for the period of `type` containing `anchor`, formatted in `locale`: the organization's
+ * (`regionalLocale` of localeFormat.ts, e.g. `de-CH`); a bare language as the default country writes it.
+ */
 export function periodLabel(type: PeriodType, anchor: string, language?: string): string {
-  // The Swiss variant of the language, like localeFormat.ts swissLocale (this file stays import-free for Node tests).
+  // This file stays import-free for Node tests.
   const locale = language && /^[a-z]{2}$/.test(language) ? `${language}-CH` : language;
   const [y, m, d] = anchor.split('-').map(Number);
   if (type === 'month') {

@@ -4,7 +4,7 @@ import { useI18n } from './i18n';
 import { useApi } from './useApi';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { TableEmptyRow } from './components';
-import { formatLocaleDate, formatLocaleDateTime, swissLocale } from './localeFormat';
+import { formatLocaleDate, formatLocaleDateTime, regionalLocale } from './localeFormat';
 import { HistoryIcon } from './icons';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -48,7 +48,7 @@ export function SessionHistoryDialog({ open, orgId, userId, from, to, authHeader
     { live: ['work_times'] },
   );
   const timeZone = history.data?.timeZone;
-  const clock = (iso: string) => new Date(iso).toLocaleTimeString(swissLocale(locale), { hour: '2-digit', minute: '2-digit', timeZone });
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit', timeZone });
   const day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
   const session = (s: SessionState | null) =>
     !s || !s.checkIn ? '—' : `${formatLocaleDate(day(s.checkIn), locale)} ${clock(s.checkIn)}–${s.checkOut ? clock(s.checkOut) : '…'}${s.comment ? ` · ${s.comment}` : ''}`;

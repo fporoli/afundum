@@ -104,7 +104,7 @@ export class EmploymentController {
     const counts = await db.execute(sql`
       SELECT department_id, COUNT(*)::int AS members FROM (
         SELECT DISTINCT ON (user_id) user_id, department_id FROM employee_assignments
-        WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday()}
+        WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday(orgId)}
         ORDER BY user_id, valid_from DESC
       ) current_assignment WHERE department_id IS NOT NULL GROUP BY department_id`);
     const membersOf = new Map((counts.rows as { department_id: string; members: number }[]).map((r) => [r.department_id, r.members]));

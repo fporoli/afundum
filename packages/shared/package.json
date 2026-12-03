@@ -87,6 +87,11 @@
       "types": "./dist/dates.d.ts",
       "default": "./dist/dates.js"
     },
+    "./zones": {
+      "source": "./src/zones.ts",
+      "types": "./dist/zones.d.ts",
+      "default": "./dist/zones.js"
+    },
     "./country": {
       "source": "./src/country/index.ts",
       "types": "./dist/country/index.d.ts",

@@ -3,6 +3,7 @@
 
 import { addDays } from '../dates.ts';
 import { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
+import { CH_WORKING_TIME_CHECKS } from './ch-working-time-act.ts';
 import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
 export const CANTONS = [
@@ -104,7 +105,7 @@ export function cantonHolidays(year: number, canton: Canton): BuiltInHoliday[] {
 /**
  * The Working Hours Act (ArG): Überzeit beyond 45 h a week (office, technical and large-retail staff) or 50 h
  * (everyone else), art. 9; at most 170 h a year at 45 h, 140 h at 50 h, art. 12. The checks of rest, breaks, day
- * span, night and Sunday work are apps/api/src/working-time-act.ts.
+ * span, night and Sunday work are ch-working-time-act.ts.
  */
 export const CH_LABOR_LAW: LaborLaw = {
   // ArGV 1 art. 73: records kept at least five years; no deadline for entering them. Exemptions: art. 73a (waiver),
@@ -148,7 +149,43 @@ export const CH_LABOR_LAW: LaborLaw = {
       yearlyLimitHelp: { en: 'By law 170 h at 45 h, 140 h at 50 h a week', de: 'Gesetzlich 170 Std bei 45 Std, 140 Std bei 50 Std pro Woche', fr: 'Selon la loi 170 h à 45 h, 140 h à 50 h par semaine', it: 'Per legge 170 h a 45 h, 140 h a 50 h settimanali' },
     },
   },
-  workingTimeChecks: true,
+  // CO art. 329a: four weeks a year, five until the 20th birthday; art. 329b para. 1: a full month of unpaid absence
+  // (30 days) cuts a twelfth; art. 335b: probation one month unless agreed otherwise, at most three.
+  vacation: {
+    minimumDays: (age) => (age !== null && age < 20 ? 25 : 20),
+    adultFrom: 20,
+    probation: { defaultMonths: 1, maxMonths: 3 },
+    unpaidLeaveMonthDays: 30,
+    summary: {
+      en: '20 days, 25 until the 20th birthday (Code of Obligations art. 329a)',
+      de: '20 Tage, 25 bis zum 20. Geburtstag (OR Art. 329a)',
+      fr: '20 jours, 25 jusqu’au 20e anniversaire (CO art. 329a)',
+      it: '20 giorni, 25 fino al 20° compleanno (CO art. 329a)',
+    },
+  },
+  workingTimeChecks: CH_WORKING_TIME_CHECKS,
+};
+
+/** AHV number: 756 and ten digits, the last an EAN-13 check digit; written 756.xxxx.xxxx.xx. */
+export function normalizeAhv(value: string): string | null {
+  const v = value.replace(/[\s.]/g, '');
+  if (!/^756\d{10}$/.test(v)) return null;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(v[i]) * (i % 2 === 0 ? 1 : 3);
+  if ((10 - (sum % 10)) % 10 !== Number(v[12])) return null;
+  return `${v.slice(0, 3)}.${v.slice(3, 7)}.${v.slice(7, 11)}.${v.slice(11)}`;
+}
+
+/** The residence permits of foreign nationals (SEM), by letter. */
+const RESIDENCE_PERMITS: Record<string, Texts> = {
+  B: { en: 'B – residence permit', de: 'B – Aufenthaltsbewilligung', fr: 'B – autorisation de séjour', it: 'B – permesso di dimora' },
+  C: { en: 'C – settlement permit', de: 'C – Niederlassungsbewilligung', fr: 'C – autorisation d’établissement', it: 'C – permesso di domicilio' },
+  Ci: { en: 'Ci – residence permit with gainful employment', de: 'Ci – Aufenthaltsbewilligung mit Erwerbstätigkeit', fr: 'Ci – autorisation de séjour avec activité lucrative', it: 'Ci – permesso di dimora con attività lucrativa' },
+  G: { en: 'G – cross-border commuter permit', de: 'G – Grenzgängerbewilligung', fr: 'G – autorisation frontalière', it: 'G – permesso per frontalieri' },
+  L: { en: 'L – short-term residence permit', de: 'L – Kurzaufenthaltsbewilligung', fr: 'L – autorisation de courte durée', it: 'L – permesso di soggiorno di breve durata' },
+  F: { en: 'F – provisionally admitted foreigners', de: 'F – Vorläufig aufgenommene Ausländer', fr: 'F – étrangers admis à titre provisoire', it: 'F – stranieri ammessi provvisoriamente' },
+  N: { en: 'N – asylum seekers', de: 'N – Asylsuchende', fr: 'N – requérants d’asile', it: 'N – richiedenti l’asilo' },
+  S: { en: 'S – people in need of protection', de: 'S – Schutzbedürftige', fr: 'S – personnes à protéger', it: 'S – persone bisognose di protezione' },
 };
 
 export const CH: CountryPack = {
@@ -159,5 +196,20 @@ export const CH: CountryPack = {
   holidays: (year, region) => (isCanton(region) ? cantonHolidays(year, region) : []),
   holidayNames: HOLIDAY_NAMES,
   laborLaw: CH_LABOR_LAW,
+  personalData: {
+    postcode: {
+      label: { en: 'Swiss postcode', de: 'Schweizer Postleitzahl', fr: 'NPA suisse', it: 'NPA svizzero' },
+      error: { en: 'Swiss postcodes have four digits', de: 'Schweizer Postleitzahlen haben vier Ziffern', fr: 'Les NPA suisses ont quatre chiffres', it: 'I NPA svizzeri hanno quattro cifre' },
+      normalize: (value) => (/^[1-9]\d{3}$/.test(value.trim()) ? value.trim() : null),
+    },
+    socialSecurityNumber: {
+      label: { en: 'AHV number', de: 'AHV-Nummer', fr: 'Numéro AVS', it: 'Numero AVS' },
+      error: { en: 'Not a valid AHV number (756.xxxx.xxxx.xx)', de: 'Keine gültige AHV-Nummer (756.xxxx.xxxx.xx)', fr: 'Numéro AVS non valide (756.xxxx.xxxx.xx)', it: 'Numero AVS non valido (756.xxxx.xxxx.xx)' },
+      normalize: normalizeAhv,
+    },
+    residencePermits: RESIDENCE_PERMITS,
+  },
+  // Abacus and Bexio, Swiss payroll software: their CSV files (apps/api/src/import-export.service.ts).
+  payrollExports: ['abacus', 'bexio'],
   defaults: { currency: 'CHF', timeZone: 'Europe/Zurich' },
 };

@@ -49,7 +49,7 @@ const iso = (column: string) => sql.raw(`to_char(${column} AT TIME ZONE 'UTC', '
 /** Assignments in force today, one row per person of the organization. */
 function currentAssignments(orgId: string): SQL {
   return sql`SELECT DISTINCT ON (user_id) user_id, department_id FROM employee_assignments
-             WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday()}
+             WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday(orgId)}
              ORDER BY user_id, valid_from DESC`;
 }
 

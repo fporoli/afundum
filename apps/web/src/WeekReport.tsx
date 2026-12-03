@@ -15,7 +15,7 @@ import {
 } from '@mui/material';
 import { Button } from './Button';
 import { useI18n } from './i18n';
-import { formatDurationMinutes, formatLocaleDate, formatSignedMinutes, swissLocale } from './localeFormat';
+import { formatDurationMinutes, formatLocaleDate, formatSignedMinutes, regionalLocale } from './localeFormat';
 import { ClockTimeField } from './TimeFields';
 import BalanceOverview from './BalanceOverview';
 import { CollapsibleCard } from './components';
@@ -227,9 +227,9 @@ export default function WeekReport({
     return t('weekReport.saveFailed', { error: code ?? t('common.unknownError') });
   }
 
-  const time = (iso: string) => new Date(iso).toLocaleTimeString(swissLocale(locale), { hour: '2-digit', minute: '2-digit' });
+  const time = (iso: string) => new Date(iso).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' });
   const weekday = (date: string) =>
-    new Date(`${date}T00:00:00Z`).toLocaleDateString(swissLocale(locale), { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+    new Date(`${date}T00:00:00Z`).toLocaleDateString(regionalLocale(locale), { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
   const weekend = (i: number) => i >= 5;
   const cell = (m: number) => (m ? formatDurationMinutes(m) : '');
   const signed = (a: number, b: number) => (a || b ? formatSignedMinutes(a - b) : '');

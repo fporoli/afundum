@@ -44,9 +44,9 @@ test('wall-clock times in Zurich become instants, winter and summer', () => {
 });
 
 test('an unknown or missing time zone falls back to Zurich', () => {
-  assert.equal(assistantZone(null), 'Europe/Zurich');
-  assert.equal(assistantZone('Not/AZone'), 'Europe/Zurich');
-  assert.equal(assistantZone('America/New_York'), 'America/New_York');
+  assert.equal(assistantZone(null, 'Europe/Berlin'), 'Europe/Berlin');
+  assert.equal(assistantZone('Not/AZone', 'Europe/Zurich'), 'Europe/Zurich');
+  assert.equal(assistantZone('America/New_York', 'Europe/Zurich'), 'America/New_York');
 });
 
 test('tool names are unique and valid', () => {

@@ -7,11 +7,14 @@
 import type { ReportDefinition, ReportMeasure, ReportRow } from './reports';
 import type { Cell } from './xlsx';
 import { withProduct } from './product.ts';
+import { regionalLocale } from './country/index.ts';
 
-/** The formatting locale for a language: its Swiss variant (`de` -> `de-CH`); a full tag stays as is. */
-export function swissLocale(locale: string): string {
-  return /^[a-z]{2}$/.test(locale) ? `${locale}-CH` : locale;
-}
+/**
+ * The `locale` these functions take is a language (`de`: written as the default country does) or a full tag of the
+ * organization's country (`de-DE`, `regionalLocale` in country/): texts by its language, numbers and dates by the tag.
+ */
+const formatTag = (locale: string) => regionalLocale(locale);
+const langOf = (locale: string) => locale.slice(0, 2);
 
 export type Preset = 'thisMonth' | 'lastMonth' | 'thisQuarter' | 'lastQuarter' | 'thisYear' | 'lastYear' | 'custom';
 export const PRESETS: readonly Preset[] = ['thisMonth', 'lastMonth', 'thisQuarter', 'lastQuarter', 'thisYear', 'lastYear', 'custom'];
@@ -74,14 +77,14 @@ export function textsOf(dict: Record<string, string>): Texts {
 
 /** A month (yyyy-mm) as "Nov. 2026" in the language. */
 export function monthLabel(month: string, locale: string): string {
-  return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1)).toLocaleDateString(swissLocale(locale), { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1)).toLocaleDateString(formatTag(locale), { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
 /** A yyyy-mm-dd date as the language writes it in Switzerland (17.11.2026). */
 export function dateLabel(date: string, locale: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
   if (!m) return date;
-  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString(swissLocale(locale), { timeZone: 'UTC' });
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString(formatTag(locale), { timeZone: 'UTC' });
 }
 
 /** How a dimension value of `def` reads in the language: built in, else as the report's `labels` say. */
@@ -89,7 +92,7 @@ export function labelFor(def: { labels?: ReportDefinition['labels'] }, locale: s
   // Lists of properties (e.g. expense categories with their VAT type) have their labels in the translations only.
   const fromStatic = (s: StaticLabels | undefined, v: string) => {
     const value = s?.values?.[v];
-    return s?.translation[locale]?.[v] ?? (typeof value === 'string' && value ? value : undefined) ?? s?.translation.en?.[v];
+    return s?.translation[langOf(locale)]?.[v] ?? (typeof value === 'string' && value ? value : undefined) ?? s?.translation.en?.[v];
   };
   return (dim, row) => {
     const v = String(row[dim] ?? '');
@@ -113,7 +116,7 @@ export function labelFor(def: { labels?: ReportDefinition['labels'] }, locale: s
 /** A measure's value: counts without decimals, everything else with two. */
 export function formatMeasure(n: number, measure: Pick<ReportMeasure, 'kind'> | undefined, locale: string): string {
   const digits = measure?.kind === 'count' ? 0 : 2;
-  return new Intl.NumberFormat(swissLocale(locale), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+  return new Intl.NumberFormat(formatTag(locale), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
 }
 
 /** Rows sorted by what people read (category and type labels, names), months in calendar order. */

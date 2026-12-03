@@ -19,7 +19,7 @@ import { Button } from './Button';
 import type { Session } from './Login';
 import { infoUrl } from './infoUrl';
 import { useI18n } from './i18n';
-import { swissLocale } from './localeFormat';
+import { regionalLocale } from './localeFormat';
 import { VISIBLE_SCROLLBAR } from './scrollbars';
 import { InfoOutlinedIcon, ExtensionIcon, CopyrightIcon, MemoryIcon } from './icons';
 import { errorText } from './errorText';
@@ -104,7 +104,7 @@ export default function AboutDialog({ open, onClose, session, authHeaders, curre
     // arriving must not blank a dialog someone is reading.
   }, [open]);
 
-  const formatDate = (value: string | null | undefined) => (value ? new Date(value).toLocaleString(swissLocale(locale)) : '—');
+  const formatDate = (value: string | null | undefined) => (value ? new Date(value).toLocaleString(regionalLocale(locale)) : '—');
   const releaseLabel = (build: Build) => build.release ?? t(build.commit ? 'about.untagged' : 'about.localBuild');
   const shortCommit = (build: Build) => build.commit?.slice(0, 7) ?? '—';
 

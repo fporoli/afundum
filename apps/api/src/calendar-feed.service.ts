@@ -88,6 +88,8 @@ export interface CalendarEventItem {
 export function buildIcsCalendar(params: {
   calendarName: string;
   events: CalendarEventItem[];
+  /** The organization's time zone (`organizations.time_zone`), named as the calendar's; all-day dates need none. */
+  timeZone?: string;
 }): string {
   const nowUtc = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); // real time: the feed file is made now
   const lines: string[] = [
@@ -97,7 +99,7 @@ export function buildIcsCalendar(params: {
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(params.calendarName)}`,
-    'X-WR-TIMEZONE:Europe/Zurich',
+    ...(params.timeZone ? [`X-WR-TIMEZONE:${params.timeZone}`] : []),
     'X-PUBLISHED-TTL:PT1H',
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
   ];
@@ -167,7 +169,7 @@ export class CalendarFeedService {
     try {
       const deptRows = await db.execute(
         sql`SELECT department_id FROM employee_assignments
-            WHERE organization_id = ${orgId} AND user_id = ${userId} AND valid_from <= ${sqlToday()}
+            WHERE organization_id = ${orgId} AND user_id = ${userId} AND valid_from <= ${sqlToday(orgId)}
             ORDER BY valid_from DESC LIMIT 1`,
       );
       const deptId = deptRows.rows?.[0]?.department_id as string | undefined;
@@ -175,7 +177,7 @@ export class CalendarFeedService {
         const peerRows = await db.execute(
           sql`SELECT DISTINCT user_id FROM (
                 SELECT DISTINCT ON (user_id) user_id, department_id FROM employee_assignments
-                WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday()}
+                WHERE organization_id = ${orgId} AND valid_from <= ${sqlToday(orgId)}
                 ORDER BY user_id, valid_from DESC
               ) cur WHERE department_id = ${deptId}`,
         );
@@ -359,6 +361,7 @@ export class CalendarFeedService {
         user_display_name: users.display_name,
         user_email: users.email,
         org_name: organizations.name,
+        org_time_zone: organizations.time_zone,
         org_settings: organizations.settings,
         org_country: organizations.country,
       })
@@ -502,6 +505,7 @@ export class CalendarFeedService {
     const ics = buildIcsCalendar({
       calendarName: `${PRODUCT.name} - ${calTitle}`,
       events,
+      timeZone: member.org_time_zone,
     });
 
     return {

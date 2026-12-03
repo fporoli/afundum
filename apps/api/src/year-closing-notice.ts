@@ -4,6 +4,8 @@
  * Pure; the controller sends it, best effort.
  */
 
+import { regionalLocale } from '@apensum/shared/country';
+
 const TEXTS: Record<string, { closed: string; closedBody: string; legal: string; reopened: string; reopenedBody: string }> = {
   en: {
     closed: 'Year {year} closed',
@@ -35,7 +37,6 @@ const TEXTS: Record<string, { closed: string; closedBody: string; legal: string;
   },
 };
 
-const SWISS: Record<string, string> = { en: 'en-CH', de: 'de-CH', fr: 'fr-CH', it: 'it-CH' };
 
 function textsFor(locale: string | null | undefined) {
   const lang = String(locale ?? '').slice(0, 2);
@@ -58,9 +59,11 @@ export function yearClosedNotice(
   locale: string | null | undefined,
   year: number,
   values: { overtime: number; legalOvertime: number; vacation: number },
+  /** The organization's country: its way of writing numbers. */
+  country?: string,
 ): { title: string; body: string } {
   const { lang, texts } = textsFor(locale);
-  const vacation = values.vacation.toLocaleString(SWISS[lang], { maximumFractionDigits: 2 });
+  const vacation = values.vacation.toLocaleString(regionalLocale(lang, country), { maximumFractionDigits: 2 });
   const legal = Math.round(values.legalOvertime) !== 0 ? fill(texts.legal, { legal: signedHours(values.legalOvertime) }) : '';
   return {
     title: fill(texts.closed, { year: String(year) }),

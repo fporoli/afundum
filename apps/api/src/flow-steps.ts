@@ -139,20 +139,20 @@ export class FlowSteps implements OnModuleInit {
       const recipients = ctx.recipients ?? [];
       if (!ctx.message || recipients.length === 0) return;
       const [r] = (await db.execute(sql`
-        SELECT f.id, f.organization_id, f.subject, f.confidential, f.requester_user_id, f.task_data, o.name AS org_name,
+        SELECT f.id, f.organization_id, f.subject, f.confidential, f.requester_user_id, f.task_data, o.name AS org_name, o.country,
                COALESCE(a.display_name, a.email) AS about_name, a.first_name AS about_first_name
         FROM flows f JOIN organizations o ON o.id = f.organization_id
         LEFT JOIN users a ON a.id = COALESCE(f.about_user_id, f.requester_user_id)
         WHERE f.id = ${ctx.sourceTableUuid}::uuid`)).rows as {
           id: string; organization_id: string; subject: string; confidential: boolean; requester_user_id: string | null;
-          task_data: Record<string, unknown> | null; org_name: string; about_name: string | null; about_first_name: string | null;
+          task_data: Record<string, unknown> | null; org_name: string; country: string; about_name: string | null; about_first_name: string | null;
         }[];
       if (!r) return;
       // The template's placeholders as "E-Mail schreiben" fills them; the sender is the organization (nobody wrote it).
       const messageFor = (locale: string | null) => filledMessage(ctx.message!, composeValues({
         aboutName: r.about_name, aboutFirstName: r.about_first_name, subject: r.subject, confidential: !!r.confidential,
         taskData: r.task_data, senderName: r.org_name,
-      }, composeLang(locale)));
+      }, composeLang(locale), r.country));
       const answers = ctx.message.answers && !r.confidential
         ? ((await db.execute(sql`
             SELECT COALESCE(u.display_name, u.email) AS name, m.data->'values' AS values, COALESCE((m.data->>'private')::boolean, false) AS private
@@ -167,7 +167,7 @@ export class FlowSteps implements OnModuleInit {
         if (!u.email) continue;
         // Answers for the requester only go to the requester alone.
         const theirs = answers.filter((a) => !a.private || u.id === r.requester_user_id).map(({ private: _p, ...a }) => a);
-        const mail = workflowMail({ message: messageFor(u.locale), request: { id: r.id, subject: r.subject, confidential: !!r.confidential }, answers: theirs }, u.locale);
+        const mail = workflowMail({ message: messageFor(u.locale), request: { id: r.id, subject: r.subject, confidential: !!r.confidential }, answers: theirs }, u.locale, r.country);
         await sendMail({ to: u.email, subject: mail.subject, text: mail.text }, 15_000).catch((err) => console.warn(`workflow mail for request ${r.id} failed: ${err instanceof Error ? err.message : err}`));
       }
       await threadEvent(db, ctx, 'mailed');
@@ -216,10 +216,10 @@ export class FlowSteps implements OnModuleInit {
     const rows = await db.execute(sql`
       SELECT r.urgent, r.flow_type, r.custom,
         (SELECT d.code FROM employee_assignments a JOIN departments d ON d.id = a.department_id
-          WHERE a.organization_id = r.organization_id AND a.user_id = r.requester_user_id AND a.valid_from <= ${sqlToday()}
+          WHERE a.organization_id = r.organization_id AND a.user_id = r.requester_user_id AND a.valid_from <= ${sqlToday(sql`r.organization_id`)}
           ORDER BY a.valid_from DESC LIMIT 1) AS department,
         COALESCE((SELECT a.is_management FROM employee_assignments a
-          WHERE a.organization_id = r.organization_id AND a.user_id = r.requester_user_id AND a.valid_from <= ${sqlToday()}
+          WHERE a.organization_id = r.organization_id AND a.user_id = r.requester_user_id AND a.valid_from <= ${sqlToday(sql`r.organization_id`)}
           ORDER BY a.valid_from DESC LIMIT 1), false) AS management
       FROM flows r WHERE r.id = ${id}::uuid`);
     const r = rows.rows[0] as { urgent: boolean; flow_type: string | null; custom: Record<string, unknown> | null; department: string | null; management: boolean } | undefined;

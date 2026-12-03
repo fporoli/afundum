@@ -6,6 +6,8 @@ import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { static_data } from './db/schema';
 import { cleanDescription } from '@apensum/shared/staticData';
+import { residencePermits, type Lang } from '@apensum/shared/country';
+import { orgCountry } from './country';
 
 export interface StaticDataRowLike {
   organization_id: string | null;
@@ -29,6 +31,31 @@ export function resolveEffectiveStaticData<T extends StaticDataRowLike>(rows: T[
   return [...byKey.values()];
 }
 
+const LANGS: readonly Lang[] = ['en', 'de', 'fr', 'it'];
+const OTHER = { en: 'Other', de: 'Andere', fr: 'Autre', it: 'Altro' };
+
+/**
+ * The lists the organization's country pack keeps (its residence permits, `users`/`residence_permits`), as rows of
+ * all organizations: an organization's own row of the same list replaces them, and a country without one has none.
+ * Their id names the pack: they are not stored, so nobody edits or deletes them (an organization keeps its own copy).
+ */
+export function packStaticRows(country: string) {
+  const permits = residencePermits(country);
+  if (!permits) return [];
+  const entries = { ...permits, other: OTHER };
+  return [{
+    id: `pack:${country}:users:residence_permits`,
+    organization_id: null,
+    entity: 'users',
+    entity_uuid: null,
+    enum_name: 'residence_permits',
+    values: Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, v.en])),
+    translation: Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, v[l]]))])),
+    operator_keys: [] as string[],
+    description: {},
+  }];
+}
+
 function isUniqueViolation(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as { code?: unknown; cause?: { code?: unknown } };
@@ -49,11 +76,15 @@ export class StaticDataController {
     if (!db) return [];
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId || !(await isOrgMember(db, orgId, callerId))) return [];
-    return db
+    const rows = await db
       .select()
       .from(static_data)
       .where(or(eq(static_data.organization_id, orgId), isNull(static_data.organization_id)))
       .orderBy(asc(static_data.entity), asc(static_data.enum_name), asc(static_data.organization_id));
+    // The country pack's lists, where no stored row of all organizations has them.
+    const stored = new Set(rows.filter((r) => r.organization_id === null).map((r) => `${r.entity}\0${r.enum_name}`));
+    const fromPack = packStaticRows(await orgCountry(db, orgId)).filter((r) => !stored.has(`${r.entity}\0${r.enum_name}`));
+    return [...rows, ...fromPack];
   }
 
   /** Effective enums for a given entity category, resolving org overrides over global rows. */
@@ -73,7 +104,9 @@ export class StaticDataController {
         ),
       )
       .orderBy(asc(static_data.enum_name));
-    return resolveEffectiveStaticData(rows, orgId);
+    // The country pack's lists come after the stored rows: a stored one of the same list wins.
+    const fromPack = packStaticRows(await orgCountry(db, orgId)).filter((r) => r.entity === category);
+    return resolveEffectiveStaticData([...rows, ...fromPack], orgId);
   }
 
   @Post()

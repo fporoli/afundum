@@ -6,14 +6,20 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
 import { deDE, enUS, frFR, itIT } from '@mui/x-date-pickers/locales';
 import dayjs, { type Dayjs } from 'dayjs';
+import 'dayjs/locale/de';
+import 'dayjs/locale/de-at';
 import 'dayjs/locale/de-ch';
+import 'dayjs/locale/fr';
 import 'dayjs/locale/fr-ch';
+import 'dayjs/locale/it';
 import 'dayjs/locale/it-ch';
 import enGb from 'dayjs/locale/en-gb';
 import { WIDTH_PX, formFields, resolveText, type FieldDef, type ResolvedField, type ResolvedForm } from '@apensum/shared/fields';
 import { useI18n, type Locale, type TFunction } from './i18n';
 import { useFieldDesign } from './designMode';
+import { useFormatPlace } from './useFormatPlace';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
+import { countryValidator, packText } from '@apensum/shared/country';
 
 export interface FieldOption {
   value: string;
@@ -22,22 +28,28 @@ export interface FieldOption {
 
 const PICKER_TEXTS: Record<Locale, typeof enUS> = { en: enUS, de: deDE, fr: frFR, it: itIT };
 
-// Dates in pickers follow the Swiss conventions of the language, like localeFormat.ts swissLocale.
+// Dates in pickers follow the language as the organization's country writes it, like localeFormat.ts regionalLocale.
 // dayjs has no Swiss English: British English with Swiss date and time formats (17.11.2026, 14:05).
 dayjs.locale(
   { ...enGb, name: 'en-ch', formats: { LT: 'HH:mm', LTS: 'HH:mm:ss', L: 'DD.MM.YYYY', LL: 'D MMMM YYYY', LLL: 'D MMMM YYYY HH:mm', LLLL: 'dddd, D MMMM YYYY HH:mm' } },
   undefined,
   true,
 );
-const PICKER_LOCALE: Record<Locale, string> = { de: 'de-ch', fr: 'fr-ch', it: 'it-ch', en: 'en-ch' };
+/** The dayjs locale of a language in a country: its own where dayjs has it (de-ch, de-at), else the language's. */
+export function pickerLocale(lang: Locale, country: string): string {
+  const own = `${lang}-${country.toLowerCase()}`;
+  if (own === 'en-ch' || own === 'en-us' || dayjs.Ls[own]) return own === 'en-us' ? 'en' : own;
+  return lang === 'en' ? 'en-gb' : lang;
+}
 
-/** Date pickers in the app's language (date order, month names, button texts). Wrap the app once. */
+/** Date pickers in the app's language as the organization's country writes it (date order, month names, button texts). Wrap the app once. */
 export function DatePickerLocalization({ children }: { children: ReactNode }) {
   const { locale } = useI18n();
+  const { country } = useFormatPlace();
   return (
     <LocalizationProvider
       dateAdapter={AdapterDayjs}
-      adapterLocale={PICKER_LOCALE[locale]}
+      adapterLocale={pickerLocale(locale, country)}
       localeText={PICKER_TEXTS[locale].components.MuiLocalizationProvider.defaultProps.localeText}
     >
       {children}
@@ -77,6 +89,9 @@ export function fieldErrorText(field: ResolvedField, rule: string, locale: strin
   if (rule === 'pattern') return resolveText(field.texts.patternMessage, undefined, locale, t) || t('validation.pattern');
   const bound = (b: number | string | undefined) =>
     b === undefined ? '' : typeof b === 'number' ? formatLocaleNumber(b, locale) : formatLocaleDate(b, locale);
+  // A country pack's validator (postcode:CH, ssn:DE, …) brings its own message.
+  const own = countryValidator(rule);
+  if (own) return packText(own.error, locale);
   return t(`validation.${rule}`, { min: bound(field.min), max: bound(field.max) });
 }
 
@@ -141,12 +156,14 @@ export interface ConfigFieldProps {
   error?: string;
   /** Shown as an entry but not changeable right now (e.g. a sub-choice before its parent). */
   disabled?: boolean;
+  /** The caption here instead of the dictionary's (e.g. the country pack's region label); the organization's own text still wins. */
+  caption?: string;
 }
 
 /** One configurable field: read-only text when not editing, the right entry for its type when editing. */
-export function ConfigField({ field, value, editing, onChange, options, error, disabled }: ConfigFieldProps) {
+export function ConfigField({ field, value, editing, onChange, options, error, disabled, caption }: ConfigFieldProps) {
   const { t, locale } = useI18n();
-  const label = resolveText(field.texts.caption, field.caption, locale, t);
+  const label = field.texts.caption?.[locale] || caption || resolveText(field.texts.caption, field.caption, locale, t);
   const placeholderText = resolveText(field.texts.placeholder, field.placeholder, locale, t);
   const placeholder = placeholderText || undefined;
   const tooltip = resolveText(field.texts.tooltip, field.tooltip, locale, t);
@@ -289,6 +306,8 @@ export interface ConfigFieldGroupProps {
   hiddenKeys?: readonly string[];
   /** Extra content placed right after a field (by key), e.g. a checkbox that belongs to it. */
   after?: Readonly<Record<string, ReactNode>>;
+  /** Captions by field key instead of the dictionary's (e.g. the address's region as its country calls it). */
+  captions?: Readonly<Record<string, string>>;
 }
 
 /** The group's title from the template, else the dictionary. */
@@ -299,7 +318,7 @@ export function useGroupTitle(form: ResolvedForm, group: string): string {
 }
 
 /** A group's visible fields in their configured order, wrapping like the hand-written forms did. */
-export function ConfigFieldGroup({ form, group, values, editing, onChange, options, errors, readOnlyKeys, disabledKeys, hiddenKeys, after }: ConfigFieldGroupProps) {
+export function ConfigFieldGroup({ form, group, values, editing, onChange, options, errors, readOnlyKeys, disabledKeys, hiddenKeys, after, captions }: ConfigFieldGroupProps) {
   const design = useFieldDesign();
   // While designing, hidden and retired fields stay visible (faded) so they can be selected.
   const fields = formFields(form, group).filter((f) => design || (!f.hidden && !f.retired && !hiddenKeys?.includes(f.key)));
@@ -315,6 +334,7 @@ export function ConfigFieldGroup({ form, group, values, editing, onChange, optio
             options={field.options ? options?.[field.options] : undefined}
             error={errors?.[field.key]}
             disabled={disabledKeys?.includes(field.key)}
+            caption={captions?.[field.key]}
           />
         );
         return (

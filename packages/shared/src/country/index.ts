@@ -4,10 +4,13 @@
 import { CH } from './ch.ts';
 import { DE } from './de.ts';
 import { COUNTRY_CODES } from './codes.ts';
-import type { CountryPack, ExtraTimeRules, Lang, RecordKeeping, Texts } from './types.ts';
+import type { CountryPack, ExtraTimeRules, Lang, PersonalNumber, RecordKeeping, Texts, VacationLaw, WorkingTimeChecks } from './types.ts';
 import { addDays } from '../dates.ts';
 
-export type { BuiltInHoliday, CountryPack, ExtraTimeRules, LaborLaw, Lang, RecordKeeping, Texts, TimeRecordingExemption } from './types.ts';
+export type {
+  BuiltInHoliday, CountryPack, ExtraTimeRules, LaborLaw, Lang, PersonalData, PersonalNumber, RecordKeeping, Texts, TimeRecordingExemption,
+  VacationLaw, WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding,
+} from './types.ts';
 export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 export { COUNTRY_CODES } from './codes.ts';
 
@@ -16,6 +19,12 @@ export const COUNTRY_PACKS: Readonly<Record<string, CountryPack>> = { CH, DE };
 
 /** The country of an organization that has none set (the ones from before countries). */
 export const DEFAULT_COUNTRY = 'CH';
+
+/** The currency of an organization in a country without a pack that has set none. */
+export const FALLBACK_CURRENCY = 'EUR';
+
+/** The time zone of an organization in a country without a pack that has set none. */
+export const FALLBACK_TIME_ZONE = 'UTC';
 
 /** An assigned ISO 3166-1 alpha-2 code, upper case, as stored (`organizations.country`). */
 export function isCountryCode(value: unknown): value is string {
@@ -30,6 +39,25 @@ export function countryOf(country: unknown): string {
 /** The pack of an organization's country, or null when that country has none. */
 export function countryPack(country: unknown): CountryPack | null {
   return COUNTRY_PACKS[countryOf(country)] ?? null;
+}
+
+/**
+ * The locale numbers and dates are written with: the language as the organization's country writes it (`de` in CH ->
+ * `de-CH`: 2'848.77, 17.11.2026; in DE -> `de-DE`: 2.848,77). A full tag (`de-AT`) stays as it is; no country = the
+ * default country's.
+ */
+export function regionalLocale(lang: string, country?: unknown): string {
+  return /^[a-z]{2}$/.test(lang) ? `${lang}-${countryOf(country)}` : lang;
+}
+
+/** The currency an organization in the country starts with, and has where it set none: its pack's, else EUR. */
+export function countryCurrency(country: unknown): string {
+  return countryPack(country)?.defaults.currency ?? FALLBACK_CURRENCY;
+}
+
+/** The time zone an organization in the country starts with: its pack's, else UTC. */
+export function countryTimeZone(country: unknown): string {
+  return countryPack(country)?.defaults.timeZone ?? FALLBACK_TIME_ZONE;
 }
 
 /** Whether `region` is one of the country's regions (never, for a country without a pack). */
@@ -54,9 +82,51 @@ export function extraTimeRules(country: unknown): ExtraTimeRules | null {
   return countryPack(country)?.laborLaw?.extraTime ?? null;
 }
 
+/**
+ * The validators the packs define, by name: `postcode:<country>` and `ssn:<country>` (social security number), each
+ * with its caption, error text and check. `ahv`, the name stored before, stands for `ssn:CH`.
+ */
+export function countryValidators(): Readonly<Record<string, PersonalNumber>> {
+  const out: Record<string, PersonalNumber> = {};
+  for (const pack of Object.values(COUNTRY_PACKS)) {
+    const data = pack.personalData;
+    if (data?.postcode) out[`postcode:${pack.code}`] = data.postcode;
+    if (data?.socialSecurityNumber) out[`ssn:${pack.code}`] = data.socialSecurityNumber;
+  }
+  return out;
+}
+
+/** Validator names stored before the packs had them, and what they are now. */
+export const LEGACY_VALIDATORS: Readonly<Record<string, string>> = { ahv: 'ssn:CH' };
+
+/** A pack's validator by name (an old name too), or null. */
+export function countryValidator(name: string): PersonalNumber | null {
+  return countryValidators()[LEGACY_VALIDATORS[name] ?? name] ?? null;
+}
+
+/** The country's residence permits by key with their names, or null where its pack lists none. */
+export function residencePermits(country: unknown): Readonly<Record<string, Texts>> | null {
+  return countryPack(country)?.personalData?.residencePermits ?? null;
+}
+
+/** The payroll formats of the country's payroll software (Switzerland: `abacus`, `bexio`), none without a pack. */
+export function payrollExports(country: unknown): readonly string[] {
+  return countryPack(country)?.payrollExports ?? [];
+}
+
+/** The country's statutory vacation (minimum, probation, unpaid leave), or null when it sets none. */
+export function vacationLaw(country: unknown): VacationLaw | null {
+  return countryPack(country)?.laborLaw?.vacation ?? null;
+}
+
+/** The country's checks of attendance against its working-time law, or null when it has none. */
+export function workingTimeChecks(country: unknown): WorkingTimeChecks | null {
+  return countryPack(country)?.laborLaw?.workingTimeChecks ?? null;
+}
+
 /** Whether the country's pack checks attendance against its working-time law (the report `workingTimeAct`). */
 export function hasWorkingTimeChecks(country: unknown): boolean {
-  return countryPack(country)?.laborLaw?.workingTimeChecks === true;
+  return workingTimeChecks(country) !== null;
 }
 
 /** How the country wants working time recorded and kept, or null when it has no pack (or no rules for it). */

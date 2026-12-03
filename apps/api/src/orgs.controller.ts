@@ -1,4 +1,5 @@
-import { countryOf, isCountryCode } from '@apensum/shared/country';
+import { countryCurrency, countryOf, countryTimeZone, isCountryCode } from '@apensum/shared/country';
+import { isTimeZone } from '@apensum/shared/zones';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Req } from '@nestjs/common';
 import { keepingFeed, withoutFeed } from './membership-settings';
 import { lapsedLicenses, validLicenses } from './licenses';
@@ -45,15 +46,13 @@ export function buildInviteEmail(orgName: string, token: string): { subject: str
 const ORG_COLUMNS = {
   id: organizations.id,
   country: organizations.country,
+  time_zone: organizations.time_zone,
   slug: organizations.slug,
   name: organizations.name,
   type: organizations.type,
   avatar_url: organizations.avatar_url,
   settings: organizations.settings,
 };
-
-/** Default reporting currency when an org hasn't set one in `settings.defaultCurrency` yet. */
-const FALLBACK_DEFAULT_CURRENCY = 'CHF';
 
 /**
  * Whether a role may be granted in organization `orgId`: a global role (`organization_id`
@@ -111,7 +110,8 @@ export class OrgsController {
     const defaultCurrency = settingsObj?.defaultCurrency;
     return {
       ...rest,
-      default_currency: typeof defaultCurrency === 'string' ? defaultCurrency : FALLBACK_DEFAULT_CURRENCY,
+      // Where it set none, its country's (the pack's currency).
+      default_currency: typeof defaultCurrency === 'string' ? defaultCurrency : countryCurrency(country),
       // Its country picks the country pack (built-in holidays; docs/dev/COUNTRIES.md).
       country: countryOf(country),
     };
@@ -295,7 +295,7 @@ export class OrgsController {
   @Patch(':id')
   async update(
     @Param('id') id: string,
-    @Body() body: { name?: string; avatarUrl?: string | null; defaultCurrency?: string; country?: string },
+    @Body() body: { name?: string; avatarUrl?: string | null; defaultCurrency?: string; country?: string; timeZone?: string },
     @Req() req: AuthenticatedRequest,
   ) {
     const db = this.db.getDb();
@@ -308,12 +308,19 @@ export class OrgsController {
       return { ok: false, error: 'invalid-default-currency' };
     }
     if (body.country !== undefined && !isCountryCode(body.country)) return { ok: false, error: 'invalid-country' };
+    if (body.timeZone !== undefined && !isTimeZone(body.timeZone)) return { ok: false, error: 'invalid-time-zone' };
 
     const patch: Partial<typeof organizations.$inferInsert> = {};
     if (body.name !== undefined) patch.name = body.name.trim();
     if (body.avatarUrl !== undefined) patch.avatar_url = body.avatarUrl;
     // Another country: its pack's regions apply from now on (a region of the former country gives no built-in days).
     if (body.country !== undefined) patch.country = body.country;
+    // Its time zone (the business date follows it): the one given, else, for another country, the pack's.
+    if (body.timeZone !== undefined) patch.time_zone = body.timeZone;
+    else if (body.country !== undefined) {
+      const [current] = await db.select({ country: organizations.country }).from(organizations).where(eq(organizations.id, id));
+      if (current && current.country !== body.country) patch.time_zone = countryTimeZone(body.country);
+    }
     // Merged into the existing settings JSON rather than a dedicated column — same bucket
     // every other org-level, rarely-queried setting already lives in (see 006-fold-org-settings-and-sso.sql).
     const settingsPatch: Record<string, unknown> = {};
@@ -361,7 +368,7 @@ export class OrgsController {
       FROM employee_assignments a
       LEFT JOIN users m ON m.id = a.manager_user_id
       LEFT JOIN departments d ON d.id = a.department_id
-      WHERE a.organization_id = ${id} AND a.valid_from <= ${sqlToday()}
+      WHERE a.organization_id = ${id} AND a.valid_from <= ${sqlToday(id)}
       ORDER BY a.user_id, a.valid_from DESC`);
     type Current = { user_id: string; manager_user_id: string | null; manager_name: string | null; department_id: string | null; department_name: string | null; job_function: string | null };
     const current = new Map((assigned.rows as Current[]).map((r) => [r.user_id, r]));

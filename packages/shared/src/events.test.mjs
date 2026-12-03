@@ -26,21 +26,21 @@ test('a date is checked: a title, a day, times in order, a repetition after its 
 });
 
 test('local Swiss time to UTC, in winter and summer', () => {
-  assert.equal(wallTimeToUtc('2026-01-15', '18:30'), '2026-01-15T17:30:00.000Z');
-  assert.equal(wallTimeToUtc('2026-07-15', '18:30'), '2026-07-15T16:30:00.000Z');
+  assert.equal(wallTimeToUtc('2026-01-15', '18:30', 'Europe/Zurich'), '2026-01-15T17:30:00.000Z');
+  assert.equal(wallTimeToUtc('2026-07-15', '18:30', 'Europe/Zurich'), '2026-07-15T16:30:00.000Z');
 });
 
 test('a weekly series keeps its local time across the change to summer time', () => {
   // Summer time starts on 29 March 2026.
-  const o = eventOccurrences({ date: '2026-03-19', start: '18:30', end: '20:00', allDay: false, repeatUntil: '2026-04-02' });
+  const o = eventOccurrences({ date: '2026-03-19', start: '18:30', end: '20:00', allDay: false, repeatUntil: '2026-04-02' }, 'Europe/Zurich');
   assert.deepEqual(o?.map((x) => [x.day, x.startsAt, x.endsAt]), [
     ['2026-03-19', '2026-03-19T17:30:00.000Z', '2026-03-19T19:00:00.000Z'],
     ['2026-03-26', '2026-03-26T17:30:00.000Z', '2026-03-26T19:00:00.000Z'],
     ['2026-04-02', '2026-04-02T16:30:00.000Z', '2026-04-02T18:00:00.000Z'],
   ]);
-  assert.equal(eventOccurrences({ date: '2026-03-19', start: '18:30', end: '', allDay: false, repeatUntil: '' })?.length, 1);
+  assert.equal(eventOccurrences({ date: '2026-03-19', start: '18:30', end: '', allDay: false, repeatUntil: '' }, 'Europe/Zurich')?.length, 1);
   // More than 60 a series refuses.
-  assert.equal(eventOccurrences({ date: '2026-01-01', start: '18:00', end: '', allDay: false, repeatUntil: '2028-01-01' }), null);
+  assert.equal(eventOccurrences({ date: '2026-01-01', start: '18:00', end: '', allDay: false, repeatUntil: '2028-01-01' }, 'Europe/Zurich'), null);
 });
 
 test('an answer: yes, no or maybe; a reason only with no or maybe', () => {

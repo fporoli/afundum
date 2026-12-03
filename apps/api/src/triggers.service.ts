@@ -15,6 +15,7 @@ import {
   CORE_TRIGGERS, triggerFlowKey, triggerKeyPrefix, withinLead,
   type FlowTrigger, type TriggerEventDef, type TriggerLang, type TriggerOccurrence, type TriggerSource,
 } from './triggers';
+import { orgTimeZone } from './country';
 
 const HOUR = 60 * 60_000;
 
@@ -144,7 +145,8 @@ export class TriggersService implements OnModuleInit {
       if (!d) details.set(t.id, (d = { trigger: t.id, event: t.event, opened: 0, updated: 0, closed: 0 }));
       return d;
     };
-    const today = localDate(now, 'Europe/Zurich');
+    // Today in the organization's time zone.
+    const today = localDate(now, await orgTimeZone(db, orgId));
     const triggers = await triggersOf(db, orgId);
     const events = this.events();
     const on = await this.eventsOn(db, orgId);

@@ -3,7 +3,7 @@ import { Alert, Box, Chip, Dialog, DialogActions, DialogContent, DialogContentTe
 import { Button } from './Button';
 import { apiRequest } from './apiRequest';
 import { useI18n } from './i18n';
-import { swissLocale } from './localeFormat';
+import { regionalLocale } from './localeFormat';
 import { SectionPaper } from './SettingsSection';
 import { errorText } from './errorText';
 import { ConfirmDialog } from './components';
@@ -81,7 +81,7 @@ export default function ModuleSettings({
     })();
   }, [orgId, authHeaders, t, reloadKey]);
 
-  const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(swissLocale(locale));
+  const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(regionalLocale(locale));
 
   async function startTrial(m: ModuleEntry) {
     setBusy(true);

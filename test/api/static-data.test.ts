@@ -146,3 +146,13 @@ test('StaticDataController.update and remove enforce org vs global ownership', a
     error: 'not-found',
   });
 });
+
+test("residence permits are the country pack's list, with 'other'; a country without a pack has none", async () => {
+  const { packStaticRows } = await import('../../apps/api/src/static-data.controller');
+  const [ch] = packStaticRows('CH');
+  assert.equal(ch.id, 'pack:CH:users:residence_permits');
+  assert.equal(ch.organization_id, null);
+  assert.ok('C' in ch.values && 'other' in ch.values);
+  for (const l of ['en', 'de', 'fr', 'it']) assert.equal(Object.keys(ch.translation[l]).length, Object.keys(ch.values).length, l);
+  assert.deepEqual(packStaticRows('US'), []);
+});
