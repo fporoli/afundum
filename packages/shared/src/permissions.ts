@@ -146,7 +146,7 @@ export const ADMIN_APPOINTS: readonly string[] = ['manager', 'member', 'guest', 
  * an organization made itself. By name is enough: only owners change what a role may do.
  */
 export function ownerAppoints(roleName: string): boolean {
-  return !ADMIN_APPOINTS.includes(roleName);
+  return !ADMIN_APPOINTS.includes(roleName) && !MODULE_ROLES.some((r) => r.name === roleName && r.appointedBy === 'admin');
 }
 
 /** Grants the `admin` role always keeps, so it stays the one that runs the system. */
@@ -285,4 +285,87 @@ export function sectionParent(object: string, forSelf: boolean): string | null {
   const o = permissionObject(object);
   if (!o?.parent) return null;
   return forSelf ? o.parent.own : o.parent.others;
+}
+
+/** The core's roles; a module's role takes another name. */
+export const CORE_ROLES: readonly string[] = ['owner', 'admin', 'hr', 'billing_admin', 'manager', 'member', 'guest', 'developer'];
+
+/**
+ * Grants of the core a module's role may hold beside its module's own: the organization's customers, the directory and
+ * the projects, nothing about people's data (those stay with HR and the managers).
+ */
+export const MODULE_ROLE_CORE_GRANTS: readonly string[] = [
+  'nav.customers:see:all',
+  'nav.customers:edit:all',
+  'nav.directory:see:all',
+  'nav.management:see:own',
+  'nav.management:see:all',
+];
+
+/**
+ * A role a module brings (its package.json `apensum.roles`), for the people who work only in that module, e.g. `sales`.
+ * It is a global role like `manager`: the plugin's changelog creates it with its grants, an organization may copy and
+ * change it, and it is gone from the pickers where the module is off (its grants count nowhere then anyway).
+ * Its name and description show through the texts `roles.builtin.<name>` and `roles.builtinDescription.<name>`.
+ */
+export interface ModuleRole {
+  /** The role's name: the plugin's id, or one starting with it (`sales`, `sales_lead`). */
+  name: string;
+  /** Who gives and takes it: `admin` only for a role that shows nothing about people; else `owner`. */
+  appointedBy: 'owner' | 'admin';
+  /** Its default grants: its module's own objects, and of the core's only MODULE_ROLE_CORE_GRANTS. */
+  grants: readonly string[];
+  /** The module it belongs to (the plugin's `apensum.module.id`); none: always offered. */
+  module?: string;
+}
+
+/** The modules' roles (registerModuleRoles). */
+export const MODULE_ROLES: ModuleRole[] = [];
+
+/**
+ * Adds a plugin's roles, after its permission objects. `own` are the plugin's own permission objects; a grant on
+ * anything else must be one of MODULE_ROLE_CORE_GRANTS. A role an admin hands out holds only grants on the
+ * organization's things: navbar entries whose scopes do not follow people (no `team`, no `reports`).
+ * Registering the same role again is a no-op; another role of that name is refused.
+ */
+export function registerModuleRoles(pluginId: string, module: string | undefined, own: readonly string[], roles: readonly ModuleRole[]): void {
+  for (const r of roles) {
+    if (!r || typeof r.name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(r.name) || r.name.length > 64) throw new Error(`Invalid role of ${pluginId}: ${JSON.stringify(r)}`);
+    if (r.name !== pluginId && !r.name.startsWith(`${pluginId}_`)) throw new Error(`Role ${r.name}: its name starts with the plugin's id (${pluginId})`);
+    if (CORE_ROLES.includes(r.name)) throw new Error(`Role ${r.name} is one of the core's`);
+    if (r.appointedBy !== 'owner' && r.appointedBy !== 'admin') throw new Error(`Role ${r.name}: appointedBy is owner or admin`);
+    if (!Array.isArray(r.grants) || r.grants.length === 0) throw new Error(`Role ${r.name}: grants are required`);
+    for (const id of r.grants) {
+      const p = typeof id === 'string' ? parsePermissionId(id) : null;
+      const object = p ? permissionObject(p.object) : undefined;
+      if (!p || !object || !object.scopes.includes(p.scope)) throw new Error(`Role ${r.name}: ${String(id)} is not in the catalogue`);
+      if (!own.includes(p.object) && !MODULE_ROLE_CORE_GRANTS.includes(id)) throw new Error(`Role ${r.name}: ${id} is neither the plugin's nor one a module's role may hold`);
+      if (r.appointedBy === 'admin' && (object.kind !== 'nav' || object.scopes.some((s) => s === 'team' || s === 'reports'))) {
+        throw new Error(`Role ${r.name}: ${id} may reach people's data, so only an owner hands the role out (appointedBy: owner)`);
+      }
+    }
+    const role: ModuleRole = { name: r.name, appointedBy: r.appointedBy, grants: [...new Set(r.grants)].sort(), ...(module ? { module } : {}) };
+    const existing = MODULE_ROLES.find((x) => x.name === r.name);
+    if (existing) {
+      if (JSON.stringify(existing) === JSON.stringify(role)) continue;
+      throw new Error(`Role ${r.name} is already defined`);
+    }
+    MODULE_ROLES.push(role);
+  }
+}
+
+/** The module a role belongs to, if a module brought it. */
+export function moduleOfRole(roleName: string): string | undefined {
+  return MODULE_ROLES.find((r) => r.name === roleName)?.module;
+}
+
+/**
+ * The default grants a copy of a role has not seen yet: what its default (the global role) holds now, minus what the
+ * copy held or was shown when it was made or last answered (`known`, the copy's `settings.knownDefaults`) and minus
+ * what it holds. Without `known` (a copy from before this was kept), nothing: it is not told what it already decided.
+ */
+export function newDefaults(defaults: readonly string[], held: readonly string[], known: unknown): string[] {
+  if (!Array.isArray(known)) return [];
+  const skip = new Set([...held, ...known.filter((x): x is string => typeof x === 'string')]);
+  return [...new Set(defaults)].filter((id) => !skip.has(id)).sort();
 }

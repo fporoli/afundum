@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { Logger, type Provider, type Type } from '@nestjs/common';
 import { registerModule, type ModuleDefinition } from '@apensum/shared/modules';
 import { registerForm } from '@apensum/shared/fields';
-import { registerPermissionObjects, type PermissionObject } from '@apensum/shared/permissions';
+import { registerModuleRoles, registerPermissionObjects, type ModuleRole, type PermissionObject } from '@apensum/shared/permissions';
 import { inPluginOrder, namespaceMismatch, pluginApiMismatch, type PluginName } from '@apensum/shared/pluginApi';
 import type { ApiPlugin } from './plugin';
 import { registerApiReport } from './report-sources';
@@ -40,6 +40,11 @@ export interface PluginManifest {
    * (`changelog/db.changelog-master.xml`, run after the core's; docs/PLUGINS.md).
    */
   permissions?: PermissionObject[];
+  /**
+   * Roles the plugin brings for the people who work only in its module (packages/shared/src/permissions.ts,
+   * `ModuleRole`; `module` is taken from `module.id`). Its changelog creates them as global roles with these grants.
+   */
+  roles?: Omit<ModuleRole, 'module'>[];
   /** Tables the plugin owns in public (introspected into its api/db/schema.ts, apps/api/scripts/plugin-schemas.mjs). */
   tables?: string[];
   /**
@@ -102,6 +107,7 @@ export function pluginNames(manifest: PluginManifest, plugin: ApiPlugin | undefi
   const names: PluginName[] = [];
   if (manifest.module) names.push({ kind: 'module', name: manifest.module.id });
   for (const o of manifest.permissions ?? []) names.push({ kind: 'permission object', name: o.id });
+  for (const r of manifest.roles ?? []) names.push({ kind: 'role', name: r.name });
   for (const t of manifest.tables ?? []) names.push({ kind: 'table', name: t });
   // Tables in the plugin's own schema need no prefix: the schema is the namespace.
   if (manifest.dbSchema) names.push({ kind: 'database schema', name: manifest.dbSchema });
@@ -153,6 +159,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
     if (names) throw new Error(names);
     if (manifest.permissions) registerPermissionObjects(manifest.permissions);
     if (manifest.module) registerModule(manifest.module);
+    if (manifest.roles) registerModuleRoles(manifest.id, manifest.module?.id, (manifest.permissions ?? []).map((o) => o.id), manifest.roles);
     if (plugin) {
       loaded.plugins.push(plugin);
       loaded.controllers.push(...(plugin.controllers ?? []));

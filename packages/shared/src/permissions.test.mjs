@@ -53,3 +53,35 @@ test("a plugin's object may give the owner its own grant on all; nothing else do
   assert.throws(() => registerPermissionObjects([{ id: 'section.ownertest.bad', kind: 'section', scopes: ['own'], caption: 'x', parent: { own: 'nav.admin', others: 'nav.admin' }, owner: ['see'] }]), /scope all/);
   assert.throws(() => registerPermissionObjects([{ id: 'section.ownertest.bad2', kind: 'section', scopes: ['all'], caption: 'x', parent: { own: 'nav.admin', others: 'nav.admin' }, owner: ['delete'] }]), /owner must be/);
 });
+
+test("a module's role holds its module's grants and a few of the core's; an admin hands it out only when it reaches no one", async () => {
+  const { registerPermissionObjects, registerModuleRoles, MODULE_ROLES, moduleOfRole, ownerAppoints } = await import('./permissions.ts');
+  registerPermissionObjects([
+    { id: 'nav.roletest', kind: 'nav', scopes: ['all'], caption: 'x' },
+    { id: 'nav.roletestPeople', kind: 'nav', scopes: ['own', 'reports', 'all'], caption: 'x' },
+  ]);
+  const own = ['nav.roletest', 'nav.roletestPeople'];
+  registerModuleRoles('roletest', 'roletest', own, [{ name: 'roletest', appointedBy: 'admin', grants: ['nav.roletest:edit:all', 'nav.customers:see:all'] }]);
+  registerModuleRoles('roletest', 'roletest', own, [{ name: 'roletest', appointedBy: 'admin', grants: ['nav.customers:see:all', 'nav.roletest:edit:all'] }]); // again: no-op
+  assert.equal(MODULE_ROLES.filter((r) => r.name === 'roletest').length, 1);
+  assert.equal(moduleOfRole('roletest'), 'roletest');
+  assert.equal(ownerAppoints('roletest'), false);
+  registerModuleRoles('roletest', 'roletest', own, [{ name: 'roletest_people', appointedBy: 'owner', grants: ['nav.roletestPeople:edit:own'] }]);
+  assert.equal(ownerAppoints('roletest_people'), true);
+  const bad = (role, re) => assert.throws(() => registerModuleRoles('roletest', 'roletest', own, [role]), re);
+  bad({ name: 'roletest_x', appointedBy: 'admin', grants: ['nav.roletestPeople:see:all'] }, /only an owner/);
+  bad({ name: 'roletest_x', appointedBy: 'owner', grants: ['nav.users:see:all'] }, /neither the plugin's/);
+  bad({ name: 'roletest_x', appointedBy: 'owner', grants: ['nav.roletest:see:own'] }, /not in the catalogue/);
+  bad({ name: 'other', appointedBy: 'owner', grants: ['nav.roletest:see:all'] }, /starts with the plugin's id/);
+  bad({ name: 'roletest', appointedBy: 'owner', grants: ['nav.roletest:see:all'] }, /already defined/);
+  bad({ name: 'roletest_x', appointedBy: 'hr', grants: ['nav.roletest:see:all'] }, /appointedBy/);
+  bad({ name: 'roletest_x', appointedBy: 'owner', grants: [] }, /grants are required/);
+  assert.throws(() => registerModuleRoles('admin', undefined, [], [{ name: 'admin', appointedBy: 'owner', grants: ['nav.customers:see:all'] }]), /core's/);
+});
+
+test("a role's copy is told only of default grants it has neither held nor been shown", async () => {
+  const { newDefaults } = await import('./permissions.ts');
+  assert.deepEqual(newDefaults(['a', 'b', 'c', 'd'], ['a'], ['b']), ['c', 'd']);
+  assert.deepEqual(newDefaults(['a', 'b'], [], undefined), []);
+  assert.deepEqual(newDefaults(['b', 'a', 'a'], [], []), ['a', 'b']);
+});

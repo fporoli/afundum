@@ -31,7 +31,9 @@ import {
   SECTION_OBJECTS,
   WORK_SECTION_OBJECTS,
   allPermissionIds,
+  parsePermissionId,
   permissionId,
+  permissionObject,
   type PermissionObject,
 } from '@apensum/shared/permissions';
 import { LOCALES, useI18n } from './i18n';
@@ -44,6 +46,8 @@ const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 interface AdminRole extends OrgRole {
   permissions: string[];
   defaultPermissions: string[] | null;
+  /** What the default role gained since this copy was made or last answered (to take or leave). */
+  newDefaults?: string[];
   memberCount: number;
 }
 
@@ -58,6 +62,7 @@ const KNOWN_ERRORS = new Set([
   'owner-role-locked',
   'role-in-use',
   'unknown-permission',
+  'not-an-override',
 ]);
 
 /** Ids this page manages (plugins.ts has registered the plugins' objects by now); older ids still in the database (`data:read`, ...) are left out. */
@@ -98,6 +103,9 @@ export default function RolesPermissions({
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: 'reset' | 'delete'; role: AdminRole } | null>(null);
+  // Permission objects of modules switched off here: not shown (a role keeps what it holds on them).
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [answering, setAnswering] = useState<string | null>(null);
 
   function errorText(code: string | undefined, fallbackKey: string): string {
     if (code && KNOWN_ERRORS.has(code)) return t(`roles.error.${code}`);
@@ -116,6 +124,7 @@ export default function RolesPermissions({
       }
       setCanAdminister(data?.canAdminister !== false);
       setRoles(Array.isArray(data?.roles) ? data.roles : []);
+      setHidden(new Set(Array.isArray(data?.hiddenObjects) ? data.hiddenObjects : []));
     } catch {
       setError(t('common.cannotReachApi'));
     } finally {
@@ -186,6 +195,38 @@ export default function RolesPermissions({
     }
   }
 
+  /** Take or leave what a copy's default gained; either way it is not offered again. */
+  async function answerNewDefaults(role: AdminRole, take: boolean) {
+    setAnswering(role.id);
+    setError(null);
+    try {
+      const res = await fetch(`${API}/organizations/${orgId}/roles/${role.id}/new-defaults`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ take, ids: role.newDefaults ?? [] }),
+      });
+      const data = await res.json();
+      if (!data?.ok) {
+        setError(errorText(data?.error, 'roles.saveFailed'));
+        return;
+      }
+      setSuccess(t(take ? 'roles.newDefaults.taken' : 'roles.newDefaults.left', { name: roleLabel(role, locale) }));
+      await reload();
+    } catch {
+      setError(t('common.cannotReachApi'));
+    } finally {
+      setAnswering(null);
+    }
+  }
+
+  /** A permission as people read it: the page or section, the action and for whom. */
+  function permissionText(id: string): string {
+    const p = parsePermissionId(id);
+    const o = p ? permissionObject(p.object) : undefined;
+    if (!p || !o) return id;
+    return `${t(o.caption)} (${t(`roles.perm.${p.action}`)}, ${t(`roles.scopeName.${p.scope}`)})`;
+  }
+
   async function runConfirm() {
     if (!confirm) return;
     const { kind, role } = confirm;
@@ -227,6 +268,23 @@ export default function RolesPermissions({
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       {success && <Alert severity="success" onClose={() => setSuccess(null)}>{success}</Alert>}
       {loading && <LinearProgress />}
+      {roles.filter((r) => r.newDefaults?.length).map((role) => (
+        <Alert
+          key={`new-${role.id}`}
+          severity="info"
+          action={
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Button size="small" disabled={answering === role.id} onClick={() => void answerNewDefaults(role, false)}>{t('roles.newDefaults.reject')}</Button>
+              <Button size="small" variant="contained" disabled={answering === role.id} onClick={() => void answerNewDefaults(role, true)}>{t('roles.newDefaults.approve')}</Button>
+            </Box>
+          }
+        >
+          {t('roles.newDefaults.text', { name: roleLabel(role, locale) })}
+          <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+            {role.newDefaults!.map((id) => <li key={id}>{permissionText(id)}</li>)}
+          </Box>
+        </Alert>
+      ))}
 
       <Paper sx={{ p: 2 }}>
         <TableContainer>
@@ -352,7 +410,7 @@ export default function RolesPermissions({
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {OBJECT_GROUPS.map((group) => (
+                    {OBJECT_GROUPS.map((g) => ({ ...g, objects: g.objects.filter((o) => !hidden.has(o.id)) })).filter((g) => g.objects.length > 0).map((group) => (
                       <Fragment key={group.key}>
                         <TableRow>
                           <TableCell colSpan={1 + ACTIONS.length * SCOPES.length} sx={{ bgcolor: 'action.hover', pl: '12px !important' }}>

@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { ADMIN_LOCKED_PERMISSIONS, OWNER_PERMISSIONS, allPermissionIds, ownerAppoints } from '@apensum/shared/permissions';
+import { ADMIN_LOCKED_PERMISSIONS, OWNER_PERMISSIONS, allPermissionIds, moduleOfRole, newDefaults, ownerAppoints } from '@apensum/shared/permissions';
+import { disabledObjects, withoutDisabledModules } from '@apensum/shared/modules';
+import { modulesOf } from './modules-of';
 import { DbService, type Db } from './db.service';
 import { callerUserId, isOrgMember, isOrgOwner } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -39,6 +41,9 @@ export class RolesController {
 // getting its own copy (same name): the first org-level change creates the copy, copies the
 // defaults and moves the org's memberships, invitations and team-role references onto it;
 // "reset" moves them back and deletes the copy. Organizations can also create their own roles.
+// A copy keeps the defaults it was made from or last answered (`settings.knownDefaults`): what the default gains
+// later (a module's new right) is shown to the owner to take or leave (`newDefaults`, POST :roleId/new-defaults),
+// never added by itself. A module's role (`apensum.roles`) is left out where its module is off.
 
 export type RoleScope = 'global' | 'override' | 'custom';
 
@@ -64,6 +69,20 @@ export function effectiveOrgRoles<T extends RoleRowLike>(rows: T[], orgId: strin
     }
   }
   return out;
+}
+
+/** The roles to offer in an organization: without those of modules it has switched off (or holds no license for). */
+export function rolesForModules<T extends { name: string }>(list: T[], modules: Record<string, boolean>): T[] {
+  return list.filter((r) => {
+    const module = moduleOfRole(r.name);
+    return !module || modules[module] === true;
+  });
+}
+
+/** A copy's settings with the defaults it has now seen. */
+export function withKnownDefaults(settings: unknown, known: readonly string[]): Record<string, unknown> {
+  const base = settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, unknown>) : {};
+  return { ...base, knownDefaults: [...new Set(known)].sort() };
 }
 
 /** Error code when a permission list holds anything outside the catalogue, else null. */
@@ -139,7 +158,8 @@ export class OrgRolesController {
       .from(roles)
       .where(or(isNull(roles.organization_id), eq(roles.organization_id, orgId)))
       .orderBy(asc(roles.name));
-    const effective = effectiveOrgRoles(rows, orgId);
+    const modules = await modulesOf(db, orgId);
+    const effective = rolesForModules(effectiveOrgRoles(rows, orgId), modules);
     // For the pickers: which roles only an owner hands out, and whether the caller is one.
     if (!administers) {
       return {
@@ -167,11 +187,20 @@ export class OrgRolesController {
     const byRole = (list: { role_id: string; permission_id: string }[], id: string) =>
       list.filter((p) => p.role_id === id).map((p) => p.permission_id).sort();
     const globalByName = new Map(rows.filter((r) => r.organization_id === null).map((r) => [r.name, r.id]));
+    const defaultsOf = (name: string) => (globalByName.has(name) ? byRole(globalPerms, globalByName.get(name)!) : null);
+    // What a copy has not seen of its default, of the modules that are on here (the others' are shown once switched on).
+    const unseen = (r: (typeof effective)[number]) => {
+      if (r.scope !== 'override') return [];
+      const known = (r.settings as Record<string, unknown> | null)?.knownDefaults;
+      return [...withoutDisabledModules(new Set(newDefaults(defaultsOf(r.name) ?? [], byRole(perms, r.id), known)), modules)];
+    };
 
     return {
       ok: true,
       canAdminister: true,
       callerIsOwner: true,
+      // The permission objects of the modules that are off: the editor does not show them (a role keeps its grants).
+      hiddenObjects: [...disabledObjects(modules)].sort(),
       roles: effective.map((r) => ({
         id: r.id,
         name: r.name,
@@ -180,7 +209,8 @@ export class OrgRolesController {
         scope: r.scope,
         ownerOnly: ownerAppoints(r.name),
         permissions: r.name === 'owner' ? [...OWNER_PERMISSIONS].sort() : byRole(perms, r.id),
-        defaultPermissions: globalByName.has(r.name) ? byRole(globalPerms, globalByName.get(r.name)!) : null,
+        defaultPermissions: defaultsOf(r.name),
+        newDefaults: unseen(r),
         // A default role is shared by every organization: count only this one's members.
         memberCount: counts.find((c) => c.role_id === r.id)?.n ?? 0,
       })),
@@ -281,6 +311,45 @@ export class OrgRolesController {
     return { ok: true, id: targetId };
   }
 
+  /**
+   * Answer what a copy's default has gained: `take` adds `ids` to the copy, either way they count as seen. Only ids the
+   * copy has not seen are taken; the rest of the body is ignored.
+   */
+  @Post(':roleId/new-defaults')
+  async answerNewDefaults(
+    @Param('orgId') orgId: string,
+    @Param('roleId') roleId: string,
+    @Body() body: { take?: unknown; ids?: unknown },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true };
+    const callerId = req.user ? await callerUserId(db, req.user) : null;
+    if (!callerId) return { ok: false, error: 'unauthenticated' };
+    if (!(await this.canAdminister(db, orgId, callerId))) return { ok: false, error: 'forbidden' };
+    if (typeof body?.take !== 'boolean' || !Array.isArray(body.ids) || body.ids.some((id) => typeof id !== 'string')) return { ok: false, error: 'invalid-body' };
+
+    const [role] = await db.select().from(roles).where(and(eq(roles.id, roleId), eq(roles.organization_id, orgId)));
+    if (!role) return { ok: false, error: 'role-not-found' };
+    const globalId = await this.globalRoleNamed(db, role.name);
+    if (!globalId) return { ok: false, error: 'not-an-override' };
+    const defaults = (await db.select().from(role_permissions).where(eq(role_permissions.role_id, globalId))).map((p) => p.permission_id);
+    const held = (await db.select().from(role_permissions).where(eq(role_permissions.role_id, role.id))).map((p) => p.permission_id);
+    const known = (role.settings as Record<string, unknown> | null)?.knownDefaults;
+    const unseen = new Set(newDefaults(defaults, held, known));
+    const ids = [...new Set(body.ids as string[])].filter((id) => unseen.has(id));
+    if (!ids.length) return { ok: true, taken: [] };
+
+    await db.transaction(async (tx) => {
+      if (body.take) await tx.insert(role_permissions).values(ids.map((permission_id) => ({ role_id: role.id, permission_id }))).onConflictDoNothing();
+      await tx.update(roles).set({ settings: withKnownDefaults(role.settings, [...(Array.isArray(known) ? known : []), ...ids]) }).where(eq(roles.id, role.id));
+    });
+    const change = { scope: 'org', newDefaults: body.take ? 'taken' : 'left', permissions: ids };
+    void this.audit.record(orgId, callerId, 'role.update', 'role', role.id, change).catch(() => {});
+    void this.versions.record('roles', role.id, 'update_delta', callerId, change).catch(() => {});
+    return { ok: true, taken: body.take ? ids : [] };
+  }
+
   /** Drop the org's copy of a global role: everything moves back to the default role. */
   @Post(':roleId/reset')
   async reset(@Param('orgId') orgId: string, @Param('roleId') roleId: string, @Req() req: AuthenticatedRequest) {
@@ -336,6 +405,7 @@ export class OrgRolesController {
   /** Copy a global role (with its permissions) into the org and move the org's references onto the copy. */
   private async createOrgCopy(tx: Tx, orgId: string, globalId: string): Promise<string> {
     const [g] = await tx.select().from(roles).where(eq(roles.id, globalId));
+    const defaults = (await tx.select().from(role_permissions).where(eq(role_permissions.role_id, globalId))).map((p) => p.permission_id);
     const [copy] = await tx
       .insert(roles)
       .values({
@@ -343,7 +413,8 @@ export class OrgRolesController {
         name: g.name,
         description: g.description,
         is_system_role: g.is_system_role,
-        settings: g.settings,
+        // The copy has seen its default as it is now: what it gains later is offered (newDefaults).
+        settings: withKnownDefaults(g.settings, defaults),
         translations: g.translations,
         admin_user_ids: [],
       })

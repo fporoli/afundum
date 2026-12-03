@@ -70,6 +70,18 @@ plugins/<id>/
   objects under Pages, sections under "Plugin sections"). Grant others' data to HR (and by reporting line to\
   managers), never to admin or developer; `owner` holds none. An id the core or another
   plugin already uses is refused. Their rows and default grants come from the plugin's changelog.
+- `roles` (optional) brings roles for the people who work only in the plugin's module, beside their usual role, e.g.
+  `[{ "name": "sales", "appointedBy": "admin", "grants": ["nav.sales:edit:all", "nav.customers:edit:all"] }]`
+  (`registerModuleRoles` in `packages/shared/src/permissions.ts`).\
+  The name starts with the plugin's id; the grants are the plugin's own objects and, of the core's, only
+  `MODULE_ROLE_CORE_GRANTS` (customers, directory, projects), never people's data.\
+  `appointedBy: "admin"` (an admin gives and takes it, like `manager`) only when no grant's object follows people
+  (no `team` or `reports` scope, navbar entries only); otherwise `"owner"`.\
+  The plugin's changelog creates it as a global role with exactly these grants (`WHERE NOT EXISTS`, since NULL
+  organizations do not conflict; see `plugins/sales/changelog/005-role.sql` and its test); its name and description
+  are the web texts `roles.builtin.<name>` and `roles.builtinDescription.<name>` in the plugin's texts.\
+  Where the module is off, the role is not offered (its grants count nowhere then anyway); an organization may copy
+  and change it like any default role, and is offered what its default gains later (docs/dev/ACCESS.md).
 - `api` and `web` are both optional.
 
 ## Names
