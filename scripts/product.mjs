@@ -8,7 +8,7 @@
 //   node scripts/product.mjs workflows <dir> <core commit> [<core repository>]
 //                                          # a product's callers of the core's workflows, into <dir> (.github/workflows)
 //
-// A product folder holds only the files below (README.md and dot files aside); any other file is refused, so a typo or a
+// A product folder holds only the files below (dot files aside); any other file is refused, so a typo or a
 // file the core no longer takes is noticed. product.ts must export what the core's exports, PRODUCT with the same keys.
 // In a git checkout the replaced files are marked skip-worktree: `git status` and `git commit -a` leave them out, so core
 // changes made in a product's checkout of the core can be committed as they are. `.product-applied` (ignored) records
@@ -21,6 +21,8 @@ import { fileURLToPath } from 'node:url';
 /** Product file (or folder, with a trailing /) -> the core's file it replaces. */
 export const PRODUCT_FILES = [
   ['product.ts', 'packages/shared/src/product.ts'],
+  // The product's front page: in its images too, where a plugin may read it (apensum's chatbot searches it).
+  ['README.md', 'README.md'],
   ['ProductMark.tsx', 'apps/web/src/ProductMark.tsx'],
   ['public/favicon.svg', 'apps/web/public/favicon.svg'],
   ['public/manifest.webmanifest', 'apps/web/public/manifest.webmanifest'],
@@ -62,7 +64,7 @@ function productKeys(src) {
 export function checkProduct(root, dir) {
   const problems = [];
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return { problems: [`${dir} is not a folder`], files: [] };
-  const files = walk(dir).filter((f) => f !== 'README.md');
+  const files = walk(dir);
   const mapped = [];
   for (const f of files) {
     const to = coreFileOf(f);

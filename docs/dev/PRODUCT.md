@@ -19,17 +19,18 @@ node scripts/product.mjs workflows ../apensum/.github/workflows <core commit>   
 | In the product folder | Replaces | What it holds |
 | --- | --- | --- |
 | `product.ts` (required) | `packages/shared/src/product.ts` | `PRODUCT`: name, slug, website, site host, mail domain, the absence feeds' UID host, contact address, source code |
+| `README.md` | `README.md` | The product's front page, also in its images (apensum's chatbot searches it with the docs) |
 | `ProductMark.tsx` | `apps/web/src/ProductMark.tsx` | The mark in the app bar, on the login and elsewhere |
 | `public/favicon.svg`, `public/icons/*`, `public/manifest.webmanifest` | the same under `apps/web/public/` | The browser's and the installed app's icons and name |
 | `simulation/life.cjs` | `test/simulation/life.cjs` | The Whale simulation, where the product's modules take part |
 | `site/i18n/*` | `product/site/i18n/*` (a path the core has not; ignored) | The product's website texts, for a plugin that answers from them (apensum's chatbot) |
 
-Any other file is refused (a `README.md` and dot files aside), and `product.ts` must export what the core's does, with the same keys in `PRODUCT`: a core that gained one fails `apply` until the product has it too.\
+Any other file is refused (dot files aside), and `product.ts` must export what the core's does, with the same keys in `PRODUCT`: a core that gained one fails `apply` until the product has it too.\
 Everything else is the core's and the same in every product.\
 In a git checkout of the core the replaced files are marked skip-worktree, so `git status` doesn't show them and a core fix made there commits without them; `.product-applied` (ignored) records what was replaced, for `restore`.\
 Outside git (a build context) the core's files are kept in that record instead.
 
-What else is a product's lives in its own repository, not in the core: its website (`apps/site`, `infra/site`, `site.yml`, `scripts/site-deploy.mjs`), its environments' files (`env.example.*.cfg` with the numbers N, ports and Docker stack names: afundum 3 and 4, apensum 1 and 2; `.vscode/launch.json`) and its front page (`README.md`).
+What else is a product's lives in its own repository, not in the core: its website (`apps/site`, `infra/site`, `site.yml`, `scripts/site-deploy.mjs`), its environments' files (`env.example.*.cfg` with the numbers N, ports and Docker stack names: afundum 3 and 4, apensum 1 and 2; `.vscode/launch.json`); its front page (`README.md`) too, which its product folder may link to (apensum's `product/README.md` is a link to `../README.md`) so its builds carry it.
 
 ## A product's repository
 
