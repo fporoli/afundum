@@ -273,13 +273,17 @@ function githubButton(ctx, label) {
  * Countries (page `countries`): what a country pack holds and what each pack sets, read from the packs themselves
  * (packages/shared/src/country), so the table is what the app does; a country without a pack, and adding one.
  */
-const COUNTRY_PARTS = [['holidays', 'calendar'], ['extraTime', 'scale'], ['checks', 'check'], ['records', 'history']];
+const COUNTRY_PARTS = [['holidays', 'calendar'], ['extraTime', 'scale'], ['checks', 'check'], ['records', 'history'], ['vacation', 'calendar'], ['personal', 'key'], ['local', 'globe'], ['payroll', 'layers']];
+/** The payroll formats' names (a pack's `payrollExports`). */
+const PAYROLL_NAMES = { abacus: 'Abacus', bexio: 'Bexio' };
 export function countries(ctx) {
   const { t, lang } = ctx;
   const yes = (on) => (on ? icon('check') : '—');
   const rows = Object.values(COUNTRY_PACKS).map((pack) => {
     const law = pack.laborLaw ?? {};
     const keeping = law.recordKeeping;
+    const vacation = law.vacation;
+    const ssn = pack.personalData?.socialSecurityNumber;
     return `<tr>
           <th scope="row">${esc(packText(pack.name, lang))}</th>
           <td>${t('countries.table.regionsValue', { n: String(pack.regions.length), label: esc(packText(pack.regionLabel, lang)) })}</td>
@@ -288,11 +292,17 @@ export function countries(ctx) {
           <td>${keeping ? t('countries.table.years', { n: String(keeping.retentionYears) }) : '—'}</td>
           <td>${keeping?.lateAfterDays !== undefined ? t('countries.table.days', { n: String(keeping.lateAfterDays) }) : '—'}</td>
           <td>${keeping?.exemptions.length ? keeping.exemptions.map((e) => esc(packText(e.label, lang))).join('<br>') : '—'}</td>
+          <td>${vacation ? esc(packText(vacation.summary, lang)) : '—'}</td>
+          <td>${vacation ? t('countries.table.months', { n: String(vacation.probation.maxMonths) }) : '—'}</td>
+          <td>${ssn ? esc(packText(ssn.label, lang)) : '—'}</td>
+          <td>${(pack.payrollExports ?? []).map((f) => esc(PAYROLL_NAMES[f] ?? f)).join(', ') || '—'}</td>
+          <td>${esc(pack.defaults.timeZone)}<br>${esc(pack.defaults.currency)}</td>
         </tr>`;
   });
   rows.push(`<tr class="muted">
           <th scope="row">${t('countries.table.other')}</th>
           <td>${t('countries.table.ownDays')}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>${t('countries.table.everyone')}</td>
+          <td>${t('countries.table.ownRules')}</td><td>${t('countries.table.months', { n: '12' })}</td><td>—</td><td>—</td><td>${t('countries.table.chosen')}</td>
         </tr>`);
   const body = `
 <section class="page-head">
@@ -327,6 +337,11 @@ export function countries(ctx) {
           <th scope="col">${t('countries.table.retention')}</th>
           <th scope="col">${t('countries.table.deadline')}</th>
           <th scope="col">${t('countries.table.exemptions')}</th>
+          <th scope="col">${t('countries.table.vacation')}</th>
+          <th scope="col">${t('countries.table.probation')}</th>
+          <th scope="col">${t('countries.table.ssn')}</th>
+          <th scope="col">${t('countries.table.payroll')}</th>
+          <th scope="col">${t('countries.table.startsWith')}</th>
         </tr></thead>
         <tbody>
         ${rows.join('\n        ')}

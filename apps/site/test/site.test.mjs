@@ -78,6 +78,10 @@ test('builds every page; internal links resolve; nothing loads from third partie
     assert.match(countries, /<th scope="row">Switzerland<\/th>\s*<td>26 × Canton<\/td>/);
     assert.match(countries, /<th scope="row">Germany<\/th>\s*<td>16 × Federal state<\/td>/);
     assert.match(countries, /href="\/en\/contact\/\?topic=partner#contact-form"/);
+    // The vacation law, payroll formats and the time zone and currency come from the packs too.
+    assert.match(countries, /25 for young people under 18 \(§19 JArbSchG\)/);
+    assert.match(countries, /<td>Abacus, Bexio<\/td>/);
+    assert.match(countries, /<td>Europe\/Berlin<br>EUR<\/td>/);
     // Get started: the steps from a clone to a server, the demo accounts.
     const start = read(out, 'en/get-started');
     assert.match(start, /id="start"/);
