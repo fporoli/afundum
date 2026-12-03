@@ -65,6 +65,7 @@ test('dates are shown the Swiss way of the language, without shifting the day', 
   assert.equal(formatLocaleDate('2026-03-01', 'de'), '1.3.2026');
   assert.equal(formatLocaleDate('2026-03-01', 'en'), '01.03.2026');
   assert.equal(formatLocaleDate('2026-03-01', 'fr'), '01.03.2026');
+  assert.equal(formatLocaleDate('2026-03-01', 'it'), '01.03.2026');
   assert.equal(formatLocaleDate('not a date', 'de'), 'not a date');
 });
 

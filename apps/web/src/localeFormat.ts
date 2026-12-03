@@ -128,7 +128,10 @@ export function formatMoney(value: number, locale: string): string {
 export function formatLocaleDate(isoDate: string, locale: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (!m) return isoDate;
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(regionalLocale(locale));
+  const tag = regionalLocale(locale);
+  // Italian in Switzerland writes 19.10.2026 (Intl's default for it-CH is 19/10/2026).
+  const options: Intl.DateTimeFormatOptions | undefined = tag === 'it-CH' ? { day: '2-digit', month: '2-digit', year: 'numeric' } : undefined;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(tag, options);
 }
 
 /** An ISO date-time in the user's language and time zone; an invalid value is returned unchanged. */
