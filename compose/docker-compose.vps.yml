@@ -195,6 +195,9 @@ services:
       IMAP_PASSWORD: ${IMAP_PASSWORD:-}
       IMAP_FOLDER: ${IMAP_FOLDER:-}
       IMAP_DONE_FOLDER: ${IMAP_DONE_FOLDER:-}
+      # The Swiss commercial register (Zefix PublicREST) for modules that look companies up; off without them.
+      ZEFIX_USER: ${ZEFIX_USER:-}
+      ZEFIX_PASSWORD: ${ZEFIX_PASSWORD:-}
     depends_on:
       migrate: { condition: service_completed_successfully }
       mailpit: { condition: service_started }
