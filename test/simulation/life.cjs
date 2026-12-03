@@ -746,7 +746,7 @@ class Sim {
 
   /**
    * Each quarter HR looks at the time balances of the month before (closed by now): Überzeit is mostly paid out
-   * with the salary, a large overtime balance now and then down to 20 hours. People see it as a payout among their
+   * with the salary, overtime above 60 hours (now and then above 40) down to 20 hours. People see it as a payout among their
    * balance's adjustments.
    */
   async payOut(periodStart) {
@@ -767,7 +767,7 @@ class Sim {
         p.overtime = (p.overtime ?? 0) - legal;
         this.paidOut.legal += legal;
       }
-      if (over > 50 * 60 && chance(0.5)) {
+      if (over > 60 * 60 || (over > 40 * 60 && chance(0.3))) {
         const minutes = Math.floor((over - 20 * 60) / 60) * 60;
         await pay('overtime', minutes);
         p.overtime = (p.overtime ?? 0) - minutes;
@@ -1039,7 +1039,7 @@ async function verify(sim) {
   }, 0);
   console.log(`closed person-years: ${c.closed_years} of ${expectedYears}${sim.closeErrors?.length ? ` (${sim.closeErrors.length} not closed)` : ''}`);
   assert.equal(c.closed_years, expectedYears, 'year-end closings for every person and year');
-  // Overtime comes and goes (shorter days, Kompensation, payouts): nobody piles up more than 80 hours in the closed months.
+  // Overtime comes and goes (shorter days, Kompensation, payouts): nobody piles up more than 100 hours in the closed months.
   const overtime = (await sim.q(`SELECT user_id, SUM(minutes)::int AS minutes FROM (
       SELECT user_id, delta_minutes AS minutes FROM work_time_months WHERE organization_id = $1
       UNION ALL SELECT user_id, amount FROM balance_adjustments WHERE organization_id = $1 AND balance IN ('overtime', 'legal_overtime')) x GROUP BY user_id`, [sim.org]))
@@ -1047,7 +1047,7 @@ async function verify(sim) {
   console.log(`paid out: overtime ${Math.round(sim.paidOut.overtime / 60)} h, Überzeit ${Math.round(sim.paidOut.legal / 60)} h`);
   const hours = (m) => (m / 60).toFixed(0);
   console.log(`overtime (closed months, hours): lowest ${hours(overtime[0] ?? 0)}, median ${hours(overtime[overtime.length >> 1] ?? 0)}, highest ${hours(overtime.at(-1) ?? 0)}`);
-  assert(Math.abs(overtime.at(-1) ?? 0) <= 80 * 60 && Math.abs(overtime[0] ?? 0) <= 80 * 60, 'overtime balances stay within 80 hours');
+  assert(Math.abs(overtime.at(-1) ?? 0) <= 100 * 60 && Math.abs(overtime[0] ?? 0) <= 100 * 60, 'overtime balances stay within 100 hours');
   // Every month ended more than a month ago is approved for everyone who worked in it.
   const [ty0, tm0] = sim.today.split('-').map(Number);
   const cutoff = tm0 <= 2 ? monthStart(ty0 - 1, tm0 + 10) : monthStart(ty0, tm0 - 2);

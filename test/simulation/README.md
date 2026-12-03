@@ -28,7 +28,7 @@ It runs on **test** or **preprod** (GitHub workflow), on a developer's **dev** d
 - On the first working days everyone hands in the month before: the timesheet (to the manager), the project hours (to each project's owner) and an expense report; the decisions come some days later; now and then one is sent back, completed and handed in again.
 - HR follows up around the 20th (reminds, decides, completes), so **every month is closed within a month**.
 - HR makes a payment run around the 12th, finance pays it; finance invoices each customer for the month before (hours and billable expenses), paid some weeks later.
-- Each quarter HR looks at the time balances: Überzeit is mostly paid out with the salary, a balance above 50 hours now and then down to 20 hours (payouts among the balance's adjustments); the check: nobody's overtime goes beyond 80 hours either way.
+- Each quarter HR looks at the time balances: Überzeit is mostly paid out with the salary, overtime above 60 hours (now and then above 40) down to 20 hours (payouts among the balance's adjustments); the check: nobody's overtime goes beyond 100 hours either way.
 - Now and then someone moves (an address change, a flow to HR) or forgets their password (the real reset link).
 
 **Each year:** HR closes the year before for everyone else (HR's own year another HR person or the founder) in late January, the rest in late February, so **every year is closed a month after its last month**.
