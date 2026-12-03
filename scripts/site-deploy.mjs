@@ -15,18 +15,18 @@
 import { spawnSync } from 'node:child_process';
 
 const TARGETS = {
-  // No afundum API runs for the website yet, and afundum is only self-hosted (no app to log in to):
-  // empty addresses build the site without the contact form, newsletter, news feed or "Log in".
+  // afundum has only demo and test, no prod: "Log in" leads to the demo. No afundum API serves the website yet:
+  // no contact form, newsletter or news feed (site.yml's defaults; an empty input would take them anyway).
   site: {
     environment: 'demo',
     domain: 'afundum.com',
-    app_url: '',
+    app_url: 'https://appdemo.afundum.com',
     contact_url: '',
   },
   sitetest: {
     environment: 'test',
     domain: 'wwwtest.afundum.com',
-    app_url: '',
+    app_url: 'https://appdemo.afundum.com',
     contact_url: '',
   },
 };

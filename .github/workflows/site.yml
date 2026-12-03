@@ -16,9 +16,11 @@ on:
         options: [deploy, remove]
       environment: { description: 'GitHub Environment = the server to use (its VPS_HOST)', default: 'preprod' }
       domain: { description: 'Website hostname, without www', default: 'afundum.com' }
-      # Production (app/api.afundum.com); the demo is appdemo.afundum.com (site.config.mjs demoUrl).
-      app_url: { description: 'App address for the "Log in" button (empty = no button)', default: 'https://app.afundum.com' }
-      contact_url: { description: 'Contact form target: an afundum API''s public/contact (empty = e-mail link only)', default: 'https://api.afundum.com/api/v1/public/contact' }
+      # afundum has no prod, only demo and test: "Log in" leads to the demo (appdemo.afundum.com, also site.config.mjs
+      # demoUrl), and no afundum API serves the website yet. An empty input is the default, so these defaults are what
+      # scripts/site-deploy.mjs deploys.
+      app_url: { description: 'App address for the "Log in" button (empty = the default)', default: 'https://appdemo.afundum.com' }
+      contact_url: { description: 'Contact form target: an afundum API''s public/contact (empty = no form, the e-mail address only)', default: '' }
 permissions:
   contents: read
 # One run per website at a time; with the vps workflow's runs on the same server it shares a lock there
