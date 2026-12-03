@@ -421,7 +421,7 @@ Without such a module, or with it off in the organization, `available` is false 
 - **No dependencies of its own.** Plugins are not npm workspaces. React, MUI, Nest, drizzle and so on
   resolve from the repository's `node_modules`, so there is exactly one copy of each: two Reacts break
   hooks, two Nests break dependency injection. A cloned plugin therefore changes neither
-  `package-lock.json` nor `npm ci`.
+  `package-lock.json` nor `npm ci`. A library a plugin's web part needs is added to `apps/web` (as Tiptap was, `@tiptap/*`, for a rich-text editor), its API part's to `apps/api`.
 - **Authorization works as in the core** (CLAUDE.md): every org-scoped handler checks the caller with
   `callerUserId` + `can` / `canSeeUserData` / ... from the contract.
 - **Texts are the plugin's own.** They are merged into the dictionaries at startup; a key may not
