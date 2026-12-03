@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { users, user_identities, organizations, organization_domains, organization_memberships, roles, organization_invitations, audit_logs, customer_contacts, projects, customers, timesheet_periods, project_times, subprojects, static_data, versions, workflow_definitions, teams, workflows, notifications, work_times, locations, org_holidays, documents, absences, field_config, balance_adjustments, work_time_months, work_schedules, vacation_entitlements, project_time_periods, departments, employee_assignments, flow_messages, flows, timesheet_documents, saved_reports, report_schedules, report_runs, personnel_documents, exchange_rates, ai_usage, assistant_prompts, balance_years, user_two_factor, news_posts, flow_triggers, flow_trigger_runs, organization_ai_keys, vault_user_keys, demo_companies, scim_tokens, organization_esign_keys, esign_requests, support_conversations, support_messages, customer_notes, events, permissions, role_permissions, project_teams, event_teams, team_members, newsletter_deliveries, newsletter_subscribers, membership_roles, news_post_reads, organization_licenses, vault_object_escrow, organization_module_trials, event_responses, vault_object_keys } from "./schema";
+import { users, user_identities, organizations, organization_domains, organization_memberships, roles, organization_invitations, audit_logs, customer_contacts, projects, customers, timesheet_periods, project_times, subprojects, static_data, versions, workflow_definitions, teams, workflows, notifications, work_times, locations, org_holidays, documents, absences, core_events, field_config, balance_adjustments, work_time_months, work_schedules, vacation_entitlements, project_time_periods, departments, employee_assignments, flow_messages, flows, timesheet_documents, saved_reports, report_schedules, report_runs, personnel_documents, exchange_rates, ai_usage, assistant_prompts, balance_years, user_two_factor, news_posts, flow_triggers, flow_trigger_runs, organization_ai_keys, vault_user_keys, demo_companies, scim_tokens, organization_esign_keys, esign_requests, support_conversations, support_messages, customer_notes, events, permissions, role_permissions, project_teams, event_teams, team_members, newsletter_deliveries, newsletter_subscribers, membership_roles, news_post_reads, organization_licenses, vault_object_escrow, organization_module_trials, event_responses, vault_object_keys } from "./schema";
 
 export const user_identitiesRelations = relations(user_identities, ({one}) => ({
 	user: one(users, {
@@ -40,6 +40,12 @@ export const usersRelations = relations(users, ({many}) => ({
 	}),
 	absences_user_id: many(absences, {
 		relationName: "absences_user_id_users_id"
+	}),
+	core_events_actor_user_id: many(core_events, {
+		relationName: "core_events_actor_user_id_users_id"
+	}),
+	core_events_user_id: many(core_events, {
+		relationName: "core_events_user_id_users_id"
 	}),
 	balance_adjustments_created_by_user_id: many(balance_adjustments, {
 		relationName: "balance_adjustments_created_by_user_id_users_id"
@@ -157,6 +163,7 @@ export const organizationsRelations = relations(organizations, ({one, many}) => 
 	work_times: many(work_times),
 	org_holidays: many(org_holidays),
 	absences: many(absences),
+	core_events: many(core_events),
 	field_configs: many(field_config),
 	balance_adjustments: many(balance_adjustments),
 	work_time_months: many(work_time_months),
@@ -503,6 +510,23 @@ export const documentsRelations = relations(documents, ({one, many}) => ({
 	report_runs: many(report_runs),
 	personnel_documents: many(personnel_documents),
 	esign_requests: many(esign_requests),
+}));
+
+export const core_eventsRelations = relations(core_events, ({one}) => ({
+	user_actor_user_id: one(users, {
+		fields: [core_events.actor_user_id],
+		references: [users.id],
+		relationName: "core_events_actor_user_id_users_id"
+	}),
+	organization: one(organizations, {
+		fields: [core_events.organization_id],
+		references: [organizations.id]
+	}),
+	user_user_id: one(users, {
+		fields: [core_events.user_id],
+		references: [users.id],
+		relationName: "core_events_user_id_users_id"
+	}),
 }));
 
 export const field_configRelations = relations(field_config, ({one}) => ({

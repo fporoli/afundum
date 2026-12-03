@@ -2,6 +2,7 @@ import { defineApiPlugin } from '@apensum/api/plugin';
 import { NOTE_KIND, NotesController, noteVaultAccess } from './notes.controller';
 import { NOTES_ASSISTANT_TOOLS } from './assistant-tools';
 import { notesDemoCompany } from './demo-company';
+import { welcomeNewMember } from './welcome';
 
 // Everything the plugin adds to the API is declared here; the core registers it (docs/PLUGINS.md).
 export default defineApiPlugin({
@@ -14,4 +15,6 @@ export default defineApiPlugin({
   vaultObjects: [{ kind: NOTE_KIND, module: 'notes', access: noteVaultAccess }],
   // Its part in the demo company: a few notes in the last weeks.
   demoCompany: notesDemoCompany,
+  // The core's events it reacts to (docs/PLUGINS.md "Events"): a new member finds a welcome note.
+  coreEvents: { 'member.joined': welcomeNewMember },
 });

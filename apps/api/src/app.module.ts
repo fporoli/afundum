@@ -71,6 +71,7 @@ import { VaultService } from './vault.service';
 import { VaultController } from './vault.controller';
 import { CustomersService } from './customers.service';
 import { TriggersService } from './triggers.service';
+import { CoreEventsService } from './core-events.service';
 import { FlowTriggersController } from './flow-triggers.controller';
 import { ProjectTimesheetsController } from './project-timesheets.controller';
 import { TimesheetsController } from './timesheets.controller';
@@ -213,6 +214,7 @@ const plugins = loadApiPlugins();
     VaultService,
     CustomersService,
     TriggersService,
+    CoreEventsService,
     ReportsService,
     ReportSchedulesService,
     WorkTimeModelService,

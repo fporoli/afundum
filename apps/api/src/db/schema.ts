@@ -557,6 +557,41 @@ export const absences = pgTable("absences", {
 	check("chk_absence_order", sql`date_end >= date_start`),
 ]);
 
+export const core_events = pgTable("core_events", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	type: text().notNull(),
+	record_table: text().notNull(),
+	record_id: uuid(),
+	user_id: uuid(),
+	actor_user_id: uuid(),
+	occurred_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	pending: text().array().notNull(),
+	attempts: integer().default(0).notNull(),
+	next_attempt_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	done_at: timestamp({ withTimezone: true, mode: 'string' }),
+}, (table) => [
+	index("ix_core_events_done").using("btree", table.done_at.asc().nullsLast()).where(sql`(done_at IS NOT NULL)`),
+	index("ix_core_events_due").using("btree", table.next_attempt_at.asc().nullsLast()).where(sql`(done_at IS NULL)`),
+	foreignKey({
+			columns: [table.actor_user_id],
+			foreignColumns: [users.id],
+			name: "core_events_actor_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "core_events_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "core_events_user_id_fkey"
+		}).onDelete("set null"),
+	check("core_events_record_table_check", sql`(char_length(record_table) >= 1) AND (char_length(record_table) <= 100)`),
+	check("core_events_type_check", sql`(char_length(type) >= 1) AND (char_length(type) <= 100)`),
+]);
+
 export const field_config = pgTable("field_config", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid(),

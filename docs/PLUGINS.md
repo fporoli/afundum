@@ -473,6 +473,37 @@ A plugin that records history (`core.versions.record`, `VersionsService.record` 
 The table starts with the plugin's id; the plugin's module must be on.\
 The page shows it with `RecordHistoryButton` (or `RecordHistoryDialog`) from `@apensum/web/plugin`, with `labels` for the fields and `format` for values of its own (an enum's texts).
 
+## Events
+
+A plugin that reacts to what happens in the core (a month approved, someone joining) subscribes in `coreEvents`, one handler per event:
+
+```ts
+// plugins/notes/api/welcome.ts: whoever joins an organization finds a welcome note, in their language.
+export const welcomeNewMember: CoreEventHandler = async (db, event, core) => {
+  // event: { id, type, organizationId, recordTable, recordId, userId, actorUserId, occurredAt }
+  if (!event.userId) return;
+  const profile = (await core.people?.profiles(db, event.organizationId, [event.userId]))?.get(event.userId);
+  if (!profile) return;
+  // The note's id is the event's: a delivery that comes again writes nothing twice.
+  await db.execute(sql`INSERT INTO notes.notes (id, organization_id, user_id, text, created_at)
+    VALUES (${event.id}::uuid, ${event.organizationId}::uuid, ${event.userId}::uuid, ${welcomeText(profile.locale)}, ${sqlNow()})
+    ON CONFLICT (id) DO NOTHING`);
+};
+
+// plugins/notes/api/index.ts
+coreEvents: { 'member.joined': welcomeNewMember },
+```
+
+The events (`CORE_EVENT_TYPES` in `apps/api/src/core-events.ts`, in the contract): `member.joined`, `member.exit-set`, `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened`; an unknown name stops the start.\
+An event carries ids only, never what the record says: the handler reads it through the core's services, as any other code of the plugin.\
+The core writes the event in the same transaction as the change (table `core_events`, 155), so a change rolled back announces nothing, and the job `core.events` delivers it within a second or so, at the latest at its next pass (30 seconds).\
+A handler runs in the background, not in the request; it gets the database (no transaction: open one if it needs one) and `PluginCore` (versions, audit, notifications, people).\
+It runs only while the plugin's module (else its id) is on in the organization; an event that came while it was off is not delivered later.\
+Delivery is at least once: a handler that throws is tried again after 1, 2, 4, ... minutes (at most six hours) and given up after 8 tries, and it may also see an event again after a restart, so it does a thing once by `event.id`.\
+Events of one organization can arrive out of order after a retry: a handler reads the record's state now instead of trusting the event's type alone.\
+Its error is logged with the event's id and type, so it should not carry people's data.\
+Events to other servers (webhooks) are not offered yet.
+
 ## Background jobs
 
 A plugin that does something every so often (reminders, reading a mailbox, a cleanup) registers a job with the core's `JobsService` in a provider's `onModuleInit` instead of a timer of its own:

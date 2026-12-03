@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Optional, Post, Req } from '@nestjs/common';
+import { CoreEventsService } from './core-events.service';
 import type { Request } from 'express';
 import { clientIp } from './client-ip';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
@@ -198,6 +199,7 @@ export class AuthController {
     private readonly db: DbService,
     private readonly versions: VersionsService,
     private readonly notifications?: NotificationsService,
+    @Optional() private readonly events?: CoreEventsService,
   ) {}
 
   /**
@@ -252,6 +254,7 @@ export class AuthController {
     void this.versions.record('users', userId, 'insert', userId, user).catch(() => {});
     void this.versions.record('organizations', orgId, 'insert', userId, { id: orgId, slug, name: `${body.displayName.trim()}'s workspace`, type: 'personal' }).catch(() => {});
     void this.versions.record('organization_memberships', membershipId, 'insert', userId, { id: membershipId, organization_id: orgId, user_id: userId, status: 'active' }).catch(() => {});
+    await this.events?.emit(db, { type: 'member.joined', organizationId: orgId, recordId: membershipId, userId, actorUserId: userId });
 
     // The instance's operators hear of every registration (registration is open), by mail and in the Admin organization.
     void noticeRegistration(db, this.notifications, { name: body.displayName.trim(), email, workspace: `${body.displayName.trim()}'s workspace`, orgId }).catch(() => {});
@@ -588,6 +591,7 @@ export class AuthController {
           AND NOT EXISTS (SELECT 1 FROM membership_roles WHERE membership_id = ${membership.id} AND role_id <> ${invitation.role_id})
         ON CONFLICT DO NOTHING`);
       await tx.update(organization_invitations).set({ status: 'accepted' }).where(eq(organization_invitations.token, token));
+      await this.events?.emit(tx as unknown as Db, { type: 'member.joined', organizationId: invitation.organization_id, recordId: membership.id, userId: uid, actorUserId: uid });
       return { userId: uid, membershipId: membership.id, wasNewUser: !existingUser };
     });
 

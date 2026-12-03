@@ -121,3 +121,41 @@ test('a private note takes only an envelope made in the browser; only its author
   assert.equal(await noteVaultAccess(dbOf([{ user_id: 'someone-else' }]), { orgId: 'o', objectId: note, userId: 'u', action: 'see' }), false);
   assert.equal(await noteVaultAccess(dbOf([]), { orgId: 'o', objectId: 'not-a-uuid', userId: 'u', action: 'see' }), null);
 });
+
+test('a new member finds a welcome note in their language, written once per event', async () => {
+  const { welcomeNewMember, welcomeText, WELCOME_TEXT } = await import('../api/welcome');
+  const plugin = (await import('../api/index')).default;
+  assert.equal(plugin.coreEvents?.['member.joined'], welcomeNewMember);
+  const dialect = new PgDialect();
+  const inserted = new Set<string>();
+  const statements: { text: string; params: unknown[] }[] = [];
+  const db = {
+    execute: async (q: any) => {
+      const { sql: text, params } = dialect.sqlToQuery(q);
+      statements.push({ text, params });
+      if (text.includes('INSERT INTO notes.notes')) {
+        const id = params[0] as string;
+        if (inserted.has(id)) return { rows: [] };
+        inserted.add(id);
+        return { rows: [{ id }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const recorded: unknown[] = [];
+  const core = {
+    versions: { record: async (...args: unknown[]) => { recorded.push(args); } },
+    people: { profiles: async () => new Map([[ME, { name: 'Me', email: 'me@x', locale: 'fr' }]]) },
+  } as any;
+  const event = { id: NOTE, type: 'member.joined' as const, organizationId: ORG, recordTable: 'organization_memberships', recordId: null, userId: ME, actorUserId: ME, occurredAt: '2026-12-03T10:00:00.000Z' };
+  await welcomeNewMember(db as any, event, core);
+  await welcomeNewMember(db as any, event, core);
+  const inserts = statements.filter((s) => s.text.includes('INSERT INTO notes.notes'));
+  assert.equal(inserts.length, 2);
+  assert.deepEqual(inserts[0].params.slice(0, 4), [NOTE, ORG, ME, WELCOME_TEXT.fr]);
+  assert.equal(recorded.length, 1, 'history once');
+  assert.equal(welcomeText('de-CH'), WELCOME_TEXT.de);
+  assert.equal(welcomeText(null), WELCOME_TEXT.en);
+  await welcomeNewMember(db as any, { ...event, userId: null }, core);
+  assert.equal(statements.filter((s) => s.text.includes('INSERT')).length, 2, 'nobody to greet');
+});

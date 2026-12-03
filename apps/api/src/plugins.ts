@@ -3,6 +3,7 @@ import { registerProjectBillingSource } from './project-billing.service';
 import { registerVaultObjects } from './vault.service';
 import { registerEsignSource } from './esign-sources';
 import { registerHistorySource } from './history';
+import { registerEventHandlers } from './core-events';
 import { registerPlannedMinutes } from './work-time-model.service';
 import { registerCalendarAnswers, registerCalendarPeople, registerCalendarItems } from './calendar-items';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -168,6 +169,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       for (const source of plugin.vaultObjects ?? []) registerVaultObjects(source);
       for (const source of plugin.esignSources ?? []) registerEsignSource(source);
       for (const source of plugin.historySources ?? []) registerHistorySource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
+      if (plugin.coreEvents) registerEventHandlers(manifest.id, manifest.module?.id ?? manifest.id, plugin.coreEvents);
       for (const form of plugin.forms ?? []) registerForm(form);
       for (const tool of plugin.assistantTools ?? []) registerAssistantTool(tool);
       if (plugin.assistantHint) registerAssistantHint(`${manifest.id}_`, plugin.assistantHint);

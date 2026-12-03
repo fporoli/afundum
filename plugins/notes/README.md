@@ -15,6 +15,7 @@ The module is on by default; an organization's admin switches it off under Organ
 | `api/notes.controller.ts` | A handler that authorizes itself like the core's: the caller from the token, the permission via `can`, errors returned as `{ ok: false, error }`, writes recorded in `versions`. |
 | `api/sharing.ts` | Forwarding by e-mail: the addresses, a limit per hour, the mail in the recipient's language (pure, tested). Sharing with colleagues or a department keeps the recipients on the note (`shared_with`, `changelog/002-shares.sql`) and notifies them (a text key, shown in the reader's language). |
 | `api/assistant-tools.ts` | Tools for the AI assistant (`notes_list`, `notes_add`, `notes_update`, `notes_delete`): each calls the controller as the caller, so the assistant can do nothing the page doesn't allow. |
+| `api/welcome.ts` | The core event `member.joined` (docs/PLUGINS.md "Events"): a new member finds a welcome note in their language, its id the event's, so a repeated delivery writes nothing twice. |
 | `web/index.tsx` | `defineWebPlugin`: the texts and one page in the core's "Personal" navbar group. |
 | `web/Notes.tsx` | The page, built from the core's building blocks (`@apensum/web/plugin`). |
 | `web/texts.ts` | The texts in English, German, French and Italian. |

@@ -1014,13 +1014,14 @@ erDiagram
     DOCUMENTS { uuid id PK }
 ```
 
-## Additional Core Tables (13 tables)
+## Additional Core Tables (14 tables)
 
 Additional core tables in `apps/api/src/db/schema.ts` omitted from the subsystem ER diagrams above:
 
 - **Security, provisioning & integrations:** `scim_tokens` (134: bearer tokens per org for SCIM 2.0 provisioning), `organization_esign_keys` (135: BYOK Skribble/DeepSign credentials, `sealed_secret`), `esign_requests` (135/136: pending/signed e-signature requests), `organization_ai_keys` (125: organization's own Azure OpenAI key sealed under `DOCUMENTS_KEY`).
 - **Configuration, rates, locations & year close:** `field_config` (030/063: global and per-org configurable form layers), `exchange_rates` (100: global and org currency conversion rates), `locations` (087: office/work locations with canton and municipality for holiday rules), `balance_years` (086: yearly closed overtime, legal overtime, and vacation carry-over snapshots).
 - **AI, flow triggers & demo pool:** `ai_usage` (078/125: per-call CHF estimates, actual token/audio costs, status, and AI level), `assistant_prompts` (084: saved/favourite user assistant questions), `flow_triggers` (123: automated flow rules and lead days), `flow_trigger_runs` (124: trigger execution log and counts), `demo_companies` (133: pre-built demo tenant pool status).
+- **Events for plugins:** `core_events` (155: the outbox of the core's events, ids only, written with the change; `pending` names the plugins still to tell, `done_at` once none is left or the retries ran out; kept 30 days; docs/PLUGINS.md "Events").
 
 ## Plugin-owned data
 

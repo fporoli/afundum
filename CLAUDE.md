@@ -94,6 +94,7 @@ That looks like success but does nothing.
   Read endpoints return empty shapes on denial.\
   What a handler throws anyway is answered `{ ok: false, error: 'server-error', ref }` (`server-error.filter.ts`), the same reference in the log with method, path and stack (never body or query).
 - Work the API does on its own every so often is a job on `JobsService` (`jobs.register` in `onModuleInit`, one instance at a time, shown to operators), never a `setInterval` of its own (docs/dev/FEATURES.md "Background jobs").\
+  A change plugins may react to sends a core event (`CoreEventsService.emit(db, …)` in the change's transaction, a type in `CORE_EVENT_TYPES`, ids only; docs/PLUGINS.md "Events").\
   A table whose history people should read registers a `HistorySource` (fields shown, `access`; a plugin's `historySources`) and the page shows it with `RecordHistoryButton` (docs/dev/FEATURES.md "Record history").
 - Degrade gracefully: no `DATABASE_URL` means offline/empty responses; mail (`mailer.ts`, nodemailer) is best-effort and never fails a request (failures are logged; the startup `verifySmtp` and each send set `smtp` in the public `GET health`); the assistant returns `{ ok: false, error: 'assistant-not-configured' }` without Azure OpenAI (key, budget and prices).
 

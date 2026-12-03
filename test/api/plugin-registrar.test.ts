@@ -28,7 +28,8 @@ test("PluginRegistrar registers a plugin's workflows and documents with the core
     },
     documents: { demo: async () => [] },
   };
-  new PluginRegistrar([plugin], workflows as never, documents as never, versions as never, audit as never, notifications as never).onModuleInit();
+  const people = { tag: 'people' };
+  new PluginRegistrar([plugin], workflows as never, documents as never, versions as never, audit as never, notifications as never, people as never).onModuleInit();
   assert.deepEqual(calls, [
     'action demo.approve',
     'records demo_things demo_thing',
@@ -36,5 +37,5 @@ test("PluginRegistrar registers a plugin's workflows and documents with the core
     'documents demo',
   ]);
   await actions.get('demo.approve')!({} as never, {} as never);
-  assert.deepEqual(coreSeen, { versions, audit, notifications }, 'actions get the core services');
+  assert.deepEqual(coreSeen, { versions, audit, notifications, people }, 'actions get the core services');
 });

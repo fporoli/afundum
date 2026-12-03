@@ -1,4 +1,4 @@
-import { Body, Controller, Get, OnModuleInit, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, OnModuleInit, Optional, Param, Post, Query, Req } from '@nestjs/common';
 import { and, desc, eq, getTableColumns, inArray, type SQL } from 'drizzle-orm';
 import { DbService } from './db.service';
 import { callerUserId, canEditBeyondOwn, canEditUserData, canSeeUserData, isManagerOf, isOrgMember, isYearClosed, listableUserIds, actingManagerId } from './access';
@@ -11,6 +11,9 @@ import { WorkflowsService, REOPEN_TIMESHEET_WORKFLOW_NAME, APPROVE_TIMESHEET_WOR
 import { BalancesService } from './balances.service';
 import { TimesheetDocumentsService } from './timesheet-documents.service';
 import { clock } from './clock';
+import { CoreEventsService } from './core-events.service';
+import type { CoreEventType } from './core-events';
+import type { Db } from './db.service';
 
 const STATUSES = ['open', 'submitted', 'approved', 'rejected'] as const;
 type Status = (typeof STATUSES)[number];
@@ -32,7 +35,14 @@ export class TimesheetsController implements OnModuleInit {
     private readonly workflowsSvc: WorkflowsService,
     private readonly balances: BalancesService,
     private readonly timesheetDocs: TimesheetDocumentsService,
+    @Optional() private readonly events?: CoreEventsService,
   ) {}
+
+  /** Tells the plugins that a month changed (core-events.ts), in `db` (a workflow action's transaction, if any). */
+  private async periodEvent(db: Db, type: CoreEventType, id: string, actorUserId: string | null): Promise<void> {
+    const [p] = await db.select({ org: timesheet_periods.organization_id, user: timesheet_periods.user_id }).from(timesheet_periods).where(eq(timesheet_periods.id, id));
+    if (p) await this.events?.emit(db, { type, organizationId: p.org, recordId: id, userId: p.user, actorUserId });
+  }
 
   /**
    * Timesheets own what "timesheet.*" workflow actions actually do, and how to resolve a
@@ -46,12 +56,14 @@ export class TimesheetsController implements OnModuleInit {
       void this.versions.record('timesheet_periods', ctx.sourceTableUuid, 'update_delta', ctx.actorUserId, patch).catch(() => {});
       await this.balances.closeMonth(db, ctx.sourceTableUuid, ctx.actorUserId);
       await this.timesheetDocs.issue(db, 'timesheet', ctx.sourceTableUuid, ctx.actorUserId);
+      await this.periodEvent(db, 'timesheet.approved', ctx.sourceTableUuid, ctx.actorUserId);
     });
 
     this.workflowsSvc.registerAction('timesheet.reject', async (db, ctx) => {
       const patch = { status: 'rejected' as const, reviewed_by_user_id: ctx.actorUserId, reviewed_at: clock.now().toISOString(), review_note: ctx.decisionNote };
       await db.update(timesheet_periods).set(patch).where(eq(timesheet_periods.id, ctx.sourceTableUuid));
       void this.versions.record('timesheet_periods', ctx.sourceTableUuid, 'update_delta', ctx.actorUserId, patch).catch(() => {});
+      await this.periodEvent(db, 'timesheet.rejected', ctx.sourceTableUuid, ctx.actorUserId);
     });
 
     this.workflowsSvc.registerAction('timesheet.reopen', async (db, ctx) => {
@@ -60,6 +72,7 @@ export class TimesheetsController implements OnModuleInit {
       void this.versions.record('timesheet_periods', ctx.sourceTableUuid, 'update_delta', ctx.actorUserId, patch).catch(() => {});
       await this.balances.reopenMonth(db, ctx.sourceTableUuid, ctx.actorUserId);
       await this.timesheetDocs.supersede(db, 'timesheet', ctx.sourceTableUuid);
+      await this.periodEvent(db, 'timesheet.reopened', ctx.sourceTableUuid, ctx.actorUserId);
     });
   }
 
@@ -164,6 +177,8 @@ export class TimesheetsController implements OnModuleInit {
     void this.audit
       .record(orgId, callerId, autoApproved ? 'timesheet.submit-auto-approved' : 'timesheet.submit', 'timesheet_period', periodId, { periodStart })
       .catch(() => {});
+    await this.events?.emit(db, { type: 'timesheet.submitted', organizationId: orgId, recordId: periodId, userId: callerId, actorUserId: callerId });
+    if (autoApproved) await this.events?.emit(db, { type: 'timesheet.approved', organizationId: orgId, recordId: periodId, userId: callerId, actorUserId: callerId });
 
     // Approved on submit (no manager): the month closes right away.
     if (autoApproved) {
@@ -261,6 +276,7 @@ export class TimesheetsController implements OnModuleInit {
       await this.balances.closeMonth(db, id, callerId);
       await this.timesheetDocs.issue(db, 'timesheet', id, callerId);
     }
+    await this.events?.emit(db, { type: newStatus === 'approved' ? 'timesheet.approved' : 'timesheet.rejected', organizationId: period.organization_id, recordId: id, userId: period.user_id, actorUserId: callerId });
     return { ok: true };
   }
 
@@ -296,6 +312,7 @@ export class TimesheetsController implements OnModuleInit {
     void this.versions.record('timesheet_periods', id, 'update_delta', callerId, patch).catch(() => {});
     if (period.status === 'approved') await this.balances.reopenMonth(db, id, callerId);
     await this.timesheetDocs.supersede(db, 'timesheet', id);
+    await this.events?.emit(db, { type: 'timesheet.reopened', organizationId: period.organization_id, recordId: id, userId: period.user_id, actorUserId: callerId });
     return { ok: true };
   }
 

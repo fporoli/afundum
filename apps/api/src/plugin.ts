@@ -30,6 +30,8 @@ import type { VaultObjectSource } from './vault.service';
 import type { EsignSource } from './esign-sources';
 import type { ProjectBillingSource } from './project-billing.service';
 import type { HistorySource } from './history';
+import type { PeopleService } from './people.service';
+import type { CoreEventHandler, CoreEventType } from './core-events';
 
 /** Core services a plugin's declared functions get as their last argument. */
 export interface PluginCore {
@@ -42,6 +44,8 @@ export interface PluginCore {
    * became due, e.g. billing's work reported ready to bill, opens its flow at once instead of within the hour).
    */
   triggers?: TriggerRunner;
+  /** People's names and languages (PeopleService): e.g. an event handler writing to someone in their language. */
+  people?: PeopleService;
 }
 
 /**
@@ -167,6 +171,12 @@ export interface ApiPlugin {
    */
   historySources?: HistorySource[];
   /**
+   * The core's events it reacts to (docs/PLUGINS.md "Events"): `timesheet.approved`, `member.joined`, ... with a handler
+   * each. They run in the background after the change was saved, only while the plugin's module (else its id) is on,
+   * at least once: a handler that throws is tried again later, so it must be idempotent (`event.id`).
+   */
+  coreEvents?: Partial<Record<CoreEventType, CoreEventHandler>>;
+  /**
    * The module's part in the simulated demo company (`cli demo-company`, the demo's pool): settings, its records as the
    * company's people would make them, its story in the last weeks (docs/PLUGINS.md "Demo company"). Called once per
    * company built, so the returned part may keep its own state.
@@ -201,6 +211,8 @@ export type { ReportDefinition, ReportRow } from '@apensum/shared/reports';
 // The business clock (clock.ts): "now" and "today" for what a company does, instead of new Date(), SQL now() and
 // CURRENT_DATE; technical time (rate limits, expiring links) stays real and says so (`// real time: <why>`).
 export { clock, sqlNow, sqlToday, todayIn } from './clock';
+// The core's events (ApiPlugin.coreEvents): what happened to which record, as ids.
+export { CORE_EVENT_TYPES, type CoreEvent, type CoreEventHandler, type CoreEventType } from './core-events';
 // Background jobs: a module's pass every so often (reminders, a mailbox, a cleanup), on one instance at a time, shown to
 // operators (docs/PLUGINS.md "Background jobs"). Register them in a provider's onModuleInit; names start with the plugin's id.
 export { JobsService, type JobDefinition, type JobStatus } from './jobs.service';

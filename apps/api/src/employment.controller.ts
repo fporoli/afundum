@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Optional, Param, Patch, Post, Put, Req } from '@nestjs/common';
+import { CoreEventsService } from './core-events.service';
 import { cleanUnitCode, codeFromName } from '@apensum/shared/workflowConfig';
 import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -75,6 +76,7 @@ export class EmploymentController {
     private readonly audit: AuditService,
     private readonly versions: VersionsService,
     private readonly workflows: WorkflowsService,
+    @Optional() private readonly events?: CoreEventsService,
   ) {}
 
   // ---------- departments ----------
@@ -370,6 +372,7 @@ export class EmploymentController {
     `);
     void this.versions.record('organization_memberships', membership.id, 'update_delta', callerId, { exit_last_day: lastDay }).catch(() => {});
     void this.audit.record(orgId, callerId, 'membership.exit-date', 'membership', membership.id).catch(() => {});
+    await this.events?.emit(db, { type: 'member.exit-set', organizationId: orgId, recordId: membership.id, userId, actorUserId: callerId });
     return { ok: true };
   }
 

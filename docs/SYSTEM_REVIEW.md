@@ -92,7 +92,8 @@ The code quality across all workspaces is notably high: typed throughout, modula
 ### Medium-Term (Feature & Architecture Improvements)
 - [x] **Plugin CLI & Scaffolding Generator:** `node scripts/plugins.mjs new <id>` (`scripts/plugin-template/`) scaffolds a plugin directory with manifest, sample controller, sample page, changelog, and test suite.
 - [ ] **Offline PWA Time Logging:** Allow employees to log clock-in/out and basic notes when completely offline (e.g. in remote alpine areas or underground facilities) with background sync when connectivity returns.
-- [ ] **WebHook / Event Dispatcher for Plugins:** Introduce an internal event bus allowing plugins to subscribe to core events (e.g., `user.created`, `timesheet.submitted`, `period.locked`).
+- [x] **Event Dispatcher for Plugins:** Plugins subscribe to core events (`ApiPlugin.coreEvents`: `member.joined`, `member.exit-set`, `timesheet.submitted` / `approved` / `rejected` / `reopened`), written with the change (outbox `core_events`, 155) and delivered at least once by the job `core.events` (docs/PLUGINS.md "Events").
+- [ ] **Outgoing webhooks:** The same events to an organization's own servers (signed, to allowed addresses only, ids only).
 
 ### Long-Term (Ecosystem & Enterprise Scaling)
 - [ ] **Public / Private Plugin Marketplace:** Provide a registry for verified external plugins (e.g. customized industry calculators, billing integrations, ERP connectors).
