@@ -194,7 +194,6 @@ class Sim {
     this.admin.membershipId = m.id;
     const roles = await this.q(`SELECT id, name FROM roles WHERE organization_id IS NULL`);
     this.roles = Object.fromEntries(roles.map((r) => [r.name, r.id]));
-    this.founderDoesHr = true;
     // The founding runs on the founding day (the business clock): the account joined then; its start date as everyone's.
     // The founder's own employment (start date, department, personnel number) is recorded by the first HR person
     // (`hire`): nobody records their own (four eyes), and nobody else is there yet.
@@ -232,8 +231,9 @@ class Sim {
   }
 
   /** Who does HR's work today: an HR person, else the founder (who still holds HR then). */
-  hr(iso = this.current ?? this.today) {
-    return (this.working(iso).find((p) => p.role === 'hr') ?? this.admin).userId;
+  /** Who does HR's work (on someone else than `not`: nobody records their own): an HR person, else the founder. */
+  hr(iso = this.current ?? this.today, not = null) {
+    return (this.working(iso).find((p) => p.role === 'hr' && p.userId !== not) ?? this.admin).userId;
   }
 
   /** The person's dated assignment: department, manager, location. */
@@ -248,10 +248,10 @@ class Sim {
     // A second change on the same day changes that day's assignment.
     const [existing] = await this.q(`SELECT id FROM employee_assignments WHERE organization_id = $1 AND user_id = $2 AND valid_from = $3::date`, [this.org, person.userId, from]);
     if (existing) {
-      await must('employment.updateAssignment', () => employment.updateAssignment(this.org, existing.id, body, as(this.hr(this.current ?? from))));
+      await must('employment.updateAssignment', () => employment.updateAssignment(this.org, existing.id, body, as(this.hr(this.current ?? from, person.userId))));
       return;
     }
-    await must('employment.assign', () => employment.addAssignment(this.org, person.userId, body, as(this.hr(this.current ?? from))));
+    await must('employment.assign', () => employment.addAssignment(this.org, person.userId, body, as(this.hr(this.current ?? from, person.userId))));
   }
 
   // ---------------------------------------------------------------- people come and go
@@ -327,11 +327,6 @@ class Sim {
       await must('basicdata.update', () => this.ctrl('basicdata.controller', 'BasicDataController').update(this.org, this.admin.userId, { patch: { personnelNumber: '1000' } }, as(person.userId)));
       this.founderRecorded = true;
     }
-    // The founder gives HR away once two do it: until then the founder closes the HR person's year (four eyes).
-    if (role === 'hr' && this.founderDoesHr && this.working(iso).filter((p) => p.role === 'hr').length >= 2) {
-      await must('org.revokeRole', () => orgs.revokeRole(this.org, this.admin.membershipId, this.roles.hr, as(this.admin.userId)));
-      this.founderDoesHr = false;
-    }
     return person;
   }
 
@@ -339,7 +334,7 @@ class Sim {
   async offboard(person, iso) {
     if (!person.hired) return;
     const employment = this.ctrl('employment.controller', 'EmploymentController');
-    await must('employment.exitDate', () => employment.setExitDate(this.org, person.userId, { lastDay: iso }, as(this.hr(this.current))));
+    await must('employment.exitDate', () => employment.setExitDate(this.org, person.userId, { lastDay: iso }, as(this.hr(this.current, person.userId))));
     person.exit = iso;
     if (this.departments[person.dept]?.leader === person) {
       for (const p of this.working(this.current).filter((x) => x !== person && x.dept === person.dept && x.manager === person.userId && (!x.exit || x.exit > iso))) await this.assign(p, p.dept, this.admin, addDays(iso, 1));
@@ -406,9 +401,10 @@ class Sim {
       // The department's people join their team.
       for (const p of this.working(this.current).filter((x) => x.dept === dept && x !== leader)) await this.joinTeam(p);
     }
-    // A leaving owner's projects go to the founder.
-    for (const p of this.projects.filter((x) => x.owner.exit && x.owner.exit < first && !x.closed)) {
-      await must('projects.update', () => projects.update(p.id, { ownerUserId: this.admin.userId }, as(this.admin.userId)));
+    // A leaving owner's projects go to the founder, handed over by IT support (nobody makes themselves owner).
+    const it = this.working(this.current).find((x) => x.role === 'it');
+    for (const p of it ? this.projects.filter((x) => x.owner.exit && x.owner.exit < first && !x.closed) : []) {
+      await must('projects.update', () => projects.update(p.id, { ownerUserId: this.admin.userId }, as(it.userId)));
       p.owner = this.admin;
     }
     // The internal project from the start; a customer project about every four months, running one to three years.
@@ -870,8 +866,8 @@ class Sim {
     const balances = this.ctrl('balances.controller', 'BalancesController');
     const userIds = this.people.filter((p) => p.hired && p.start <= `${y}-12-31` && (!p.exit || p.exit >= `${y}-01-01`) && !(p.closed ?? []).includes(y)).map((p) => p.userId);
     const hr = this.hr(this.current);
-    // Nobody closes their own year (four eyes): another HR person closes HR's, else the admin.
-    const other = (this.working(this.current).find((p) => p.role === 'hr' && p.userId !== hr) ?? this.admin).userId;
+    // Nobody closes their own year (four eyes): another HR person closes HR's, else the founder.
+    const other = this.hr(this.current, hr);
     let closed = 0;
     for (const [closer, ids] of [[hr, userIds.filter((id) => id !== hr)], [other, userIds.filter((id) => id === hr)]]) {
       for (let i = 0; i < ids.length; i += 50) {
