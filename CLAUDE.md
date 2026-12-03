@@ -28,6 +28,7 @@ npm run stack -- <env> <push|build|reset|start|stop|all> [--reset] [--skip-ci]  
 node scripts/plugins.mjs build # build all plugins (plugins/*/api -> dist/api)
 node scripts/plugins.mjs test  # run all plugin test suites
 node scripts/plugins.mjs new <id>  # a new plugin in plugins/<id> from scripts/plugin-template (docs/PLUGINS.md "A new plugin")
+node scripts/product.mjs apply <dir>  # a product's own files (product.ts, ...) over the core's; restore / status (docs/dev/PRODUCT.md)
 ```
 
 `npm run site:deploy -- [site|sitepp|all] [--remove]` (`scripts/site-deploy.mjs`) dispatches the `site` workflow for the website (prod) and/or its preview (preprod) and waits for it; it deploys what is pushed.\

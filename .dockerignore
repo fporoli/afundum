@@ -9,3 +9,5 @@ apps/api/data
 .env
 .env.*
 !.env.example
+# A product's repository checked out by the workflows: its files are applied to the core before the build.
+.product

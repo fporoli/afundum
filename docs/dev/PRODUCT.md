@@ -1,22 +1,33 @@
 # The product: one core, several products
 
 afundum is the open-source core; a product is built on it, with its own name, addresses and look.\
-afundum itself is one, apensum (afundum with its paid modules) another: its repository is a copy of afundum's that merges afundum's changes, plus its modules (`plugins/<id>`, their own repositories) and its own files.
+afundum itself is one, apensum (afundum with its paid modules) another.\
+A product's repository holds only what is its own: a product folder (below), its modules' list, its website and its environments; the core comes from afundum at a version it names.
 
-## What a product owns
+## The product folder
 
-These files are the product's: each product has its own version, and a merge of afundum keeps the product's (in apensum `.gitattributes` marks them `merge=ours`).
+A product's own files are in one folder (apensum's `product/`), and `scripts/product.mjs` puts them over the core's before a build:
 
-| File | What it holds |
-| --- | --- |
-| `packages/shared/src/product.ts` | `PRODUCT`: name, slug, website, site host, mail domain, the absence feeds' UID host, contact address, source code |
-| `apps/web/src/ProductMark.tsx` | The mark in the app bar, on the login and elsewhere |
-| `apps/web/public/favicon.svg`, `apps/web/public/icons/*`, `apps/web/public/manifest.webmanifest` | The browser's and the installed app's icons and name |
-| `README.md`, `apps/site/` | The repository's front page and the product's website |
-| `.github/workflows/site.yml`, `infra/site/`, `scripts/site-deploy.mjs` | The website's deploy: its hosts and server |
-| `env.example.dev.cfg`, `env.example.local.cfg`, `.vscode/launch.json` | The local environments' numbers N, ports and Docker stack names (afundum 3 and 4, apensum 1 and 2) |
+```sh
+node scripts/product.mjs apply ../apensum/product   # the product's files over the core's (the previous product's are undone first)
+node scripts/product.mjs status                     # which product is applied, from where
+node scripts/product.mjs restore                    # the core's own files again
+node scripts/product.mjs check ../apensum/product   # can this core build it? (changes nothing)
+```
 
-Everything else is the core's and stays the same in every product.
+| In the product folder | Replaces | What it holds |
+| --- | --- | --- |
+| `product.ts` (required) | `packages/shared/src/product.ts` | `PRODUCT`: name, slug, website, site host, mail domain, the absence feeds' UID host, contact address, source code |
+| `ProductMark.tsx` | `apps/web/src/ProductMark.tsx` | The mark in the app bar, on the login and elsewhere |
+| `public/favicon.svg`, `public/icons/*`, `public/manifest.webmanifest` | the same under `apps/web/public/` | The browser's and the installed app's icons and name |
+| `simulation/life.cjs` | `test/simulation/life.cjs` | The Whale simulation, where the product's modules take part |
+
+Any other file is refused (a `README.md` and dot files aside), and `product.ts` must export what the core's does, with the same keys in `PRODUCT`: a core that gained one fails `apply` until the product has it too.\
+Everything else is the core's and the same in every product.\
+In a git checkout of the core the replaced files are marked skip-worktree, so `git status` doesn't show them and a core fix made there commits without them; `.product-applied` (ignored) records what was replaced, for `restore`.\
+Outside git (a build context) the core's files are kept in that record instead.
+
+What else is a product's lives in its own repository, not in the core: its website (`apps/site`, `infra/site`, `site.yml`, `scripts/site-deploy.mjs`), its environments' files (`env.example.*.cfg` with the numbers N, ports and Docker stack names: afundum 3 and 4, apensum 1 and 2; `.vscode/launch.json`) and its front page (`README.md`).
 
 ## How the core names the product
 

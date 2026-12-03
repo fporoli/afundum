@@ -180,3 +180,8 @@ infra/dex/*.private.yaml.tpl
 # Claude Code: worktrees and runtime state (settings.json is shared)
 .claude/worktrees/
 .claude/scheduled_tasks.lock
+
+# A product built on this core (docs/dev/PRODUCT.md): its repository checked out by the workflows, and what
+# scripts/product.mjs applied.
+.product/
+.product-applied
