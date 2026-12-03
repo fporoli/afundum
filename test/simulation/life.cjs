@@ -319,12 +319,16 @@ class Sim {
     }
     person.hired = true;
     await this.joinTeam(person);
-    if (role === 'hr' && this.founderDoesHr) {
-      // The first HR person records the founder's employment from the founding on, then the founder gives HR away.
+    if (role === 'hr' && !this.founderRecorded) {
+      // The first HR person records the founder's employment from the founding on (nobody records their own).
       await must('employment.startDate', () => employment.setStartDate(this.org, this.admin.userId, { startDate: this.co.founded }, as(person.userId)));
       const body = { validFrom: this.co.founded, departmentId: this.departments.management.id, managerUserId: null, locationId: this.locationId, jobFunction: null, isManagement: true };
       await must('employment.assign', () => employment.addAssignment(this.org, this.admin.userId, body, as(person.userId)));
       await must('basicdata.update', () => this.ctrl('basicdata.controller', 'BasicDataController').update(this.org, this.admin.userId, { patch: { personnelNumber: '1000' } }, as(person.userId)));
+      this.founderRecorded = true;
+    }
+    // The founder gives HR away once two do it: until then the founder closes the HR person's year (four eyes).
+    if (role === 'hr' && this.founderDoesHr && this.working(iso).filter((p) => p.role === 'hr').length >= 2) {
       await must('org.revokeRole', () => orgs.revokeRole(this.org, this.admin.membershipId, this.roles.hr, as(this.admin.userId)));
       this.founderDoesHr = false;
     }
@@ -866,15 +870,19 @@ class Sim {
     const balances = this.ctrl('balances.controller', 'BalancesController');
     const userIds = this.people.filter((p) => p.hired && p.start <= `${y}-12-31` && (!p.exit || p.exit >= `${y}-01-01`) && !(p.closed ?? []).includes(y)).map((p) => p.userId);
     const hr = this.hr(this.current);
+    // Nobody closes their own year (four eyes): another HR person closes HR's, else the admin.
+    const other = (this.working(this.current).find((p) => p.role === 'hr' && p.userId !== hr) ?? this.admin).userId;
     let closed = 0;
-    for (let i = 0; i < userIds.length; i += 50) {
-      const r = await must('balances.closeYears', () => balances.closeYears(this.org, { year: y, userIds: userIds.slice(i, i + 50) }, as(hr)));
-      for (const [k, x] of (r.results ?? []).entries()) {
-        const person = this.people.find((p) => p.userId === (x.userId ?? userIds[i + k]));
-        if (x.ok) {
-          closed++;
-          if (person) (person.closed ??= []).push(y);
-        } else if (retry) (this.closeErrors ??= []).push(`${y} ${person?.name ?? ''}: ${x.error}`);
+    for (const [closer, ids] of [[hr, userIds.filter((id) => id !== hr)], [other, userIds.filter((id) => id === hr)]]) {
+      for (let i = 0; i < ids.length; i += 50) {
+        const r = await must('balances.closeYears', () => balances.closeYears(this.org, { year: y, userIds: ids.slice(i, i + 50) }, as(closer)));
+        for (const [k, x] of (r.results ?? []).entries()) {
+          const person = this.people.find((p) => p.userId === (x.userId ?? ids[i + k]));
+          if (x.ok) {
+            closed++;
+            if (person) (person.closed ??= []).push(y);
+          } else if (retry) (this.closeErrors ??= []).push(`${y} ${person?.name ?? ''}: ${x.error}`);
+        }
       }
     }
     console.log(`  ${this.current}: HR closed ${y} for ${closed} people${retry ? ' (late ones)' : ''}`);

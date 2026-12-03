@@ -10,7 +10,7 @@ It runs on **test** or **preprod** (GitHub workflow), on a developer's **dev** d
 - Whale is founded on 2015-01-01 and grows from a handful of people to **200** today (both can be changed: `founded`, `headcount`).\
   **Dolphin** (`admin@dolphin.com` / `admin`), a small consultancy founded the same day, grows to **20** (`dolphin`, `SIM_DOLPHIN`; 0: no Dolphin), with six departments (Management, HR, Finance, IT Support, Consulting, Development) and the same roles, life and checks.
 - **Roles:** 5% HR, 5% finance (Whale's own role `finance`: payment runs and billing), 10% leads (`manager`), 5% IT support (`admin`, at least one of them also `developer`), the rest members (a tenth of them also developers).
-- **Admin:** `admin@whale.com` with the password `admin` is owner and admin; the founder does HR until the first HR person comes, who records the founder's start date, department and personnel number (nobody records their own), then the founder gives the role away.
+- **Admin:** `admin@whale.com` with the password `admin` is owner and admin; the founder does HR until the first HR person comes, who records the founder's start date, department and personnel number (nobody records their own), the founder gives the role away once a second HR person comes (until then the founder closes the HR person's year: nobody closes their own).
 - About 10% give notice each year (HR records the last day some weeks ahead); people join on their first day through an invitation they accept.
 - Ten departments at the founding, more later (Data & Analytics 2013, Security 2018, AI Lab 2023); a team per business department; people move between departments and teams; customer projects come and go (each with its customer and rate in billing).
 
@@ -29,7 +29,7 @@ It runs on **test** or **preprod** (GitHub workflow), on a developer's **dev** d
 - HR makes a payment run around the 12th, finance pays it; finance invoices each customer for the month before (hours and billable expenses), paid some weeks later.
 - Now and then someone moves (an address change, a flow to HR) or forgets their password (the real reset link).
 
-**Each year:** HR closes the year before for everyone in late January, the rest in late February, so **every year is closed a month after its last month**.
+**Each year:** HR closes the year before for everyone else (HR's own year another HR person or the founder) in late January, the rest in late February, so **every year is closed a month after its last month**.
 
 **At the end, over HTTP** (real logins: admin, a member, their manager, an HR person):
 - **Data:** row counts and consistency, nobody books after their last day, every approved month has its closing, every month closed within a month, every person-year closed.

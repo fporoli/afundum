@@ -119,6 +119,8 @@ jobs:
             [ "$run" != "$before" ] && break
             sleep 5
           done
+          # A run just listed can answer 404 for some seconds: wait until it can be read.
+          for i in $(seq 1 12); do gh run view "$run" --json status >/dev/null 2>&1 && break; sleep 5; done
           gh run watch "$run" --exit-status --interval 15
       - name: Upload the simulation
         uses: appleboy/scp-action@v1
