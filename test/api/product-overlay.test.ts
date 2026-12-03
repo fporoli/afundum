@@ -43,6 +43,7 @@ test('a product file names the core file it replaces; anything else is not one',
   assert.equal(coreFileOf('public/icons/'), null);
   assert.equal(coreFileOf('apps/api/src/main.ts'), null);
   assert.equal(coreFileOf('Product.ts'), null);
+  assert.equal(coreFileOf('site/i18n/de.mjs'), 'product/site/i18n/de.mjs');
 });
 
 test('a product folder needs product.ts with the core\'s exports and keys, and nothing the core does not take', () => {

@@ -128,7 +128,7 @@ jobs:
       - name: The product
         if: inputs.core_ref
         uses: actions/checkout@v7
-        with: { path: .product, sparse-checkout: product }
+        with: { path: .product }
       - name: The product's files
         if: inputs.core_ref
         run: node scripts/product.mjs apply .product/product

@@ -185,3 +185,5 @@ infra/dex/*.private.yaml.tpl
 # scripts/product.mjs applied.
 .product/
 .product-applied
+# What a product adds that the core has not (its website texts: scripts/product.mjs).
+/product/

@@ -22,6 +22,7 @@ node scripts/product.mjs workflows ../apensum/.github/workflows <core commit>   
 | `ProductMark.tsx` | `apps/web/src/ProductMark.tsx` | The mark in the app bar, on the login and elsewhere |
 | `public/favicon.svg`, `public/icons/*`, `public/manifest.webmanifest` | the same under `apps/web/public/` | The browser's and the installed app's icons and name |
 | `simulation/life.cjs` | `test/simulation/life.cjs` | The Whale simulation, where the product's modules take part |
+| `site/i18n/*` | `product/site/i18n/*` (a path the core has not; ignored) | The product's website texts, for a plugin that answers from them (apensum's chatbot) |
 
 Any other file is refused (a `README.md` and dot files aside), and `product.ts` must export what the core's does, with the same keys in `PRODUCT`: a core that gained one fails `apply` until the product has it too.\
 Everything else is the core's and the same in every product.\
@@ -49,7 +50,7 @@ jobs:
 ```
 
 - `ci`, `build-push`, `vps`, `backup`, `monitor`, `demo-reset`, `test-simulation`, `azure` and `azure-deploy` take `workflow_call` with `core_ref` (and `core_repository`, default `fporoli/afundum`); `site` is each product's own.
-- With `core_ref` they check out afundum at that commit, the calling repository's `product/` into `.product`, and apply it (`scripts/product.mjs apply .product/product`); without it (afundum's own runs) nothing changes.
+- With `core_ref` they check out afundum at that commit, the calling repository into `.product`, and apply its `product/` (`scripts/product.mjs apply .product/product`); without it (afundum's own runs) nothing changes.
 - A called workflow runs in the calling repository: its `github` context (commit, images `ghcr.io/<product repository>/*`), variables (`PRIVATE_PLUGINS`), secrets (`secrets: inherit`) and environments are the product's, so its instances and their settings stay where they are.
 - The caller keeps afundum's `run-name` (demo-reset finds the demo's last deploy by it), sets no `concurrency` of its own (the called workflow's groups apply; the same group in both would wait for itself) and grants the permissions the called workflow asks for.
 - The images are tagged with the product's commit (`sha-<product commit>`), which names the core's commit it builds; the Information screen shows the product's commit and the core's release.

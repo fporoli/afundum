@@ -26,6 +26,8 @@ export const PRODUCT_FILES = [
   ['public/manifest.webmanifest', 'apps/web/public/manifest.webmanifest'],
   ['public/icons/', 'apps/web/public/icons/'],
   ['simulation/life.cjs', 'test/simulation/life.cjs'],
+  // The product's website texts, for a plugin that answers from them (apensum's sitechat): a path of the product's own.
+  ['site/i18n/', 'product/site/i18n/'],
 ];
 const REQUIRED = 'product.ts';
 const RECORD = '.product-applied';
