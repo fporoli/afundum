@@ -13,7 +13,12 @@ export const PRODUCT = {
   /** The deploys' prefix: an instance's containers, folders and backups are `<slug>-<env>` (scripts/product.sh). */
   slug: 'afundum',
   /** The website, where "More about afundum" leads (VITE_INFO_URL overrides it per instance). */
-  website: 'https://www.afundum.com',
+  website: 'https://afundum.com',
+  /**
+   * The website's languages, each under its own path (`/de/`): "More about afundum" opens the app's language there.
+   * One language (or none): the website's front page itself.
+   */
+  siteLanguages: ['en'] as readonly string[],
   /** The website's host as shown in texts ("Website afundum.com"). */
   siteHost: 'afundum.com',
   /** The mail domain: the UIDs of Termine and module entries (`<uuid>@afundum.com`, `<module>-<uid>@afundum.com`). */

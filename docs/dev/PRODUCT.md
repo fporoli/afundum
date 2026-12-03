@@ -18,7 +18,7 @@ node scripts/product.mjs workflows ../apensum/.github/workflows <core commit>   
 
 | In the product folder | Replaces | What it holds |
 | --- | --- | --- |
-| `product.ts` (required) | `packages/shared/src/product.ts` | `PRODUCT`: name, slug, website, site host, mail domain, the absence feeds' UID host, contact address, source code |
+| `product.ts` (required) | `packages/shared/src/product.ts` | `PRODUCT`: name, slug, website, its languages (`siteLanguages`: several, "More about" opens the app's language under `/de/`; one, the front page), site host, mail domain, the absence feeds' UID host, contact address, source code |
 | `README.md` | `README.md` | The product's front page, also in its images (apensum's chatbot searches it with the docs) |
 | `ProductMark.tsx` | `apps/web/src/ProductMark.tsx` | The mark in the app bar, on the login and elsewhere |
 | `public/favicon.svg`, `public/icons/*`, `public/manifest.webmanifest` | the same under `apps/web/public/` | The browser's and the installed app's icons and name |
