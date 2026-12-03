@@ -10,8 +10,11 @@ export default {
    */
   // The public demo (the vps workflow's `demo` instance, reset every two hours); SITE_DEMO_URL='' builds without it.
   demoUrl: process.env.SITE_DEMO_URL ?? 'https://appdemo.afundum.com',
-  /** The app's web address for the "Log in" button; empty hides the button. */
-  appUrl: process.env.SITE_APP_URL || '',
+  /**
+   * The app's web address for the "Log in" button (customers); empty hides the button. The demo's own address counts as
+   * none: its button is "Demo login".
+   */
+  appUrl: process.env.SITE_APP_URL && process.env.SITE_APP_URL !== (process.env.SITE_DEMO_URL ?? 'https://appdemo.afundum.com') ? process.env.SITE_APP_URL : '',
   /**
    * The contact form's target: the afundum API's `public/contact` (it mails the message to
    * CONTACT_EMAIL). Empty = no form, only the e-mail link.

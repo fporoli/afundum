@@ -18,6 +18,7 @@ export default {
   'nav.contact': 'Contact',
   'nav.about': 'About us',
   'nav.login': 'Log in',
+  'nav.demoLogin': 'Demo login',
   'nav.impressum': 'Legal notice',
   'nav.privacy': 'Privacy',
   'nav.source': "Source code",

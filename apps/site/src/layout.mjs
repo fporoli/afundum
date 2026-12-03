@@ -94,7 +94,10 @@ function header(ctx) {
     (l) =>
       `<a href="${ctx.pathIn(l)}" hreflang="${l}" lang="${l}"${l === lang ? ' aria-current="true"' : ''}>${l.toUpperCase()}<span>${LANG_NAMES[l]}</span></a>`,
   ).join('');
-  const login = config.appUrl ? `<a class="btn btn-ghost btn-sm" href="${esc(config.appUrl)}">${t('nav.login')}</a>` : '';
+  // Customers log in to the app; where there is none (only the demo) the demo's own button, in blue.
+  const login = config.appUrl
+    ? `<a class="btn btn-ghost btn-sm" href="${esc(config.appUrl)}">${t('nav.login')}</a>`
+    : config.demoUrl && config.sourceUrl ? `<a class="btn btn-primary btn-sm" href="${ctx.demo}">${t('nav.demoLogin')}</a>` : '';
   // The same panel twice: a bar on wide screens, a <details> menu on small ones (no JavaScript).
   const panel = `<nav class="nav" aria-label="${t('nav.main')}">${nav}</nav>
         ${LANGS.length > 1 ? `<div class="langs" role="group" aria-label="${t('nav.language')}">${langs}</div>` : ''}
