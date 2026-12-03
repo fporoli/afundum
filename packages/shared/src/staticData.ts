@@ -18,6 +18,8 @@ export interface StaticDataRowLike {
   translation?: Record<string, Record<string, string>> | null;
   /** What the list is for, per language (core changeset 112). */
   description?: Record<string, string> | null;
+  /** Its edit dialog's width in pixels, null = the dialog's own (core changeset 156). */
+  dialog_width?: number | null;
 }
 
 /** The languages a list's description is written in, and how long it may be. */
@@ -126,6 +128,38 @@ export function propertiesOf(rows: readonly StaticDataRowLike[], entity: string,
   }
   if (out.length === 0) return null;
   return out.sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key)).map(({ sort: _sort, ...a }) => a);
+}
+
+/**
+ * A list's keys in their order: by the values' position (`{"sort": 1}` or `"1"`, the property "sort" a list gets in
+ * static_data/properties), those without one after them, then by label in `locale`.
+ */
+export function orderedKeys(row: { values?: Record<string, unknown> | null; translation?: Record<string, Record<string, string>> | null } | null | undefined, locale: string): string[] {
+  const values = row?.values ?? {};
+  const position = (key: string) => {
+    const v = values[key];
+    const n = isObject(v) && v.sort !== '' && v.sort !== null ? Number(v.sort) : NaN;
+    return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+  };
+  return Object.keys(values)
+    .map((key) => ({ key, position: position(key), label: staticValueLabel(row, locale, key) }))
+    .sort((a, b) => (a.position === b.position ? 0 : a.position < b.position ? -1 : 1) || a.label.localeCompare(b.label, locale))
+    .map((k) => k.key);
+}
+
+/** The narrowest and widest edit dialog a list may have, in pixels (the database checks the same). */
+export const DIALOG_WIDTH_MIN = 320;
+export const DIALOG_WIDTH_MAX = 1600;
+
+/**
+ * A list's edit dialog width (static_data.dialog_width, Admin settings -> static data) as the API stores it: whole
+ * pixels from DIALOG_WIDTH_MIN to DIALOG_WIDTH_MAX (a number or digits as text); null when empty (the dialog keeps its
+ * own width), undefined when invalid.
+ */
+export function cleanDialogWidth(value: unknown): number | null | undefined {
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) return null;
+  const width = typeof value === 'number' ? value : typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
+  return Number.isInteger(width) && width >= DIALOG_WIDTH_MIN && width <= DIALOG_WIDTH_MAX ? width : undefined;
 }
 
 /**

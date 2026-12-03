@@ -914,6 +914,7 @@ erDiagram
         jsonb translation "locale -> (key -> translated label), optional overrides"
         text_array operator_keys "keys added by instance operators"
         jsonb description "nullable — localized list descriptions"
+        integer dialog_width "nullable — edit dialog width in px, 320-1600"
     }
     ORGANIZATIONS { uuid id PK }
 ```

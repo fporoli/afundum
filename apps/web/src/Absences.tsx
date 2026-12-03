@@ -51,6 +51,7 @@ import {
 } from './icons';
 import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
 import { errorText } from './errorText';
+import { orderedKeys } from '@apensum/shared/staticData';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -268,7 +269,8 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
       const data = await res.json();
       const row = Array.isArray(data) ? data.find((r) => r.enum_name === 'absence_type') : null;
       const values = row?.values && typeof row.values === 'object' ? (row.values as Record<string, unknown>) : {};
-      const keys = Object.keys(values);
+      // In the order the list sets (its values' position, static data), else by label.
+      const keys = orderedKeys(row, locale);
       setAbsenceTypes(keys);
       setNoApprovalTypes(keys.filter((k) => (values[k] as { approval?: unknown } | null)?.approval === false));
       setTypeLabels(row?.translation && typeof row.translation === 'object' ? row.translation : {});
@@ -282,7 +284,7 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
     void reload();
     void loadAbsenceTypes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId, userId]);
+  }, [orgId, userId, locale]);
 
   useEffect(() => {
     if (!isSingleDay) setHalfDay(false);

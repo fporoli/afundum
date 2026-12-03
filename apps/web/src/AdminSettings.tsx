@@ -29,7 +29,7 @@ import {
 import { Button } from './Button';
 import { LOCALES, useI18n, useT, type Locale } from './i18n';
 import RolesPermissions from './RolesPermissions';
-import { DESCRIPTION_MAX, PROPERTIES_LIST, attributeTextValid, listDescription, attributeValue, keepLabels, propertiesOf, withAttribute, type StaticAttribute } from '@apensum/shared/staticData';
+import { DESCRIPTION_MAX, PROPERTIES_LIST, attributeTextValid, cleanDialogWidth, DIALOG_WIDTH_MAX, DIALOG_WIDTH_MIN, listDescription, attributeValue, keepLabels, propertiesOf, withAttribute, type StaticAttribute } from '@apensum/shared/staticData';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { AddIcon, BusinessIcon, ContentCopyIcon, DeleteIcon, EditIcon, PublicIcon, SearchIcon, TuneIcon } from './icons';
 
@@ -49,6 +49,8 @@ interface StaticDataRow {
   translation: Record<string, Record<string, string>>;
   /** What the list is for, per language (112). */
   description?: Record<string, string>;
+  /** Its edit dialog's width in pixels, null = the dialog's own (156). */
+  dialog_width?: number | null;
 }
 
 interface KV {
@@ -129,6 +131,11 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
   const [enumTranslations, setEnumTranslations] = useState<Record<string, Record<string, string>>>({});
   const [translationLocale, setTranslationLocale] = useState<Locale>('de');
   const [enumDescription, setEnumDescription] = useState<Record<string, string>>({});
+  // The list's dialog width as typed, saved with the list; the dialog has the width the list had when it was opened
+  // (a new width shows the next time), so typing never resizes the window one is typing in.
+  const [enumWidth, setEnumWidth] = useState('');
+  const enumWidthValue = cleanDialogWidth(enumWidth);
+  const [enumDialogWidth, setEnumDialogWidth] = useState<number | null>(null);
   const [descriptionLocale, setDescriptionLocale] = useState<Locale>(locale as Locale);
   // An organization's lists only: a list for all organizations it has its own copy of is hidden (on by default).
   const [orgOnly, setOrgOnly] = useState(() => {
@@ -179,6 +186,8 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
     setEnumKvList([makeKv()]);
     setEnumTranslations({});
     setEnumDescription({});
+    setEnumWidth('');
+    setEnumDialogWidth(null);
     setKvFilter('');
     setDialogError(null);
     setEnumDialogOpen(true);
@@ -194,6 +203,8 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
     setEnumKvList(list.length > 0 ? list : [makeKv('', '', attributeRow)]);
     setEnumTranslations(row.translation ?? {});
     setEnumDescription(row.description ?? {});
+    setEnumWidth(row.dialog_width ? String(row.dialog_width) : '');
+    setEnumDialogWidth(row.dialog_width ?? null);
     setKvFilter('');
     setDialogError(null);
     setEnumDialogOpen(true);
@@ -209,8 +220,10 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
     const list = ownOnly ? [] : Object.entries(row.values).map(([k, v]) => makeKv(k, v, attributeRow));
     setEnumKvList(list.length > 0 ? list : [makeKv('', '', attributeRow)]);
     setEnumTranslations(ownOnly ? {} : row.translation ?? {});
-    // The copy shows the description of the list it copies until it has its own.
+    // The copy shows the description of the list it copies until it has its own, and keeps its width.
     setEnumDescription({});
+    setEnumWidth(row.dialog_width ? String(row.dialog_width) : '');
+    setEnumDialogWidth(row.dialog_width ?? null);
     setKvFilter('');
     setDialogError(null);
     setEnumDialogOpen(true);
@@ -265,6 +278,10 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
       setDialogError(t('staticdata.invalidAttribute'));
       return;
     }
+    if (enumWidthValue === undefined) {
+      setDialogError(t('staticdata.dialogWidthInvalid', { min: DIALOG_WIDTH_MIN, max: DIALOG_WIDTH_MAX }));
+      return;
+    }
     setError(null);
     setSuccess(null);
     setDialogError(null);
@@ -276,7 +293,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
         const res = await fetch(`${base}/${editingEnum.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-          body: JSON.stringify({ enumName: enumName.trim(), values, translation, description: enumDescription }),
+          body: JSON.stringify({ enumName: enumName.trim(), values, translation, description: enumDescription, dialogWidth: enumWidthValue }),
         });
         const data = await res.json();
         if (data.ok === false) {
@@ -294,6 +311,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
             values,
             translation,
             description: enumDescription,
+            dialogWidth: enumWidthValue,
           }),
         });
         const data = await res.json();
@@ -597,7 +615,8 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
         open={enumDialogOpen}
         onClose={() => setEnumDialogOpen(false)}
         fullWidth
-        maxWidth="sm"
+        maxWidth={enumDialogWidth ? false : 'sm'}
+        slotProps={enumDialogWidth ? { paper: { sx: { width: enumDialogWidth, maxWidth: 'calc(100% - 64px)' } } } : undefined}
       >
         <Box
           component="form"
@@ -674,6 +693,16 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
                 {LOCALES.map((l) => (<MenuItem key={l.code} value={l.code}>{l.code.toUpperCase()}</MenuItem>))}
               </TextField>
             </Box>
+            <TextField
+              label={t('staticdata.dialogWidth')}
+              value={enumWidth}
+              onChange={(e) => setEnumWidth(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              size="small"
+              error={enumWidthValue === undefined}
+              helperText={t(enumWidthValue === undefined ? 'staticdata.dialogWidthInvalid' : 'staticdata.dialogWidthHelper', { min: DIALOG_WIDTH_MIN, max: DIALOG_WIDTH_MAX })}
+              slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <Typography variant="body2" color="text.secondary">px</Typography> } }}
+              sx={{ maxWidth: 260 }}
+            />
             {builtInProperties && (
               <Box>
                 <Typography variant="subtitle2">{t('staticdata.builtIn')}</Typography>

@@ -7,7 +7,7 @@ import { VersionsService } from './versions.service';
 import { callerUserId, isOperator, type Executor } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { static_data } from './db/schema';
-import { cleanDescription } from '@apensum/shared/staticData';
+import { cleanDescription, cleanDialogWidth } from '@apensum/shared/staticData';
 import { builtInKeys, checkDefaultValues } from './static-data-defaults';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,7 +46,7 @@ export class OperatorStaticDataController {
   }
 
   @Post()
-  async create(@Body() body: { entity?: unknown; enumName?: unknown; values?: unknown; translation?: unknown; description?: unknown }, @Req() req: AuthenticatedRequest) {
+  async create(@Body() body: { entity?: unknown; enumName?: unknown; values?: unknown; translation?: unknown; description?: unknown; dialogWidth?: unknown }, @Req() req: AuthenticatedRequest) {
     const db = this.dbService.getDb();
     if (!db) return { ok: true, offline: true };
     const me = await this.operator(db, req);
@@ -58,9 +58,12 @@ export class OperatorStaticDataController {
     if (!checked.ok) return checked;
     const description = cleanDescription(body.description);
     if (!description) return { ok: false, error: 'invalid-description' };
+    const dialogWidth = cleanDialogWidth(body.dialogWidth);
+    if (dialogWidth === undefined) return { ok: false, error: 'invalid-dialog-width' };
     const row = {
       organization_id: null, entity, enum_name: enumName, values: checked.values,
       translation: isObject(body.translation) ? body.translation : {}, operator_keys: checked.operatorKeys, description,
+      dialog_width: dialogWidth,
     };
     try {
       const [created] = await db.insert(static_data).values(row).returning({ id: static_data.id });
@@ -74,7 +77,7 @@ export class OperatorStaticDataController {
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() body: { enumName?: unknown; values?: unknown; translation?: unknown; description?: unknown }, @Req() req: AuthenticatedRequest) {
+  async update(@Param('id') id: string, @Body() body: { enumName?: unknown; values?: unknown; translation?: unknown; description?: unknown; dialogWidth?: unknown }, @Req() req: AuthenticatedRequest) {
     const db = this.dbService.getDb();
     if (!db) return { ok: true, offline: true };
     const me = await this.operator(db, req);
@@ -98,6 +101,11 @@ export class OperatorStaticDataController {
       const description = cleanDescription(body.description);
       if (!description) return { ok: false, error: 'invalid-description' };
       patch.description = description;
+    }
+    if (body?.dialogWidth !== undefined) {
+      const dialogWidth = cleanDialogWidth(body.dialogWidth);
+      if (dialogWidth === undefined) return { ok: false, error: 'invalid-dialog-width' };
+      patch.dialog_width = dialogWidth;
     }
     if (typeof body?.enumName === 'string' && body.enumName.trim() && body.enumName.trim() !== existing.enum_name) {
       // The code finds a list by its name: one with built-in values keeps it.

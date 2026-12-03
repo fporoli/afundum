@@ -5,7 +5,7 @@ import { VersionsService } from './versions.service';
 import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { static_data } from './db/schema';
-import { cleanDescription } from '@apensum/shared/staticData';
+import { cleanDescription, cleanDialogWidth } from '@apensum/shared/staticData';
 import { residencePermits, type Lang } from '@apensum/shared/country';
 import { orgCountry } from './country';
 
@@ -53,6 +53,7 @@ export function packStaticRows(country: string) {
     translation: Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, v[l]]))])),
     operator_keys: [] as string[],
     description: {},
+    dialog_width: null,
   }];
 }
 
@@ -120,6 +121,7 @@ export class StaticDataController {
       values: unknown;
       translation?: unknown;
       description?: unknown;
+      dialogWidth?: unknown;
     },
     @Req() req: AuthenticatedRequest,
   ) {
@@ -134,6 +136,8 @@ export class StaticDataController {
     if (!body.entity?.trim() || !body.enumName?.trim()) return { ok: false, error: 'entity-and-enum-name-required' };
     const description = cleanDescription(body.description);
     if (!description) return { ok: false, error: 'invalid-description' };
+    const dialogWidth = cleanDialogWidth(body.dialogWidth);
+    if (dialogWidth === undefined) return { ok: false, error: 'invalid-dialog-width' };
     const values = {
       organization_id: orgId,
       entity: body.entity.trim(),
@@ -142,6 +146,7 @@ export class StaticDataController {
       values: body.values ?? {},
       translation: body.translation ?? {},
       description,
+      dialog_width: dialogWidth,
     };
     try {
       const [row] = await db.insert(static_data).values(values).returning({ id: static_data.id });
@@ -157,7 +162,7 @@ export class StaticDataController {
   async update(
     @Param('orgId') orgId: string,
     @Param('id') id: string,
-    @Body() body: { enumName?: string; values?: unknown; translation?: unknown; description?: unknown },
+    @Body() body: { enumName?: string; values?: unknown; translation?: unknown; description?: unknown; dialogWidth?: unknown },
     @Req() req: AuthenticatedRequest,
   ) {
     const db = this.db.getDb();
@@ -183,6 +188,11 @@ export class StaticDataController {
       const description = cleanDescription(body.description);
       if (!description) return { ok: false, error: 'invalid-description' };
       patch.description = description;
+    }
+    if (body.dialogWidth !== undefined) {
+      const dialogWidth = cleanDialogWidth(body.dialogWidth);
+      if (dialogWidth === undefined) return { ok: false, error: 'invalid-dialog-width' };
+      patch.dialog_width = dialogWidth;
     }
 
     if (Object.keys(patch).length > 0) {

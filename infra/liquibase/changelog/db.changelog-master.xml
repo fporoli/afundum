@@ -171,6 +171,8 @@
     <include file="153-residence-permits-in-pack.sql" relativeToChangelogFile="true"/>
     <include file="154-organization-time-zone.sql" relativeToChangelogFile="true"/>
     <include file="155-core-events.sql" relativeToChangelogFile="true"/>
+    <include file="156-static-data-dialog-width.sql" relativeToChangelogFile="true"/>
+    <include file="157-absence-type-position.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

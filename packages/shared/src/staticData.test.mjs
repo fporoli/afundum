@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attributeTextValid, cleanDescription, listDescription, attributeValue, effectiveRow, keepLabels, propertiesOf, staticAttributes, staticValueLabel, withAttribute } from './staticData.ts';
+import { attributeTextValid, cleanDescription, cleanDialogWidth, orderedKeys, listDescription, attributeValue, effectiveRow, keepLabels, propertiesOf, staticAttributes, staticValueLabel, withAttribute } from './staticData.ts';
 
 // The rows an organization sees: the global descriptions (core and plugin migrations), the organization's copy with
 // one property of its own (and a try at changing a global one), and the lists the choices come from.
@@ -110,4 +110,30 @@ test('listDescription: own text in the language, else English, German, then the 
   assert.equal(listDescription({ description: {} }, 'fr', global), 'Global EN');
   assert.equal(listDescription({ description: { de: 'Eigene' } }, 'it'), 'Eigene');
   assert.equal(listDescription(null, 'de'), '');
+});
+
+test('cleanDialogWidth: whole pixels from 320 to 1600, empty = none, else invalid', () => {
+  assert.equal(cleanDialogWidth(800), 800);
+  assert.equal(cleanDialogWidth(' 1000 '), 1000);
+  assert.equal(cleanDialogWidth(320), 320);
+  assert.equal(cleanDialogWidth(1600), 1600);
+  assert.equal(cleanDialogWidth(null), null);
+  assert.equal(cleanDialogWidth(undefined), null);
+  assert.equal(cleanDialogWidth(''), null);
+  assert.equal(cleanDialogWidth(319), undefined);
+  assert.equal(cleanDialogWidth(1601), undefined);
+  assert.equal(cleanDialogWidth(800.5), undefined);
+  assert.equal(cleanDialogWidth('800px'), undefined);
+  assert.equal(cleanDialogWidth('-500'), undefined);
+  assert.equal(cleanDialogWidth({}), undefined);
+});
+
+test('orderedKeys: by position, those without one after them, then by label', () => {
+  const row = {
+    values: { sickness: { sort: '2' }, vacation: { sort: 1 }, moving: {}, accident: { approval: false }, death: { sort: '' } },
+    translation: { de: { sickness: 'Krankheit', vacation: 'Ferien', moving: 'Umzug', accident: 'Unfall', death: 'Todesfall' } },
+  };
+  assert.deepEqual(orderedKeys(row, 'de'), ['vacation', 'sickness', 'death', 'moving', 'accident']);
+  assert.deepEqual(orderedKeys({ values: { b: 'Beta', a: 'Alpha' } }, 'en'), ['a', 'b']);
+  assert.deepEqual(orderedKeys(null, 'en'), []);
 });

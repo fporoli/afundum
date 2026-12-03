@@ -337,6 +337,7 @@ export const static_data = pgTable("static_data", {
 	organization_id: uuid(),
 	operator_keys: text().array().default(sql`'{}'`).notNull(),
 	description: jsonb().default({}).notNull(),
+	dialog_width: integer(),
 }, (table) => [
 	index("idx_static_data_global_entity").using("btree", table.entity.asc().nullsLast(), table.enum_name.asc().nullsLast()).where(sql`(organization_id IS NULL)`),
 	index("idx_static_data_org_entity").using("btree", table.organization_id.asc().nullsLast(), table.entity.asc().nullsLast(), table.enum_name.asc().nullsLast()),
@@ -346,6 +347,7 @@ export const static_data = pgTable("static_data", {
 			foreignColumns: [organizations.id],
 			name: "static_data_organization_id_fkey"
 		}).onDelete("cascade"),
+	check("static_data_dialog_width_check", sql`(dialog_width >= 320) AND (dialog_width <= 1600)`),
 ]);
 
 export const versions = pgTable("versions", {
