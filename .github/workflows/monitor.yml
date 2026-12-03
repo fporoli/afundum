@@ -27,6 +27,8 @@ permissions:
 
 jobs:
   check:
+    # Only where there is something to watch (afundum's own repository has no targets).
+    if: vars.MONITOR_TARGETS != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -37,7 +39,22 @@ jobs:
         with:
           repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
           ref: ${{ inputs.core_ref }}
-          sparse-checkout: scripts
+          # The script and the product's name for the alert's subject (monitor-lib.mjs).
+          sparse-checkout: |
+            /scripts/
+            /packages/shared/src/product.ts
+          sparse-checkout-cone-mode: false
+      # Called by a product: its name, not the core's (its product folder's product.ts).
+      - name: The product
+        if: inputs.core_ref
+        uses: actions/checkout@v7
+        with:
+          path: .product
+          sparse-checkout: |
+            /product/product.ts
+          sparse-checkout-cone-mode: false
+      - if: inputs.core_ref
+        run: cp .product/product/product.ts packages/shared/src/product.ts
       - uses: actions/cache/restore@v4
         with:
           path: monitor-state.json

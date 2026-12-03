@@ -59,6 +59,7 @@ Mailpit has no auth and nothing real is sent.
 ## Monitoring
 
 Outside: `.github/workflows/monitor.yml` checks every 10 minutes the targets in the repository variable `MONITOR_TARGETS` (a JSON list of `{ id, url, kind: health | page }`: each instance's `GET health`, its web app, the websites) and their TLS certificates (`scripts/monitor.mjs`, logic in `scripts/monitor-lib.mjs`).\
+A product's repository runs it with its own product name in the alert's subject (its `product/product.ts`); a repository without `MONITOR_TARGETS` (afundum's own) skips it.\
 A check failing twice in a row (20 minutes, so a demo reset or a blip mails nobody), its recovery and a certificate within 14 days of its end are mailed to `OPERATOR_EMAIL` of the `prod` environment (else prod's sender address) through prod's SMTP; the state between runs is in the Actions cache.\
 The check job holds no secret and its public log shows only public addresses and ok/failed; the alert job uses the `prod` environment only when there is something to send.\
 GitHub runs scheduled workflows best effort: a frequent schedule is thinned out under load, at times to a few runs a day, so this is a second line only.\
