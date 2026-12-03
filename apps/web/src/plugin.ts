@@ -256,6 +256,10 @@ export interface WebPlugin {
   projectActions?: PluginProjectAction[];
   /** Cards on a customer's overview (the Customers page, `CustomerCards`), e.g. Billing's invoices, the cases for it. */
   customerCards?: PluginCustomerCard[];
+  /** Tabs of their own on a customer's overview (after Times), e.g. Billing's invoices. */
+  customerTabs?: PluginCustomerTab[];
+  /** Sections on a customer's Files tab, after the customer's own files, e.g. Billing's invoice PDFs. */
+  customerFiles?: PluginCustomerFiles[];
   /** Cards on Home (`HomeCards`), e.g. the shift plan's next duties; shown to whoever sees their object. */
   homeCards?: PluginHomeCard[];
   /**
@@ -293,6 +297,8 @@ export interface CustomerCardContext {
   orgId: string;
   authHeaders: () => Promise<Record<string, string>>;
   customerId: string;
+  /** Permission ids the caller holds in this organization; null until loaded (or offline). Tabs and Files sections get it. */
+  permissions?: Set<string> | null;
 }
 
 /**
@@ -301,6 +307,25 @@ export interface CustomerCardContext {
  */
 export interface PluginCustomerCard {
   id: string;
+  render: (ctx: CustomerCardContext) => ReactNode;
+}
+
+/** A plugin's tab on a customer's overview, shown to whoever may see its object (the module on). */
+export interface PluginCustomerTab {
+  id: string;
+  /** i18n key of the tab's label. */
+  label: string;
+  icon: ReactNode;
+  /** The permission object whose `see` the person needs. */
+  object: string;
+  render: (ctx: CustomerCardContext) => ReactNode;
+}
+
+/** A plugin's section on a customer's Files tab (its documents about the customer), shown like a tab. */
+export interface PluginCustomerFiles {
+  id: string;
+  /** The permission object whose `see` the person needs. */
+  object: string;
   render: (ctx: CustomerCardContext) => ReactNode;
 }
 

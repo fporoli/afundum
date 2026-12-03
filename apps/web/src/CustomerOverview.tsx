@@ -1,16 +1,20 @@
-import { Fragment, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useState } from 'react';
+import { grantedScopes } from '@apensum/shared/permissions';
 import { Box, Chip, CircularProgress, Link, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Typography } from '@mui/material';
 import { Button } from './Button';
 import { PageHeader } from './components';
-import { CustomerCards } from './CustomerCards';
+import { CustomerCards, getCustomerTabs } from './CustomerCards';
 import { CustomerDialog, customerErrorText, type Customer, type CustomerPerson } from './CustomerDialog';
 import CustomerHistory from './CustomerHistory';
-import { AccountTreeIcon, BusinessIcon, HistoryIcon } from './icons';
+import { AccountTreeIcon, AttachFileIcon, BusinessIcon, HistoryIcon, ScheduleIcon } from './icons';
 import { useTermT } from './customerTerm';
 import { formatDurationMinutes } from './localeFormat';
 import { SectionPaper } from './SettingsSection';
 import { useApi } from './useApi';
 import { ApiErrorAlert } from './ApiErrorAlert';
+
+const CustomerTimes = lazy(() => import('./CustomerTimes'));
+const CustomerFiles = lazy(() => import('./CustomerFiles'));
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -22,21 +26,30 @@ interface OverviewProject {
 }
 interface Overview { customer: Customer; editable: boolean; projects: OverviewProject[]; minutes: Minutes; people?: CustomerPerson[] }
 
-type TabKey = 'overview' | 'history' | 'projects';
+// The core's tabs, and a plugin's as `plugin:<id>` (customerTabs).
+type TabKey = string;
 
 /**
  * One customer's overview (the Customers page with `?id=`), in tabs: its details (number, category, address, website,
  * VAT and register number, whom it deals with, remarks), contact people and the modules' cards (CustomerCards: Billing's
  * invoices and what is still to bill, the cases for it, each shown only to whoever may see its module's data); its
- * history (notes, calls, meetings, mails); its projects and subprojects with the time booked on them (all people together).
+ * history (notes, calls, meetings, mails); its projects and subprojects with the time booked on them (all people together);
+ * the month's project time (CustomerTimes, names only for whom the caller sees); the modules' tabs (customerTabs, e.g.
+ * Billing's invoices) for whoever sees their object; its files and the modules' (CustomerFiles).
  */
-export default function CustomerOverview({ orgId, authHeaders, customerId, onBack }: {
-  orgId: string; authHeaders: () => Promise<Record<string, string>>; customerId: string; onBack: () => void;
+export default function CustomerOverview({ orgId, authHeaders, customerId, permissions, onBack }: {
+  orgId: string; authHeaders: () => Promise<Record<string, string>>; customerId: string; permissions: Set<string> | null; onBack: () => void;
 }) {
   const t = useTermT();
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<TabKey>(() => (sessionStorage.getItem('core.customer.tab') as TabKey | null) ?? 'overview');
   const pickTab = (v: TabKey) => { setTab(v); sessionStorage.setItem('core.customer.tab', v); };
+  // `edit` grants count for `see` (grantedScopes); until the permissions have loaded, a module's API decides.
+  const sees = useCallback((object: string) => !permissions || grantedScopes(permissions, object, 'see').size > 0, [permissions]);
+  const pluginTabs = getCustomerTabs().filter((p) => sees(p.object));
+  const known = ['overview', 'history', 'projects', 'times', 'files', ...pluginTabs.map((p) => `plugin:${p.id}`)];
+  const current = known.includes(tab) ? tab : 'overview';
+  const ctx = { orgId, authHeaders, customerId, permissions };
   const { data, error, errorRef, loading, reload, clearError } = useApi<Overview>(`${API}/organizations/${orgId}/customers/${customerId}/overview`, authHeaders);
   const hours = (m: number) => (m ? formatDurationMinutes(m) : '—');
   const c = data?.customer;
@@ -54,12 +67,15 @@ export default function CustomerOverview({ orgId, authHeaders, customerId, onBac
       {loading && !data && <CircularProgress size={24} />}
       {c && data && (
         <Box sx={{ display: 'grid', gap: 2 }}>
-          <Tabs value={tab} onChange={(_, v: TabKey) => pickTab(v)} variant="scrollable" allowScrollButtonsMobile>
+          <Tabs value={current} onChange={(_, v: TabKey) => pickTab(v)} variant="scrollable" allowScrollButtonsMobile>
             <Tab value="overview" icon={<BusinessIcon />} iconPosition="start" label={t('customers.tab.overview')} />
             <Tab value="history" icon={<HistoryIcon />} iconPosition="start" label={t('customers.tab.history')} />
             <Tab value="projects" icon={<AccountTreeIcon />} iconPosition="start" label={t('customers.tab.projects', { count: String(data.projects.length) })} />
+            <Tab value="times" icon={<ScheduleIcon />} iconPosition="start" label={t('customers.tab.times')} />
+            {pluginTabs.map((p) => <Tab key={p.id} value={`plugin:${p.id}`} icon={<>{p.icon}</>} iconPosition="start" label={t(p.label)} />)}
+            <Tab value="files" icon={<AttachFileIcon />} iconPosition="start" label={t('customers.tab.files')} />
           </Tabs>
-          {tab === 'overview' && (
+          {current === 'overview' && (
           <>
           <SectionPaper title={t('customers.overview.details')}>
             <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'max-content 1fr' }, columnGap: 3, rowGap: 0.75 }}>
@@ -104,11 +120,11 @@ export default function CustomerOverview({ orgId, authHeaders, customerId, onBac
           </>
           )}
 
-          {tab === 'history' && (
+          {current === 'history' && (
             <CustomerHistory orgId={orgId} authHeaders={authHeaders} customerId={customerId} projects={data.projects.map((p) => ({ id: p.id, name: p.name }))} />
           )}
 
-          {tab === 'projects' && (
+          {current === 'projects' && (
           <SectionPaper title={t('customers.overview.projects')} subtitle={t('customers.overview.projectsHint')}>
             {data.projects.length === 0
               ? <Typography variant="body2" color="text.secondary">{t('customers.overview.noProjects')}</Typography>
@@ -163,6 +179,12 @@ export default function CustomerOverview({ orgId, authHeaders, customerId, onBac
               )}
           </SectionPaper>
           )}
+
+          <Suspense fallback={<CircularProgress size={24} />}>
+            {current === 'times' && <CustomerTimes orgId={orgId} authHeaders={authHeaders} customerId={customerId} />}
+            {current === 'files' && <CustomerFiles {...ctx} sees={sees} />}
+          </Suspense>
+          {pluginTabs.map((p) => current === `plugin:${p.id}` && <Fragment key={p.id}>{p.render(ctx)}</Fragment>)}
         </Box>
       )}
       {editing && c && (

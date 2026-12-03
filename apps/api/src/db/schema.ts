@@ -1696,6 +1696,39 @@ export const customers = pgTable("customers", {
 	check("customers_zip_check", sql`(zip IS NULL) OR (char_length(zip) <= 16)`),
 ]);
 
+export const customer_documents = pgTable("customer_documents", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	customer_id: uuid().notNull(),
+	document_id: uuid().notNull(),
+	title: text(),
+	uploaded_by_user_id: uuid(),
+}, (table) => [
+	index("idx_customer_documents_customer").using("btree", table.customer_id.asc().nullsLast()),
+	index("idx_customer_documents_org").using("btree", table.organization_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.customer_id],
+			foreignColumns: [customers.id],
+			name: "customer_documents_customer_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.document_id],
+			foreignColumns: [documents.id],
+			name: "customer_documents_document_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "customer_documents_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.uploaded_by_user_id],
+			foreignColumns: [users.id],
+			name: "customer_documents_uploaded_by_user_id_fkey"
+		}).onDelete("set null"),
+	check("customer_documents_title_check", sql`(title IS NULL) OR (char_length(title) <= 200)`),
+]);
+
 export const customer_notes = pgTable("customer_notes", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),

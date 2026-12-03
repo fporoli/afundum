@@ -19,7 +19,7 @@ function customerIdOfHash(): string | null {
 }
 
 /** The Customers page: the list, or one customer's overview (its dashboard) when the hash names one. */
-export default function CustomersPage({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
+export default function CustomersPage({ orgId, authHeaders, permissions }: { orgId: string; authHeaders: () => Promise<Record<string, string>>; permissions: Set<string> | null }) {
   const [openId, setOpenId] = useState(customerIdOfHash);
   useEffect(() => {
     const onHash = () => setOpenId(customerIdOfHash());
@@ -29,7 +29,7 @@ export default function CustomersPage({ orgId, authHeaders }: { orgId: string; a
   if (openId) {
     return (
       <Suspense fallback={null}>
-        <CustomerOverview orgId={orgId} authHeaders={authHeaders} customerId={openId} onBack={() => { window.location.hash = '#/customers'; }} />
+        <CustomerOverview orgId={orgId} authHeaders={authHeaders} customerId={openId} permissions={permissions} onBack={() => { window.location.hash = '#/customers'; }} />
       </Suspense>
     );
   }

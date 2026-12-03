@@ -366,7 +366,7 @@ export const CORE_PAGES: AppPage[] = [
     allowedByRole: (r) => r.isAdmin || r.isBillingAdmin || r.canManage,
     // In the Projects group (with project time, its report and the invoices): the customer overview is daily work.
     nav: { group: 'projectTracking', label: 'nav.customers', icon: <BusinessIcon fontSize="small" /> },
-    render: (c) => <Customers orgId={c.orgId} authHeaders={c.authHeaders} />,
+    render: (c) => <Customers orgId={c.orgId} authHeaders={c.authHeaders} permissions={c.permissions} />,
   },
 
   // administration

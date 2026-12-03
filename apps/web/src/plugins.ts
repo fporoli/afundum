@@ -5,7 +5,7 @@ import { registerReport } from '@apensum/shared/reports';
 import { DICTIONARIES, type Locale } from './dictionaries';
 import { CORE_WORKFLOW_KINDS } from './coreWorkflowKinds';
 import { registerProjectActions } from './ProjectActions';
-import { registerCustomerCards } from './CustomerCards';
+import { registerCustomerCards, registerCustomerTabs } from './CustomerCards';
 import { registerHomeCards } from './HomeCards';
 import { registerStepActions } from './StepActions';
 import { registerNavColor } from './colorful';
@@ -64,6 +64,7 @@ export const PLUGIN_PROJECT_ACTIONS: readonly PluginProjectAction[] = WEB_PLUGIN
 registerProjectActions(PLUGIN_PROJECT_ACTIONS);
 export const PLUGIN_CUSTOMER_CARDS: readonly PluginCustomerCard[] = WEB_PLUGINS.flatMap((p) => p.customerCards ?? []);
 registerCustomerCards(PLUGIN_CUSTOMER_CARDS);
+registerCustomerTabs(WEB_PLUGINS.flatMap((p) => p.customerTabs ?? []), WEB_PLUGINS.flatMap((p) => p.customerFiles ?? []));
 registerHomeCards(WEB_PLUGINS.flatMap((p) => p.homeCards ?? []));
 export const PLUGIN_STEP_ACTIONS: readonly PluginStepAction[] = WEB_PLUGINS.flatMap((p) => p.stepActions ?? []);
 registerStepActions(PLUGIN_STEP_ACTIONS);

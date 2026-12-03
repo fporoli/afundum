@@ -1,7 +1,12 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { cleanContacts, cleanCustomer, cleanCustomerNote, CUSTOMER_TERMS, type CustomerContact, type CustomerInput } from '@apensum/shared/customers';
-import { callerUserId, can, isOrgMember } from './access';
+import { callerUserId, can, isOrgMember, listableUserIds } from './access';
+import { AuditService } from './audit.service';
+import { monthRange, splitCustomerTimes, validMonth, type CustomerTimeRow } from './customer-times';
+import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { DbService, type Db } from './db.service';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
@@ -54,6 +59,8 @@ export class CustomersController {
   constructor(
     private readonly dbService: DbService,
     private readonly versions: VersionsService,
+    private readonly documents: DocumentsService,
+    private readonly audit: AuditService,
   ) {}
 
   /** The database and the caller when they may `see` (or pick) or `edit` customers; null otherwise. */
@@ -183,6 +190,8 @@ export class CustomersController {
     if (!UUID.test(id)) return { ok: false, error: 'not-found' };
     const used = await a.db.execute(sql`SELECT 1 FROM projects WHERE customer_id = ${id}::uuid LIMIT 1`);
     if (used.rows.length) return { ok: false, error: 'customer-in-use' };
+    // Its own files go with it (the link rows by the foreign key, the documents and their files here).
+    const files = (await a.db.execute(sql`SELECT document_id FROM customer_documents WHERE customer_id = ${id}::uuid AND organization_id = ${orgId}::uuid`)).rows as { document_id: string }[];
     try {
       const rows = await a.db.execute(sql`DELETE FROM customers WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid RETURNING id`);
       if (!rows.rows.length) return { ok: false, error: 'not-found' };
@@ -191,6 +200,7 @@ export class CustomersController {
       if ((e as { code?: string; cause?: { code?: string } }).code === '23503' || (e as { cause?: { code?: string } }).cause?.code === '23503') return { ok: false, error: 'customer-in-use' };
       throw e;
     }
+    for (const f of files) await this.documents.remove(a.db, f.document_id).catch(() => {});
     void this.versions.record('customers', id, 'delete', a.userId, { id }).catch(() => {});
     return { ok: true };
   }
@@ -270,6 +280,121 @@ export class CustomersController {
     const rows = await db.execute(sql`SELECT u.id, COALESCE(u.display_name, u.email::text) AS name FROM organization_memberships m JOIN users u ON u.id = m.user_id
       WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND u.status = 'active' ORDER BY lower(COALESCE(u.display_name, u.email::text))`);
     return rows.rows as { id: string; name: string }[];
+  }
+
+  // ------------------------------------------------------------------ a customer's times
+
+  /**
+   * The project time on a customer's projects in a month (`YYYY-MM`, default the current one), optionally of one
+   * project: each entry with its person for whoever may see that person's project time (one's own, `nav.time` see by
+   * grant or reporting line, a project's or subproject's lead), the others' time summed per project without names or
+   * texts. For `nav.customers` see, as the overview.
+   */
+  @Get('customers/:id/times')
+  async times(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest,
+    @Query('month') monthParam?: string, @Query('projectId') projectParam?: string) {
+    const a = await this.noteAccess(orgId, req, id);
+    if (!a) return { ok: false, error: 'forbidden', entries: [], others: [], minutes: 0 };
+    const month = validMonth(monthParam) ?? todayIn(await orgTimeZone(a.db, orgId)).slice(0, 7);
+    const projectId = projectParam && UUID.test(projectParam) ? projectParam : null;
+    const { from, to } = monthRange(month);
+    const rows = (await a.db.execute(sql`
+      WITH t AS (
+        SELECT pt.id, pt.user_id, COALESCE(u.display_name, u.email::text) AS user_name, p.id AS project_id, p.name AS project_name,
+          p.owner_user_id AS project_owner_id, s.id AS subproject_id, s.name AS subproject_name, s.owner_user_id AS subproject_owner_id,
+          (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)}))::date AS day,
+          to_char(pt.start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS start_time,
+          to_char(pt.end_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS end_time,
+          EXTRACT(EPOCH FROM (pt.end_time - pt.start_time)) / 60 AS minutes, pt.description, pt.comment, pt.start_time AS sort_time
+        FROM project_times pt
+        JOIN projects p ON p.id = pt.project_id AND p.customer_id = ${id}::uuid AND p.organization_id = ${orgId}::uuid
+        JOIN users u ON u.id = pt.user_id
+        LEFT JOIN subprojects s ON s.id = pt.subproject_id
+        WHERE pt.organization_id = ${orgId}::uuid ${projectId ? sql`AND pt.project_id = ${projectId}::uuid` : sql``})
+      SELECT id, user_id, user_name, project_id, project_name, project_owner_id, subproject_id, subproject_name, subproject_owner_id,
+        day::text AS day, start_time, end_time, minutes, description, comment
+      FROM t WHERE day >= ${from}::date AND day < ${to}::date ORDER BY day, sort_time LIMIT 5000`)).rows as unknown as CustomerTimeRow[];
+    const visible = await listableUserIds(a.db, orgId, a.userId, 'nav.time');
+    const projects = (await a.db.execute(sql`SELECT id, name FROM projects WHERE organization_id = ${orgId}::uuid AND customer_id = ${id}::uuid ORDER BY lower(name)`)).rows as { id: string; name: string }[];
+    return { ok: true, month, projectId, projects, ...splitCustomerTimes(rows, a.userId, visible) };
+  }
+
+  // ------------------------------------------------------------------ a customer's files (158)
+
+  /**
+   * A customer's own files (a contract, an offer, a letter), newest first. Whoever sees customers reads and adds them;
+   * one's own, or with `nav.customers` edit any, are deleted. The file is a document (encrypted at rest).
+   */
+  @Get('customers/:id/documents')
+  async customerDocuments(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const a = await this.noteAccess(orgId, req, id);
+    if (!a) return { ok: false, error: 'forbidden', documents: [] };
+    const rows = (await a.db.execute(sql`SELECT cd.id, cd.title, cd.uploaded_by_user_id, COALESCE(u.display_name, u.email::text) AS uploaded_by,
+        d.file_name, d.mime_type, d.size_bytes, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at
+      FROM customer_documents cd JOIN documents d ON d.id = cd.document_id LEFT JOIN users u ON u.id = cd.uploaded_by_user_id
+      WHERE cd.organization_id = ${orgId}::uuid AND cd.customer_id = ${id}::uuid
+      ORDER BY d.created_at DESC, d.file_name LIMIT 500`)).rows as {
+        id: string; title: string | null; uploaded_by_user_id: string | null; uploaded_by: string | null; file_name: string; mime_type: string; size_bytes: number; added_at: string;
+      }[];
+    return {
+      ok: true,
+      documents: rows.map((r) => ({
+        id: r.id, title: r.title, fileName: r.file_name, mimeType: r.mime_type, sizeBytes: Number(r.size_bytes), addedAt: r.added_at,
+        uploadedBy: r.uploaded_by, deletable: a.editsAll || r.uploaded_by_user_id === a.userId,
+      })),
+    };
+  }
+
+  @Post('customers/:id/documents')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES } }))
+  async addCustomerDocument(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: Record<string, unknown>,
+    @UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthenticatedRequest) {
+    const a = await this.noteAccess(orgId, req, id);
+    if (!a) return { ok: false, error: 'forbidden' };
+    if (!file) return { ok: false, error: 'file-required' };
+    const raw = typeof body?.title === 'string' ? body.title.trim() : '';
+    if (raw.length > 200) return { ok: false, error: 'title-too-long' };
+    const rowId = (await a.db.execute(sql`SELECT uuid_generate_v4() AS id`)).rows[0].id as string;
+    const documentId = await this.documents.upload(a.db, orgId, a.userId, file, { table: 'customer_documents', id: rowId });
+    await a.db.execute(sql`INSERT INTO customer_documents (id, organization_id, customer_id, document_id, title, uploaded_by_user_id)
+      VALUES (${rowId}::uuid, ${orgId}::uuid, ${id}::uuid, ${documentId}::uuid, ${raw || null}, ${a.userId}::uuid)`);
+    void this.versions.record('customer_documents', rowId, 'insert', a.userId, { customerId: id, documentId, title: raw || null, fileName: file.originalname }).catch(() => {});
+    // The audit log says that a file was added, not which.
+    void this.audit.record(orgId, a.userId, 'customer-document.upload', 'customer', id).catch(() => {});
+    return { ok: true, id: rowId };
+  }
+
+  @Get('customers/:id/documents/:docId/download')
+  async downloadCustomerDocument(@Param('orgId') orgId: string, @Param('id') id: string, @Param('docId') docId: string,
+    @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
+    const a = await this.noteAccess(orgId, req, id);
+    const row = a && UUID.test(docId) ? await this.customerDocumentOf(a.db, orgId, id, docId) : null;
+    const doc = a && row ? await this.documents.get(a.db, row.document_id) : undefined;
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'not-found' });
+      return;
+    }
+    await this.documents.send(res, doc);
+  }
+
+  @Delete('customers/:id/documents/:docId')
+  async removeCustomerDocument(@Param('orgId') orgId: string, @Param('id') id: string, @Param('docId') docId: string, @Req() req: AuthenticatedRequest) {
+    const a = await this.noteAccess(orgId, req, id);
+    if (!a) return { ok: false, error: 'forbidden' };
+    const row = UUID.test(docId) ? await this.customerDocumentOf(a.db, orgId, id, docId) : null;
+    if (!row) return { ok: false, error: 'not-found' };
+    if (!a.editsAll && row.uploaded_by_user_id !== a.userId) return { ok: false, error: 'forbidden' };
+    // The document's removal deletes the link row too (its foreign key).
+    await this.documents.remove(a.db, row.document_id);
+    void this.versions.record('customer_documents', docId, 'delete', a.userId, { customerId: id }).catch(() => {});
+    void this.audit.record(orgId, a.userId, 'customer-document.delete', 'customer', id).catch(() => {});
+    return { ok: true };
+  }
+
+  private async customerDocumentOf(db: Db, orgId: string, customerId: string, id: string): Promise<{ document_id: string; uploaded_by_user_id: string | null } | null> {
+    const rows = await db.execute(sql`SELECT document_id, uploaded_by_user_id FROM customer_documents
+      WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid AND customer_id = ${customerId}::uuid`);
+    return (rows.rows[0] as { document_id: string; uploaded_by_user_id: string | null } | undefined) ?? null;
   }
 
   // ------------------------------------------------------------------ a customer's history (143)
