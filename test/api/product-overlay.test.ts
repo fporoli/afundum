@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 // @ts-expect-error a plain .mjs script without types
-import { applyProduct, checkProduct, coreFileOf, readRecord, restoreProduct } from '../../scripts/product.mjs';
+import { applyProduct, callerWorkflow, checkProduct, coreFileOf, readRecord, restoreProduct } from '../../scripts/product.mjs';
 
 // scripts/product.mjs puts a product's own files over the core's before a build (docs/dev/PRODUCT.md).
 const CORE_PRODUCT = readFileSync(join(__dirname, '../../packages/shared/src/product.ts'), 'utf8');
@@ -86,4 +86,34 @@ test('a folder that is no product is refused and nothing changes', () => {
   const root = core(false);
   assert.throws(() => applyProduct(root, product({ 'product.ts': OTHER, 'main.ts': 'x' })), /not a product folder/);
   assert.equal(readFileSync(join(root, 'packages/shared/src/product.ts'), 'utf8'), CORE_PRODUCT);
+});
+
+const WORKFLOWS = join(__dirname, '../../.github/workflows');
+const REF = 'a'.repeat(40);
+
+test('a product calls every core workflow but its website\'s, with the same triggers, inputs and run name', () => {
+  for (const file of readdirSync(WORKFLOWS).filter((f) => f.endsWith('.yml'))) {
+    const text = readFileSync(join(WORKFLOWS, file), 'utf8');
+    const caller = callerWorkflow(file, text, REF);
+    if (file === 'site.yml') { assert.equal(caller, null, 'the website is each product\'s own'); continue; }
+    assert.ok(caller, `${file} takes workflow_call`);
+    assert.match(text, /\n {6}core_ref: \{[^\n]*type: string/, `${file}: core_ref`);
+    assert.match(caller, new RegExp(`uses: fporoli/afundum/\\.github/workflows/${file.replace('.', '\\.')}@${REF}\n {4}with:\n {6}core_ref: ${REF}\n`));
+    assert.doesNotMatch(caller, /workflow_call|concurrency/, `${file}: no workflow_call, no concurrency of its own`);
+    assert.match(caller, /secrets: inherit/);
+    const runName = /^run-name: .*$/m.exec(text)?.[0];
+    if (runName) assert.ok(caller.includes(runName), `${file}: the same run-name (demo-reset finds deploys by it)`);
+    // Every dispatch input is passed on.
+    const dispatch = text.slice(text.indexOf('workflow_dispatch:'), text.indexOf('workflow_call:'));
+    for (const [, name] of dispatch.matchAll(/^ {6}([a-z_]+):/gm)) assert.match(caller, new RegExp(`\n {6}${name}: \\$\\{\\{ inputs\\.${name}`), `${file}: ${name}`);
+  }
+});
+
+test('the caller grants what the called workflow\'s jobs ask for', () => {
+  const build = callerWorkflow('build-push.yml', readFileSync(join(WORKFLOWS, 'build-push.yml'), 'utf8'), REF);
+  assert.match(build, /permissions:\n {2}contents: read\n {2}packages: write\n/);
+  assert.match(build, /include_azure_images: \$\{\{ inputs\.include_azure_images \|\| false \}\}/, 'a push has no inputs: booleans default to false');
+  const ci = callerWorkflow('ci.yml', readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8'), REF);
+  assert.match(ci, /permissions:\n {2}contents: read\n/);
+  assert.match(ci, /on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n/);
 });

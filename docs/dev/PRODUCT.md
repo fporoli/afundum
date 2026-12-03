@@ -13,6 +13,7 @@ node scripts/product.mjs apply ../apensum/product   # the product's files over t
 node scripts/product.mjs status                     # which product is applied, from where
 node scripts/product.mjs restore                    # the core's own files again
 node scripts/product.mjs check ../apensum/product   # can this core build it? (changes nothing)
+node scripts/product.mjs workflows ../apensum/.github/workflows <core commit>   # a product's callers of the core's workflows (below)
 ```
 
 | In the product folder | Replaces | What it holds |
@@ -52,7 +53,8 @@ jobs:
 - A called workflow runs in the calling repository: its `github` context (commit, images `ghcr.io/<product repository>/*`), variables (`PRIVATE_PLUGINS`), secrets (`secrets: inherit`) and environments are the product's, so its instances and their settings stay where they are.
 - The caller keeps afundum's `run-name` (demo-reset finds the demo's last deploy by it), sets no `concurrency` of its own (the called workflow's groups apply; the same group in both would wait for itself) and grants the permissions the called workflow asks for.
 - The images are tagged with the product's commit (`sha-<product commit>`), which names the core's commit it builds; the Information screen shows the product's commit and the core's release.
-- `uses: …@<commit>` cannot come from a variable: the commit stands in every caller and in `core_ref`, and the product's own script changes them together.
+- `uses: …@<commit>` cannot come from a variable: the commit stands in every caller and in `core_ref`.\
+  So a product doesn't write its callers: `node scripts/product.mjs workflows <product>/.github/workflows <core commit>` makes them from the core's workflows at that commit (name, run-name, triggers and inputs as the core's, without `workflow_call`; the permissions the core's jobs ask for), and the product's own script runs it when it moves to another core commit.
 
 ## How the core names the product
 
