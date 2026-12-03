@@ -27,6 +27,6 @@ Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere 
   Portainer is its own per-server stack (`infra/portainer`, `vps` workflow action `portainer`).\
   Ports follow `8090+N` (single sign-on: Dex on dev/local), `5430+N` (pg), `3000+N` (web), `8000+N` (API).\
   Each compose file has a one-shot `migrate` service that runs before the API (and Keycloak) start.
-- VS Code: the "Development …" launch configs debug the host-run API and web against `.env.dev`; the API launch first stops a leftover Node API on its port (`scripts/free-port.mjs`), Chrome waits for the fresh API (`scripts/wait-for-api.mjs`).\
+- VS Code: the "Development …" launch configs debug the host-run API and web against `.env.dev`; the API launch and the web's dev server first stop a leftover Node process on their port (`scripts/free-port.mjs API_PORT` / `WEB_PORT`), Chrome waits for the fresh API (`scripts/wait-for-api.mjs`).\
   "Local Full Stack: Docker + Chrome" brings up the local compose stack (task `local: stack up`) and opens Chrome on 3004; host processes must not run on local's ports, which Caddy holds.
 - Keycloak realm config (`SSO_PROVIDER=keycloak`, Azure): `infra/keycloak/realm-worktime.json`; Dex on dev/local: `infra/dex/`.

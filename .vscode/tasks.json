@@ -40,8 +40,9 @@
     },
     {
       "label": "web: dev server",
+      "detail": "Stop a leftover dev server on WEB_PORT (.env.dev), then Vite.",
       "type": "shell",
-      "command": "npm run dev:web",
+      "command": "node scripts/with-env.mjs dev node scripts/free-port.mjs WEB_PORT && npm run dev:web",
       "isBackground": true,
       "problemMatcher": {
         "pattern": {

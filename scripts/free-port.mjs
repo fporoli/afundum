@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// Stops a leftover Node process listening on a port, e.g. an API from an earlier debug session that
-// outlived it (the "Development API: Debug" launch runs this first). Only Node processes are
-// stopped; anything else on the port is reported and the script fails, so it never kills, say, Docker.
-// Usage: node scripts/free-port.mjs [port]   (default: API_PORT, e.g. through scripts/with-env.mjs dev)
+// Stops a leftover Node process listening on a port, e.g. an API or a Vite dev server from an earlier
+// session that outlived it (the "Development API: Debug" launch and the "web: dev server" task run this
+// first). Only Node processes are stopped; anything else on the port is reported and the script fails, so
+// it never kills, say, Docker.
+// Usage: node scripts/free-port.mjs [port | variable]   (a number, or the env variable holding it, e.g.
+// WEB_PORT; default: API_PORT; run through scripts/with-env.mjs dev for the env file's ports)
 import { execFileSync } from 'node:child_process';
 
-const port = Number(process.argv[2] ?? process.env.API_PORT);
+const arg = process.argv[2] ?? 'API_PORT';
+const port = Number(/^\d+$/.test(arg) ? arg : process.env[arg]);
 if (!Number.isInteger(port) || port <= 0) {
-  console.error('usage: node scripts/free-port.mjs [port]  (default: API_PORT)');
+  console.error(`usage: node scripts/free-port.mjs [port | variable]  (default: API_PORT; ${arg} is not set)`);
   process.exit(2);
 }
 
