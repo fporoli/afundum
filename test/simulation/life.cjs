@@ -2,7 +2,8 @@
 // Every local time below is Zurich's.
 process.env.TZ = 'Europe/Zurich';
 /**
- * Whale: a company's life since 2015, played through the API's own services (docs/OPERATIONS.md "Whale simulation").
+ * Whale and Dolphin: two companies' life since 2015, played through the API's own services (docs/OPERATIONS.md "Whale
+ * simulation"): Whale grows to 200 people, Dolphin to 20, one after the other.
  *
  * Runs inside the API's container (or against a dev database) as `node test/simulation/life.cjs <target>`, after the
  * instance was reset. It boots the API's Nest application without HTTP and calls its controllers as the person who
@@ -24,23 +25,38 @@ const TARGETS = ['vps-test', 'vps-preprod', 'local-check', 'dev'];
 // SIM_FOUNDED=YYYY-MM-DD moves the founding (2015-01-01: about eleven years of history).
 const FOUNDED = process.env.SIM_FOUNDED || '2015-01-01';
 assert(/^\d{4}-\d{2}-\d{2}$/.test(FOUNDED) && new Date(`${FOUNDED}T00:00:00Z`).toISOString().startsWith(FOUNDED) && FOUNDED >= '2000-01-01', `SIM_FOUNDED: a day YYYY-MM-DD from 2000 on, not ${FOUNDED}`);
-// SIM_HEADCOUNT: how many work at Whale today (200; 10 to 2000).
+// SIM_HEADCOUNT: how many work at Whale today (200; 10 to 2000); SIM_DOLPHIN at Dolphin (20; 0 = no Dolphin, else 10 to 200).
 const HEADCOUNT = Number(process.env.SIM_HEADCOUNT || 200);
 assert(Number.isInteger(HEADCOUNT) && HEADCOUNT >= 10 && HEADCOUNT <= 2000, `SIM_HEADCOUNT: a whole number from 10 to 2000, not ${process.env.SIM_HEADCOUNT}`);
-const COMPANY = { name: 'Whale', founded: FOUNDED, headcount: HEADCOUNT, admin: 'admin@whale.com', adminPassword: 'admin' };
-const DOMAIN = 'whale.example';
+const DOLPHIN = Number(process.env.SIM_DOLPHIN ?? 20);
+assert(Number.isInteger(DOLPHIN) && (DOLPHIN === 0 || (DOLPHIN >= 10 && DOLPHIN <= 200)), `SIM_DOLPHIN: 0 or a whole number from 10 to 200, not ${process.env.SIM_DOLPHIN}`);
 const SHARES = { hr: 0.05, finance: 0.05, lead: 0.1, it: 0.05 };
-const DEPARTMENTS = [
-  ['management', 'Management'], ['hr', 'HR'], ['finance', 'Finance'], ['it', 'IT Support'], ['sales', 'Sales'],
-  ['consulting', 'Consulting'], ['development', 'Development'], ['operations', 'Operations'], ['marketing', 'Marketing'], ['service', 'Customer Service'],
-];
 /** Where people of each role work; members spread over the business departments. */
 const ROLE_DEPARTMENT = { hr: 'hr', finance: 'finance', it: 'it' };
-const BUSINESS = ['sales', 'consulting', 'development', 'operations', 'marketing', 'service'];
-/** Departments that work on customer projects (and book project time). */
-const PROJECT_DEPTS = ['consulting', 'development', 'operations', 'service', 'data', 'security', 'ai'];
-/** Departments founded later (year, code, name): the business grows into new fields. */
-const LATER_DEPARTMENTS = [[2017, 'data', 'Data & Analytics'], [2020, 'security', 'Security'], [2023, 'ai', 'AI Lab']];
+/**
+ * The companies, each lived from the founding to yesterday: its departments (at the founding and later: year, code,
+ * name), the business ones (members spread over them) and those that work on customer projects.
+ */
+const COMPANIES = [
+  {
+    name: 'Whale', slug: 'whale', founded: FOUNDED, headcount: HEADCOUNT, admin: 'admin@whale.com', adminPassword: 'admin', domain: 'whale.example',
+    departments: [
+      ['management', 'Management'], ['hr', 'HR'], ['finance', 'Finance'], ['it', 'IT Support'], ['sales', 'Sales'],
+      ['consulting', 'Consulting'], ['development', 'Development'], ['operations', 'Operations'], ['marketing', 'Marketing'], ['service', 'Customer Service'],
+    ],
+    business: ['sales', 'consulting', 'development', 'operations', 'marketing', 'service'],
+    projectDepts: ['consulting', 'development', 'operations', 'service', 'data', 'security', 'ai'],
+    later: [[2017, 'data', 'Data & Analytics'], [2020, 'security', 'Security'], [2023, 'ai', 'AI Lab']],
+  },
+  // A small consultancy: few departments, HR, finance and IT done by one person each.
+  ...(DOLPHIN ? [{
+    name: 'Dolphin', slug: 'dolphin', founded: FOUNDED, headcount: DOLPHIN, admin: 'admin@dolphin.com', adminPassword: 'admin', domain: 'dolphin.example',
+    departments: [['management', 'Management'], ['hr', 'HR'], ['finance', 'Finance'], ['it', 'IT Support'], ['consulting', 'Consulting'], ['development', 'Development']],
+    business: ['consulting', 'development'],
+    projectDepts: ['consulting', 'development'],
+    later: [],
+  }] : []),
+];
 const FLOW_TOPICS = [
   ['Question about my payslip', 'hr'], ['Certificate of employment', 'hr'], ['Change of my working hours', 'manager'], ['Home office on Fridays', 'manager'],
   ['Training course', 'manager'], ['New laptop needed', 'it'], ['Access to the CRM', 'it'], ['VPN does not connect', 'it'], ['Parking spot', 'finance'],
@@ -130,9 +146,12 @@ async function must(label, fn) {
 // ------------------------------------------------------------------------------------------------ the simulation
 
 class Sim {
-  constructor(app, pool) {
+  constructor(app, pool, company) {
     this.app = app;
     this.pool = pool;
+    /** The company lived (COMPANIES); its business departments grow (`changes`). */
+    this.co = company;
+    this.business = [...company.business];
     this.c = {};
     this.people = [];
     this.today = day(new Date());
@@ -163,13 +182,13 @@ class Sim {
     const auth = this.ctrl('auth.controller', 'AuthController');
     const orgs = this.ctrl('orgs.controller', 'OrgsController');
     // The founder registers (a password the service accepts), then the demo password the spec asks for.
-    const session = await must('auth.register', () => auth.register({ email: COMPANY.admin, displayName: 'Whale Admin', password: 'whale-founder-2008' }));
-    this.admin = { userId: session.userId, name: 'Whale Admin', role: 'admin', start: COMPANY.founded, hired: true };
+    const session = await must('auth.register', () => auth.register({ email: this.co.admin, displayName: `${this.co.name} Admin`, password: `${this.co.slug}-founder-2008` }));
+    this.admin = { userId: session.userId, name: `${this.co.name} Admin`, role: 'admin', start: this.co.founded, hired: true };
     this.org = session.memberships[0].organizationId;
     // SQL: the admin's short demo password (the service asks for 8 characters), as the demo seed does.
     const bcrypt = require(require.resolve('bcryptjs', { paths: [path.join(ROOT, 'apps/api')] }));
-    await this.q(`UPDATE user_identities SET password_hash = $1 WHERE user_id = $2 AND provider = 'password'`, [await bcrypt.hash(COMPANY.adminPassword, 10), this.admin.userId]);
-    await must('org.update', () => orgs.update(this.org, { name: COMPANY.name, defaultCurrency: 'CHF' }, as(this.admin.userId)));
+    await this.q(`UPDATE user_identities SET password_hash = $1 WHERE user_id = $2 AND provider = 'password'`, [await bcrypt.hash(this.co.adminPassword, 10), this.admin.userId]);
+    await must('org.update', () => orgs.update(this.org, { name: this.co.name, defaultCurrency: 'CHF' }, as(this.admin.userId)));
     // The founder is owner and admin; registering also gave HR, which the founder does until the first HR person comes.
     const [m] = await this.q(`SELECT id FROM organization_memberships WHERE organization_id = $1 AND user_id = $2`, [this.org, this.admin.userId]);
     this.admin.membershipId = m.id;
@@ -177,7 +196,8 @@ class Sim {
     this.roles = Object.fromEntries(roles.map((r) => [r.name, r.id]));
     this.founderDoesHr = true;
     // The founding runs on the founding day (the business clock): the account joined then; its start date as everyone's.
-    await must('employment.startDate', () => this.ctrl('employment.controller', 'EmploymentController').setStartDate(this.org, this.admin.userId, { startDate: COMPANY.founded }, as(this.admin.userId)));
+    // The founder's own employment (start date, department, personnel number) is recorded by the first HR person
+    // (`hire`): nobody records their own (four eyes), and nobody else is there yet.
     this.people.push(this.admin);
 
     // Its own finance role: customers and the project reports.
@@ -196,19 +216,19 @@ class Sim {
 
     const employment = this.ctrl('employment.controller', 'EmploymentController');
     this.departments = {};
-    for (const [i, [code, name]] of DEPARTMENTS.entries()) {
+    for (const [i, [code, name]] of this.co.departments.entries()) {
       const d = await must('departments.create', () => employment.createDepartment(this.org, { name, code, sortOrder: i + 1 }, as(this.hr())));
       this.departments[code] = { id: d.id ?? d.department?.id, leader: null, name };
     }
-    await this.assign(this.admin, 'management', null, COMPANY.founded, true);
-    await must('basicdata.update', () => this.ctrl('basicdata.controller', 'BasicDataController').update(this.org, this.admin.userId, { patch: { personnelNumber: '1000' } }, as(this.admin.userId)));
+    this.admin.dept = 'management';
+    this.admin.manager = null;
     this.departments.management.leader = this.admin;
     await must('departments.update', () => employment.updateDepartment(this.org, this.departments.management.id, { leaderUserId: this.admin.userId }, as(this.hr())));
     this.teams = {};
     this.projects = [];
     this.customers = [];
-    await this.newProject('Internal', this.admin, COMPANY.founded, null);
-    console.log(`founded ${COMPANY.name} (${this.org}), ${DEPARTMENTS.length} departments`);
+    await this.newProject('Internal', this.admin, this.co.founded, null);
+    console.log(`founded ${this.co.name} (${this.org}), ${this.co.departments.length} departments`);
   }
 
   /** Who does HR's work today: an HR person, else the founder (who still holds HR then). */
@@ -238,9 +258,9 @@ class Sim {
 
   /** How many people work here at a month's start: from a handful at the founding to the headcount today. */
   target(iso) {
-    const from = Date.parse(`${COMPANY.founded}T00:00:00Z`);
+    const from = Date.parse(`${this.co.founded}T00:00:00Z`);
     const share = (Date.parse(`${iso}T00:00:00Z`) - from) / (Date.parse(`${this.today}T00:00:00Z`) - from);
-    return Math.max(6, Math.round(6 + (COMPANY.headcount - 6) * Math.min(1, share) ** 1.3));
+    return Math.max(6, Math.round(6 + (this.co.headcount - 6) * Math.min(1, share) ** 1.3));
   }
 
   /** The role the next hire gets: whichever share is furthest behind (each at least one). */
@@ -261,12 +281,12 @@ class Sim {
     const n = this.people.indexOf(person);
     const first = pick(FIRST);
     const last = pick(LAST);
-    const email = `${first}.${last}.${n}@${DOMAIN}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const email = `${first}.${last}.${n}@${this.co.domain}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const baseRole = { hr: 'hr', finance: 'member', lead: 'manager', it: 'admin', member: 'member' }[role];
     const inv = await must('org.invite', () => orgs.invite(this.org, { email, roleId: this.roles[baseRole] }, as(this.admin.userId)));
     // The person reads the invitation in their mailbox.
     const [{ token }] = await this.q(`SELECT token FROM organization_invitations WHERE id = $1`, [inv.id]);
-    const password = `whale-${n}-${Math.floor(random() * 1e9)}`;
+    const password = `${this.co.slug}-${n}-${Math.floor(random() * 1e9)}`;
     const session = await must('auth.acceptInvitation', () => auth.acceptInvitation({ token, displayName: `${first} ${last}`, password }));
     Object.assign(person, { userId: session.userId, name: `${first} ${last}`, email, password, start: iso });
     const [m] = await this.q(`SELECT id FROM organization_memberships WHERE organization_id = $1 AND user_id = $2`, [this.org, person.userId]);
@@ -283,10 +303,10 @@ class Sim {
       person.developer = true;
     }
     // Department and manager: leads take a department without a leader first.
-    let dept = ROLE_DEPARTMENT[role] ?? pick(BUSINESS);
+    let dept = ROLE_DEPARTMENT[role] ?? pick(this.business);
     if (role === 'lead') {
-      const free = BUSINESS.concat(['hr', 'finance', 'it']).find((d) => !this.departments[d].leader || this.departments[d].leader.exit);
-      dept = free ?? pick(BUSINESS);
+      const free = this.business.concat(['hr', 'finance', 'it']).find((d) => !this.departments[d].leader || this.departments[d].leader.exit);
+      dept = free ?? pick(this.business);
     }
     const leader = this.departments[dept].leader;
     const manager = role === 'lead' ? this.admin : leader && !leader.exit && leader !== person ? leader : this.admin;
@@ -300,7 +320,11 @@ class Sim {
     person.hired = true;
     await this.joinTeam(person);
     if (role === 'hr' && this.founderDoesHr) {
-      // The first HR person takes over: the founder gives HR away.
+      // The first HR person records the founder's employment from the founding on, then the founder gives HR away.
+      await must('employment.startDate', () => employment.setStartDate(this.org, this.admin.userId, { startDate: this.co.founded }, as(person.userId)));
+      const body = { validFrom: this.co.founded, departmentId: this.departments.management.id, managerUserId: null, locationId: this.locationId, jobFunction: null, isManagement: true };
+      await must('employment.assign', () => employment.addAssignment(this.org, this.admin.userId, body, as(person.userId)));
+      await must('basicdata.update', () => this.ctrl('basicdata.controller', 'BasicDataController').update(this.org, this.admin.userId, { patch: { personnelNumber: '1000' } }, as(person.userId)));
       await must('org.revokeRole', () => orgs.revokeRole(this.org, this.admin.membershipId, this.roles.hr, as(this.admin.userId)));
       this.founderDoesHr = false;
     }
@@ -370,7 +394,7 @@ class Sim {
     const projects = this.ctrl('projects.controller', 'ProjectsController');
     this.teams ??= {};
     this.projects ??= [];
-    for (const dept of BUSINESS) {
+    for (const dept of this.business) {
       const leader = this.departments[dept].leader;
       if (!leader || leader.exit || this.teams[dept]) continue;
       const team = await must('teams.create', () => teams.create(this.org, { name: this.departments[dept].name, code: dept, leadUserId: leader.userId }, as(this.admin.userId)));
@@ -384,7 +408,7 @@ class Sim {
       p.owner = this.admin;
     }
     // The internal project from the start; a customer project about every four months, running one to three years.
-    const leaders = PROJECT_DEPTS.filter((d) => this.departments[d]).map((d) => this.departments[d].leader).filter((l) => l && !l.exit && l.start <= first);
+    const leaders = this.co.projectDepts.filter((d) => this.departments[d]).map((d) => this.departments[d].leader).filter((l) => l && !l.exit && l.start <= first);
     if (leaders.length && chance(0.25)) {
       const owner = pick(leaders);
       const end = addDays(first, between(365, 3 * 365));
@@ -414,7 +438,7 @@ class Sim {
   projectFor(person, first) {
     // Only projects the person may book on: without a team, or of their team.
     const open = this.projects.filter((p) => !p.closed && p.from <= first && (!p.teamId || p.teamId === person.teamId));
-    if (!PROJECT_DEPTS.includes(person.dept)) return open.find((p) => !p.end);
+    if (!this.co.projectDepts.includes(person.dept)) return open.find((p) => !p.end);
     if (!person.project || person.project.closed || chance(0.1)) person.project = pick(open.filter((p) => p.end).concat(open.filter((p) => !p.end)));
     return person.project;
   }
@@ -500,7 +524,7 @@ class Sim {
         if (d < this.today) this.schedule(d, () => this.handIn(p, prev));
       }
     }
-    if (m === 1 && y > Number(COMPANY.founded.slice(0, 4))) {
+    if (m === 1 && y > Number(this.co.founded.slice(0, 4))) {
       this.schedule(this.workdayFrom(`${y}-01-24`), () => this.closeYear(y - 1), 'org');
       this.schedule(this.workdayFrom(`${y}-02-24`), () => this.closeYear(y - 1, true), 'org');
     }
@@ -524,11 +548,13 @@ class Sim {
     await parallel(a?.person ?? [], WIDTH, (fn) => fn());
     if (!this.isWorkday(d)) return;
     await parallel(this.working(d), WIDTH, (p) => this.workDay(p, d));
-    // 0 to 10 Free Flows a working day, more in January and on Mondays, fewer in summer and on Fridays.
+    // Free Flows by the company's size: 0 to 10 a working day for 200 people (a small company now and then one), more in
+    // January and on Mondays, fewer in summer and on Fridays.
     const people = this.working(d).filter((p) => p !== this.admin);
     const month = Number(d.slice(5, 7));
     const inflow = (month === 1 ? 1.3 : month === 7 || month === 8 ? 0.7 : 1) * ({ 1: 1.3, 5: 0.8 }[weekday(d)] ?? 1);
-    for (let i = Math.round(between(0, 10) * inflow); i > 0 && people.length; i--) await this.askFlow(pick(people));
+    const expected = between(0, 10) * inflow * (people.length / 200);
+    for (let i = Math.floor(expected) + (chance(expected % 1) ? 1 : 0); i > 0 && people.length; i--) await this.askFlow(pick(people));
     if (weekday(d) === 1) this.newWeek();
     await this.takeOver();
     if (d.slice(8) >= '28' && Number(addDays(d, 7).slice(8)) <= 7) {
@@ -752,17 +778,17 @@ class Sim {
   async changes(y, m) {
     const employment = this.ctrl('employment.controller', 'EmploymentController');
     const teams = this.ctrl('teams.controller', 'TeamsController');
-    const later = LATER_DEPARTMENTS.find(([year, code]) => year === y && m === 3 && !this.departments[code]);
+    const later = this.co.later.find(([year, code]) => year === y && m === 3 && !this.departments[code]);
     if (later) {
       const [, code, name] = later;
-      const d = await must('departments.create', () => employment.createDepartment(this.org, { name, code, sortOrder: DEPARTMENTS.length + 1 }, as(this.hr(this.current))));
+      const d = await must('departments.create', () => employment.createDepartment(this.org, { name, code, sortOrder: this.co.departments.length + 1 }, as(this.hr(this.current))));
       this.departments[code] = { id: d.id ?? d.department?.id, leader: null, name };
-      BUSINESS.push(code);
+      this.business.push(code);
       console.log(`  ${this.current}: new department ${name}`);
     }
     // About 1.5% of the members move each month.
     for (const p of this.working(this.current).filter((x) => x.role === 'member' && !x.exit && chance(0.015))) {
-      const to = pick(BUSINESS.filter((d) => d !== p.dept));
+      const to = pick(this.business.filter((d) => d !== p.dept));
       const leader = this.departments[to].leader;
       if (p.teamId) await call('teams.removeMember', async () => {
         const [tm] = await this.q(`SELECT id FROM organization_memberships WHERE organization_id = $1 AND user_id = $2`, [this.org, p.userId]);
@@ -790,7 +816,7 @@ class Sim {
     const { purposeKey } = dist('jwt');
     const [row] = await this.q(`SELECT password_hash FROM user_identities WHERE user_id = $1 AND provider = 'password'`, [p.userId]);
     const token = mintResetToken(purposeKey('password-reset'), p.userId, row?.password_hash ?? null, Math.floor(Date.now() / 1000));
-    p.password = `whale-new-${Math.floor(random() * 1e9)}`;
+    p.password = `${this.co.slug}-new-${Math.floor(random() * 1e9)}`;
     await must('auth.confirmReset', () => auth.confirmReset({ token, newPassword: p.password }));
   }
 
@@ -891,12 +917,12 @@ async function verify(sim) {
   const manager = sim.people.find((p) => p.userId === member.manager) ?? sim.admin;
   const hrPerson = now.find((p) => p.role === 'hr');
   const tokens = {
-    admin: await login(COMPANY.admin, COMPANY.adminPassword),
+    admin: await login(sim.co.admin, sim.co.adminPassword),
     member: await login(member.email, member.password),
-    manager: manager === sim.admin ? await login(COMPANY.admin, COMPANY.adminPassword) : await login(manager.email, manager.password),
+    manager: manager === sim.admin ? await login(sim.co.admin, sim.co.adminPassword) : await login(manager.email, manager.password),
     hr: await login(hrPerson.email, hrPerson.password),
   };
-  console.log(`logged in over HTTP: admin, ${member.name} (member), ${manager.name} (manager), ${hrPerson.name} (HR)`);
+  console.log(`${sim.co.name}: logged in over HTTP: admin, ${member.name} (member), ${manager.name} (manager), ${hrPerson.name} (HR)`);
 
   const [c] = await sim.q(`SELECT
     (SELECT count(*)::int FROM organization_memberships WHERE organization_id = $1) AS accounts,
@@ -924,7 +950,7 @@ async function verify(sim) {
   assert.equal(c.approved_without_snapshot, 0, 'every approved month has its closing');
   assert.equal(c.foreign_project_bookings, 0);
   assert.equal(c.work_after_exit, 0, 'nobody works after their last day');
-  assert(c.history_from <= `${Number(COMPANY.founded.slice(0, 4))}-02-01`, 'history from the founding on');
+  assert(c.history_from <= addDays(sim.co.founded, 31), 'history from the founding on');
   // Years closed one month after the month closings: the last year only from March on.
   const lastClosable = Number(sim.today.slice(0, 4)) - (sim.today.slice(5) >= '03-01' ? 1 : 2);
   const expectedYears = sim.people.filter((p) => p.hired).reduce((n, p) => {
@@ -987,45 +1013,25 @@ async function verify(sim) {
 
 // ------------------------------------------------------------------------------------------------ main
 
-async function main() {
-  const target = process.argv[2];
-  assert(TARGETS.includes(target), `Simulation target required: ${TARGETS.join(', ')}`);
-  assert(process.env.DATABASE_URL, 'Missing DATABASE_URL');
-  if (target === 'local-check') assert.equal(new URL(process.env.DATABASE_URL).pathname, '/apensum_simulation_check');
-  // dev: the developer's own database on this machine (after `npm run dev:resetdb`), its API on 8001.
-  else if (target === 'dev') assert(['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname), 'dev runs against a local database only');
-  else assert.equal(new URL(process.env.DATABASE_URL).hostname, `apensum-${target.slice(4)}-pg`);
-  // No timers of the API in this process (its reminders run in the instance itself).
-  for (const k of ['REQUEST_ALERTS', 'TRIGGERS', 'HRPLUS_REMINDERS']) process.env[k] = 'off';
-
-  require(require.resolve('reflect-metadata', { paths: [path.join(ROOT, 'apps/api')] }));
-  const { NestFactory } = require(require.resolve('@nestjs/core', { paths: [path.join(ROOT, 'apps/api')] }));
-  const { AppModule } = dist('app.module');
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
-  const pool = app.get(dist('db.service').DbService).getPool();
-  const [{ n }] = (await pool.query(`SELECT count(*)::int AS n FROM organizations WHERE name = $1 OR slug IN ('whale', 'dolphin')`, [COMPANY.name])).rows;
-  assert.equal(n, 0, 'Whale exists already: reset the instance first');
-  const [{ taken }] = (await pool.query(`SELECT count(*)::int AS taken FROM users WHERE email = $1 OR email LIKE $2`, [COMPANY.admin, `%@${DOMAIN}`])).rows;
-  assert.equal(taken, 0, 'Whale accounts exist already: reset the instance first');
-
-  const sim = new Sim(app, pool);
+/** One company's life, then its checks and its numbers. */
+async function live(app, pool, clock, company) {
+  const sim = new Sim(app, pool, company);
   const started = performance.now();
-  sim.firstDay = COMPANY.founded;
-  sim.current = COMPANY.founded;
+  sim.firstDay = company.founded;
+  sim.current = company.founded;
   // The API's business clock (clock.ts) runs on the simulated day: the founding on its day, each day from 8:00 on.
-  const { clock } = dist('clock');
-  await clock.at(new Date(`${COMPANY.founded}T07:00:00Z`), () => sim.found());
+  await clock.at(new Date(`${company.founded}T07:00:00Z`), () => sim.found());
   // SIM_UNTIL=YYYY-MM-DD stops early (a quick check of the first years).
   const until = process.env.SIM_UNTIL ?? sim.today;
   // Day after day, from the founding to yesterday.
-  for (let d = COMPANY.founded; d < sim.today && d <= until; d = addDays(d, 1)) {
+  for (let d = company.founded; d < sim.today && d <= until; d = addDays(d, 1)) {
     sim.current = d;
     if (d.endsWith('-01')) sim.planMonth(Number(d.slice(0, 4)), Number(d.slice(5, 7)));
     await clock.at(dayTime(d), () => sim.live(d));
     if (d.endsWith('-12-31')) {
       const open = [...(sim.openByMonth ?? new Map())].filter(([m]) => m.startsWith(d.slice(0, 4))).map(([, n]) => n);
       const range = open.length ? `, open flows at month-end ${Math.min(...open)}-${Math.max(...open)}` : '';
-      console.log(`${d.slice(0, 4)}: ${sim.working(d).length} people, ${sim.people.filter((p) => p.hired).length} hired so far${range} (${Math.round((performance.now() - started) / 1000)} s)`);
+      console.log(`${company.name} ${d.slice(0, 4)}: ${sim.working(d).length} people, ${sim.people.filter((p) => p.hired).length} hired so far${range} (${Math.round((performance.now() - started) / 1000)} s)`);
     }
   }
   for (const e of (sim.closeErrors ?? []).slice(0, 10)) console.log(`  not closed: ${e}`);
@@ -1033,14 +1039,47 @@ async function main() {
   const [ff] = await sim.q(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status <> 'resolved')::int AS open,
       count(*) FILTER (WHERE status <> 'resolved' AND last_activity_at < $2::date - 30)::int AS stale,
       max(last_activity_at) AS newest FROM flows WHERE organization_id = $1`, [sim.org, sim.current]);
-  console.log(`free flows: ${ff.total}, open ${ff.open} (no activity for 30 days: ${ff.stale}), taken over ${JSON.stringify(sim.taken)}`);
+  console.log(`${company.name} free flows: ${ff.total}, open ${ff.open} (no activity for 30 days: ${ff.stale}), taken over ${JSON.stringify(sim.taken)}`);
   console.log(`decisions moved to a new manager on the day the change came into force: ${sim.rerouted ?? 0}`);
   assert(!ff.newest || day(new Date(ff.newest)) <= sim.current, `flows stamped on the simulated days (newest ${ff.newest})`);
   if (!process.env.SIM_UNTIL) await verify(sim);
   const now = sim.working(sim.current);
   const roleCount = (r) => now.filter((p) => p.role === r).length;
-  console.log(`${sim.current}: ${now.length} people; hr ${roleCount('hr')}, finance ${roleCount('finance')}, leads ${roleCount('lead')}, it ${roleCount('it')}, developers ${now.filter((p) => p.developer).length}`);
+  console.log(`${company.name} ${sim.current}: ${now.length} people; hr ${roleCount('hr')}, finance ${roleCount('finance')}, leads ${roleCount('lead')}, it ${roleCount('it')}, developers ${now.filter((p) => p.developer).length}`);
   for (const [label, s] of [...stats].sort((a, b) => b[1].ms - a[1].ms)) console.log(`  ${label}: ${s.n} calls, ${Math.round(s.ms / s.n)} ms avg${s.failed ? `, ${s.failed} refused ${JSON.stringify(s.errors)}` : ''}`);
+}
+
+async function main() {
+  const target = process.argv[2];
+  assert(TARGETS.includes(target), `Simulation target required: ${TARGETS.join(', ')}`);
+  assert(process.env.DATABASE_URL, 'Missing DATABASE_URL');
+  if (target === 'local-check') assert.equal(new URL(process.env.DATABASE_URL).pathname, '/apensum_simulation_check');
+  // dev: the developer's own database on this machine (after `npm run dev:resetdb`), its API on 8001.
+  else if (target === 'dev') assert(['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname), 'dev runs against a local database only');
+  // The instance's own database: `<product slug>-<env>-pg` (apensum-test-pg, afundum-test-pg).
+  else assert.match(new URL(process.env.DATABASE_URL).hostname, new RegExp(`^[a-z][a-z0-9-]*-${target.slice(4)}-pg$`));
+  // No timers of the API in this process (its reminders run in the instance itself).
+  for (const k of ['REQUEST_ALERTS', 'TRIGGERS', 'HRPLUS_REMINDERS']) process.env[k] = 'off';
+  // The founders register without the mail check (as test and preprod are set up): their mailbox is not read here.
+  process.env.EMAIL_VERIFY = 'off';
+
+  require(require.resolve('reflect-metadata', { paths: [path.join(ROOT, 'apps/api')] }));
+  const { NestFactory } = require(require.resolve('@nestjs/core', { paths: [path.join(ROOT, 'apps/api')] }));
+  const { AppModule } = dist('app.module');
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+  const pool = app.get(dist('db.service').DbService).getPool();
+  for (const company of COMPANIES) {
+    const [{ n }] = (await pool.query(`SELECT count(*)::int AS n FROM organizations WHERE name = $1 OR slug = $2`, [company.name, company.slug])).rows;
+    assert.equal(n, 0, `${company.name} exists already: reset the instance first`);
+    const [{ taken }] = (await pool.query(`SELECT count(*)::int AS taken FROM users WHERE email = $1 OR email LIKE $2`, [company.admin, `%@${company.domain}`])).rows;
+    assert.equal(taken, 0, `${company.name} accounts exist already: reset the instance first`);
+  }
+  const { clock } = dist('clock');
+  // One company after the other, each from its founding to yesterday (their counts and timings separately).
+  for (const company of COMPANIES) {
+    stats.clear();
+    await live(app, pool, clock, company);
+  }
   await app.close();
 }
 
