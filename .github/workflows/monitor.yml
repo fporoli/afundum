@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
+      core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
+      core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 
 concurrency:
   group: monitor
@@ -27,8 +32,11 @@ jobs:
     outputs:
       alert: ${{ steps.run.outputs.alert }}
     steps:
-      - uses: actions/checkout@v4
+      # The core's monitor script: this repository's, or afundum's at core_ref when a product calls this workflow.
+      - uses: actions/checkout@v7
         with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
           sparse-checkout: scripts
       - uses: actions/cache/restore@v4
         with:

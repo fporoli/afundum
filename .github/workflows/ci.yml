@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
+      core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
+      core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 jobs:
   build-test:
     runs-on: ubuntu-latest
@@ -22,7 +27,19 @@ jobs:
     env:
       DATABASE_URL: postgresql://worktime:worktime_ci_only@localhost:5432/worktime
     steps:
+      # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
+      # product's own files over the core's (scripts/product.mjs, docs/dev/PRODUCT.md).
       - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
+      - name: The product
+        if: inputs.core_ref
+        uses: actions/checkout@v7
+        with: { path: .product, sparse-checkout: product }
+      - name: The product's files
+        if: inputs.core_ref
+        run: node scripts/product.mjs apply .product/product
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: npm install --workspaces || npm install
@@ -65,7 +82,19 @@ jobs:
       DATABASE_URL: postgresql://worktime:worktime_ci_only@localhost:5432/worktime
       APENSUM_PLUGINS_DIR: ${{ github.workspace }}/.no-plugins
     steps:
+      # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
+      # product's own files over the core's (scripts/product.mjs, docs/dev/PRODUCT.md).
       - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
+      - name: The product
+        if: inputs.core_ref
+        uses: actions/checkout@v7
+        with: { path: .product, sparse-checkout: product }
+      - name: The product's files
+        if: inputs.core_ref
+        run: node scripts/product.mjs apply .product/product
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: mkdir -p "$APENSUM_PLUGINS_DIR"

@@ -8,6 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       image_tag: { description: 'Image tag (prefer a sha-xxxxxxx tag over latest)', required: true, default: 'latest' }
+  workflow_call:
+    inputs:
+      image_tag: { type: string, required: true }
+      # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
+      core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
+      core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 permissions:
   id-token: write
   contents: read

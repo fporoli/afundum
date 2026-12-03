@@ -16,6 +16,15 @@ on:
       image_tag: { description: 'Image tag (apps only)', default: 'latest' }
       seed: { description: 'initdb only: also load the demo data', type: boolean, default: true }
       confirm: { description: 'dropdb only: type the Postgres server name to confirm' }
+  workflow_call:
+    inputs:
+      action: { type: string, required: true }
+      image_tag: { type: string, default: 'latest' }
+      seed: { type: boolean, default: true }
+      confirm: { type: string, default: '' }
+      # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
+      core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
+      core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 permissions:
   id-token: write
   contents: read
@@ -54,7 +63,19 @@ jobs:
             echo "actor           $GITHUB_ACTOR"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
+      # product's own files over the core's (scripts/product.mjs, docs/dev/PRODUCT.md).
       - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
+      - name: The product
+        if: inputs.core_ref
+        uses: actions/checkout@v7
+        with: { path: .product, sparse-checkout: product }
+      - name: The product's files
+        if: inputs.core_ref
+        run: node scripts/product.mjs apply .product/product
       - uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}

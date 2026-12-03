@@ -29,6 +29,31 @@ Outside git (a build context) the core's files are kept in that record instead.
 
 What else is a product's lives in its own repository, not in the core: its website (`apps/site`, `infra/site`, `site.yml`, `scripts/site-deploy.mjs`), its environments' files (`env.example.*.cfg` with the numbers N, ports and Docker stack names: afundum 3 and 4, apensum 1 and 2; `.vscode/launch.json`) and its front page (`README.md`).
 
+## A product's repository
+
+A product's repository holds its product folder, its website, its environments' files and one short workflow per core workflow, which calls afundum's at the core's commit it builds:
+
+```yaml
+name: vps
+run-name: 'vps: ${{ inputs.action }} on ${{ inputs.environment }} (tag ${{ inputs.image_tag }})'
+on:
+  workflow_dispatch:
+    inputs: { ... the same as afundum's ... }
+permissions: { contents: read, actions: read }
+jobs:
+  vps:
+    uses: fporoli/afundum/.github/workflows/vps.yml@<core commit>
+    with: { core_ref: <core commit>, action: ..., environment: ..., ... }
+    secrets: inherit
+```
+
+- `ci`, `build-push`, `vps`, `backup`, `monitor`, `demo-reset`, `test-simulation`, `azure` and `azure-deploy` take `workflow_call` with `core_ref` (and `core_repository`, default `fporoli/afundum`); `site` is each product's own.
+- With `core_ref` they check out afundum at that commit, the calling repository's `product/` into `.product`, and apply it (`scripts/product.mjs apply .product/product`); without it (afundum's own runs) nothing changes.
+- A called workflow runs in the calling repository: its `github` context (commit, images `ghcr.io/<product repository>/*`), variables (`PRIVATE_PLUGINS`), secrets (`secrets: inherit`) and environments are the product's, so its instances and their settings stay where they are.
+- The caller keeps afundum's `run-name` (demo-reset finds the demo's last deploy by it), sets no `concurrency` of its own (the called workflow's groups apply; the same group in both would wait for itself) and grants the permissions the called workflow asks for.
+- The images are tagged with the product's commit (`sha-<product commit>`), which names the core's commit it builds; the Information screen shows the product's commit and the core's release.
+- `uses: …@<commit>` cannot come from a variable: the commit stands in every caller and in `core_ref`, and the product's own script changes them together.
+
 ## How the core names the product
 
 - Texts say `{{product}}` (the name) and `{{productSite}}` (the website's host); `t()` (`i18n.tsx`) and the report texts (`textsOf`, `reportTable.ts`) fill them in every text, also in the plugins' texts.

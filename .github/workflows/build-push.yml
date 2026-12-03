@@ -7,6 +7,13 @@ on:
     inputs:
       image_tag: { description: 'Image tag', required: true, default: 'latest' }
       include_azure_images: { description: 'Also build Azure-only images', type: boolean, default: false }
+  workflow_call:
+    inputs:
+      image_tag: { type: string, default: '' }
+      include_azure_images: { type: boolean, default: false }
+      # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
+      core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
+      core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 env:
   REGISTRY: ghcr.io
 jobs:
@@ -16,9 +23,20 @@ jobs:
       contents: read
       packages: write
     steps:
+      # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
+      # product's own files over the core's (scripts/product.mjs, docs/dev/PRODUCT.md).
       - uses: actions/checkout@v7
         with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
           fetch-depth: 0 # git describe below needs the history and tags
+      - name: The product
+        if: inputs.core_ref
+        uses: actions/checkout@v7
+        with: { path: .product, sparse-checkout: product, fetch-depth: 0 }
+      - name: The product's files
+        if: inputs.core_ref
+        run: node scripts/product.mjs apply .product/product
       # Private plugins (repository variable PRIVATE_PLUGINS, secret PLUGINS_TOKEN) go into the
       # api, web, migrate and seed images like the bundled ones (docs/PLUGINS.md).
       - name: Private plugins
@@ -70,13 +88,24 @@ jobs:
         id: release
         env:
           INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+          CORE_REF: ${{ inputs.core_ref }}
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then default_tag="$GITHUB_REF_NAME"; else default_tag=latest; fi
+          release="$(git describe --tags --match 'v*' 2>/dev/null || true)"
+          if [ -n "$CORE_REF" ]; then
+            # A product's build: its commit (its repository is the source PRODUCT.sourceUrl names), the core's beside it.
+            core="core $(git describe --tags --match 'v*' 2>/dev/null || git rev-parse --short HEAD)"
+            own="$(git -C .product describe --tags --match 'v*' 2>/dev/null || true)"
+            release="${own:+$own, }$core"
+            src=.product
+          else
+            src=.
+          fi
           {
             echo "image_tag=${INPUT_IMAGE_TAG:-$default_tag}"
-            echo "release=$(git describe --tags --match 'v*' 2>/dev/null || true)"
-            echo "commit=$(git rev-parse HEAD)"
-            echo "date=$(git log -1 --format=%cI)"
+            echo "release=$release"
+            echo "commit=$(git -C "$src" rev-parse HEAD)"
+            echo "date=$(git -C "$src" log -1 --format=%cI)"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR

@@ -27,6 +27,15 @@ on:
         description: How many work at Whale today, 10 to 2000 (empty = 200; fewer = a quicker run)
         type: string
         required: false
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      confirmation: { type: string, default: '' }
+      founded: { type: string, default: '' }
+      headcount: { type: string, default: '' }
+      # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
+      core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
+      core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 
 permissions:
   contents: read
@@ -44,9 +53,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
+      # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
+      # product's own files over the core's (scripts/product.mjs, docs/dev/PRODUCT.md).
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
+      - name: The product
+        if: inputs.core_ref
+        uses: actions/checkout@v7
+        with: { path: .product, sparse-checkout: product }
+      - name: The product's files
+        if: inputs.core_ref
+        run: node scripts/product.mjs apply .product/product
       # The product's slug and name (packages/shared/src/product.ts): the instance's containers, folders and mails.
       - name: Product
         run: bash scripts/product.sh >> "$GITHUB_ENV"
@@ -80,7 +99,8 @@ jobs:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -eu
-          tag="sha-$(git rev-parse HEAD | cut -c1-7)"
+          # The images are named by the commit this runs from (a product's, when it calls this workflow).
+          tag="sha-${GITHUB_SHA::7}"
           echo "Resetting $TARGET_ENVIRONMENT with $tag"
           before=$(gh run list --workflow vps.yml -L 1 --json databaseId -q '.[0].databaseId' || echo 0)
           gh workflow run vps.yml --ref main -f action=reset-seed -f environment="$TARGET_ENVIRONMENT" -f image_tag="$tag" -f confirmation='RESET worktime3 public schema'

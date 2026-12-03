@@ -31,6 +31,15 @@ on:
       environment: { description: 'GitHub Environment = instance', default: 'prod' }
       backup: { description: 'verify/restore: the stamp of the backup (empty = the newest)', default: '' }
       confirmation: { description: 'restore: type RESTORE <environment name>' }
+  workflow_call:
+    inputs:
+      action: { type: string, default: '' }
+      environment: { type: string, default: '' }
+      backup: { type: string, default: '' }
+      confirmation: { type: string, default: '' }
+      # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
+      core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
+      core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 
 permissions:
   contents: read
@@ -85,14 +94,25 @@ jobs:
           if [ "$ACTION" = restore ] && [ "$GITHUB_REF_NAME" != main ]; then echo "Run this workflow from main."; exit 1; fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
-      - if: steps.config.outputs.skip == 'false'
-        uses: actions/checkout@v4
+      # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
+      # product's own files over the core's (scripts/product.mjs, docs/dev/PRODUCT.md).
+      - uses: actions/checkout@v7
+        if: steps.config.outputs.skip == 'false'
         with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
           sparse-checkout: |
             infra/vps
             scripts
             packages/shared/src/product.ts
           sparse-checkout-cone-mode: false
+      - name: The product
+        if: steps.config.outputs.skip == 'false' && inputs.core_ref
+        uses: actions/checkout@v7
+        with: { path: .product, sparse-checkout: product }
+      - name: The product's files
+        if: steps.config.outputs.skip == 'false' && inputs.core_ref
+        run: node scripts/product.mjs apply .product/product
       # The product's slug and name (packages/shared/src/product.ts): the instance's containers, the backups' folder.
       - name: Product
         if: steps.config.outputs.skip == 'false'
