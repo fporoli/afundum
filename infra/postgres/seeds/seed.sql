@@ -442,6 +442,21 @@ VALUES
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'invited@acme.com', '00000000-0000-0000-0000-000000000003', 'dev-invite-0001', '11111111-1111-1111-1111-111111111111', 'pending', '2030-01-01T00:00:00Z')
 ON CONFLICT DO NOTHING;
 
+-- Weekly schedules (work_schedules, HR's "Arbeitszeitmodell"): everyone at Acme and Globx full time from their start,
+-- Monday to Friday 8 hours; Uma part time, 70%: Monday to Wednesday full days, Thursday morning, Friday off. The
+-- history below follows them (attendance on scheduled days only, scaled to the day's minutes; vacation in full-time
+-- days, the entitlement by workload).
+INSERT INTO work_schedules (id, organization_id, user_id, valid_from, workload_percent, day_minutes)
+SELECT md5('worktime3-demo-schedule:' || m.organization_id || ':' || m.user_id)::uuid, m.organization_id, m.user_id,
+       COALESCE(m.start_date, m.joined_at::date),
+       CASE WHEN u.email = 'uma@acme.com' THEN 70 ELSE 100 END,
+       CASE WHEN u.email = 'uma@acme.com' THEN ARRAY[480, 480, 480, 240, 0, 0, 0] ELSE ARRAY[480, 480, 480, 480, 480, 0, 0] END
+FROM organization_memberships m JOIN users u ON u.id = m.user_id
+WHERE m.organization_id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee')
+  AND COALESCE(m.start_date, m.joined_at::date) IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM work_schedules w WHERE w.organization_id = m.organization_id AND w.user_id = m.user_id)
+ON CONFLICT DO NOTHING;
+
 -- Demo history for every active Acme member, from their employment start date until yesterday
 -- (Europe/Zurich): absences, attendance, project time and both monthly timesheets. Plugins add
 -- theirs in their own seed.sql, run after this file in the same transaction, so they can use the
@@ -492,6 +507,19 @@ BEGIN
     AND md NOT IN ('01-01', '01-02', '05-01', '08-01', '12-25', '12-26')
     AND day NOT IN (e - 2, e + 1, e + 39, e + 50);
 END $$;
+
+-- A person's scheduled minutes on a working day (their work_schedules row in force; full time without one), 0 on others.
+CREATE FUNCTION pg_temp.seed_minutes(org uuid, person uuid, day date) RETURNS int LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN NOT pg_temp.seed_workday(day) THEN 0 ELSE COALESCE(
+    (SELECT w.day_minutes[extract(isodow FROM day)::int] FROM work_schedules w
+     WHERE w.organization_id = org AND w.user_id = person AND w.valid_from <= day ORDER BY w.valid_from DESC LIMIT 1), 480) END
+$$;
+
+-- A person's workload in percent on a date (100 without a schedule).
+CREATE FUNCTION pg_temp.seed_workload(org uuid, person uuid, day date) RETURNS numeric LANGUAGE sql STABLE AS $$
+  SELECT COALESCE((SELECT w.workload_percent FROM work_schedules w
+    WHERE w.organization_id = org AND w.user_id = person AND w.valid_from <= greatest(day, w.valid_from) ORDER BY (w.valid_from <= day) DESC, w.valid_from DESC LIMIT 1), 100)
+$$;
 
 -- The manager in force for a person on a date (employee_assignments), else their first one.
 CREATE FUNCTION pg_temp.seed_manager(org uuid, person uuid, day date) RETURNS uuid LANGUAGE sql STABLE AS $$
@@ -546,6 +574,7 @@ DECLARE
   range_end date;
   vacation numeric;
   allowance numeric;
+  scheduled int;
   granted numeric;
   days_off numeric;
   left_days numeric;
@@ -648,13 +677,17 @@ BEGIN
       -- Never more vacation than the year's entitlement (25 days, Acme's default, prorated from the start).
       -- Left out here and not in the plan, so a database seeded before gains no rows on a re-seed; counted
       -- over the whole year, future blocks included, so the result does not depend on today.
-      allowance := 25.0 * (range_end - range_start + 1) / (make_date(y, 12, 31) - make_date(y, 1, 1) + 1);
+      allowance := 25.0 * (range_end - range_start + 1) / (make_date(y, 12, 31) - make_date(y, 1, 1) + 1)
+        * pg_temp.seed_workload(org, p.user_id, range_start) / 100;
       granted := 0;
       FOR k IN 1 .. coalesce(array_length(plan_start, 1), 0) LOOP
         s := plan_start[k]; e := plan_end[k];
+        -- Nothing scheduled in the span (a part-timer's free day): no absence.
+        CONTINUE WHEN (SELECT sum(pg_temp.seed_minutes(org, p.user_id, g::date)) FROM generate_series(s, e, INTERVAL '1 day') g) = 0;
         IF plan_type[k] = 'vacation' THEN
+          -- In full-time days: what the days were scheduled for.
           days_off := CASE WHEN plan_half[k] THEN 0.5
-            ELSE (SELECT count(*) FROM generate_series(s, e, INTERVAL '1 day') g WHERE pg_temp.seed_workday(g::date)) END;
+            ELSE (SELECT sum(pg_temp.seed_minutes(org, p.user_id, g::date)) / 480.0 FROM generate_series(s, e, INTERVAL '1 day') g) END;
           CONTINUE WHEN granted + days_off > allowance;
           granted := granted + days_off;
         END IF;
@@ -682,7 +715,8 @@ BEGIN
     ------------------------------------------------------------------------------------------
     -- Attendance and project time, day by day.
     FOR day IN SELECT g::date FROM generate_series(p.start_date, today - 1, INTERVAL '1 day') AS g LOOP
-      CONTINUE WHEN NOT pg_temp.seed_workday(day);
+      scheduled := pg_temp.seed_minutes(org, p.user_id, day);
+      CONTINUE WHEN scheduled = 0;
       CONTINUE WHEN EXISTS (
         SELECT 1 FROM work_times w
         WHERE w.user_id = p.user_id AND w.check_in >= (day::timestamp AT TIME ZONE tz) AND w.check_in < ((day + 1)::timestamp AT TIME ZONE tz));
@@ -706,6 +740,11 @@ BEGIN
         -- Around the 8-hour target (7:12 - 8:48), plus a small habit per person (-4 to +4
         -- minutes a day), so overtime balances drift apart without running away.
         total := 432 + floor(pg_temp.seed_rnd(p.user_id || ':habit') * 9)::int - 4 + floor(pg_temp.seed_rnd(key || ':total') * 97)::int;
+      END IF;
+      -- A part-time day: in proportion to what it is scheduled for (one session on a short one).
+      IF scheduled <> 480 THEN
+        total := round(total * scheduled / 480.0)::int;
+        IF scheduled < 300 THEN sessions := 1; END IF;
       END IF;
       weights := '{}'; weight_sum := 0;
       FOR k IN 1 .. sessions LOOP
@@ -1149,3 +1188,14 @@ ON CONFLICT (event_id, user_id) DO NOTHING;
 -- The club on the login screen's demo-account dropdown.
 UPDATE static_data SET "values" = "values" || jsonb_build_object('08', '{"name":"Verein (Social, owner)","user":"admin@social.com","password":"admin"}')
 WHERE organization_id IS NULL AND entity = 'login' AND enum_name = 'demo_accounts' AND NOT ("values" ? '08');
+
+-- Whoever leads a department or is someone's manager holds the manager role (the approvals and their people's data
+-- go by reporting line, which the role's permissions open): Ulla (HR), Fido (Finance) and Admin (Frontdesk) at Acme,
+-- the club's admin at Social. Last, after every department and assignment above.
+INSERT INTO membership_roles (membership_id, role_id)
+SELECT m.id, '00000000-0000-0000-0000-000000000006'
+FROM organization_memberships m
+WHERE m.organization_id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c')
+  AND (EXISTS (SELECT 1 FROM departments d WHERE d.organization_id = m.organization_id AND d.leader_user_id = m.user_id)
+    OR EXISTS (SELECT 1 FROM employee_assignments a WHERE a.organization_id = m.organization_id AND a.manager_user_id = m.user_id))
+ON CONFLICT (membership_id, role_id) DO NOTHING;
