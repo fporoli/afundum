@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Db } from './db.service';
 import type { Response } from 'express';
 import { documents } from './db/schema';
-import { currentMasterKey, decryptDocument, encryptDocument, masterKeys } from './document-crypto';
+import { decryptStored, encryptStored } from './document-keys';
 import { clock } from './clock';
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
@@ -42,8 +42,9 @@ export const DOCUMENTS_ROOT = process.env.DOCUMENTS_DIR ?? join(__dirname, '..',
  * The owning record (absences/expenses) holds a nullable `document_id` FK; this service doesn't
  * know or care which table that is.
  *
- * Files are encrypted at rest when DOCUMENTS_KEY is set (document-crypto.ts); reading always goes
- * through `read`/`send`, which decrypt. Without the key files are stored plain (warned at startup).
+ * Files are encrypted at rest (document-keys.ts): each with a data key of its own, wrapped in the key store (Azure Key
+ * Vault, else DOCUMENTS_KEY) by the key of the person the document is about (`person`), else by the organization's.
+ * Reading always goes through `read`/`send`, which decrypt. Without any key files are stored plain (warned at startup).
  */
 /** A document's row as `rowsOf` gives it: what `read`/`send` take, and whom it belongs to (its source). */
 export interface DocumentRow {
@@ -54,13 +55,22 @@ export interface DocumentRow {
 @Injectable()
 export class DocumentsService {
   private readonly personalSources = new Map<string, PersonalDocumentSource>();
+  private readonly seenWith = new Map<string, string>();
 
   /**
    * Adds a plugin's documents to every person's Documents page (and so to what they may download
-   * there): `list` returns that person's own documents of `category`, nobody else's.
+   * there): `list` returns that person's own documents of `category`, nobody else's. `seenWith`: the
+   * permission object whose `see` on the person shows them to someone else (the HR dashboard); none: only the owner.
    */
-  registerPersonalDocuments(category: string, list: PersonalDocumentSource): void {
+  registerPersonalDocuments(category: string, list: PersonalDocumentSource, seenWith?: string): void {
     this.personalSources.set(category, list);
+    if (seenWith) this.seenWith.set(category, seenWith);
+    else this.seenWith.delete(category);
+  }
+
+  /** The plugins' categories others may see, by the permission object that shows them. */
+  personalDocumentsSeenWith(): ReadonlyMap<string, string> {
+    return this.seenWith;
   }
 
   /** The registered plugin sources (documents.controller.ts merges them into the list). */
@@ -72,6 +82,8 @@ export class DocumentsService {
    * `sourceTable`/`sourceTableId` are a diagnostic-only reverse pointer to whatever row this
    * upload is for (e.g. `('absences', <absence id>)`) — access control still goes through that
    * row's own `document_id` FK, not through these.
+   * `person`: whom the document is about (their timesheet, receipt, doctor's note, HR statement); its key is then that
+   * person's, so their documents can be shredded on their own. None: the organization's key.
    */
   async upload(
     db: Db,
@@ -79,8 +91,9 @@ export class DocumentsService {
     uploadedByUserId: string,
     file: Express.Multer.File,
     source: { table: string; id: string },
+    person?: string | null,
   ): Promise<string> {
-    return this.store(db, organizationId, uploadedByUserId, { name: file.originalname, mimeType: file.mimetype, buffer: file.buffer }, source);
+    return this.store(db, organizationId, uploadedByUserId, { name: file.originalname, mimeType: file.mimetype, buffer: file.buffer }, source, person);
   }
 
   /** Like `upload`, for a file the API made itself (e.g. a timesheet PDF). */
@@ -90,14 +103,14 @@ export class DocumentsService {
     uploadedByUserId: string | null,
     file: { name: string; mimeType: string; buffer: Buffer },
     source: { table: string; id: string },
+    person?: string | null,
   ): Promise<string> {
     const safeName = file.name.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(-200) || 'document';
     const storedName = `${randomUUID()}-${safeName}`;
     const relativePath = join(organizationId, storedName);
-    const master = currentMasterKey();
-    const sealed = master ? encryptDocument(file.buffer, master) : null;
+    const sealed = await encryptStored(file.buffer, organizationId, person);
     await mkdir(join(DOCUMENTS_ROOT, organizationId), { recursive: true });
-    await writeFile(join(DOCUMENTS_ROOT, relativePath), sealed ? sealed.file : file.buffer);
+    await writeFile(join(DOCUMENTS_ROOT, relativePath), sealed.file);
 
     const [row] = await db
       .insert(documents)
@@ -110,8 +123,8 @@ export class DocumentsService {
         source_table: source.table,
         source_table_id: source.id,
         uploaded_by_user_id: uploadedByUserId,
-        encrypted_key: sealed?.encryptedKey ?? null,
-        key_id: sealed?.keyId ?? null,
+        encrypted_key: sealed.encryptedKey,
+        key_id: sealed.keyId,
         created_at: clock.now().toISOString(),
       })
       .returning({ id: documents.id });
@@ -131,7 +144,7 @@ export class DocumentsService {
 
   async read(doc: { storage_path: string; encrypted_key: string | null; key_id: string | null }): Promise<Buffer> {
     const file = await readFile(join(DOCUMENTS_ROOT, doc.storage_path));
-    return doc.encrypted_key && doc.key_id ? decryptDocument(file, doc.encrypted_key, doc.key_id, masterKeys()) : file;
+    return decryptStored(file, doc.encrypted_key, doc.key_id);
   }
 
   /** Sends a document as a download (the caller has checked access); 404 when the file is gone. */

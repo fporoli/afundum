@@ -53,7 +53,7 @@ export class AvatarsController {
     const type = avatarImageType(file.buffer);
     if (!type) return { ok: false, error: 'avatar-format' };
 
-    const documentId = await this.documents.store(db, orgId, callerId, { name: `avatar.${type.extension}`, mimeType: type.mime, buffer: file.buffer }, { table: AVATAR_SOURCE, id: callerId });
+    const documentId = await this.documents.store(db, orgId, callerId, { name: `avatar.${type.extension}`, mimeType: type.mime, buffer: file.buffer }, { table: AVATAR_SOURCE, id: callerId }, callerId);
     const previous = await this.replace(db, callerId, `${AVATAR_DOC_PREFIX}${documentId}`);
     void this.versions.record('users', callerId, 'update_delta', callerId, { avatar_url: `${AVATAR_DOC_PREFIX}${documentId}` }).catch(() => {});
     if (previous) await this.documents.remove(db, previous).catch(() => {});

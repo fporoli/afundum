@@ -570,7 +570,7 @@ export class TimesheetDocumentsService {
 
   /** Stores the PDF and links it as the current one (a concurrent issue of the same month wins). */
   private async link(db: Db, owner: Owner, kind: PeriodKind, periodStart: string, timesheetPeriodId: string | null, buffer: Buffer, actorUserId: string | null, source: { table: string; id: string }): Promise<string | null> {
-    const documentId = await this.documents.store(db, owner.organization_id, actorUserId, { name: pdfFileName(kind, periodStart), mimeType: 'application/pdf', buffer }, source);
+    const documentId = await this.documents.store(db, owner.organization_id, actorUserId, { name: pdfFileName(kind, periodStart), mimeType: 'application/pdf', buffer }, source, owner.user_id);
     if (kind === 'timesheet') {
       await db.execute(sql`UPDATE timesheet_documents SET superseded_at = ${sqlNow()} WHERE timesheet_period_id = ${timesheetPeriodId} AND superseded_at IS NULL`);
     } else {

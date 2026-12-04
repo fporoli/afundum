@@ -24,6 +24,11 @@ export interface Sealed {
 let stores: { current: KeyStore | null; local: KeyStore | null } | null = null;
 const getStores = () => (stores ??= keyStoresFrom());
 
+/** The instance's key stores (documents' keys use them too, document-keys.ts). */
+export function keyStores(): { current: KeyStore | null; local: KeyStore | null } {
+  return getStores();
+}
+
 /** For tests: the stores to use (null: read them from the environment again). */
 export function useKeyStores(next: { current: KeyStore | null; local: KeyStore | null } | null): void {
   stores = next;
@@ -85,8 +90,17 @@ export async function readValue<T = unknown>(orgId: string, where: { table: stri
   return isSealed(stored) ? openValue<T>(orgId, where, stored) : (stored as T);
 }
 
-/** Deletes an organization's key: every value sealed for it becomes unreadable, in backups too (Azure only). */
+/**
+ * Deletes an organization's key: every value sealed for it becomes unreadable, in backups too (Azure only).
+ * The keys of its people (their documents) go with `shredPerson` each.
+ */
 export async function shredOrganization(orgId: string): Promise<boolean> {
   const store = getStores().current;
   return store ? store.deleteKey(orgId) : false;
+}
+
+/** Deletes a person's key in an organization: the documents stored for them become unreadable, in backups too (Azure only). */
+export async function shredPerson(orgId: string, personId: string): Promise<boolean> {
+  const store = getStores().current;
+  return store ? store.deleteKey(orgId, personId) : false;
 }

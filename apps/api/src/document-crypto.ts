@@ -63,6 +63,18 @@ export function encryptDocument(plain: Buffer, master: MasterKey): { file: Buffe
   };
 }
 
+/** Encrypts a file with a new data key of its own; the caller wraps the key (documents' key store, document-keys.ts). */
+export function encryptFile(plain: Buffer): { file: Buffer; dataKey: Buffer } {
+  const dataKey = randomBytes(32);
+  return { file: Buffer.concat([MAGIC, seal(dataKey, plain)]), dataKey };
+}
+
+/** Decrypts a file encrypted by `encryptFile`; throws when the key is wrong or the file was altered. */
+export function decryptFile(file: Buffer, dataKey: Buffer): Buffer {
+  if (!file.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('not an encrypted document');
+  return open(dataKey, file.subarray(MAGIC.length));
+}
+
 /** Decrypts a stored file; throws when the key is unknown or the file was altered. */
 export function decryptDocument(file: Buffer, encryptedKey: string, keyId: string, keys: readonly MasterKey[]): Buffer {
   const master = keys.find((k) => k.id === keyId);

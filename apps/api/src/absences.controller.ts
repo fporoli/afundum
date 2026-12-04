@@ -313,7 +313,7 @@ export class AbsencesController implements OnModuleInit {
     if (!absence || absence.organization_id !== orgId) return { ok: false, error: 'not-found' };
     if (absence.user_id !== callerId && !(await canEditBeyondOwn(db, orgId, callerId, 'nav.absences', absence.user_id))) return { ok: false, error: 'forbidden' };
 
-    const newDocId = await this.documents.upload(db, orgId, callerId, file, { table: 'absences', id });
+    const newDocId = await this.documents.upload(db, orgId, callerId, file, { table: 'absences', id }, absence.user_id);
     await db.update(absences).set({ document_id: newDocId }).where(eq(absences.id, id));
     if (absence.document_id) await this.documents.remove(db, absence.document_id);
     void this.audit.record(orgId, callerId, 'absence.document.upload', 'absence', id, {}).catch(() => {});

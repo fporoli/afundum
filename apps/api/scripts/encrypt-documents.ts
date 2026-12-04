@@ -56,7 +56,7 @@ async function main() {
     if (rewrap) {
       const keys = masterKeys();
       const old = await pool.query<{ id: string; encrypted_key: string; key_id: string }>(
-        'SELECT id, encrypted_key, key_id FROM documents WHERE encrypted_key IS NOT NULL AND key_id <> $1',
+        'SELECT id, encrypted_key, key_id FROM documents WHERE encrypted_key IS NOT NULL AND key_id <> $1 AND key_id NOT LIKE \'ks:%\'',
         [master.id],
       );
       for (const doc of old.rows) {

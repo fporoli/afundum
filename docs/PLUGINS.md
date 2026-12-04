@@ -182,6 +182,9 @@ A plugin's files that belong to a person (e.g. receipts) appear on that person's
 - API: `documents: { '<category>': (db, orgId, userId) => ... }` in `defineApiPlugin` returns that
   person's own documents (`PersonalDocument`: document id, source id, file, date, context).
   The page lists them with the core's, and a download is allowed only for what the list holds.
+- Others: `documentsSeenWith: { '<category>': '<permission object>' }` shows a category on another person's
+  Documents (the HR dashboard, `GET people/:userId/documents`) to whoever has `see` on that person for the object
+  (or is above them in the reporting line); a category without one stays its owner's.
 - Web: `documentCategories: [{ category, color, after, staticData?, describe }]`; `describe` turns the
   context into the line under the file name; its name is the text `documents.category.<category>`.
 
@@ -427,7 +430,7 @@ Without such a module, or with it off in the organization, `available` is false 
   `TimesheetsReadService` (the working-time and project months' status), `PersonnelFilesService` (follow-ups, entries,
   filing a document), `BalancesService` (`year`, `closings`, `yearClosings`), `StaticDataService` (an entry, the
   organization's own values), `WorkflowsService` (`latestOf`, `latestIds`, `finishPendingSteps`), `DocumentsService`
-  (`rowsOf`, `read`), `VersionsService` (histories), `BillablesService`, `VaultService` (encrypted objects' keys); the queries are the same, they run in the core.
+  (`rowsOf`, `read`; `store`/`upload` with the `person` a document is about, so it gets that person's key), `VersionsService` (histories), `BillablesService`, `VaultService` (encrypted objects' keys); the queries are the same, they run in the core.
   `test/api/plugin-boundaries.test.ts` fails on any SQL of a plugin on a core table and on any import of the core's
   generated schema. A service a plugin needs is added to the core.
 - **No dependencies of its own.** Plugins are not npm workspaces. React, MUI, Nest, drizzle and so on

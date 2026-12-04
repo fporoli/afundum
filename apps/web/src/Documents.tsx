@@ -78,9 +78,12 @@ const CATEGORY_COLOR: Record<Category, ChipColor> = {
  * Documents: everything that concerns the signed-in person, in one list (API documents.controller.ts):
  * the PDFs of their approved timesheets and monthly project reports, their absences' evidence, their
  * requests' attachments, the scheduled reports sent to them, and the plugins' documents (expense receipts). Only their own; there is no person picker.
+ * With `personId` (the HR dashboard, `embedded` in its card): that person's, of the categories the caller may see of them
+ * (`GET people/:userId/documents`); read only.
  */
-export default function Documents({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
+export default function Documents({ orgId, authHeaders, personId, embedded }: { orgId: string; authHeaders: () => Promise<Record<string, string>>; personId?: string; embedded?: boolean }) {
   const { t, locale } = useI18n();
+  const base = personId ? `${API}/organizations/${orgId}/people/${personId}/documents` : `${API}/organizations/${orgId}/documents`;
   const [docs, setDocs] = useState<PersonalDocument[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState<Category | 'all'>('all');
@@ -95,7 +98,7 @@ export default function Documents({ orgId, authHeaders }: { orgId: string; authH
   const load = useCallback(async () => {
     setError(null);
     try {
-      const res = await fetch(`${API}/organizations/${orgId}/documents`, { headers: await authHeaders() });
+      const res = await fetch(base, { headers: await authHeaders() });
       const data = await res.json();
       if (!data?.ok) {
         setError(t('documents.loadFailed', { error: errorText(t, data) }));
@@ -108,7 +111,7 @@ export default function Documents({ orgId, authHeaders }: { orgId: string; authH
       setError(t('common.cannotReachApi'));
       setDocs([]);
     }
-  }, [orgId, authHeaders, t]);
+  }, [base, authHeaders, t]);
 
   useEffect(() => {
     void load();
@@ -244,7 +247,7 @@ export default function Documents({ orgId, authHeaders }: { orgId: string; authH
 
   // Sortable by each column (the documents' own order, newest first, after a third click): the document, its date
   // (the month or day it is about) and when it was added (made or uploaded).
-  const view = useTableView('documents', visible, [
+  const view = useTableView(personId ? 'personDocuments' : 'documents', visible, [
     { key: 'document', value: (d: PersonalDocument) => describe(d) },
     { key: 'date', value: (d: PersonalDocument) => d.date },
     { key: 'added', value: (d: PersonalDocument) => d.addedAt },
@@ -257,7 +260,7 @@ export default function Documents({ orgId, authHeaders }: { orgId: string; authH
   }, [inYear]);
 
   async function fetchBlob(d: PersonalDocument): Promise<Blob | null> {
-    const url = `${API}/organizations/${orgId}/documents/${d.documentId}/download`;
+    const url = `${base}/${d.documentId}/download`;
     setBusyKey(keyOf(d));
     setError(null);
     try {
@@ -296,7 +299,7 @@ export default function Documents({ orgId, authHeaders }: { orgId: string; authH
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
-      <PageHeader title={t('documents.title')} subtitle={t('documents.subtitle')} />
+      {!embedded && <PageHeader title={t('documents.title')} subtitle={t('documents.subtitle')} />}
       {error && (
         <Alert severity="error" onClose={() => setError(null)}>
           {error}
@@ -393,7 +396,7 @@ export default function Documents({ orgId, authHeaders }: { orgId: string; authH
                           )}
                           {d.category === 'personnel' && d.context.requireAck && (d.context.acknowledgedAt ? (
                             <Chip size="small" color="success" label={t('personnelDocs.confirmedOn', { date: formatLocaleDate(String(d.context.acknowledgedAt).slice(0, 10), locale) })} />
-                          ) : (
+                          ) : personId ? null : (
                             <Button size="small" variant="contained" disabled={busy || !me} onClick={() => void acknowledge(d)}>
                               {t('personnelDocs.confirm')}
                             </Button>

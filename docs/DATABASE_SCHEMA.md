@@ -519,7 +519,7 @@ erDiagram
         uuid uploaded_by_user_id FK "nullable"
         timestamptz created_at
         text encrypted_key "wrapped per-file key (AES-256-GCM); NULL = plain file"
-        text key_id "fingerprint of the master key (DOCUMENTS_KEY) that wrapped it"
+        text key_id "ks:<store>:<version>:<org>[:<person>] (key store), or the DOCUMENTS_KEY fingerprint (older)"
     }
     ORGANIZATIONS { uuid id PK }
     USERS { uuid id PK }
@@ -545,8 +545,9 @@ page lists these with the person's absence evidence, the
 attachments of their flows and the personnel-file documents shared with
 them.
 
-Files are encrypted at rest (060): each with its own key, wrapped with the
-master key `DOCUMENTS_KEY` from the environment (`encrypted_key`, `key_id`).
+Files are encrypted at rest (060): each with its own key (`encrypted_key`, `key_id`),
+wrapped in the key store by the key of the person the document is about, else the
+organization's; older files by the master key `DOCUMENTS_KEY` (docs/dev/FEATURES.md).
 
 `personnel_documents` (061) is HR's personnel file: one row per document HR
 keeps for a person (`category` evaluation, bonus, contract, certificate,

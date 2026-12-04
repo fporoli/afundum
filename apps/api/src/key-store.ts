@@ -17,39 +17,50 @@ import { currentMasterKey, masterKeys, type MasterKey } from './document-crypto'
 export interface KeyStore {
   /** `azure` or `local`; written into every wrap, so a record names the store that can open it. */
   readonly kind: 'azure' | 'local';
-  wrap(orgId: string, recordKey: Buffer): Promise<{ wrapped: string; keyVersion: string }>;
-  unwrap(orgId: string, wrapped: string, keyVersion: string): Promise<Buffer>;
-  /** Deletes the organization's key (crypto-shredding). The local store derives its keys and cannot. */
-  deleteKey(orgId: string): Promise<boolean>;
+  /**
+   * `person`: a key of that person in the organization (their documents, documents.service.ts) instead of the
+   * organization's; deleting it shreds what was wrapped for them alone.
+   */
+  wrap(orgId: string, recordKey: Buffer, person?: string): Promise<{ wrapped: string; keyVersion: string }>;
+  unwrap(orgId: string, wrapped: string, keyVersion: string, person?: string): Promise<Buffer>;
+  /** Deletes the organization's key, or a person's (crypto-shredding). The local store derives its keys and cannot. */
+  deleteKey(orgId: string, person?: string): Promise<boolean>;
 }
 
 const ORG = /^[0-9a-f-]{36}$/i;
 const b64url = (b: Buffer) => b.toString('base64url');
 
-/** The organization's AES-256 key derived from a master key (the local store). */
-function derivedKey(master: MasterKey, orgId: string): Buffer {
-  return Buffer.from(hkdfSync('sha256', master.key, Buffer.from('apensum-sealed'), Buffer.from(`org:${orgId}`), 32));
+/** What a key belongs to: the organization (`org:<id>`, as before persons existed) or one person in it. */
+function scope(orgId: string, person?: string): string {
+  if (!ORG.test(orgId) || (person !== undefined && !ORG.test(person))) throw new Error('key-store: bad organization or person');
+  return person ? `org:${orgId}:person:${person}` : `org:${orgId}`;
+}
+
+/** The organization's (or a person's) AES-256 key derived from a master key (the local store). */
+function derivedKey(master: MasterKey, scoped: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', master.key, Buffer.from('apensum-sealed'), Buffer.from(scoped), 32));
 }
 
 export class LocalKeyStore implements KeyStore {
   readonly kind = 'local' as const;
   constructor(private readonly current: MasterKey, private readonly all: readonly MasterKey[]) {}
 
-  async wrap(orgId: string, recordKey: Buffer) {
-    if (!ORG.test(orgId)) throw new Error('key-store: bad organization');
+  async wrap(orgId: string, recordKey: Buffer, person?: string) {
+    const scoped = scope(orgId, person);
     const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', derivedKey(this.current, orgId), iv);
-    cipher.setAAD(Buffer.from(`org:${orgId}`));
+    const cipher = createCipheriv('aes-256-gcm', derivedKey(this.current, scoped), iv);
+    cipher.setAAD(Buffer.from(scoped));
     const ct = Buffer.concat([cipher.update(recordKey), cipher.final()]);
     return { wrapped: b64url(Buffer.concat([iv, cipher.getAuthTag(), ct])), keyVersion: this.current.id };
   }
 
-  async unwrap(orgId: string, wrapped: string, keyVersion: string) {
+  async unwrap(orgId: string, wrapped: string, keyVersion: string, person?: string) {
+    const scoped = scope(orgId, person);
     const master = this.all.find((k) => k.id === keyVersion);
     if (!master) throw new Error(`key-store: master key ${keyVersion} is not configured (DOCUMENTS_KEY / DOCUMENTS_KEY_PREVIOUS)`);
     const raw = Buffer.from(wrapped, 'base64url');
-    const decipher = createDecipheriv('aes-256-gcm', derivedKey(master, orgId), raw.subarray(0, 12));
-    decipher.setAAD(Buffer.from(`org:${orgId}`));
+    const decipher = createDecipheriv('aes-256-gcm', derivedKey(master, scoped), raw.subarray(0, 12));
+    decipher.setAAD(Buffer.from(scoped));
     decipher.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]);
   }
@@ -98,9 +109,10 @@ export class AzureKeyStore implements KeyStore {
     return { status: res.status, data };
   }
 
-  private keyName(orgId: string): string {
-    if (!ORG.test(orgId)) throw new Error('key-store: bad organization');
-    return `org-${orgId.toLowerCase()}`;
+  /** `org-<orgId>`, or `org-<orgId>-p-<personId>` for a person's key. */
+  private keyName(orgId: string, person?: string): string {
+    scope(orgId, person);
+    return person ? `org-${orgId.toLowerCase()}-p-${person.toLowerCase()}` : `org-${orgId.toLowerCase()}`;
   }
 
   private async ensureKey(name: string): Promise<void> {
@@ -110,8 +122,8 @@ export class AzureKeyStore implements KeyStore {
     this.made.add(name);
   }
 
-  async wrap(orgId: string, recordKey: Buffer) {
-    const name = this.keyName(orgId);
+  async wrap(orgId: string, recordKey: Buffer, person?: string) {
+    const name = this.keyName(orgId, person);
     let res = await this.call(`/keys/${name}/wrapkey`, 'POST', { alg: 'RSA-OAEP-256', value: b64url(recordKey) });
     if (res.status === 404) {
       // The organization's first sealed value: its key is made now.
@@ -123,16 +135,17 @@ export class AzureKeyStore implements KeyStore {
     return { wrapped: res.data.value, keyVersion: res.data.kid.split('/').pop() ?? '' };
   }
 
-  async unwrap(orgId: string, wrapped: string, keyVersion: string) {
+  async unwrap(orgId: string, wrapped: string, keyVersion: string, person?: string) {
     if (!/^[0-9a-f]{32}$/i.test(keyVersion)) throw new Error('key-store: bad key version');
-    const res = await this.call(`/keys/${this.keyName(orgId)}/${keyVersion}/unwrapkey`, 'POST', { alg: 'RSA-OAEP-256', value: wrapped });
+    const res = await this.call(`/keys/${this.keyName(orgId, person)}/${keyVersion}/unwrapkey`, 'POST', { alg: 'RSA-OAEP-256', value: wrapped });
     if (res.status >= 300 || typeof res.data.value !== 'string') throw new Error(`key-store: unwrapping failed (${res.status})`);
     return Buffer.from(res.data.value, 'base64url');
   }
 
-  async deleteKey(orgId: string): Promise<boolean> {
-    const res = await this.call(`/keys/${this.keyName(orgId)}`, 'DELETE');
-    this.made.delete(this.keyName(orgId));
+  async deleteKey(orgId: string, person?: string): Promise<boolean> {
+    const name = this.keyName(orgId, person);
+    const res = await this.call(`/keys/${name}`, 'DELETE');
+    this.made.delete(name);
     return res.status < 300 || res.status === 404;
   }
 }

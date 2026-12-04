@@ -116,6 +116,11 @@ export interface ApiPlugin {
   /** A person's own documents on the Documents page, by category (e.g. `expense` receipts). */
   documents?: Record<string, PersonalDocumentSource>;
   /**
+   * Who else sees a category of `documents` (the HR dashboard's Documents, `GET people/:userId/documents`): the
+   * permission object whose `see` on that person shows it (e.g. `nav.expenses`). A category without one stays its owner's.
+   */
+  documentsSeenWith?: Record<string, string>;
+  /**
    * Tools for the AI assistant (names start with the plugin's id). Each calls the plugin's own
    * controller method as the caller (`ctx.get(Controller)`, `ctx.req`), so it runs the endpoint's checks.
    */

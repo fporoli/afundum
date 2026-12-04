@@ -86,7 +86,7 @@ A failed run is mailed to `OPERATOR_EMAIL` (else the sender address) through the
 On the 1st of each month the workflow tests the newest backup (`verify`): it restores it into a scratch database on the server, checks it and drops it, and reads the documents archive through.\
 `restore` (manual, confirmation `RESTORE <environment>`, from main) replaces the instance's database and documents with a backup (input `backup` = its stamp, empty = the newest): restored next to the live database first, then swapped while the API and Keycloak are stopped; the database before stays as `worktime_before_<time>` (the next restore drops it), the documents before as a tar in `~/<slug>-<env>-db-backups`.\
 A backup of an older version is brought up to date by the next `deploy` (its migrations).\
-The documents stay encrypted with `DOCUMENTS_KEY` inside the backup: a restore needs that key too.\
+The documents stay encrypted inside the backup: a restore needs `DOCUMENTS_KEY` and the instance's Key Vault too.\
 Sealed fields stay sealed in the backup: a restore needs the instance's Key Vault too (the keys are not in the backup; the vault keeps them).\
 `verify` and `restore` send the private key to the server for the run only.\
 There is no restore of one organization (its rows hang together with everyone's): restore a backup into a scratch database, look up what is needed and enter it again.
@@ -143,6 +143,7 @@ docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js twofactor reset 
 ## Sealed fields and the Key Vault
 
 Sensitive values in database rows (performance reviews, the reporting office's subjects and messages) are sealed: encrypted with a key per record, wrapped by the organization's key (docs/dev/ACCESS.md "Sealed fields").\
+Documents' keys are wrapped there too: by the key of the person a document is about (`org-<orgId>-p-<userId>`), else by the organization's (docs/dev/FEATURES.md "Documents"); each download unwraps once in the vault (cached a minute).\
 On the VPS instances the organizations' keys live in an Azure Key Vault per instance, never in the database: `afundum-prod-keys`, `afundum-demo-keys`, `afundum-pp-keys`, `afundum-test-keys` (resource group `afundum-keys`, Switzerland North, tier Standard).\
 Each vault: RBAC, soft delete and purge protection for 90 days (a deleted key stays recoverable that long, nobody can destroy it sooner; the keys themselves never expire), firewall admitting only the VPS's address (109.66.233.61).\
 Each instance reaches only its own vault, through its own service principal `afundum-<short>-api` with the role Key Vault Crypto Officer on that vault (it makes an organization's key on first use, wraps and unwraps).\
@@ -151,7 +152,7 @@ The GitHub Environment secrets `KEY_VAULT_URL`, `KEY_VAULT_TENANT_ID`, `KEY_VAUL
 Every key operation goes to the Log Analytics workspace `afundum-keys-logs` (category AuditEvent, kept 365 days), in Azure, outside the VPS: who unwrapped, when, which organization's key.\
 Alerts by e-mail to the operator (action group `afundum-keys-alerts`): a vault's settings or firewall changed, a vault deleted, a role given on the vaults (activity log), more than 500 unwraps in 15 minutes on one vault, an organization's key deleted or purged, access refused (401/403, e.g. a stolen secret from another address, or someone trying from outside the firewall) (log queries every 15 minutes).\
 Moving an instance to another server means adding the new address to its vault's firewall (`az keyvault network-rule add --name <vault> --ip-address <ip>/32`) before the move.\
-Deleting an organization's key (crypto-shredding) makes its sealed fields unreadable, in backups too; a vault set up after values were sealed with `DOCUMENTS_KEY` still opens them (`ks: local`), new ones go to the vault.
+Deleting an organization's key (crypto-shredding) makes its sealed fields and organization documents unreadable, in backups too, and deleting a person's key their documents (its people's keys are deleted one by one); a vault set up after values were sealed with `DOCUMENTS_KEY` still opens them (`ks: local`), new ones go to the vault.
 
 ## Operator
 
@@ -214,7 +215,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `DEX_CONNECTORS` | Optional, with `SSO_PROVIDER=dex`: Dex's connectors, a YAML list (see Single sign-on) |
 | `API_JWT_SECRET` | |
 | `DOCUMENTS_KEY`, `DOCUMENTS_KEY_PREVIOUS` | Encryption key at rest for uploaded documents (`DOCUMENTS_KEY_PREVIOUS` for key rotation) and fallback for sealed fields when Key Vault is unset |
-| `KEY_VAULT_URL`, `KEY_VAULT_TENANT_ID`, `KEY_VAULT_CLIENT_ID`, `KEY_VAULT_CLIENT_SECRET` | Optional, Azure Key Vault credentials for sealed fields' organization keys (else `DOCUMENTS_KEY`) |
+| `KEY_VAULT_URL`, `KEY_VAULT_TENANT_ID`, `KEY_VAULT_CLIENT_ID`, `KEY_VAULT_CLIENT_SECRET` | Optional, Azure Key Vault credentials for the organization and person keys of sealed fields and documents (else `DOCUMENTS_KEY`) |
 | `SMTP_PASSWORD` | Optional |
 | `IMAP_PASSWORD` | Optional, prod: the password of the mailbox answers to Termine are read from (with the variables `IMAP_HOST`, `IMAP_USER`). |
 | `ZEFIX_PASSWORD` | Optional: the password for the Swiss commercial register (Zefix PublicREST), with the variable `ZEFIX_USER`; modules that look companies up (e.g. sales) answer `zefix-not-configured` without it. Free, asked for at zefix@bj.admin.ch. |

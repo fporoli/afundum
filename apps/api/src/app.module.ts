@@ -40,7 +40,7 @@ import { EventMailService } from './event-mail.service';
 import { CalendarMailService } from './calendar-mail.service';
 import { EventInboxService } from './event-inbox.service';
 import { PublicNewsController } from './public-news.controller';
-import { DocumentsController } from './documents.controller';
+import { DocumentsController, PersonDocumentsController } from './documents.controller';
 import { DirectoryController } from './directory.controller';
 import { ReportsController } from './reports.controller';
 import { SetupController } from './setup.controller';
@@ -154,6 +154,7 @@ const plugins = loadApiPlugins();
     EventsController,
     PublicNewsController,
     DocumentsController,
+    PersonDocumentsController,
     DirectoryController,
     ReportsController,
     SetupController,

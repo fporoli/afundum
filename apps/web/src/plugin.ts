@@ -440,6 +440,8 @@ export { totalsByCurrency } from './teamOverview';
 export { default as WeekReport } from './WeekReport';
 export { default as BalanceOverview } from './BalanceOverview';
 export { default as PersonnelDocumentsPanel } from './PersonnelDocumentsPanel';
+/** A person's documents (the Documents page's list), for another person's page: `personId`, `embedded`. */
+export { default as DocumentsList } from './Documents';
 // Auslöser (triggers): a plugin's settings show the triggers of its own events (e.g. HR-Prozesse's deadlines).
 export { default as FlowTriggers } from './FlowTriggers';
 

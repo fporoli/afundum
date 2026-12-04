@@ -158,7 +158,7 @@ export class PersonnelDocumentsController {
     );
     if (stateError) return { ok: false, error: stateError };
     const id = (await db.execute(sql`SELECT uuid_generate_v4() AS id`)).rows[0].id as string;
-    const documentId = await this.documents.upload(db, orgId, access.callerId, file, { table: 'personnel_documents', id });
+    const documentId = await this.documents.upload(db, orgId, access.callerId, file, { table: 'personnel_documents', id }, userId);
     await db.execute(sql`
       INSERT INTO personnel_documents (id, organization_id, user_id, document_id, title, category, document_date, effective_date, follow_up_date,
                                        visible_to_employee, visible_to_manager, require_ack, uploaded_by_user_id)
