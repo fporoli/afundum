@@ -1,12 +1,12 @@
 import { Fragment, lazy, Suspense, useCallback, useState } from 'react';
 import { grantedScopes } from '@apensum/shared/permissions';
-import { Box, Chip, CircularProgress, Link, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Typography } from '@mui/material';
+import { Box, Chip, CircularProgress, IconButton, Link, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Tooltip, Typography } from '@mui/material';
 import { Button } from './Button';
 import { PageHeader } from './components';
 import { CustomerCards, getCustomerTabs } from './CustomerCards';
-import { CustomerDialog, customerErrorText, type Customer, type CustomerPerson } from './CustomerDialog';
+import { ContactDialog, CustomerDialog, customerErrorText, type Customer, type CustomerPerson } from './CustomerDialog';
 import CustomerHistory from './CustomerHistory';
-import { AccountTreeIcon, AttachFileIcon, BusinessIcon, HistoryIcon, ScheduleIcon } from './icons';
+import { AccountTreeIcon, AttachFileIcon, BusinessIcon, EditIcon, HistoryIcon, PersonAddIcon, ScheduleIcon } from './icons';
 import { useTermT } from './customerTerm';
 import { formatDurationMinutes } from './localeFormat';
 import { SectionPaper } from './SettingsSection';
@@ -42,6 +42,7 @@ export default function CustomerOverview({ orgId, authHeaders, customerId, permi
 }) {
   const t = useTermT();
   const [editing, setEditing] = useState(false);
+  const [contact, setContact] = useState<number | 'new' | null>(null);
   const [tab, setTab] = useState<TabKey>(() => (sessionStorage.getItem('core.customer.tab') as TabKey | null) ?? 'overview');
   const pickTab = (v: TabKey) => { setTab(v); sessionStorage.setItem('core.customer.tab', v); };
   // `edit` grants count for `see` (grantedScopes); until the permissions have loaded, a module's API decides.
@@ -104,17 +105,28 @@ export default function CustomerOverview({ orgId, authHeaders, customerId, permi
             {c.contacts.length === 0
               ? <Typography variant="body2" color="text.secondary">{t('customers.noContacts')}</Typography>
               : (
-                <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-                  {c.contacts.map((k) => (
-                    <li key={k.id}>
-                      <Typography variant="body2">
-                        {[k.name, k.role].filter(Boolean).join(', ')}
-                        {(k.email || k.phone) && <Box component="span" sx={{ color: 'text.secondary' }}> · {[k.email, k.phone].filter(Boolean).join(' · ')}</Box>}
+                <Box sx={{ display: 'grid', gap: 0.5 }}>
+                  {c.contacts.map((k, i) => (
+                    <Stack key={k.id ?? i} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                      <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
+                        <Box component="span" sx={{ fontWeight: 600 }}>{k.name}</Box>{k.role ? `, ${k.role}` : ''}
+                        {k.email && <> · <Link href={`mailto:${k.email}`}>{k.email}</Link></>}
+                        {k.phone && <> · <Link href={`tel:${k.phone.replace(/\s/g, '')}`}>{k.phone}</Link></>}
                       </Typography>
-                    </li>
+                      {data.editable && (
+                        <Tooltip title={t('customers.editContact')}>
+                          <IconButton size="small" aria-label={t('customers.editContact')} onClick={() => setContact(i)}><EditIcon fontSize="small" /></IconButton>
+                        </Tooltip>
+                      )}
+                    </Stack>
                   ))}
                 </Box>
               )}
+            {data.editable && (
+              <Box>
+                <Button size="small" variant="outlined" startIcon={<PersonAddIcon fontSize="small" />} onClick={() => setContact('new')}>{t('customers.addContact')}</Button>
+              </Box>
+            )}
           </SectionPaper>
           <CustomerCards orgId={orgId} authHeaders={authHeaders} customerId={customerId} />
           </>
@@ -190,6 +202,10 @@ export default function CustomerOverview({ orgId, authHeaders, customerId, permi
       {editing && c && (
         <CustomerDialog orgId={orgId} authHeaders={authHeaders} initial={c} people={data?.people} onClose={() => setEditing(false)}
           onSaved={async () => { setEditing(false); await reload(); }} />
+      )}
+      {contact !== null && c && (
+        <ContactDialog orgId={orgId} authHeaders={authHeaders} customer={c} index={contact === 'new' ? null : contact} onClose={() => setContact(null)}
+          onSaved={async () => { setContact(null); await reload(); }} />
       )}
     </Box>
   );

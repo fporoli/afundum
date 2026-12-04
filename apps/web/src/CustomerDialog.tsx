@@ -173,3 +173,53 @@ export async function loadCustomers(orgId: string, authHeaders: () => Promise<Re
   return r.ok ? { ok: true, customers: r.data.customers ?? [], editable: r.data.editable === true, overview: r.data.overview === true, people: r.data.people ?? [] } : r;
 }
 
+
+/**
+ * One contact person of a customer, added or changed on its own (the overview's contact card): name, role, e-mail and
+ * phone; removing it there too. It saves the customer with its contacts changed, as the customer dialog does.
+ */
+export function ContactDialog({ orgId, authHeaders, customer, index, onClose, onSaved }: {
+  orgId: string;
+  authHeaders: () => Promise<Record<string, string>>;
+  customer: Customer;
+  /** The contact to change; null adds one. */
+  index: number | null;
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+}) {
+  const t = useTermT();
+  const [k, setK] = useState<CustomerContact>(index === null ? { id: null, name: '', role: null, email: null, phone: null } : customer.contacts[index]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(remove: boolean) {
+    setBusy(true);
+    setError(null);
+    const contacts = remove ? customer.contacts.filter((_, j) => j !== index)
+      : index === null ? [...customer.contacts, k] : customer.contacts.map((c, j) => (j === index ? k : c));
+    const r = await apiRequest(`${API}/organizations/${orgId}/customers/${customer.id}`, { method: 'PUT', body: { ...customer, contacts }, headers: await authHeaders() });
+    setBusy(false);
+    if (!r.ok) { setError(customerErrorText(t, r.error)); return; }
+    await onSaved();
+  }
+
+  const set = (patch: Partial<CustomerContact>) => setK((x) => ({ ...x, ...patch }));
+  return (
+    <Dialog open onClose={() => !busy && onClose()} maxWidth="xs" fullWidth>
+      <DialogTitle>{index === null ? t('customers.addContact') : t('customers.editContact')}</DialogTitle>
+      <DialogContent sx={{ display: 'grid', gap: 2, pt: '8px !important' }}>
+        {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+        <TextField size="small" autoFocus required label={t('customers.contactName')} value={k.name} onChange={(e) => set({ name: e.target.value })} />
+        <TextField size="small" label={t('customers.contactRole')} value={k.role ?? ''} onChange={(e) => set({ role: e.target.value })} />
+        <TextField size="small" type="email" label={t('customers.email')} value={k.email ?? ''} onChange={(e) => set({ email: e.target.value })} />
+        <TextField size="small" label={t('customers.phone')} value={k.phone ?? ''} onChange={(e) => set({ phone: e.target.value })} />
+      </DialogContent>
+      <DialogActions>
+        {index !== null && <Button color="error" onClick={() => void save(true)} disabled={busy}>{t('customers.removeContact')}</Button>}
+        <Box sx={{ flex: 1 }} />
+        <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
+        <Button variant="contained" onClick={() => void save(false)} disabled={busy || !k.name.trim()}>{t('common.save')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
