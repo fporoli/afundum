@@ -38,6 +38,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { ClockTimeField, DurationField } from './TimeFields';
 import WeekReport from './WeekReport';
 import { errorText } from './errorText';
+import { RecordHistoryLine } from './RecordHistory';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 const DEFAULT_PROJECT_TIME_START = '08:00';
@@ -757,6 +758,10 @@ export default function ProjectTime({ orgId, userId, useProjectTimeRanges, authH
                 minRows={2}
                 sx={{ '& textarea': { resize: 'vertical' } }}
               />
+              {draft.id && (
+                <RecordHistoryLine orgId={orgId} authHeaders={authHeaders} table="project_times" id={draft.id}
+                  labels={{ project_id: t('time.project'), subproject_id: t('time.subproject'), start_time: t('time.start'), end_time: t('time.end'), comment: t('time.comment'), description: t('time.description') }} />
+              )}
             </DialogContent>
           )}
           <DialogActions>

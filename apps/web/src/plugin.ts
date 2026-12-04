@@ -429,7 +429,7 @@ export { apiRequest, CANNOT_REACH_API, BAD_RESPONSE, type ApiResult, type ApiReq
 export { errorText, errorRef, type ErrorSource } from './errorText';
 export { ApiErrorAlert, type ApiErrorAlertProps } from './ApiErrorAlert';
 /** A record's history (Verlauf) from the core's versions: a module registers the table (ApiPlugin.historySources), the page shows it. */
-export { RecordHistoryButton, RecordHistoryDialog, type RecordHistoryProps } from './RecordHistory';
+export { RecordHistoryButton, RecordHistoryDialog, RecordHistoryLine, type RecordHistoryProps } from './RecordHistory';
 export { AttachmentView, DropZone, MAX_ATTACHMENT_BYTES, useAttachmentDraft, type Attachment } from './attachments';
 export { currencyOptions, type CurrencyOption } from './currencyOptions';
 export { SectionPaper } from './SettingsSection';

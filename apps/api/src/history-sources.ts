@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { can, canManageItem } from './access';
+import { can, canManageItem, canSeeUserData } from './access';
 import type { Db } from './db.service';
 import { registerHistorySource } from './history';
 
@@ -42,6 +42,22 @@ export function registerCoreHistorySources(): void {
       const row = (await db.execute(sql`SELECT owner_user_id FROM projects WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid`)).rows[0] as
         { owner_user_id: string | null } | undefined;
       return !!row && (await canManageItem(db, orgId, userId, [row.owner_user_id]));
+    },
+  });
+
+  // A project time entry (its edit dialog's "last changed" line): for whoever sees the person's project time.
+  registerHistorySource({
+    table: 'project_times',
+    fields: ['project_id', 'subproject_id', 'start_time', 'end_time', 'comment', 'description'],
+    refs: {
+      project_id: namesOf((orgId, ids) => sql`SELECT id, name FROM projects WHERE organization_id = ${orgId}::uuid AND id = ANY(${ids}::uuid[])`),
+      subproject_id: namesOf((orgId, ids) => sql`SELECT s.id, s.name FROM subprojects s JOIN projects p ON p.id = s.project_id
+        WHERE p.organization_id = ${orgId}::uuid AND s.id = ANY(${ids}::uuid[])`),
+    },
+    access: async (db, { orgId, userId, id }) => {
+      const row = (await db.execute(sql`SELECT user_id FROM project_times WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid`)).rows[0] as
+        { user_id: string } | undefined;
+      return !!row && (await canSeeUserData(db, orgId, userId, 'nav.time', row.user_id));
     },
   });
 }

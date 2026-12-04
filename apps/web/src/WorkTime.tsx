@@ -38,7 +38,7 @@ import { useApi } from './useApi';
 import { gapDays, workDayBars, type WorkDay } from './workDays';
 import { BalancesPanel, formatDays } from './BalancesPanel';
 import { AddIcon, ChevronLeftIcon, ChevronRightIcon, DeleteIcon, EditIcon, HistoryIcon, HomeIcon, PlayArrowIcon, StopIcon, TimerIcon, ScheduleIcon, AccountBalanceWalletIcon } from './icons';
-import { SessionHistoryDialog } from './SessionHistoryDialog';
+import { SessionHistoryDialog, SessionHistoryLine } from './SessionHistoryDialog';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
 import { ClockTimeField, DurationField } from './TimeFields';
@@ -861,6 +861,7 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
                   absenceLabel={absenceLabel}
                 />
               )}
+              {draft.date && <SessionHistoryLine orgId={orgId} userId={personId} date={draft.date} authHeaders={authHeaders} />}
             </DialogContent>
           )}
           <DialogActions>
