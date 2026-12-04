@@ -47,6 +47,8 @@ import { useFinishSsoLink } from './LinkedLogins';
 import DemoMailbox from './DemoMailbox';
 import { demoLink } from './demoCompanies';
 import { loadKeyring } from './vaultKeyring';
+import { VaultUnlockPrompt } from './VaultControl';
+import './confidentialDocuments';
 import { errorText } from './errorText';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -262,6 +264,7 @@ export default function UserMenu({ session, authHeaders, currentOrgId, canDesign
         ]}
       </Menu>
       {mailboxOpen && currentOrgId && <DemoMailbox orgId={currentOrgId} authHeaders={authHeaders} onClose={() => setMailboxOpen(false)} />}
+      {currentOrgId && <VaultUnlockPrompt orgId={currentOrgId} authHeaders={authHeaders} />}
       <SecurityDialog open={securityOpen} onClose={() => { setSecurityOpen(false); clearLinkResult(); }} email={session.email} orgId={currentOrgId ?? null} authHeaders={authHeaders} linkResult={linkResult} />
 
       <Dialog open={!!switchError} onClose={() => setSwitchError(null)}>

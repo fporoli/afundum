@@ -16,6 +16,7 @@ import { absenceNeedsApproval, resolveAbsenceTypes, unpaidAbsenceTypes } from '.
 import type { WorkflowKindCatalogue } from '@apensum/shared/workflowConfig';
 import { sql } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
+import { storeConfidentialUpload } from './confidential-upload';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { clock, sqlToday } from './clock';
 
@@ -302,6 +303,7 @@ export class AbsencesController implements OnModuleInit {
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
     @Req() req: AuthenticatedRequest,
+    @Body() body?: { vault?: unknown },
   ) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
@@ -313,7 +315,15 @@ export class AbsencesController implements OnModuleInit {
     if (!absence || absence.organization_id !== orgId) return { ok: false, error: 'not-found' };
     if (absence.user_id !== callerId && !(await canEditBeyondOwn(db, orgId, callerId, 'nav.absences', absence.user_id))) return { ok: false, error: 'forbidden' };
 
-    const newDocId = await this.documents.upload(db, orgId, callerId, file, { table: 'absences', id }, absence.user_id);
+    // Confidential (docs/VAULT.md): encrypted in the browser for the person and their department's key (leader, HR).
+    let newDocId: string;
+    if (body?.vault !== undefined) {
+      const stored = await storeConfidentialUpload(db, this.documents, orgId, callerId, file, body, { table: 'absences', id }, absence.user_id, { forPerson: true, group: 'department' });
+      if (typeof stored !== 'string') return stored;
+      newDocId = stored;
+    } else {
+      newDocId = await this.documents.upload(db, orgId, callerId, file, { table: 'absences', id }, absence.user_id);
+    }
     await db.update(absences).set({ document_id: newDocId }).where(eq(absences.id, id));
     if (absence.document_id) await this.documents.remove(db, absence.document_id);
     void this.audit.record(orgId, callerId, 'absence.document.upload', 'absence', id, {}).catch(() => {});

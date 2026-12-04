@@ -7,6 +7,7 @@ import type { Db } from './db.service';
 import type { Response } from 'express';
 import { documents } from './db/schema';
 import { decryptStored, encryptStored } from './document-keys';
+import { confidentialKeyId, isConfidentialKeyId, VaultGroupsService, type ConfidentialKeys } from './vault-groups.service';
 import { clock } from './clock';
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
@@ -131,6 +132,51 @@ export class DocumentsService {
     return row.id;
   }
 
+  /**
+   * Stores a confidential document (docs/VAULT.md "Confidential documents"): `file` is already encrypted in the browser,
+   * `keys` its key wrapped for each recipient (the caller checked them, `keysMatch`); `person`: whom it is for besides the group (they get its key once they set up encryption). The server can never read it;
+   * `read` refuses it, `send` hands the ciphertext to the browser, which decrypts.
+   */
+  async storeConfidential(
+    db: Db,
+    organizationId: string,
+    uploadedByUserId: string,
+    file: { name: string; mimeType: string; buffer: Buffer },
+    source: { table: string; id: string },
+    person: string | null,
+    keys: ConfidentialKeys,
+  ): Promise<string> {
+    const safeName = file.name.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(-200) || 'document';
+    const relativePath = join(organizationId, `${randomUUID()}-${safeName}`);
+    await mkdir(join(DOCUMENTS_ROOT, organizationId), { recursive: true });
+    await writeFile(join(DOCUMENTS_ROOT, relativePath), file.buffer);
+    return db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(documents)
+        .values({
+          organization_id: organizationId,
+          file_name: file.name,
+          mime_type: file.mimeType,
+          size_bytes: file.buffer.length,
+          storage_path: relativePath,
+          source_table: source.table,
+          source_table_id: source.id,
+          uploaded_by_user_id: uploadedByUserId,
+          encrypted_key: 'e2e',
+          key_id: confidentialKeyId(organizationId, person ? person.toLowerCase() : null),
+          created_at: clock.now().toISOString(),
+        })
+        .returning({ id: documents.id });
+      await new VaultGroupsService().storeKeys(tx as unknown as Db, organizationId, row.id, keys, uploadedByUserId);
+      return row.id;
+    });
+  }
+
+  /** Whether a document is confidential (end to end: the server cannot read it). */
+  static isConfidential(doc: { key_id: string | null }): boolean {
+    return isConfidentialKeyId(doc.key_id);
+  }
+
   /** A document's content, decrypted. */
   /** The organization's documents with these ids, as `read` takes them (for a plugin that holds their ids). */
   async rowsOf(db: Db, orgId: string, ids: readonly string[]): Promise<DocumentRow[]> {
@@ -143,6 +189,7 @@ export class DocumentsService {
   }
 
   async read(doc: { storage_path: string; encrypted_key: string | null; key_id: string | null }): Promise<Buffer> {
+    if (isConfidentialKeyId(doc.key_id)) throw new Error('confidential-document');
     const file = await readFile(join(DOCUMENTS_ROOT, doc.storage_path));
     return decryptStored(file, doc.encrypted_key, doc.key_id);
   }
@@ -155,8 +202,10 @@ export class DocumentsService {
     options: { publicCache?: string } = {},
   ): Promise<void> {
     let content: Buffer;
+    const confidential = isConfidentialKeyId(doc.key_id);
     try {
-      content = await this.read(doc);
+      // A confidential document goes out as it is stored: only the browser of someone holding its key decrypts it.
+      content = confidential ? await readFile(join(DOCUMENTS_ROOT, doc.storage_path)) : await this.read(doc);
     } catch (err) {
       const missing = (err as NodeJS.ErrnoException)?.code === 'ENOENT';
       if (!missing) {
@@ -171,6 +220,7 @@ export class DocumentsService {
       'Content-Disposition': `${options.publicCache ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(doc.file_name)}`,
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': options.publicCache ?? 'private, no-store',
+      ...(confidential ? { 'X-Document-Encryption': 'e2e', 'X-Document-Id': (doc as { id?: string }).id ?? '' } : {}),
     });
     res.send(content);
   }

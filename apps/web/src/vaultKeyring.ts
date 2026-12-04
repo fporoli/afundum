@@ -31,6 +31,13 @@ let privateKey: CryptoKey | null = null;
 // browser, or a demo reset made new ones), the key in memory opens nothing any more and is dropped.
 let unlockedPublicKey: string | null = null;
 const objectKeys = new Map<string, CryptoKey>();
+// Group keys' private halves (confidential documents), opened once per unlock.
+const groupKeys = new Map<string, CryptoKey>();
+// The organization and headers of the last `loadKeyring`, for the tasks that run after unlocking.
+let context: { orgId: string; headers: Headers } | null = null;
+const unlockTasks = new Set<(orgId: string, headers: Headers) => Promise<void>>();
+// Someone asked to unlock (a confidential document while locked): the user menu shows the dialog.
+let unlockRequested = false;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let idleMs = 30 * 60 * 1000;
 // When the keyring locks itself if nothing uses it before (ms since the epoch; null while locked).
@@ -69,6 +76,7 @@ export function lockKeyring() {
   privateKey = null;
   unlockedPublicKey = null;
   objectKeys.clear();
+  groupKeys.clear();
   if (state === 'unlocked') set('locked');
 }
 
@@ -98,6 +106,7 @@ const objectPath = (kind: string, id: string) => `objects/${encodeURIComponent(k
 
 /** Asks the server whether the user already has a key pair (and the organization's idle minutes). */
 export async function loadKeyring(orgId: string, headers: Headers): Promise<KeyringState> {
+  context = { orgId, headers };
   const { keys, idleMinutes } = await call(orgId, headers, 'me');
   if (typeof idleMinutes === 'number' && idleMinutes > 0) {
     const next = idleMinutes * 60_000;
@@ -115,6 +124,7 @@ export async function loadKeyring(orgId: string, headers: Headers): Promise<Keyr
     privateKey = null;
     unlockedPublicKey = null;
     objectKeys.clear();
+    groupKeys.clear();
   }
   if (!record) set('none');
   else if (!privateKey) set('locked');
@@ -130,6 +140,7 @@ export async function setUpKeyring(orgId: string, headers: Headers, passphrase: 
   unlockedPublicKey = rec.publicKey;
   touch();
   set('unlocked');
+  runUnlockTasks();
 }
 
 /** Throws `WrongPassphraseError` for a wrong passphrase. */
@@ -138,8 +149,10 @@ export async function unlockKeyring(passphrase: string) {
   privateKey = await unlockPrivateKey(record, passphrase);
   unlockedPublicKey = record.publicKey;
   objectKeys.clear();
+  groupKeys.clear();
   touch();
   set('unlocked');
+  runUnlockTasks();
 }
 
 export async function changeKeyringPassphrase(orgId: string, headers: Headers, oldPassphrase: string, newPassphrase: string) {
@@ -245,5 +258,60 @@ export async function objectKeyCandidates(orgId: string, headers: Headers, kind:
 
 /** Remembers an object's new key after a rotation, so the page keeps reading it without another unwrap. */
 export const rememberObjectKey = (kind: string, id: string, key: CryptoKey) => void objectKeys.set(keyOf(kind, id), key);
+
+/**
+ * Work that needs the unlocked private key and is done for others (confidential documents' hand-overs, docs/VAULT.md):
+ * runs after each unlock, in the background, with the organization of the last `loadKeyring`.
+ */
+export function onKeyringUnlocked(task: (orgId: string, headers: Headers) => Promise<void>): void {
+  unlockTasks.add(task);
+}
+
+function runUnlockTasks() {
+  if (unlockRequested) {
+    unlockRequested = false;
+    listeners.forEach((l) => l());
+  }
+  const c = context;
+  if (c) for (const task of unlockTasks) void task(c.orgId, c.headers).catch(() => {});
+}
+
+/** The caller's public key (null before the keys are set up or loaded). */
+export const myPublicKey = (): string | null => record?.publicKey ?? null;
+
+/** Unwraps a key wrapped for the caller (an object's, a group's access key); throws `locked` while locked. */
+export async function unwrapForMe(wrapped: string): Promise<CryptoKey> {
+  if (!privateKey) throw new KeyringError('locked');
+  touch();
+  return unwrapObjectKey(wrapped, privateKey);
+}
+
+/** A group's private key opened in this unlock (confidentialDocuments.ts). */
+export const groupKeyOf = (groupId: string) => groupKeys.get(groupId);
+export const rememberGroupKey = (groupId: string, key: CryptoKey) => void groupKeys.set(groupId, key);
+
+/** Asks the user menu to show the unlock dialog (or the set-up, the first time). */
+export function requestUnlock() {
+  if (state === 'unlocked') return;
+  unlockRequested = true;
+  listeners.forEach((l) => l());
+}
+
+/** Whether an unlock was asked for and not yet done or dismissed. */
+export function useUnlockRequested(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => unlockRequested,
+  );
+}
+
+export function dismissUnlockRequest() {
+  if (!unlockRequested) return;
+  unlockRequested = false;
+  listeners.forEach((l) => l());
+}
 
 export { WrongPassphraseError };

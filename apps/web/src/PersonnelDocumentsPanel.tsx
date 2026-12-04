@@ -26,12 +26,14 @@ import { addMonthsIso, categoryKeys, categoryRules, personnelDocError } from '@a
 import { useI18n } from './i18n';
 import { ConfirmDialog, EmptyState } from './components';
 import { EsignDialog } from './EsignDialog';
-import { DeleteIcon, DescriptionIcon, DownloadIcon, EditIcon, VerifiedUserIcon, VisibilityIcon } from './icons';
+import { DeleteIcon, DescriptionIcon, DownloadIcon, EditIcon, LockIcon, VerifiedUserIcon, VisibilityIcon } from './icons';
 import { DropZone, useAttachmentDraft } from './attachments';
 import { formatFileSize, formatLocaleDate, orgTimeZone, todayInZone } from './localeFormat';
 import { DateInput } from './ConfigField';
 import { TableSearch, useTableView } from './TableView';
 import { errorText } from './errorText';
+import { documentBlob, encryptConfidential } from './confidentialDocuments';
+import { KeyringError } from './vaultKeyring';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -51,6 +53,8 @@ interface PersonnelDocument {
   size_bytes: number;
   added_at: string;
   uploaded_by: string | null;
+  /** End to end (docs/VAULT.md): only the browsers of the person / their department's key / HR open it; who sees it is fixed. */
+  confidential?: boolean;
 }
 
 type CategoryRow = { values: Record<string, unknown>; translation: Record<string, Record<string, string>> };
@@ -110,6 +114,7 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
   const [categories, setCategories] = useState<CategoryRow>({ values: {}, translation: {} });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confidential, setConfidential] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<{ doc: PersonnelDocument; draft: Draft } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<PersonnelDocument | null>(null);
@@ -124,7 +129,7 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
   const fail = (code?: string) => {
     const key = `personnelDocs.error.${code}`;
     const text = t(key);
-    setError(text === key ? t('personnelDocs.error.generic', { error: code ?? t('common.unknownError') }) : text);
+    setError(text === key ? t('personnelDocs.error.generic', { error: code ? errorText(t, code) : t('common.unknownError') }) : text);
   };
 
   const load = useCallback(async () => {
@@ -166,7 +171,19 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
     setBusy(true);
     setError(null);
     const form = new FormData();
-    form.append('file', file, file.name);
+    if (confidential) {
+      // Encrypted here, for the person when they see it and for their department's key (manager sees it) or HR's.
+      try {
+        const sealed = await encryptConfidential(orgId, authHeaders, file, userId, { forPerson: draft.visibleToEmployee, group: draft.visibleToManager ? 'department' : 'org' });
+        form.append('file', sealed.file, file.name);
+        form.append('vault', sealed.vault);
+      } catch (e) {
+        setBusy(false);
+        return fail(e instanceof KeyringError ? e.message : 'error');
+      }
+    } else {
+      form.append('file', file, file.name);
+    }
     form.append('title', draft.title.trim() || file.name.replace(/\.[^.]+$/, ''));
     form.append('category', draft.category);
     if (draft.documentDate) form.append('documentDate', draft.documentDate);
@@ -187,6 +204,7 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
         return;
       }
       files.clear();
+      setConfidential(false);
       setDraft(draftFor(draft.category, categories));
       await load();
       onChanged?.();
@@ -252,19 +270,20 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
         setError(t('documents.openFailed'));
         return;
       }
-      const href = URL.createObjectURL(await res.blob());
+      const href = URL.createObjectURL(await documentBlob(res, orgId, authHeaders));
       const a = document.createElement('a');
       a.href = href;
       a.download = doc.file_name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(href), 10_000);
-    } catch {
-      setError(t('common.cannotReachApi'));
+    } catch (e) {
+      // A confidential document: locked (the unlock dialog opens) or not for this person.
+      setError(e instanceof KeyringError ? errorText(t, `confidential-${e.message}`) : t('common.cannotReachApi'));
     }
   }
 
   /** The fields of a draft; changing the category applies its defaults but keeps title and dates. */
-  function fields(x: Draft, set: (next: Draft) => void, keepSharing: boolean) {
+  function fields(x: Draft, set: (next: Draft) => void, keepSharing: boolean, sharingFixed = false) {
     const rules = categoryRules(categories.values[x.category]);
     const choices = keys.includes(x.category) ? keys : [x.category, ...keys];
     return (
@@ -311,15 +330,16 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
         </Box>
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
           <FormControlLabel
-            control={<Switch checked={x.visibleToEmployee} onChange={(e) => set({ ...x, visibleToEmployee: e.target.checked, requireAck: e.target.checked ? x.requireAck : false })} />}
+            control={<Switch checked={x.visibleToEmployee} disabled={sharingFixed} onChange={(e) => set({ ...x, visibleToEmployee: e.target.checked, requireAck: e.target.checked ? x.requireAck : false })} />}
             label={t('personnelDocs.share')}
           />
           <FormControlLabel
             control={<Switch checked={x.visibleToEmployee && x.requireAck} disabled={!x.visibleToEmployee} onChange={(e) => set({ ...x, requireAck: e.target.checked })} />}
             label={t('personnelDocs.askConfirm')}
           />
-          <FormControlLabel control={<Switch checked={x.visibleToManager} onChange={(e) => set({ ...x, visibleToManager: e.target.checked })} />} label={t('personnelDocs.shareManager')} />
+          <FormControlLabel control={<Switch checked={x.visibleToManager} disabled={sharingFixed} onChange={(e) => set({ ...x, visibleToManager: e.target.checked })} />} label={t('personnelDocs.shareManager')} />
         </Box>
+        {sharingFixed && <Typography variant="caption" color="text.secondary">{t('confidential.sharingFixed')}</Typography>}
       </Box>
     );
   }
@@ -352,6 +372,9 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
                 {files.chips ?? <Typography variant="body2" color="text.secondary">{t('personnelDocs.dropHint')}</Typography>}
               </Box>
               {fields(draft, setDraft, false)}
+              <Tooltip title={t('confidential.personnelHelp')}>
+                <FormControlLabel sx={{ justifySelf: 'start' }} control={<Switch checked={confidential} onChange={(e) => setConfidential(e.target.checked)} />} label={t('confidential.label')} />
+              </Tooltip>
               <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Button variant="contained" disabled={busy || files.files.length === 0} onClick={() => void upload()}>
                   {t('personnelDocs.upload')}
@@ -396,7 +419,7 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
                       </IconButton>
                     </Tooltip>
                   )}
-                  {doc.mime_type === 'application/pdf' && (
+                  {doc.mime_type === 'application/pdf' && !doc.confidential && (
                     <Tooltip title={t('esign.action')}>
                       <IconButton aria-label={t('esign.action')} onClick={() => setEsignDoc(doc)}>
                         <VerifiedUserIcon fontSize="small" />
@@ -424,6 +447,11 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
                     <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{doc.title}</Typography>
                     <Chip size="small" variant="outlined" label={label(doc.category)} />
+                    {doc.confidential && (
+                      <Tooltip title={t('confidential.help')}>
+                        <Chip size="small" color="warning" variant="outlined" icon={<LockIcon fontSize="small" />} label={t('confidential.chip')} />
+                      </Tooltip>
+                    )}
                     {doc.effective_date && <Chip size="small" variant="outlined" label={t('personnelDocs.keyDateOn', { date: d(doc.effective_date) })} />}
                     {!asManager &&
                       (doc.visible_to_employee ? (
@@ -457,7 +485,7 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
 
       <Dialog open={!!editing} onClose={() => setEditing(null)} fullWidth maxWidth="md">
         <DialogTitle>{t('personnelDocs.editTitle')}</DialogTitle>
-        <DialogContent dividers>{editing && fields(editing.draft, (next) => setEditing({ ...editing, draft: next }), true)}</DialogContent>
+        <DialogContent dividers>{editing && fields(editing.draft, (next) => setEditing({ ...editing, draft: next }), true, !!editing.doc.confidential)}</DialogContent>
         <DialogActions>
           <Button onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
           <Button variant="contained" disabled={busy} onClick={() => void saveEdit()}>{t('common.save')}</Button>

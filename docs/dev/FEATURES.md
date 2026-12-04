@@ -77,7 +77,8 @@ Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere 
   Read files only through `DocumentsService.read`/`send` (unwrapped keys cached for a minute, so preview and download ask the vault once); preview still works, as the server decrypts.\
   No key = stored plain with a startup WARNING.\
   `npm run db:encrypt-documents` encrypts plain files; rotation of the older format: new key in DOCUMENTS_KEY, old in DOCUMENTS_KEY_PREVIOUS, then `-- --rewrap` (key-store wraps keep opening with DOCUMENTS_KEY_PREVIOUS).\
-  Losing the key (vault or `DOCUMENTS_KEY`) loses the documents.
+  Losing the key (vault or `DOCUMENTS_KEY`) loses the documents.\
+  A doctor's note or a personnel file upload marked confidential is end to end instead: encrypted in the browser for the person and a group key, never readable by the server (docs/VAULT.md "Confidential documents").
 - Customers (127/128, `customers.controller.ts`, `Customers.tsx` in the Projects group of the menu, `nav.customers`: admin and billing_admin edit, managers see; whoever edits projects sees them too): whom the organization works for, with address, e-mail, phone, the language of what goes to them and contact people (`CustomerDialog.tsx`, rules in `packages/shared/src/customers.ts`).\
   The project dialog names a project's customer ("New…" adds one), the customer's reference and the contact it goes to ("z. H."); a subproject may have its own reference and contact (`CustomerFields.tsx`, `projects.controller.ts` checks both belong to the organization and the customer).\
   What the organization calls them is its term (Kunde, Auftraggeber, Mandant; `PUT customers-term`, every member reads it, `customerTerm.ts`): a text naming them has a variant `<key>.client` / `<key>.principal` (`termKeyOf`, `useTermT`, also for plugins), the navbar's label too.\

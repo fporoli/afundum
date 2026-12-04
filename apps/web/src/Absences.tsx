@@ -51,6 +51,8 @@ import {
 } from './icons';
 import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
 import { errorText } from './errorText';
+import { documentBlob, encryptConfidential } from './confidentialDocuments';
+import { KeyringError } from './vaultKeyring';
 import { orderedKeys } from '@apensum/shared/staticData';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -115,6 +117,8 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
   const [noApprovalTypes, setNoApprovalTypes] = useState<string[]>([]);
   const [typeLabels, setTypeLabels] = useState<Record<string, Record<string, string>>>({});
   const [file, setFile] = useState<File | null>(null);
+  // Confidential: encrypted here for the person and their department's key (leader, HR); the server cannot read it.
+  const [confidential, setConfidential] = useState(false);
   // Vacation in probation: a warning, the request goes on.
   const [probationUntil, setProbationUntil] = useState<string | null>(null);
   useEffect(() => {
@@ -338,8 +342,14 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
       }
       if (file) {
         const form = new FormData();
-        form.append('file', file);
         try {
+          if (confidential) {
+            const sealed = await encryptConfidential(orgId, authHeaders, file, 'me', { forPerson: true, group: 'department' });
+            form.append('file', sealed.file);
+            form.append('vault', sealed.vault);
+          } else {
+            form.append('file', file);
+          }
           const uploadRes = await fetch(`${API}/organizations/${orgId}/absences/${data.id}/document`, {
             method: 'POST',
             headers: await authHeaders(),
@@ -347,8 +357,8 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
           });
           const uploadData = await uploadRes.json();
           if (!uploadData.ok) setError(t('absences.uploadFailed', { error: errorText(t, uploadData) }));
-        } catch {
-          setError(t('absences.uploadFailed', { error: 'offline' }));
+        } catch (e) {
+          setError(t('absences.uploadFailed', { error: e instanceof KeyringError ? errorText(t, e.message) : 'offline' }));
         }
       }
       setSuccess(data.managerNotified ? t('absences.recorded') : data.autoApproved ? t('absences.autoApproved') : t('absences.submitted'));
@@ -358,6 +368,7 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
       setAbsenceType(absenceTypes[0] ?? '');
       setHalfDay(false);
       setFile(null);
+      setConfidential(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
       await reload();
     } catch {
@@ -395,24 +406,29 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
         setViewingDocument(data);
         if (data.mime_type.startsWith('image/') || data.mime_type === 'application/pdf') {
           const fileRes = await fetch(`${API}/absences/${row.id}/document`, { headers });
-          const blob = await fileRes.blob();
+          const blob = await documentBlob(fileRes, orgId, authHeaders);
           setPreviewUrl(URL.createObjectURL(blob));
         }
       }
-    } catch { /* offline fallback */ }
+    } catch (e) {
+      // A confidential document: locked (the unlock dialog opens) or not for this person.
+      if (e instanceof KeyringError) setError(errorText(t, `confidential-${e.message}`));
+    }
   }
 
   async function downloadDocument(absenceId: string, doc: DocumentMeta) {
     try {
       const res = await fetch(`${API}/absences/${absenceId}/document`, { headers: await authHeaders() });
-      const blob = await res.blob();
+      const blob = await documentBlob(res, orgId, authHeaders);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = doc.file_name;
       a.click();
       URL.revokeObjectURL(url);
-    } catch { /* offline fallback */ }
+    } catch (e) {
+      if (e instanceof KeyringError) setError(errorText(t, `confidential-${e.message}`));
+    }
   }
 
   async function deleteDocument(absenceId: string) {
@@ -518,6 +534,11 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
             {file ? file.name : t('absences.attachDocument')}
             <input ref={fileInputRef} type="file" hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </Button>
+          {file && (
+            <Tooltip title={t('confidential.help')}>
+              <FormControlLabel control={<Switch size="small" checked={confidential} onChange={(e) => setConfidential(e.target.checked)} />} label={t('confidential.label')} />
+            </Tooltip>
+          )}
           <Button type="submit" variant="contained" sx={{ height: 40 }}>{noApprovalTypes.includes(absenceType) ? t('absences.record') : t('absences.request')}</Button>
         </Box>
         {absenceType === 'vacation' && dateStart && probationUntil && dateStart <= probationUntil && (

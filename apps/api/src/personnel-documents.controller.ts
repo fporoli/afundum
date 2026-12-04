@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { categoryKeys, categoryRules, personnelDocError, PERSONNEL_CATEGORY_LIST } from '@apensum/shared/personnelDocs';
 import { DbService, type Db } from './db.service';
+import { storeConfidentialUpload } from './confidential-upload';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { callerUserId, can, isManagerOf, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -112,7 +113,7 @@ export class PersonnelDocumentsController {
              ${access.self || access.manager ? sql`NULL` : sql`to_char(p.follow_up_date, 'YYYY-MM-DD')`} AS follow_up_date,
              p.visible_to_employee, p.visible_to_manager, p.require_ack,
              to_char(p.acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS acknowledged_at,
-             d.id AS document_id, d.file_name, d.mime_type, d.size_bytes,
+             d.id AS document_id, d.file_name, d.mime_type, d.size_bytes, d.key_id LIKE 'e2e:%' AS confidential,
              to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at,
              coalesce(u.display_name, u.email) AS uploaded_by
       FROM personnel_documents p
@@ -158,7 +159,17 @@ export class PersonnelDocumentsController {
     );
     if (stateError) return { ok: false, error: stateError };
     const id = (await db.execute(sql`SELECT uuid_generate_v4() AS id`)).rows[0].id as string;
-    const documentId = await this.documents.upload(db, orgId, access.callerId, file, { table: 'personnel_documents', id }, userId);
+    // Confidential (docs/VAULT.md): encrypted in the browser for the person when they see it, and for their department's
+    // key (leader, HR) when their manager sees it, else for HR's.
+    let documentId: string;
+    if (body?.vault !== undefined) {
+      const stored = await storeConfidentialUpload(db, this.documents, orgId, access.callerId, file, body, { table: 'personnel_documents', id }, userId,
+        { forPerson: !!v.visible_to_employee, group: v.visible_to_manager ? 'department' : 'org' });
+      if (typeof stored !== 'string') return stored;
+      documentId = stored;
+    } else {
+      documentId = await this.documents.upload(db, orgId, access.callerId, file, { table: 'personnel_documents', id }, userId);
+    }
     await db.execute(sql`
       INSERT INTO personnel_documents (id, organization_id, user_id, document_id, title, category, document_date, effective_date, follow_up_date,
                                        visible_to_employee, visible_to_manager, require_ack, uploaded_by_user_id)
@@ -194,6 +205,10 @@ export class PersonnelDocumentsController {
     };
     const stateError = personnelDocError(next, categoryRules(categories.values[next.category]));
     if (stateError) return { ok: false, error: stateError };
+    // A confidential document's readers are fixed when it is encrypted: who sees it cannot change afterwards.
+    const changesSharing = (v.visible_to_employee !== undefined && v.visible_to_employee !== row.visible_to_employee)
+      || (v.visible_to_manager !== undefined && v.visible_to_manager !== row.visible_to_manager);
+    if (changesSharing && DocumentsService.isConfidential((await this.documents.get(db, row.document_id)) ?? { key_id: null })) return { ok: false, error: 'confidential-sharing-fixed' };
     const keep = (column: string, value: unknown) => (value === undefined ? sql.identifier(column) : sql`${value}`);
     await db.execute(sql`
       UPDATE personnel_documents SET

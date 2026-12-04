@@ -519,7 +519,7 @@ erDiagram
         uuid uploaded_by_user_id FK "nullable"
         timestamptz created_at
         text encrypted_key "wrapped per-file key (AES-256-GCM); NULL = plain file"
-        text key_id "ks:<store>:<version>:<org>[:<person>] (key store), or the DOCUMENTS_KEY fingerprint (older)"
+        text key_id "ks:<store>:<version>:<org>[:<person>] (key store), e2e:<org>:<person> (confidential), or the DOCUMENTS_KEY fingerprint (older)"
     }
     ORGANIZATIONS { uuid id PK }
     USERS { uuid id PK }
@@ -1039,7 +1039,7 @@ Core changeset 149 dropped the leftovers of the modules afundum does not ship (t
 |---|---|---|
 | `notes` | `notes` | Personal, shared (`shared_with`, `hidden_by`), and private E2EE (`private`, `sealed`) notes per organization and user. |
 
-The core's `vault_user_keys`, `vault_object_keys` (130) and `vault_object_escrow` (131, level Standard, sealed with the instance's master key) (docs/VAULT.md) store wrapped key material, never a passphrase or an unwrapped private or object key.
+The core's `vault_user_keys`, `vault_object_keys` (130), `vault_object_escrow` (131, level Standard, sealed with the instance's master key) and the confidential documents' group keys `vault_groups`, `vault_group_members`, `vault_object_group_keys` (161) (docs/VAULT.md) store wrapped key material, never a passphrase or an unwrapped private or object key.
 
 ## Support (2 tables)
 

@@ -33,6 +33,8 @@ import { SortHeader, useTableView } from './TableView';
 
 import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { errorText } from './errorText';
+import { documentBlob } from './confidentialDocuments';
+import { KeyringError } from './vaultKeyring';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -269,9 +271,10 @@ export default function Documents({ orgId, authHeaders, personId, embedded }: { 
         setError(t('documents.openFailed'));
         return null;
       }
-      return await res.blob();
-    } catch {
-      setError(t('common.cannotReachApi'));
+      return await documentBlob(res, orgId, authHeaders);
+    } catch (e) {
+      // A confidential document: locked (the unlock dialog opens) or not for this person.
+      setError(e instanceof KeyringError ? errorText(t, `confidential-${e.message}`) : t('common.cannotReachApi'));
       return null;
     } finally {
       setBusyKey(null);

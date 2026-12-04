@@ -36,6 +36,8 @@ import { PageHeader, TableEmptyRow } from './components';
 import { CheckCircleIcon, DownloadIcon, MailIcon, SearchIcon } from './icons';
 import ForwardMailDialog from './ForwardMailDialog';
 import { errorText } from './errorText';
+import { documentBlob } from './confidentialDocuments';
+import { KeyringError } from './vaultKeyring';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -309,24 +311,29 @@ export default function Approvals({ orgId, role, canDecide, authHeaders, onChang
         setAbsenceDocument(data);
         if (data.mime_type.startsWith('image/') || data.mime_type === 'application/pdf') {
           const fileRes = await fetch(`${API}/absences/${absence.id}/document`, { headers });
-          const blob = await fileRes.blob();
+          const blob = await documentBlob(fileRes, orgId, authHeaders);
           setAbsencePreviewUrl(URL.createObjectURL(blob));
         }
       }
-    } catch { /* offline fallback */ }
+    } catch (e) {
+      // A confidential document: locked (the unlock dialog opens) or not for this person.
+      if (e instanceof KeyringError) setError(errorText(t, `confidential-${e.message}`));
+    }
   }
 
   async function downloadAbsenceDocument(absenceId: string, doc: AbsenceDocumentRow) {
     try {
       const res = await fetch(`${API}/absences/${absenceId}/document`, { headers: await authHeaders() });
-      const blob = await res.blob();
+      const blob = await documentBlob(res, orgId, authHeaders);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = doc.file_name;
       a.click();
       URL.revokeObjectURL(url);
-    } catch { /* offline fallback */ }
+    } catch (e) {
+      if (e instanceof KeyringError) setError(errorText(t, `confidential-${e.message}`));
+    }
   }
 
   /** A working-time month: the person's days with target, worked and difference. */

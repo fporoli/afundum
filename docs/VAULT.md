@@ -61,10 +61,36 @@ A module reads and writes keys only through `VaultService` (plugin contract: `ke
 
 Values the server still has to read are not end to end but sealed with the organization's key (docs/dev/ACCESS.md "Sealed fields").
 
+## Confidential documents
+
+A doctor's note on an absence (`Absences.tsx`) or a personnel file upload (`PersonnelDocumentsPanel.tsx`) can be marked "Vertraulich (Ende-zu-Ende verschlüsselt)" when it is uploaded.\
+The browser encrypts the file (`confidentialDocuments.ts`, AES-GCM, `DOCUMENT_AAD`) before it leaves, with a fresh key wrapped for the person it is about and for one group key; the server stores the ciphertext and the wrapped keys and can never read it.\
+All other documents stay encrypted at rest by the server (docs/dev/FEATURES.md "Documents"), because the server makes or reads them (timesheet PDFs, receipts for the AI, invoices).
+
+```
+group key pair (RSA-OAEP 3072, made in the browser of its first member)
+access key (AES-256-GCM) --seals--> the group's private key          (vault_groups.sealed_private_key, bound to org and department)
+access key --wrapped with each member's public key-->                (vault_group_members)
+document key --wrapped with the person's public key-->               (vault_object_keys, object_kind core.document)
+document key --wrapped with the group's public key-->                (vault_object_group_keys)
+```
+
+- Groups (`vault-groups.service.ts`): one per department, held by its leader and HR, and one for the organization, held by HR only.\
+  HR is whoever's `see` on the personnel file (`section.people.documents`) reaches everyone; never a role name, never admin as such.\
+  A member who is no longer leader or HR keeps their row but is no longer served it (every read checks again); a key they saved elsewhere would still open what was stored before.
+- Who a document is for: a doctor's note the person and their department's group; a personnel file upload the person when it is shared with them, and the department's group when their manager sees it, else the organization's.\
+  Who sees a confidential document is fixed when it is encrypted (`confidential-sharing-fixed`).\
+  The upload sends the keys (`vault` field); the server takes it only when they are exactly for today's recipients (`keysMatch`, else `recipients-changed`), and refuses while the group does not exist yet (`confidential-unavailable`).
+- `documents.key_id` is `e2e:<orgId>:<personId>` (the person when it is for them), `encrypted_key` `e2e`; `DocumentsService.read` refuses such a document, `send` hands the ciphertext out with `X-Document-Encryption: e2e` and `X-Document-Id` (exposed by CORS), and the pages decrypt with `documentBlob`, preview included.\
+  Server features that read files (signing, mail) refuse it (`confidential-document`); a deleted document takes its keys along (trigger).
+- Hand-overs only a browser can do run after each unlock (`onKeyringUnlocked`, `vault/confidential/pending`): HR's first unlock makes the groups, a member hands a group's access key to a new leader or HR person who has set up encryption, and a document to the person it is about once they have set up theirs.\
+  Opening a confidential document while locked opens the unlock dialog (`requestUnlock`, `VaultUnlockPrompt` in the user menu).
+- Routes (`vault-documents.controller.ts`, `organizations/:orgId/vault/confidential/...`): `recipients` (`person`, `me` for the caller; `forPerson`; `group`), `documents/:id/key` (the caller's copy, or a group's with what opens it), `pending`, `groups` (POST), `groups/:id/members/:userId` (PUT), `documents/:id/keys/:userId` (PUT, the person it is about only).
+
 ## Database
 
-Core changeset 130 (`vault_user_keys`, `vault_object_keys`), 131 (`vault_object_escrow`).
+Core changeset 130 (`vault_user_keys`, `vault_object_keys`), 131 (`vault_object_escrow`), 161 (`vault_groups`, `vault_group_members`, `vault_object_group_keys`, the documents' trigger).
 
 ## Tests
 
-`test/api/vault.test.ts` (who may hold a key, own key pair, idle minutes, the sharing list).
+`test/api/vault.test.ts` (who may hold a key, own key pair, idle minutes, the sharing list), `test/api/confidential-documents.test.ts` (person, HR and leader open a confidential document; a group's seal is bound to it; the upload's keys; read and send).

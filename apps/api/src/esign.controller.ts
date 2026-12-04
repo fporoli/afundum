@@ -132,6 +132,8 @@ export class EsignController {
 
     const doc = await this.documents.get(db, row.document_id);
     if (!doc) return { ok: false, error: 'not-found' };
+    // A confidential document cannot be read by the server, so it cannot go to the signing provider either.
+    if (DocumentsService.isConfidential(doc)) return { ok: false, error: 'confidential-document' };
     const pdfBuffer = await this.documents.read(doc);
 
     const signerEmail = typeof body?.signerEmail === 'string' && body.signerEmail.trim()

@@ -69,6 +69,8 @@ import { PersonnelFilesService } from './personnel-files.service';
 import { TimesheetsReadService } from './timesheets-read.service';
 import { VaultService } from './vault.service';
 import { VaultController } from './vault.controller';
+import { VaultDocumentsController } from './vault-documents.controller';
+import { VaultGroupsService } from './vault-groups.service';
 import { CustomersService } from './customers.service';
 import { TriggersService } from './triggers.service';
 import { CoreEventsService } from './core-events.service';
@@ -140,6 +142,7 @@ const plugins = loadApiPlugins();
     ProjectsController,
     CustomersController,
     VaultController,
+    VaultDocumentsController,
     ProjectTimeController,
     WorkTimeController,
     AbsencesController,
@@ -188,6 +191,7 @@ const plugins = loadApiPlugins();
     ...plugins.controllers,
   ],
   providers: [
+    VaultGroupsService,
     JobsService,
     EsignService,
     FlowSteps,

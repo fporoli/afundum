@@ -7,11 +7,13 @@ import {
   KeyringError,
   WrongPassphraseError,
   changeKeyringPassphrase,
+  dismissUnlockRequest,
   idleMinutes,
   loadKeyring,
   setUpKeyring,
   unlockKeyring,
   useKeyringState,
+  useUnlockRequested,
 } from './vaultKeyring';
 
 const MIN_PASSPHRASE = 12;
@@ -155,4 +157,15 @@ export function VaultControl({ orgId, authHeaders }: { orgId: string; authHeader
       <VaultDialog orgId={orgId} authHeaders={authHeaders} mode={mode} onClose={() => setMode(null)} />
     </>
   );
+}
+
+/**
+ * The unlock dialog when something asked for it (`requestUnlock`: a confidential document opened while locked), once
+ * in the app (the user menu). The first time it sets the passphrase up instead.
+ */
+export function VaultUnlockPrompt({ orgId, authHeaders }: { orgId: string; authHeaders: Headers }) {
+  const requested = useUnlockRequested();
+  const state = useKeyringState();
+  const mode: VaultDialogMode | null = requested && state !== 'unlocked' ? (state === 'none' ? 'setUp' : 'unlock') : null;
+  return <VaultDialog orgId={orgId} authHeaders={authHeaders} mode={mode} onClose={dismissUnlockRequest} />;
 }

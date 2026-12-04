@@ -202,3 +202,51 @@ export const isWrappedKey = (value: unknown): value is string =>
 
 // The generic names (an object = any module's encrypted record); the case names stay for the cases plugin.
 export { createCaseKey as createObjectKey, wrapCaseKey as wrapObjectKey, unwrapCaseKey as unwrapObjectKey };
+
+// ---- Group keys (confidential documents, docs/VAULT.md) ---------------------------------------------------------
+//
+//   group key pair (RSA-OAEP 3072, made in the browser of the group's first member)
+//   access key (AES-256-GCM) --seals--> the group's PKCS8 private key        (vault_groups.sealed_private_key)
+//   access key --wrapped with each member's public key-->                     (vault_group_members.wrapped_key)
+//   a document's key --wrapped with the group's public key-->                 (vault_object_group_keys)
+
+/** What the server stores for a new group, and the creator's own copy of its access key. */
+export interface GroupKeyRecord {
+  publicKey: string;
+  sealedPrivateKey: string;
+  wrappedKey: string;
+}
+
+/** `aad` binds the sealed private key to its group (`vault-group:<orgId>:<departmentId|org>`). */
+export async function createGroupKeys(memberPublicKey: string, aad: string): Promise<GroupKeyRecord> {
+  const pair = await subtle().generateKey(
+    { name: 'RSA-OAEP', modulusLength: RSA_BITS, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['wrapKey', 'unwrapKey'],
+  );
+  const pkcs8 = new Uint8Array(await subtle().exportKey('pkcs8', pair.privateKey));
+  const spki = new Uint8Array(await subtle().exportKey('spki', pair.publicKey));
+  const access = await createCaseKey();
+  return {
+    publicKey: toBase64(spki),
+    sealedPrivateKey: toBase64(await encryptBytes(access, pkcs8, aad)),
+    wrappedKey: await wrapCaseKey(access, memberPublicKey),
+  };
+}
+
+/** A member's access key (to hand on to the next member: `wrapObjectKey(access, theirPublicKey)`). */
+export function openGroupAccessKey(wrappedKey: string, memberPrivateKey: CryptoKey): Promise<CryptoKey> {
+  return unwrapCaseKey(wrappedKey, memberPrivateKey);
+}
+
+/** The group's private key, for unwrapping the keys of documents wrapped for the group. */
+export async function openGroupPrivateKey(sealedPrivateKey: string, access: CryptoKey, aad: string): Promise<CryptoKey> {
+  const pkcs8 = await decryptBytes(access, fromBase64(sealedPrivateKey), aad);
+  return subtle().importKey('pkcs8', pkcs8, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['unwrapKey']);
+}
+
+/** The `aad` of a group's sealed private key. */
+export const groupAad = (orgId: string, departmentId: string | null) => `vault-group:${orgId}:${departmentId ?? 'org'}`;
+
+/** The `aad` of a confidential document's content. */
+export const DOCUMENT_AAD = 'core.document';
