@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, unique, uuid, varchar, jsonb, timestamp, boolean, check, text, integer, inet, date, uniqueIndex, numeric, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, unique, uuid, varchar, jsonb, timestamp, boolean, check, text, integer, inet, date, uniqueIndex, numeric, char, bigint, primaryKey, pgView, pgEnum, customType, time } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -1739,6 +1739,7 @@ export const customer_notes = pgTable("customer_notes", {
 	subject: text().notNull(),
 	body: text(),
 	author_user_id: uuid(),
+	happened_time: time(),
 }, (table) => [
 	index("idx_customer_notes_customer").using("btree", table.customer_id.asc().nullsLast(), table.happened_on.desc().nullsFirst()),
 	index("idx_customer_notes_org").using("btree", table.organization_id.asc().nullsLast()),

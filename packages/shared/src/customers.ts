@@ -86,7 +86,10 @@ export function cleanWebsite(raw: unknown): string | null | false {
 export const CUSTOMER_NOTE_KINDS = ['note', 'call', 'meeting', 'mail'] as const;
 export type CustomerNoteKind = (typeof CUSTOMER_NOTE_KINDS)[number];
 
-export interface CustomerNoteInput { kind: CustomerNoteKind; happenedOn: string; subject: string; body: string | null; projectId: string | null }
+export interface CustomerNoteInput { kind: CustomerNoteKind; happenedOn: string; happenedTime: string | null; subject: string; body: string | null; projectId: string | null }
+
+/** A time of day as the history keeps it (HH:MM, 00:00–23:59). */
+export const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** A history entry from a request (`today`: the day it defaults to), or what is wrong with it. */
 export function cleanCustomerNote(body: unknown, today: string): { ok: true; value: CustomerNoteInput } | { ok: false; error: string } {
@@ -97,10 +100,12 @@ export function cleanCustomerNote(body: unknown, today: string): { ok: true; val
   if (!subject) return { ok: false, error: 'note-subject-missing' };
   const day = b.happenedOn === undefined || b.happenedOn === '' || b.happenedOn === null ? today : b.happenedOn;
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return { ok: false, error: 'invalid-date' };
+  const time = b.happenedTime === undefined || b.happenedTime === null || b.happenedTime === '' ? null : b.happenedTime;
+  if (time !== null && (typeof time !== 'string' || !TIME_OF_DAY.test(time))) return { ok: false, error: 'invalid-time' };
   const project = b.projectId === undefined || b.projectId === null || b.projectId === '' ? null : b.projectId;
   if (project !== null && (typeof project !== 'string' || !ID.test(project))) return { ok: false, error: 'unknown-project' };
   const longText = typeof b.body === 'string' ? b.body.trim().slice(0, 5000) : '';
-  return { ok: true, value: { kind: kind as CustomerNoteKind, happenedOn: day, subject, body: longText || null, projectId: project as string | null } };
+  return { ok: true, value: { kind: kind as CustomerNoteKind, happenedOn: day, happenedTime: time as string | null, subject, body: longText || null, projectId: project as string | null } };
 }
 
 /** A customer's contacts from a request (the complete list, in order; an `id` keeps that contact), or what is wrong. */

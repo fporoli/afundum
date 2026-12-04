@@ -18,10 +18,10 @@ import { useApi } from './useApi';
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
 interface Note {
-  id: string; projectId: string | null; projectName: string | null; kind: string; happenedOn: string; subject: string; body: string | null;
+  id: string; projectId: string | null; projectName: string | null; kind: string; happenedOn: string; happenedTime: string | null; subject: string; body: string | null;
   authorName: string | null; mine: boolean;
 }
-interface Draft { id?: string; kind: string; happenedOn: string; subject: string; body: string; projectId: string }
+interface Draft { id?: string; kind: string; happenedOn: string; happenedTime: string; subject: string; body: string; projectId: string }
 
 const KIND_ICON: Record<string, typeof ArticleIcon> = { note: ArticleIcon, call: PhoneIcon, meeting: EventIcon, mail: MailIcon };
 
@@ -43,7 +43,7 @@ export default function CustomerHistory({ orgId, authHeaders, customerId, projec
   const [filter, setFilter] = useState('');
 
   const today = todayDate();
-  const startNew = () => setDraft({ kind: 'note', happenedOn: today, subject: '', body: '', projectId: '' });
+  const startNew = () => setDraft({ kind: 'note', happenedOn: today, happenedTime: '', subject: '', body: '', projectId: '' });
 
   async function save() {
     if (!draft) return;
@@ -51,7 +51,7 @@ export default function CustomerHistory({ orgId, authHeaders, customerId, projec
     setSaveError(null);
     const r = await apiRequest(draft.id ? `${url}/${draft.id}` : url, {
       method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(),
-      body: { kind: draft.kind, happenedOn: draft.happenedOn, subject: draft.subject, body: draft.body, projectId: draft.projectId || null },
+      body: { kind: draft.kind, happenedOn: draft.happenedOn, happenedTime: draft.happenedTime || null, subject: draft.subject, body: draft.body, projectId: draft.projectId || null },
     });
     setBusy(false);
     if (!r.ok) { setSaveError(customerErrorText(t, r.error)); return; }
@@ -91,7 +91,7 @@ export default function CustomerHistory({ orgId, authHeaders, customerId, projec
               <Box sx={{ minWidth: 0 }}>
                 <Typography variant="subtitle2">{n.subject}</Typography>
                 <Typography variant="caption" color="text.secondary">
-                  {[formatLocaleDate(n.happenedOn, locale), n.authorName].filter(Boolean).join(' · ')}
+                  {[[formatLocaleDate(n.happenedOn, locale), n.happenedTime].filter(Boolean).join(', '), n.authorName].filter(Boolean).join(' · ')}
                 </Typography>
                 {n.projectName && <Chip size="small" variant="outlined" label={n.projectName} sx={{ ml: 1 }} />}
                 {n.body && <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>{n.body}</Typography>}
@@ -100,7 +100,7 @@ export default function CustomerHistory({ orgId, authHeaders, customerId, projec
                 <Stack direction="row">
                   <Tooltip title={t('customers.history.edit')}>
                     <IconButton size="small" aria-label={t('customers.history.edit')}
-                      onClick={() => setDraft({ id: n.id, kind: n.kind, happenedOn: n.happenedOn, subject: n.subject, body: n.body ?? '', projectId: n.projectId ?? '' })}>
+                      onClick={() => setDraft({ id: n.id, kind: n.kind, happenedOn: n.happenedOn, happenedTime: n.happenedTime ?? '', subject: n.subject, body: n.body ?? '', projectId: n.projectId ?? '' })}>
                       <EditIcon fontSize="small" />
                     </IconButton>
                   </Tooltip>
@@ -119,11 +119,13 @@ export default function CustomerHistory({ orgId, authHeaders, customerId, projec
           <DialogTitle>{draft.id ? t('customers.history.edit') : t('customers.history.add')}</DialogTitle>
           <DialogContent sx={{ display: 'grid', gap: 2, pt: '8px !important' }}>
             {saveError && <Alert severity="error" onClose={() => setSaveError(null)}>{saveError}</Alert>}
-            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1fr 1fr' }}>
+            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 120px' } }}>
               <TextField select size="small" label={t('customers.history.kind')} value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
                 {CUSTOMER_NOTE_KINDS.map((k) => <MenuItem key={k} value={k}>{t(`customers.history.kind.${k}`)}</MenuItem>)}
               </TextField>
               <DateInput label={t('customers.history.day')} value={draft.happenedOn} clearable={false} onChange={(v) => setDraft({ ...draft, happenedOn: v })} />
+              <TextField size="small" type="time" label={t('customers.history.time')} value={draft.happenedTime} InputLabelProps={{ shrink: true }}
+                onChange={(e) => setDraft({ ...draft, happenedTime: e.target.value })} />
             </Box>
             <TextField size="small" required autoFocus label={t('customers.history.subject')} value={draft.subject} inputProps={{ maxLength: 200 }}
               onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />

@@ -63,6 +63,11 @@ export function sqlToday(org: string | SQL): SQL {
   return sql`(${clock.now().toISOString()}::timestamptz AT TIME ZONE ${sqlOrgZone(org)})::date`;
 }
 
+/** The time of day now (HH:MM, 24 hours) in a time zone by the business clock. */
+export function timeIn(timeZone: string): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(clock.now());
+}
+
 /** Today's date (YYYY-MM-DD) in a time zone by the business clock. */
 export function todayIn(timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(clock.now());

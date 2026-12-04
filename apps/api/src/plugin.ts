@@ -210,7 +210,7 @@ export type { ReportDefinition, ReportRow } from '@apensum/shared/reports';
 
 // The business clock (clock.ts): "now" and "today" for what a company does, instead of new Date(), SQL now() and
 // CURRENT_DATE; technical time (rate limits, expiring links) stays real and says so (`// real time: <why>`).
-export { clock, sqlNow, sqlOrgZone, sqlToday, todayIn } from './clock';
+export { clock, sqlNow, sqlOrgZone, sqlToday, timeIn, todayIn } from './clock';
 // An organization's country and time zone (docs/dev/COUNTRIES.md): its business date, its pack's rules.
 export { orgCountry, orgTimeZone } from './country';
 // The core's events (ApiPlugin.coreEvents): what happened to which record, as ids.

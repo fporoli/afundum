@@ -175,6 +175,7 @@
     <include file="157-absence-type-position.sql" relativeToChangelogFile="true"/>
     <include file="158-customer-documents.sql" relativeToChangelogFile="true"/>
     <include file="159-role-known-defaults.sql" relativeToChangelogFile="true"/>
+    <include file="160-customer-note-time.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

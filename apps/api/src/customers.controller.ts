@@ -29,7 +29,7 @@ const CUSTOMER_COLUMNS = sql`c.id, c.name, c.street, c.house_number, c.zip, c.ci
 const CUSTOMER_FROM = sql`customers c LEFT JOIN users o ON o.id = c.owner_user_id`;
 
 interface NoteRow {
-  id: string; customer_id: string; project_id: string | null; project_name: string | null; kind: string; happened_on: string;
+  id: string; customer_id: string; project_id: string | null; project_name: string | null; kind: string; happened_on: string; happened_time: string | null;
   subject: string; body: string | null; author_user_id: string | null; author_name: string | null;
 }
 
@@ -408,15 +408,15 @@ export class CustomersController {
   async notes(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
     const a = await this.noteAccess(orgId, req, id);
     if (!a) return { ok: true, notes: [], editable: false };
-    const rows = (await a.db.execute(sql`SELECT n.id, n.customer_id, n.project_id, p.name AS project_name, n.kind, n.happened_on::text AS happened_on,
+    const rows = (await a.db.execute(sql`SELECT n.id, n.customer_id, n.project_id, p.name AS project_name, n.kind, n.happened_on::text AS happened_on, to_char(n.happened_time, 'HH24:MI') AS happened_time,
         n.subject, n.body, n.author_user_id, COALESCE(u.display_name, u.email::text) AS author_name
       FROM customer_notes n LEFT JOIN projects p ON p.id = n.project_id LEFT JOIN users u ON u.id = n.author_user_id
       WHERE n.organization_id = ${orgId}::uuid AND n.customer_id = ${id}::uuid
-      ORDER BY n.happened_on DESC, n.subject LIMIT 500`)).rows as unknown as NoteRow[];
+      ORDER BY n.happened_on DESC, n.happened_time DESC NULLS LAST, n.subject LIMIT 500`)).rows as unknown as NoteRow[];
     return {
       ok: true, editsAll: a.editsAll, userId: a.userId,
       notes: rows.map((n) => ({
-        id: n.id, projectId: n.project_id, projectName: n.project_name, kind: n.kind, happenedOn: n.happened_on, subject: n.subject, body: n.body,
+        id: n.id, projectId: n.project_id, projectName: n.project_name, kind: n.kind, happenedOn: n.happened_on, happenedTime: n.happened_time, subject: n.subject, body: n.body,
         authorName: n.author_name, mine: n.author_user_id === a.userId,
       })),
     };
@@ -430,8 +430,8 @@ export class CustomersController {
     if (!n.ok) return n;
     if (n.value.projectId && !(await this.projectOf(a.db, orgId, id, n.value.projectId))) return { ok: false, error: 'unknown-project' };
     const v = n.value;
-    const [row] = (await a.db.execute(sql`INSERT INTO customer_notes (organization_id, customer_id, project_id, kind, happened_on, subject, body, author_user_id)
-      VALUES (${orgId}::uuid, ${id}::uuid, ${v.projectId}, ${v.kind}, ${v.happenedOn}::date, ${v.subject}, ${v.body}, ${a.userId}::uuid) RETURNING id`)).rows as { id: string }[];
+    const [row] = (await a.db.execute(sql`INSERT INTO customer_notes (organization_id, customer_id, project_id, kind, happened_on, happened_time, subject, body, author_user_id)
+      VALUES (${orgId}::uuid, ${id}::uuid, ${v.projectId}, ${v.kind}, ${v.happenedOn}::date, ${v.happenedTime}::time, ${v.subject}, ${v.body}, ${a.userId}::uuid) RETURNING id`)).rows as { id: string }[];
     void this.versions.record('customer_notes', row.id, 'insert', a.userId, { customer_id: id, ...v }).catch(() => {});
     return { ok: true, id: row.id };
   }
@@ -447,7 +447,7 @@ export class CustomersController {
     if (!n.ok) return n;
     if (n.value.projectId && !(await this.projectOf(a.db, orgId, id, n.value.projectId))) return { ok: false, error: 'unknown-project' };
     const v = n.value;
-    await a.db.execute(sql`UPDATE customer_notes SET project_id = ${v.projectId}, kind = ${v.kind}, happened_on = ${v.happenedOn}::date, subject = ${v.subject}, body = ${v.body}
+    await a.db.execute(sql`UPDATE customer_notes SET project_id = ${v.projectId}, kind = ${v.kind}, happened_on = ${v.happenedOn}::date, happened_time = ${v.happenedTime}::time, subject = ${v.subject}, body = ${v.body}
       WHERE id = ${noteId}::uuid`);
     void this.versions.record('customer_notes', noteId, 'update', a.userId, { customer_id: id, ...v }).catch(() => {});
     return { ok: true };

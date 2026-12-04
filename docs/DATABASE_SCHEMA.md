@@ -307,6 +307,7 @@ erDiagram
 
 `customers` and `customer_contacts` (127): whom the organization works for, with address, language and contact people; a project names its customer (`projects.customer_id`), the customer's reference (`customer_reference`, e.g. an authority's file number) and the contact it goes to (`customer_contact_id`); a subproject may have its own reference and contact.\
 143 adds a customer's `number` (unique per organization, the next free one on creation), `category` (customer, prospect, supplier, partner), `website`, `vat_number`, `register_number`, `owner_user_id` (whom of the organization it deals with) and `notes`; `customer_notes` is its history (kind note, call, meeting or mail, `happened_on`, subject, text, optionally one of its projects, the author).\
+160 adds `customer_notes.happened_time`, an entry's time of day (the organization's), optional.\
 `customer_documents` (158) are a customer's own files: the document (`document_id`, cascade), an optional `title` and who added it (`uploaded_by_user_id`); when it was added is the document's `created_at`.\
 What the organization calls them (Kunde, Auftraggeber, Mandant) is `organizations.settings.customers.term`.
 

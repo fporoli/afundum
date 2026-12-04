@@ -32,12 +32,15 @@ test('a customer\'s details (143): category, website, the person it deals with',
   assert.equal(cleanWebsite(' '), null);
 });
 
-test('a history entry: a subject, a kind, the day (today unless given), optionally a project', () => {
-  assert.deepEqual(cleanCustomerNote({ subject: ' Anruf ', kind: 'call' }, '2026-11-29'), { ok: true, value: { kind: 'call', happenedOn: '2026-11-29', subject: 'Anruf', body: null, projectId: null } });
+test('a history entry: a subject, a kind, the day (today unless given), optionally its time and a project', () => {
+  assert.deepEqual(cleanCustomerNote({ subject: ' Anruf ', kind: 'call' }, '2026-11-29'), { ok: true, value: { kind: 'call', happenedOn: '2026-11-29', happenedTime: null, subject: 'Anruf', body: null, projectId: null } });
   assert.deepEqual(cleanCustomerNote({ subject: '' }, '2026-11-29'), { ok: false, error: 'note-subject-missing' });
   assert.deepEqual(cleanCustomerNote({ subject: 'x', kind: 'fax' }, '2026-11-29'), { ok: false, error: 'invalid-note-kind' });
   assert.deepEqual(cleanCustomerNote({ subject: 'x', happenedOn: '29.11.2026' }, '2026-11-29'), { ok: false, error: 'invalid-date' });
   assert.deepEqual(cleanCustomerNote({ subject: 'x', projectId: 'p' }, '2026-11-29'), { ok: false, error: 'unknown-project' });
+  // Optionally its time of day.
+  assert.equal(cleanCustomerNote({ subject: 'x', happenedTime: '14:05' }, '2026-11-29').value.happenedTime, '14:05');
+  assert.deepEqual(cleanCustomerNote({ subject: 'x', happenedTime: '24:00' }, '2026-11-29'), { ok: false, error: 'invalid-time' });
 });
 
 test('contacts: names required, ids once, at most 30', () => {

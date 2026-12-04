@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { CustomerContact } from '@apensum/shared/customers';
 import type { Db } from './db.service';
-import { parseCustomerTerm } from '@apensum/shared/customers';
+import { TIME_OF_DAY, parseCustomerTerm } from '@apensum/shared/customers';
 
 /** The organization's term for its customers (organizations.settings.customers.term). */
 export async function customerTerm(db: Db, orgId: string) {
@@ -17,6 +17,8 @@ export interface CustomerNoteInput {
   kind: 'note' | 'call' | 'meeting' | 'mail';
   /** The day it happened (YYYY-MM-DD, the organization's). */
   happenedOn: string;
+  /** Its time of day (HH:MM, the organization's), e.g. when a mail went out; none: the day only. */
+  happenedTime?: string | null;
   subject: string;
   body?: string | null;
   authorUserId: string | null;
@@ -74,8 +76,9 @@ export class CustomersService {
     if (!subject) return null;
     const body = note.body?.trim().slice(0, 5000) || null;
     const author = note.authorUserId && UUID.test(note.authorUserId) ? note.authorUserId : null;
-    const rows = (await db.execute(sql`INSERT INTO customer_notes (organization_id, customer_id, kind, happened_on, subject, body, author_user_id)
-      SELECT ${orgId}::uuid, c.id, ${note.kind}, ${note.happenedOn}::date, ${subject}, ${body}, ${author}::uuid
+    const time = note.happenedTime && TIME_OF_DAY.test(note.happenedTime) ? note.happenedTime : null;
+    const rows = (await db.execute(sql`INSERT INTO customer_notes (organization_id, customer_id, kind, happened_on, happened_time, subject, body, author_user_id)
+      SELECT ${orgId}::uuid, c.id, ${note.kind}, ${note.happenedOn}::date, ${time}::time, ${subject}, ${body}, ${author}::uuid
       FROM customers c WHERE c.id = ${customerId}::uuid AND c.organization_id = ${orgId}::uuid
       RETURNING id`)).rows as { id: string }[];
     return rows[0]?.id ?? null;
