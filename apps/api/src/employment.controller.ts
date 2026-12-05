@@ -13,6 +13,8 @@ import { departments, employee_assignments, locations, organization_memberships,
 import { probationUntilOf } from './vacation';
 import { addDays, isIsoDate } from '@apensum/shared/worktime';
 import { clock, sqlNow, sqlToday } from './clock';
+import { sealValue } from './sealed';
+import { permitNoteOf } from './employment.service';
 
 /** Permission object of a person's employment (start date, department, function, manager). */
 export const EMPLOYMENT_OBJECT = 'section.people.employment';
@@ -224,7 +226,7 @@ export class EmploymentController {
     if (!(await canSeeUserData(db, orgId, callerId, EMPLOYMENT_OBJECT, userId))) return { ok: false, error: 'forbidden', assignments: [] };
 
     const [membership] = await db
-      .select({ start_date: organization_memberships.start_date, joined_at: organization_memberships.joined_at, probation_until: organization_memberships.probation_until, deputy_user_id: organization_memberships.deputy_user_id })
+      .select({ id: organization_memberships.id, start_date: organization_memberships.start_date, joined_at: organization_memberships.joined_at, probation_until: organization_memberships.probation_until, deputy_user_id: organization_memberships.deputy_user_id, permit_note: organization_memberships.permit_note })
       .from(organization_memberships)
       .where(and(eq(organization_memberships.organization_id, orgId), eq(organization_memberships.user_id, userId)));
     if (!membership) return { ok: false, error: 'unknown-user', assignments: [] };
@@ -254,6 +256,7 @@ export class EmploymentController {
       .where(and(eq(employee_assignments.organization_id, orgId), eq(employee_assignments.user_id, userId)))
       .orderBy(desc(employee_assignments.valid_from));
     const today = clock.now().toISOString().slice(0, 10);
+    const canEdit = await canEditBeyondOwn(db, orgId, callerId, EMPLOYMENT_OBJECT, userId);
     return {
       ok: true,
       startDate: membership.start_date ?? membership.joined_at?.slice(0, 10) ?? null,
@@ -263,7 +266,12 @@ export class EmploymentController {
       probationSet: !!membership.probation_until,
       currentId: assignments.find((a) => a.valid_from <= today)?.id ?? null,
       assignments,
-      canEdit: await canEditBeyondOwn(db, orgId, callerId, EMPLOYMENT_OBJECT, userId),
+      canEdit,
+      /**
+       * HR's internal note on the work permit: only for whoever edits the person's employment (never the person: an
+       * editor of their own is not one), undefined for everyone else.
+       */
+      permitNote: canEdit && callerId !== userId ? await permitNoteOf(orgId, membership.id, membership.permit_note) : undefined,
       /** Who takes the person's flow steps while they are away (workflow-dues.service.ts). */
       deputy: deputy ? { userId: deputy.id, name: deputy.name || deputy.email } : null,
       /** The person sets their own deputy; HR (employment edit) anyone's. */
@@ -377,6 +385,28 @@ export class EmploymentController {
   }
 
   /** The last day of probation for this person (`until`; before the start = none, null = the organization's months). */
+  @Put('organizations/:orgId/users/:userId/permit-note')
+  async setPermitNote(@Param('orgId') orgId: string, @Param('userId') userId: string, @Body() body: { note?: string | null }, @Req() req: AuthenticatedRequest) {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true };
+    const callerId = await this.employmentEditor(db, orgId, userId, req);
+    if (!callerId) return { ok: false, error: 'forbidden' };
+    if (body?.note != null && typeof body.note !== 'string') return { ok: false, error: 'invalid-note' };
+    const note = (body?.note ?? '').trim();
+    if (note.length > 2000) return { ok: false, error: 'invalid-note' };
+    const [membership] = await db
+      .select({ id: organization_memberships.id })
+      .from(organization_memberships)
+      .where(and(eq(organization_memberships.organization_id, orgId), eq(organization_memberships.user_id, userId)));
+    if (!membership) return { ok: false, error: 'unknown-user' };
+    const stored = note ? ((await sealValue(orgId, { table: 'organization_memberships.permit_note', id: membership.id }, note)) ?? note) : null;
+    await db.update(organization_memberships).set({ permit_note: stored }).where(eq(organization_memberships.id, membership.id));
+    // The history and the audit log say that it changed, never what it says.
+    void this.versions.record('organization_memberships', membership.id, 'update_delta', callerId, { permit_note: note ? 'changed' : null }).catch(() => {});
+    void this.audit.record(orgId, callerId, 'membership.permit-remark', 'membership', membership.id).catch(() => {});
+    return { ok: true };
+  }
+
   @Put('organizations/:orgId/users/:userId/probation')
   async setProbation(
     @Param('orgId') orgId: string,

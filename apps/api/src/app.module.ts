@@ -30,6 +30,8 @@ import { AbsencesController } from './absences.controller';
 import { BalancesController } from './balances.controller';
 import { WorkSchedulesController } from './work-schedules.controller';
 import { VacationController } from './vacation.controller';
+import { IncapacityController } from './incapacity.controller';
+import { IncapacityService } from './incapacity.service';
 import { TeamOverviewController } from './team-overview.controller';
 import { EmploymentController } from './employment.controller';
 import { LocationsController } from './locations.controller';
@@ -147,7 +149,7 @@ const plugins = loadApiPlugins();
     WorkTimeController,
     AbsencesController,
     BalancesController,
-    WorkSchedulesController, VacationController,
+    WorkSchedulesController, VacationController, IncapacityController,
     TeamOverviewController,
     EmploymentController,
     LocationsController,
@@ -192,6 +194,7 @@ const plugins = loadApiPlugins();
   ],
   providers: [
     VaultGroupsService,
+    IncapacityService,
     JobsService,
     EsignService,
     FlowSteps,

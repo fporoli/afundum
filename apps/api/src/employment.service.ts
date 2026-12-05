@@ -1,3 +1,4 @@
+import { readValue } from './sealed';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from './db.service';
@@ -19,8 +20,11 @@ export interface Employment {
 /** An assignment (Employees -> assignment) from its day on, with the names of department, manager and location. */
 export interface AssignmentRecord { date: string; department: string | null; jobFunction: string | null; manager: string | null; location: string | null }
 
-/** A work permit of My Data (users.basicdata). */
-export interface PermitRecord { userId: string; nationality: string | null; permitType: string | null; validUntil: string | null }
+/**
+ * A work permit of My Data (users.basicdata), with HR's internal note at the employment (`note`, changeset 163): only
+ * for HR, never for the person.
+ */
+export interface PermitRecord { userId: string; nationality: string | null; permitType: string | null; validUntil: string | null; note: string | null }
 
 /**
  * People's employment for plugins (the plugin contract), instead of the core's tables: start, probation and exit,
@@ -97,17 +101,31 @@ export class EmploymentService {
     return rows.map((s) => ({ date: s.date, workload: Number(s.workload_percent) }));
   }
 
-  /** The work permits of the organization's members (all, or these) who have one in My Data, and of `also` in any case. */
+  /**
+   * The work permits of the organization's members (all, or these) who have one in My Data or an HR note, and of
+   * `also` in any case. The note is HR's: callers send it to HR only, never to the person.
+   */
   async permits(db: Db, orgId: string, userIds: readonly string[] | null, also: readonly string[] = []): Promise<PermitRecord[]> {
     if (userIds && !userIds.length) return [];
     const only = userIds ? sql`AND m.user_id = ANY(${uuidArray(userIds)}::uuid[])` : sql``;
     const rows = (await db.execute(sql`
-      SELECT m.user_id, u.basicdata->>'nationality' AS nationality, u.basicdata->>'residencePermitCode' AS permit_type,
+      SELECT m.id, m.user_id, m.permit_note, u.basicdata->>'nationality' AS nationality, u.basicdata->>'residencePermitCode' AS permit_type,
         CASE WHEN u.basicdata->>'residencePermitValidUntil' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN u.basicdata->>'residencePermitValidUntil' END AS valid_until
       FROM organization_memberships m JOIN users u ON u.id = m.user_id
       WHERE m.organization_id = ${orgId}::uuid ${only}
-        AND (COALESCE(u.basicdata->>'residencePermitCode', '') <> '' OR m.user_id = ANY(${uuidArray(also)}::uuid[]))
-    `)).rows as { user_id: string; nationality: string | null; permit_type: string | null; valid_until: string | null }[];
-    return rows.map((r) => ({ userId: r.user_id, nationality: r.nationality, permitType: r.permit_type, validUntil: r.valid_until }));
+        AND (COALESCE(u.basicdata->>'residencePermitCode', '') <> '' OR m.permit_note IS NOT NULL OR m.user_id = ANY(${uuidArray(also)}::uuid[]))
+    `)).rows as { id: string; user_id: string; permit_note: unknown; nationality: string | null; permit_type: string | null; valid_until: string | null }[];
+    return Promise.all(rows.map(async (r) => ({ userId: r.user_id, nationality: r.nationality, permitType: r.permit_type, validUntil: r.valid_until, note: await permitNoteOf(orgId, r.id, r.permit_note) })));
+  }
+}
+
+/** A stored permit note (changeset 163) opened: sealed, or plain from before; null when none or it no longer opens. */
+export async function permitNoteOf(orgId: string, membershipId: string, stored: unknown): Promise<string | null> {
+  if (stored == null) return null;
+  try {
+    const v = await readValue<unknown>(orgId, { table: 'organization_memberships.permit_note', id: membershipId }, stored);
+    return typeof v === 'string' && v ? v : null;
+  } catch {
+    return null;
   }
 }

@@ -4,11 +4,12 @@
 import { CH } from './ch.ts';
 import { DE } from './de.ts';
 import { COUNTRY_CODES } from './codes.ts';
-import type { CountryPack, ExtraTimeRules, Lang, PersonalNumber, RecordKeeping, Texts, VacationLaw, WorkingTimeChecks } from './types.ts';
+import type { CountryPack, ExtraTimeRules, IncapacityLaw, Lang, PersonalNumber, RecordKeeping, Texts, VacationLaw, WorkingTimeChecks } from './types.ts';
 import { addDays } from '../dates.ts';
 
 export type {
-  BuiltInHoliday, CountryPack, ExtraTimeRules, LaborLaw, Lang, PersonalData, PersonalNumber, RecordKeeping, Texts, TimeRecordingExemption,
+  BuiltInHoliday, CountryPack, ExtraTimeRules, IncapacityCase, IncapacityLaw, IncapacityRow, IncapacitySettings, IncapacityStatus, InsuranceStatus,
+  LaborLaw, Lang, PersonalData, PersonalNumber, RecordKeeping, SicknessInsurance, Texts, TimeRecordingExemption,
   VacationLaw, WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding,
 } from './types.ts';
 export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
@@ -120,6 +121,11 @@ export function vacationLaw(country: unknown): VacationLaw | null {
 }
 
 /** The country's checks of attendance against its working-time law, or null when it has none. */
+/** The country's salary continuation in sickness and protection against dismissal, or null without (docs/dev/COUNTRIES.md "Incapacity"). */
+export function incapacityLaw(country: unknown): IncapacityLaw | null {
+  return countryPack(country)?.laborLaw?.incapacity ?? null;
+}
+
 export function workingTimeChecks(country: unknown): WorkingTimeChecks | null {
   return countryPack(country)?.laborLaw?.workingTimeChecks ?? null;
 }

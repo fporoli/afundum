@@ -111,6 +111,91 @@ export interface WorkingTimeChecks {
   check(sessions: readonly { start: Date | string; end: Date | string }[], options: WorkingTimeCheckOptions): WorkingTimeFinding[];
 }
 
+/** An approved sickness or accident absence, as the incapacity rules count it. */
+export interface IncapacityRow {
+  kind: 'sickness' | 'accident';
+  from: string;
+  to: string;
+  halfDay: boolean;
+}
+
+/** A daily sickness allowance insurance that replaces the statutory scale (Switzerland: KTG, CO art. 324a para. 4). */
+export interface SicknessInsurance {
+  /** Days of each sickness case the employer pays before the insurer (waiting period). */
+  waitingDays: number;
+  /** Share of the salary the insurer pays, in percent. */
+  percent: number;
+  /** Days the insurer pays at most within `IncapacityLaw.insurance.windowDays`. */
+  maxDays: number;
+}
+
+/** An organization's choice among the country's rules (`organizations.settings.incapacity`). */
+export interface IncapacitySettings {
+  /** One of `IncapacityLaw.scales`. */
+  scale: string;
+  /** null = no insurance: the scale applies. */
+  insurance: SicknessInsurance | null;
+}
+
+/** One case of incapacity: rows that follow each other closely, with the protection against dismissal it opens. */
+export interface IncapacityCase {
+  kind: 'sickness' | 'accident' | 'mixed';
+  from: string;
+  to: string;
+  /** Protection period, null when the case started during probation. */
+  protection: { from: string; until: string; days: number } | null;
+}
+
+export interface InsuranceStatus {
+  /** The latest sickness case up to the day, with the day the insurer takes over (null: still waiting or ended within the waiting period). */
+  latestCase: { from: string; to: string; insurerFrom: string | null } | null;
+  /** Days the insurer paid within the window up to the day. */
+  insuredDays: number;
+  remainingDays: number;
+  /** The day the insurer's days ran out, if they did. */
+  exhaustedOn: string | null;
+}
+
+/** A person's salary continuation and protection against dismissal on a day. */
+export interface IncapacityStatus {
+  serviceYear: number;
+  serviceYearFrom: string;
+  serviceYearTo: string;
+  /** The last day of probation (none: the start's eve). */
+  probationUntil: string;
+  /** With an insurance: its days instead of the scale (entitledDays is then 0). */
+  insurance: InsuranceStatus | null;
+  /** Salary continuation applies from this day. */
+  continuationFrom: string;
+  entitledDays: number;
+  /** Sickness days in the current service year up to the day. */
+  sicknessDays: number;
+  remainingDays: number;
+  /** The day the entitlement ran out, if it did. */
+  exhaustedOn: string | null;
+  /** Accident days in the service year. */
+  accidentDays: number;
+  /** Cases of the last 12 months, newest first. */
+  cases: IncapacityCase[];
+  /** The protection period in force on the day. */
+  protectedUntil: string | null;
+}
+
+/**
+ * Salary continuation in sickness and protection against dismissal during incapacity (Switzerland: CO art. 324a and
+ * 336c, `country/ch-incapacity.ts`). Worked out from the start date, the last day of probation and the approved
+ * sickness and accident absences; nothing is stored.
+ */
+export interface IncapacityLaw {
+  /** The scales an organization chooses from, the first the default (Switzerland: the Bern, Zurich and Basel scales). */
+  scales: readonly { key: string; label: Texts }[];
+  /** An insurance that replaces the scale: its defaults, its limits and the window its days are counted in. */
+  insurance: { defaults: SicknessInsurance; minPercent: number; maxWaitingDays: number; windowDays: number; label: Texts; hint: Texts } | null;
+  status(start: string, rows: readonly IncapacityRow[], settings: IncapacitySettings, date: string, probationUntil: string | null): IncapacityStatus;
+  /** The rules in a few words with their law, for the settings' note. */
+  summary: Texts;
+}
+
 /** A country's working-time law, as far as the core applies it. */
 export interface LaborLaw {
   recordKeeping?: RecordKeeping;
@@ -122,6 +207,8 @@ export interface LaborLaw {
    * `country/ch-working-time-act.ts`).
    */
   workingTimeChecks?: WorkingTimeChecks;
+  /** Salary continuation in sickness and protection against dismissal during incapacity. */
+  incapacity?: IncapacityLaw;
 }
 
 /** A personal-data value the country defines: checked and written as the country writes it. */

@@ -286,6 +286,8 @@ export { OrganizationsService } from './organizations.service';
 export { StructureService, type StaffMember } from './structure.service';
 export { AbsencesReadService, type ApprovedAbsence, type AbsenceRecord } from './absences-read.service';
 export { EmploymentService, type Employment, type AssignmentRecord, type PermitRecord } from './employment.service';
+// Salary continuation in sickness and protection against dismissal, by the country's rules (docs/dev/COUNTRIES.md "Incapacity").
+export { IncapacityService, type IncapacityCalculator } from './incapacity.service';
 export { PersonnelFilesService, type PersonnelEntry, type PersonnelFiling } from './personnel-files.service';
 export { TimesheetsReadService, type ProjectMonth } from './timesheets-read.service';
 export { StaticDataService, type StaticDataEntry } from './static-data.service';

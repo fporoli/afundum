@@ -37,6 +37,7 @@ import {
   type TeamAbsence,
 } from './teamOverview';
 import { PLUGIN_TEAM_VIEWS } from './plugins';
+import { IncapacityStatusPanel } from './IncapacityStatusPanel';
 import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -250,6 +251,8 @@ function TeamOverview({
           expanded={expanded}
           onRow={(id) => (onOpenPerson ? onOpenPerson(id) : setExpanded((e) => (e === id ? null : id)))}
           expandable={!onOpenPerson}
+          orgId={orgId}
+          authHeaders={authHeaders}
         />
       )}
     </Paper>
@@ -279,6 +282,8 @@ function TeamTable({
   expanded,
   onRow,
   expandable,
+  orgId,
+  authHeaders,
 }: {
   kind: TeamKind;
   month: string;
@@ -286,6 +291,8 @@ function TeamTable({
   expanded: string | null;
   onRow: (userId: string) => void;
   expandable: boolean;
+  orgId: string;
+  authHeaders: () => Promise<Record<string, string>>;
 }) {
   const { t, locale } = useI18n();
   const typeLabel = useAbsenceTypeLabel();
@@ -408,6 +415,9 @@ function TeamTable({
         ];
       };
       details = (id) => (
+        <Box sx={{ display: 'grid', gap: 2 }}>
+        {/* Salary continuation and protection today, by the country's law (nothing without it). */}
+        <IncapacityStatusPanel orgId={orgId} userId={id} authHeaders={authHeaders} always />
         <DetailTable
           headers={[t('team.col.period'), t('team.col.type'), t('timesheet.status'), t('team.col.note')]}
           rows={absenceStats(id).mine.sort((a, b) => a.date_start.localeCompare(b.date_start)).map((a) => [
@@ -417,6 +427,7 @@ function TeamTable({
             a.note ?? '',
           ])}
         />
+        </Box>
       );
       break;
     }

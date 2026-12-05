@@ -4,6 +4,7 @@
 import { addDays } from '../dates.ts';
 import { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 import { CH_WORKING_TIME_CHECKS } from './ch-working-time-act.ts';
+import { CH_INCAPACITY } from './ch-incapacity.ts';
 import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
 export const CANTONS = [
@@ -164,6 +165,8 @@ export const CH_LABOR_LAW: LaborLaw = {
     },
   },
   workingTimeChecks: CH_WORKING_TIME_CHECKS,
+  // CO art. 324a (salary continuation in sickness) and art. 336c (protection against dismissal during incapacity).
+  incapacity: CH_INCAPACITY,
 };
 
 /** AHV number: 756 and ten digits, the last an EAN-13 check digit; written 756.xxxx.xxxx.xx. */

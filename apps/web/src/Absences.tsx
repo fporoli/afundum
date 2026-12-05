@@ -35,6 +35,7 @@ import {
 import { Button } from './Button';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
+import { IncapacityStatusPanel } from './IncapacityStatusPanel';
 import { useI18n } from './i18n';
 import { useLive } from './liveEvents';
 import { formatFileSize, formatLocaleDate, formatRelativeTime, regionalLocale } from './localeFormat';
@@ -549,6 +550,9 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
           <Alert severity="warning" sx={{ mt: 1.5 }}>{t('absences.probationWarning', { date: toDisplayDate(probationUntil) })}</Alert>
         )}
       </Paper>
+
+      {/* The person's salary continuation and protection, once there is sickness, an accident or a protection period. */}
+      <IncapacityStatusPanel orgId={orgId} userId={userId} authHeaders={authHeaders} paper />
 
       <Paper sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 1 }}>

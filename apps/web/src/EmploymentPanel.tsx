@@ -62,6 +62,8 @@ interface Employment {
   /** Who takes the person's flow steps while they are away; the person sets it, HR for anyone. */
   deputy: { userId: string; name: string } | null;
   canSetDeputy: boolean;
+  /** HR's internal note on the work permit: only for HR (undefined for everyone else, the person too). */
+  permitNote?: string | null;
 }
 
 interface Department {
@@ -119,6 +121,8 @@ export default function EmploymentPanel({
   const [probationDraft, setProbationDraft] = useState<string | null>(null);
   // The deputy being chosen ('' = none).
   const [deputyDraft, setDeputyDraft] = useState<string | null>(null);
+  // HR's permit note being edited.
+  const [noteDraft, setNoteDraft] = useState<string | null>(null);
 
   async function reload() {
     try {
@@ -129,7 +133,7 @@ export default function EmploymentPanel({
         return;
       }
       setForbidden(false);
-      setData({ startDate: body.startDate ?? null, exitDate: body.exitDate ?? null, probationUntil: body.probationUntil ?? null, probationSet: !!body.probationSet, currentId: body.currentId ?? null, assignments: body.assignments ?? [], canEdit: !!body.canEdit, deputy: body.deputy ?? null, canSetDeputy: !!body.canSetDeputy });
+      setData({ startDate: body.startDate ?? null, exitDate: body.exitDate ?? null, probationUntil: body.probationUntil ?? null, probationSet: !!body.probationSet, currentId: body.currentId ?? null, assignments: body.assignments ?? [], canEdit: !!body.canEdit, deputy: body.deputy ?? null, canSetDeputy: !!body.canSetDeputy, permitNote: body.permitNote });
     } catch {
       setError(t('common.cannotReachApi'));
     }
@@ -322,6 +326,21 @@ export default function EmploymentPanel({
                   </IconButton>
                 </Tooltip>
               )}
+            </Box>
+          </Box>
+        )}
+        {data.permitNote !== undefined && (
+          <Box sx={{ minWidth: 0, maxWidth: 360 }}>
+            <Tooltip title={t('employment.permitNoteHint')}>
+              <Typography variant="caption" color="text.secondary">{t('employment.permitNote')}</Typography>
+            </Tooltip>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <Typography variant="body2" sx={{ fontWeight: 500, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{data.permitNote || t('employment.noPermitNote')}</Typography>
+              <Tooltip title={t('employment.editPermitNote')}>
+                <IconButton size="small" aria-label={t('employment.editPermitNote')} onClick={() => setNoteDraft(data.permitNote ?? '')}>
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
             </Box>
           </Box>
         )}
@@ -570,6 +589,35 @@ export default function EmploymentPanel({
             disabled={busy || !probationDraft}
             onClick={async () => {
               if (await send(`/organizations/${orgId}/users/${userId}/probation`, 'PUT', { until: probationDraft })) setProbationDraft(null);
+            }}
+          >
+            {t('common.save')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={noteDraft !== null} onClose={() => setNoteDraft(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{t('employment.permitNote')}</DialogTitle>
+        <DialogContent sx={{ pt: '8px !important', display: 'grid', gap: 1 }}>
+          <TextField
+            multiline
+            minRows={3}
+            size="small"
+            fullWidth
+            label={t('employment.permitNote')}
+            value={noteDraft ?? ''}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: 2000 } }}
+          />
+          <Typography variant="caption" color="text.secondary">{t('employment.permitNoteHint')}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setNoteDraft(null)}>{t('common.cancel')}</Button>
+          <Button
+            variant="contained"
+            disabled={busy}
+            onClick={async () => {
+              if (await send(`/organizations/${orgId}/users/${userId}/permit-note`, 'PUT', { note: noteDraft?.trim() || null })) setNoteDraft(null);
             }}
           >
             {t('common.save')}

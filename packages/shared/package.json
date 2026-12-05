@@ -176,6 +176,11 @@
       "source": "./src/product.ts",
       "types": "./dist/product.d.ts",
       "default": "./dist/product.js"
+    },
+    "./incapacity": {
+      "source": "./src/incapacity.ts",
+      "types": "./dist/incapacity.d.ts",
+      "default": "./dist/incapacity.js"
     }
   }
 }

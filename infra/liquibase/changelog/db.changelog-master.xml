@@ -177,6 +177,8 @@
     <include file="159-role-known-defaults.sql" relativeToChangelogFile="true"/>
     <include file="160-customer-note-time.sql" relativeToChangelogFile="true"/>
     <include file="161-vault-groups.sql" relativeToChangelogFile="true"/>
+    <include file="162-incapacity-settings.sql" relativeToChangelogFile="true"/>
+    <include file="163-permit-note.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 
