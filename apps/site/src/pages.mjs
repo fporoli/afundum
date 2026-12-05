@@ -167,7 +167,7 @@ export function home(ctx) {
     <p>${t('home.modular.lead')}</p>
     ${items('modular', MODULAR)}
     <pre class="code">${esc(PLUGIN_COMMANDS.join('\n'))}</pre>
-    <p><a href="${link('opensource')}#plugin">${t('home.modular.link')}</a></p>
+    <p><a href="${link('opensource')}#plugin">${t('home.modular.link')}</a>${tutorialUrl(ctx) ? ` · <a href="${esc(tutorialUrl(ctx))}" rel="noopener">${t('home.modular.tutorial')}</a>` : ''}</p>
     <p>${t('home.apensum.text')} <a href="${ctx.contactLink('modules')}">${t('home.apensum.link')}</a></p>
 
     <h2>${t('countries.home.eyebrow')}</h2>
@@ -260,6 +260,11 @@ ${groups}
 </div>
 ${ctaBand(ctx)}`;
   return layout(ctx, { title: t('features.meta.title'), description: t('features.meta.description'), body });
+}
+
+/** The plugin tutorial in the public repository (docs/TUTORIAL.md), or null without one. */
+function tutorialUrl(ctx) {
+  return ctx.config.sourceUrl ? `${ctx.config.sourceUrl.replace(/\/$/, '')}/blob/main/docs/TUTORIAL.md` : null;
 }
 
 /** A button to the public repository: GitHub's mark, the label and the repository's address. */
@@ -441,7 +446,7 @@ export function opensource(ctx) {
     <ol class="plugin-steps">
     ${steps.map(([k, example], i) => `<li class="plugin-step" id="${k}">
         <div class="plugin-step-head"><span class="step-no">${i + 1}</span></div>
-        <div><h2 class="h3">${t(`opensource.steps.${k}.title`)}</h2><p>${t(`opensource.steps.${k}.text`)}</p></div>
+        <div><h2 class="h3">${t(`opensource.steps.${k}.title`)}</h2><p>${t(`opensource.steps.${k}.text`)}</p>${k === 'plugin' && tutorialUrl(ctx) ? `<p><a href="${esc(tutorialUrl(ctx))}" rel="noopener">${icon('code')}${t('opensource.steps.plugin.tutorial')}</a></p>` : ''}</div>
         <div>${example ?? ''}</div>
       </li>`).join('\n    ')}
     </ol>
