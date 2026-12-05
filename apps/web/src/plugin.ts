@@ -250,6 +250,11 @@ export interface WebPlugin {
   reports?: PluginReport[];
   /** A notification's source_table -> the section its click opens. */
   notificationSections?: Record<string, string>;
+  /**
+   * A notification's source_table -> the hash its click opens with the record (`source_table_uuid`), e.g.
+   * `(id) => '#/hr-reviews?id=' + id`; before `notificationSections`, which stays the fallback without an id.
+   */
+  notificationPages?: Record<string, (id: string) => string>;
   /** Fields in the project and subproject dialogs (Projects & Teams), e.g. Billing's customer, rate and reference. */
   projectDialog?: PluginProjectDialog[];
   /** Actions on a project or subproject wherever one is shown (`ProjectActions`), e.g. Billing's "Rechnung erstellen". */

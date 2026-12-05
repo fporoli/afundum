@@ -35,7 +35,7 @@ import { DesignModeNotice, DesignModeProvider, useDesignAccess } from './designM
 import NotificationBell from './NotificationBell';
 import { useNotifications, type Notification } from './useNotifications';
 import { ORG_PLACE_EVENT, formatDurationMinutes, notifyFormatPlace, setFormatPlace, type OrgPlaceDetail } from './localeFormat';
-import { PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
+import { PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_PAGES, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
 import { ProductMark } from './ProductMark';
 import InstanceInfo from './InstanceInfo';
 import { ReadOnlyModuleNotice } from './ReadOnlyModuleNotice';
@@ -427,6 +427,12 @@ export default function App() {
     const recordPage = PLUGIN_WORKFLOW_KINDS.find((k) => k.page?.sourceTable === n.source_table)?.page;
     if (recordPage && n.source_table_uuid) {
       window.location.hash = recordPage.hash(n.source_table_uuid);
+      return;
+    }
+    // A plugin's record with a page that opens it by id (e.g. a performance review).
+    const pluginPage = PLUGIN_NOTIFICATION_PAGES[n.source_table];
+    if (pluginPage && n.source_table_uuid) {
+      window.location.hash = pluginPage(n.source_table_uuid);
       return;
     }
     const pluginSection = PLUGIN_NOTIFICATION_SECTIONS[n.source_table];
