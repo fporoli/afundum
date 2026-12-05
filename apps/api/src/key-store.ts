@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import { constants, createCipheriv, createDecipheriv, createPublicKey, hkdfSync, publicEncrypt, randomBytes, type KeyObject } from 'node:crypto';
 import { currentMasterKey, masterKeys, type MasterKey } from './document-crypto';
 
 /**
@@ -7,8 +7,10 @@ import { currentMasterKey, masterKeys, type MasterKey } from './document-crypto'
  * module's access check, has it unwrapped.
  *
  * - Azure Key Vault (KEY_VAULT_URL, KEY_VAULT_TENANT_ID, KEY_VAULT_CLIENT_ID, KEY_VAULT_CLIENT_SECRET): an RSA 2048 key
- *   `org-<orgId>` per organization, made on first use; wrapping and unwrapping happen in the vault (RSA-OAEP-256), which
- *   logs each; the key never leaves it. Deleting it makes the organization's sealed fields unreadable, in backups too.
+ *   `org-<orgId>` per organization (and `org-<orgId>-p-<personId>` per person, for documents), made on first use.
+ *   Wrapping needs only the public half, so the API wraps itself with it (RSA-OAEP-256, the public key fetched from the
+ *   vault and kept ten minutes): storing costs no call. Unwrapping happens in the vault, which logs each; the private
+ *   key never leaves it. Deleting a key makes what it wrapped unreadable, in backups too.
  * - Without a vault, the instance's DOCUMENTS_KEY: an AES-256 key per organization derived from it (HKDF), so a
  *   database dump alone is still unreadable (dev, local, and servers until their vault is set up).
  * - Neither: nothing is sealed (`available` false); modules then store plain values, as files stay plain without
@@ -76,6 +78,8 @@ export class AzureKeyStore implements KeyStore {
   readonly kind = 'azure' as const;
   private token: { value: string; until: number } | null = null;
   private readonly made = new Set<string>();
+  // Public halves of the keys, to wrap with here (real time: a cache of ten minutes, dropped when a key is deleted).
+  private readonly publicKeys = new Map<string, { key: KeyObject; version: string; at: number }>();
 
   constructor(
     private readonly cfg: { url: string; tenantId: string; clientId: string; clientSecret: string },
@@ -122,17 +126,32 @@ export class AzureKeyStore implements KeyStore {
     this.made.add(name);
   }
 
-  async wrap(orgId: string, recordKey: Buffer, person?: string) {
-    const name = this.keyName(orgId, person);
-    let res = await this.call(`/keys/${name}/wrapkey`, 'POST', { alg: 'RSA-OAEP-256', value: b64url(recordKey) });
+  /** The key's public half and version, from the vault (made there on first use), kept ten minutes. */
+  private async publicKey(name: string): Promise<{ key: KeyObject; version: string }> {
+    const now = Date.now(); // real time: a cache
+    const cached = this.publicKeys.get(name);
+    if (cached && now - cached.at < 600_000) return cached;
+    let res = await this.call(`/keys/${name}`, 'GET');
     if (res.status === 404) {
-      // The organization's first sealed value: its key is made now.
+      // The first value sealed with this key: it is made now.
       await this.ensureKey(name);
-      res = await this.call(`/keys/${name}/wrapkey`, 'POST', { alg: 'RSA-OAEP-256', value: b64url(recordKey) });
+      res = await this.call(`/keys/${name}`, 'GET');
     }
-    if (res.status >= 300 || typeof res.data.value !== 'string' || typeof res.data.kid !== 'string') throw new Error(`key-store: wrapping failed (${res.status})`);
+    const jwk = res.data.key as { kid?: unknown; kty?: unknown; n?: unknown; e?: unknown } | undefined;
+    if (res.status >= 300 || !jwk || typeof jwk.kid !== 'string' || typeof jwk.n !== 'string' || typeof jwk.e !== 'string') throw new Error(`key-store: reading the key failed (${res.status})`);
+    const version = jwk.kid.split('/').pop() ?? '';
+    if (!/^[0-9a-f]{32}$/i.test(version)) throw new Error('key-store: bad key version');
+    const entry = { key: createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' }), version, at: now };
     this.made.add(name);
-    return { wrapped: res.data.value, keyVersion: res.data.kid.split('/').pop() ?? '' };
+    this.publicKeys.set(name, entry);
+    return entry;
+  }
+
+  /** RSA-OAEP-256 with the key's public half, here: the vault's `unwrapkey` opens it. */
+  async wrap(orgId: string, recordKey: Buffer, person?: string) {
+    const { key, version } = await this.publicKey(this.keyName(orgId, person));
+    const wrapped = publicEncrypt({ key, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, recordKey);
+    return { wrapped: b64url(wrapped), keyVersion: version };
   }
 
   async unwrap(orgId: string, wrapped: string, keyVersion: string, person?: string) {
@@ -146,6 +165,7 @@ export class AzureKeyStore implements KeyStore {
     const name = this.keyName(orgId, person);
     const res = await this.call(`/keys/${name}`, 'DELETE');
     this.made.delete(name);
+    this.publicKeys.delete(name);
     return res.status < 300 || res.status === 404;
   }
 }
