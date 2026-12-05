@@ -404,6 +404,11 @@ module switched off offers nothing, one that fails is logged and left out.\
 An item carries the project, the date, the text the customer may see (never an internal note), amount and currency, the person,
 and its receipt (a core `documents` id, read through `DocumentsService`).
 
+## Returnables
+
+A plugin that lends people things (`returnables: ReturnableSource[]` in its API plugin; `apps/api/src/returnables.service.ts`) says what a person still has and takes it back: each source has a `kind` (named like the plugin), an optional `module` that must be on (the plugin's own when not given), `open` (what the person has not returned, with a title and the day it is due back) and `setReturned` (returned on a day, or out again with null).\
+Whoever handles a departure (the hr module's offboarding checklist) asks `ReturnablesService` (`open`, `setReturned`), never the lender's tables; a source of a module switched off offers nothing, one that fails is logged and left out.
+
 ## Billing state
 
 The module that bills (one at most, `projectBilling: ProjectBillingSource` in its API plugin; `apps/api/src/project-billing.service.ts`) says how far each subproject's work is billed: `nothing`, `open`, `partly`, `billed` or `paid`, and whether someone reported it ready to bill.\

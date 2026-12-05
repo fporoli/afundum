@@ -1,4 +1,5 @@
 import { registerBillableSource } from './billables.service';
+import { registerReturnableSource } from './returnables.service';
 import { registerProjectBillingSource } from './project-billing.service';
 import { registerVaultObjects } from './vault.service';
 import { registerEsignSource } from './esign-sources';
@@ -172,6 +173,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       if (plugin.calendarAnswers) registerCalendarAnswers(manifest.module?.id ?? manifest.id, plugin.calendarAnswers);
       if (plugin.calendarPeople) registerCalendarPeople(manifest.module?.id ?? manifest.id, plugin.calendarPeople);
       for (const source of plugin.billables ?? []) registerBillableSource(source);
+      for (const source of plugin.returnables ?? []) registerReturnableSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       if (plugin.projectBilling) registerProjectBillingSource(plugin.projectBilling);
       for (const source of plugin.vaultObjects ?? []) registerVaultObjects(source);
       for (const source of plugin.esignSources ?? []) registerEsignSource(source);

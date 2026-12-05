@@ -25,6 +25,7 @@ import type { PlannedMinutesSource } from './work-time-model.service';
 import type { CalendarAnswerHandler, CalendarItemSource, CalendarPeopleSource } from './calendar-items';
 import type { TriggerSource } from './triggers';
 import type { BillableSource } from './billables.service';
+import type { ReturnableSource } from './returnables.service';
 import type { DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import type { VaultObjectSource } from './vault.service';
 import type { EsignSource } from './esign-sources';
@@ -153,6 +154,11 @@ export interface ApiPlugin {
    * BillablesService, never this plugin's tables (docs/PLUGINS.md "Billables").
    */
   billables?: BillableSource[];
+  /**
+   * What it lends people (e.g. hrplus's inventory): what a person still has and taking it back, for other modules
+   * through ReturnablesService, never this plugin's tables (docs/PLUGINS.md "Returnables").
+   */
+  returnables?: ReturnableSource[];
   /**
    * The module that bills (one at most): how far each subproject's work is billed, for other modules through
    * ProjectBillingService (docs/PLUGINS.md "Billing state").
@@ -294,6 +300,7 @@ export { StaticDataService, type StaticDataEntry } from './static-data.service';
 export { CustomersService, type CustomerNoteInput, type CustomerRecord } from './customers.service';
 // Billables: what modules offer to bill (expenses), read by another module (billing) through the core only.
 export { BillablesService, type BillableItem, type BillableSource } from './billables.service';
+export { ReturnablesService, type ReturnableItem, type ReturnableSource } from './returnables.service';
 export { ProjectBillingService, PROJECT_BILLING_STATES, type ProjectBillingSource, type ProjectBillingState, type ProjectBillingStatus } from './project-billing.service';
 // The vault: end-to-end encryption for modules (docs/VAULT.md): key pairs, objects' keys, sharing and rotation.
 export { VaultService, type ObjectKey, type VaultObjectSource } from './vault.service';
