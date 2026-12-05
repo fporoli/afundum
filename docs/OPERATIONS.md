@@ -261,7 +261,7 @@ Run the `vps` workflow from `main`, naming the environment and an `image_tag` (p
 
 | Action | What it does |
 | --- | --- |
-| `deploy` | Ships the deploy files over SSH and runs `infra/vps/remote.sh`. |
+| `deploy` | Ships the deploy files over SSH and runs `infra/vps/remote.sh`. At the end (also of `deploy-reset`) it removes the server's images and build cache that no container uses and that are older than a day (`prune_images`), since every deploy pulls a new tag. |
 | `portainer` | (Re)deploys Portainer, the Docker UI for the whole server, at `portainer.<DOMAIN>`. It is its own stack in `/opt/edge/portainer`, so instance deploys never touch it. Run it once per server, with any environment of that server (it uses that environment's `DOMAIN`). |
 | `portainer-remove` | Takes Portainer down and keeps its data volume. |
 | `destroy` | **Destructive.** Removes the instance (containers, its Postgres and volume, `/opt/<slug>-<env>`, its Caddy site, and its database on a leftover `edge-pg` if there is one). A last dump stays in the deploy user's home. The shared edge stack and other instances stay. Confirmation text: `DESTROY <environment>`. |

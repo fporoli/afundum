@@ -115,6 +115,15 @@ sso_prune() {
 # single quote. SMTP_* may be empty: the compose file falls back to the instance's Mailpit.
 # When this instance was last deployed (health `instance.deployedAt`, the app bar's box): now for a deploy; a
 # reset by hand keeps the last deploy's (a scheduled reset does not write the env file at all).
+# Old images go after a deploy: each one pulls a new tag and keeps the old ones, which filled the disk (400 images,
+# 90 GB). The host is shared, so only images no container (running or stopped) uses, and only those older than a
+# day, so a deploy of another instance pulling at the same moment keeps its own; `up` pulls again what is missing.
+# Best effort: a failed clean-up never fails the deploy.
+prune_images() {
+  docker image prune -a -f --filter "until=24h" >/dev/null 2>&1 || echo "WARNING: docker image prune failed"
+  docker builder prune -f --filter "until=24h" >/dev/null 2>&1 || true
+}
+
 deployed_now() { export DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; }
 deployed_before() { export DEPLOYED_AT="$(sed -n "s/^DEPLOYED_AT='\(.*\)'$/\1/p" "$ROOT/compose/.env" 2>/dev/null || true)"; }
 
@@ -283,6 +292,7 @@ deploy() {
   caddy_reload
   ensure_operator
   demo_reset_timer
+  prune_images
 }
 
 # Documents used to live inside the API container (no volume), so each deploy lost them. The first deploy
@@ -536,6 +546,7 @@ deploy_reset() {
   ensure_operator
   close_demo_years
   demo_reset_timer
+  prune_images
 }
 
 # Removes this instance: containers, its Postgres and volume, /opt/<prefix>, its Caddy site,
