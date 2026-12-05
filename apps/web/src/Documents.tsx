@@ -35,6 +35,8 @@ import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { errorText } from './errorText';
 import { documentBlob } from './confidentialDocuments';
 import { KeyringError } from './vaultKeyring';
+import type { DocumentLock } from '@apensum/shared/vault';
+import { DocumentLockIcon } from './ConfidentialMarks';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -42,8 +44,11 @@ const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 type Category = string;
 type ChipColor = 'primary' | 'secondary' | 'info' | 'success' | 'warning';
 
-/** The filter chips' order: the core's, with the plugins' put in after the category they name. */
-const CATEGORIES: Category[] = (() => {
+/**
+ * The filter chips' order: the core's, with the plugins' put in after the category they name. Worked out when used,
+ * not when this file loads: plugins import this page (`DocumentsList`) while `plugins.ts` is still loading them.
+ */
+function categories(): Category[] {
   const out = ['personnel', 'timesheet', 'project_timesheet', 'report', 'absence', 'flow'];
   for (const p of PLUGIN_DOCUMENT_CATEGORIES) {
     const at = p.after ? out.indexOf(p.after) : -1;
@@ -51,7 +56,7 @@ const CATEGORIES: Category[] = (() => {
     else out.push(p.category);
   }
   return out;
-})();
+}
 
 interface PersonalDocument {
   documentId: string;
@@ -64,17 +69,20 @@ interface PersonalDocument {
   addedAt: string;
   superseded: boolean;
   context: Record<string, string | number | boolean | null>;
+  /** A confidential document's lock for the caller (docs/VAULT.md "Confidential documents"). */
+  lock?: DocumentLock | null;
 }
 
-const CATEGORY_COLOR: Record<Category, ChipColor> = {
+const CORE_CATEGORY_COLOR: Record<Category, ChipColor> = {
   timesheet: 'primary',
   project_timesheet: 'secondary',
   absence: 'info',
   flow: 'warning',
   personnel: 'secondary',
   report: 'primary',
-  ...Object.fromEntries(PLUGIN_DOCUMENT_CATEGORIES.map((p) => [p.category, p.color])),
 };
+/** A category's chip color (a plugin's from its declaration; looked up when used, as `categories`). */
+const categoryColor = (c: Category): ChipColor | undefined => CORE_CATEGORY_COLOR[c] ?? PLUGIN_DOCUMENT_CATEGORIES.find((p) => p.category === c)?.color;
 
 /**
  * Documents: everything that concerns the signed-in person, in one list (API documents.controller.ts):
@@ -317,11 +325,11 @@ export default function Documents({ orgId, authHeaders, personId, embedded }: { 
             variant={category === 'all' ? 'filled' : 'outlined'}
             onClick={() => setCategory('all')}
           />
-          {CATEGORIES.filter((c) => counts[c]).map((c) => (
+          {categories().filter((c) => counts[c]).map((c) => (
             <Chip
               key={c}
               label={`${t(`documents.category.${c}`)} (${counts[c]})`}
-              color={category === c ? CATEGORY_COLOR[c] : 'default'}
+              color={category === c ? categoryColor(c) ?? 'default' : 'default'}
               variant={category === c ? 'filled' : 'outlined'}
               onClick={() => setCategory(c)}
             />
@@ -388,7 +396,8 @@ export default function Documents({ orgId, authHeaders, personId, embedded }: { 
                           <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                             {describe(d)}
                           </Typography>
-                          <Chip size="small" label={t(`documents.category.${d.category}`)} color={CATEGORY_COLOR[d.category]} variant="outlined" />
+                          <Chip size="small" label={t(`documents.category.${d.category}`)} color={categoryColor(d.category)} variant="outlined" />
+                          <DocumentLockIcon lock={d.lock} />
                           {d.superseded && (
                             <Tooltip title={t('documents.superseded.hint')}>
                               <Chip size="small" label={t('documents.superseded')} />

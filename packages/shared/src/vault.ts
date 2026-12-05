@@ -250,3 +250,11 @@ export const groupAad = (orgId: string, departmentId: string | null) => `vault-g
 
 /** The `aad` of a confidential document's content. */
 export const DOCUMENT_AAD = 'core.document';
+
+/**
+ * How the caller opens a confidential document (the lock the lists show, docs/VAULT.md "Confidential documents"):
+ * `own` their own copy of its key, `department` their department's group key (leader, HR), `org` the organization's
+ * (HR), `none` neither (yet: the person gets theirs once they set up encryption).
+ */
+export type DocumentLock = 'own' | 'department' | 'org' | 'none';
+export const DOCUMENT_LOCKS: readonly DocumentLock[] = ['own', 'department', 'org', 'none'];

@@ -402,6 +402,7 @@ export {
   orgTimeZone, regionalLocale, swissLocale,
 } from './localeFormat';
 export { ConfigFieldGroup, DateInput, useGroupTitle, type FieldOption } from './ConfigField';
+export { DocumentLockIcon, EncryptedFieldMark } from './ConfidentialMarks';
 export { FieldDesignScope, useFormTemplate, type FormTemplate } from './designMode';
 export { DESIGN_PANEL_WIDTH, FormDesignPanel } from './FormDesigner';
 export { CollapsibleCard, ConfirmDialog, EmptyState, PageHeader, PersonPicker, TableEmptyRow } from './components';

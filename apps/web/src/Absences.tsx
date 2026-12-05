@@ -54,6 +54,8 @@ import { errorText } from './errorText';
 import { documentBlob, encryptConfidential } from './confidentialDocuments';
 import { KeyringError } from './vaultKeyring';
 import { orderedKeys } from '@apensum/shared/staticData';
+import type { DocumentLock } from '@apensum/shared/vault';
+import { DocumentLockIcon } from './ConfidentialMarks';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -68,6 +70,8 @@ interface AbsenceRow {
   absence_type: string;
   half_day: boolean;
   document_id: string | null;
+  /** A confidential document's lock for the caller (docs/VAULT.md "Confidential documents"). */
+  document_lock?: DocumentLock | null;
   note: string | null;
   review_note: string | null;
 }
@@ -577,6 +581,7 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
                   <TableCell><Chip label={t(`absences.status.${r.status}`)} size="small" color={STATUS_COLOR[r.status]} /></TableCell>
                   <TableCell>{r.status === 'rejected' && r.review_note ? r.review_note : (r.note || '—')}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <DocumentLockIcon lock={r.document_lock} />
                     {r.document_id && (
                       <Tooltip title={t('absences.documents')}>
                         <IconButton size="small" aria-label={t('absences.documents')} onClick={() => void viewDocument(r)}>

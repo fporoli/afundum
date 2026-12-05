@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { isWrappedKey } from '@apensum/shared/vault';
+import { isWrappedKey, type DocumentLock } from '@apensum/shared/vault';
 import type { Db } from './db.service';
 import { reachesAll } from './access';
 import { sqlToday } from './clock';
@@ -217,6 +217,39 @@ export class VaultGroupsService {
     return isConfidentialKeyId(keyId) ? { confidential: true, personId: confidentialPerson(keyId!) } : { confidential: false, personId: null };
   }
 
+  /**
+   * The lock of each confidential document among `documentIds` for the caller (`DocumentLock`; others are left out):
+   * their own key first, then a group's they hold and may still use (`myGroups`), a department's before the organization's.
+   */
+  async documentLocks(db: Db, orgId: string, documentIds: (string | null | undefined)[], userId: string): Promise<Record<string, DocumentLock>> {
+    const ids = [...new Set(documentIds.filter((id): id is string => !!id && UUID.test(id)).map((id) => id.toLowerCase()))];
+    if (!ids.length) return {};
+    const list = `{${ids.join(',')}}`;
+    const confidential = (await db.execute(sql`
+      SELECT id FROM documents WHERE id = ANY(${list}::uuid[]) AND organization_id = ${orgId}::uuid AND key_id LIKE ${`${CONFIDENTIAL_PREFIX}%`}`)).rows as { id: string }[];
+    if (!confidential.length) return {};
+    const docs = `{${confidential.map((r) => r.id).join(',')}}`;
+    const own = new Set(((await db.execute(sql`
+      SELECT object_id FROM vault_object_keys WHERE object_kind = ${DOCUMENT_KIND} AND object_id = ANY(${docs}::uuid[])
+        AND user_id = ${userId}::uuid AND organization_id = ${orgId}::uuid`)).rows as { object_id: string }[]).map((r) => r.object_id));
+    const groups = own.size < confidential.length ? await this.myGroups(db, orgId, userId) : [];
+    const viaGroup = new Map<string, DocumentLock>();
+    if (groups.length) {
+      const byId = new Map(groups.map((g) => [g.id, g.department_id ? 'department' as const : 'org' as const]));
+      const rows = (await db.execute(sql`
+        SELECT object_id, group_id FROM vault_object_group_keys
+        WHERE object_kind = ${DOCUMENT_KIND} AND object_id = ANY(${docs}::uuid[]) AND organization_id = ${orgId}::uuid
+          AND group_id = ANY(${`{${groups.map((g) => g.id).join(',')}}`}::uuid[])`)).rows as { object_id: string; group_id: string }[];
+      for (const r of rows) {
+        const lock = byId.get(r.group_id)!;
+        if (viaGroup.get(r.object_id) !== 'department') viaGroup.set(r.object_id, lock);
+      }
+    }
+    const out: Record<string, DocumentLock> = {};
+    for (const { id } of confidential) out[id] = own.has(id) ? 'own' : viaGroup.get(id) ?? 'none';
+    return out;
+  }
+
   async hasDocumentKey(db: Db, documentId: string, userId: string): Promise<boolean> {
     return (await db.execute(sql`SELECT 1 FROM vault_object_keys WHERE object_kind = ${DOCUMENT_KIND} AND object_id = ${documentId}::uuid AND user_id = ${userId}::uuid`)).rows.length > 0;
   }
@@ -288,4 +321,9 @@ export class VaultGroupsService {
     }
     return { create, members, documents };
   }
+}
+
+/** `VaultGroupsService.documentLocks` for lists that do not inject the service. */
+export function documentLocks(db: Db, orgId: string, documentIds: (string | null | undefined)[], userId: string): Promise<Record<string, DocumentLock>> {
+  return new VaultGroupsService().documentLocks(db, orgId, documentIds, userId);
 }

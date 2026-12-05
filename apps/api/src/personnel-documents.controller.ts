@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { categoryKeys, categoryRules, personnelDocError, PERSONNEL_CATEGORY_LIST } from '@apensum/shared/personnelDocs';
 import { DbService, type Db } from './db.service';
 import { storeConfidentialUpload } from './confidential-upload';
+import { documentLocks } from './vault-groups.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { callerUserId, can, isManagerOf, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -121,9 +122,10 @@ export class PersonnelDocumentsController {
       LEFT JOIN users u ON u.id = p.uploaded_by_user_id
       WHERE p.organization_id = ${orgId} AND p.user_id = ${userId} ${this.visibleTo(access)}
       ORDER BY coalesce(p.effective_date, p.document_date, d.created_at::date) DESC, d.created_at DESC`);
+    const locks = await documentLocks(db, orgId, (rows.rows as { document_id: string }[]).map((r) => r.document_id), access.callerId);
     return {
       ok: true,
-      documents: rows.rows,
+      documents: (rows.rows as { document_id: string }[]).map((r) => ({ ...r, lock: locks[r.document_id] ?? null })),
       canEdit: access.edit,
       self: access.self,
       manager: access.manager,

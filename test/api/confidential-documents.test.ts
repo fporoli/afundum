@@ -94,3 +94,23 @@ test('the server refuses to read a confidential document and sends it as stored,
   assert.equal(headers['X-Document-Id'], doc.id);
   assert.equal(String(body), 'ciphertext');
 });
+
+test('a confidential document\'s lock names the key the caller opens it with: own first, then department, then organization', async () => {
+  const { VaultGroupsService } = await import('../../apps/api/src/vault-groups.service');
+  const [D1, D2, D3, D4, PLAIN] = [1, 2, 3, 4, 5].map((n) => `00000000-0000-0000-0000-0000000001${n}0`);
+  const G_DEPT = '00000000-0000-0000-0000-0000000002d0';
+  const G_ORG = '00000000-0000-0000-0000-0000000002f0';
+  // The queries in order: the confidential documents, the caller's own keys, the group keys of the groups they hold.
+  const answers = [
+    [{ id: D1 }, { id: D2 }, { id: D3 }, { id: D4 }],
+    [{ object_id: D1 }],
+    [{ object_id: D2, group_id: G_ORG }, { object_id: D2, group_id: G_DEPT }, { object_id: D3, group_id: G_ORG }, { object_id: D1, group_id: G_DEPT }],
+  ];
+  let call = 0;
+  const db = { execute: async () => ({ rows: answers[call++] }) };
+  const svc = new VaultGroupsService();
+  (svc as unknown as { myGroups: () => Promise<unknown[]> }).myGroups = async () => [{ id: G_DEPT, department_id: DEPT }, { id: G_ORG, department_id: null }];
+  const locks = await svc.documentLocks(db as never, ORG, [D1, D2, D3, D4, PLAIN, null, 'nope'], ULLA);
+  assert.deepEqual(locks, { [D1]: 'own', [D2]: 'department', [D3]: 'org', [D4]: 'none' });
+  assert.deepEqual(await svc.documentLocks(db as never, ORG, [null, 'nope'], ULLA), {}, 'no query without an id');
+});

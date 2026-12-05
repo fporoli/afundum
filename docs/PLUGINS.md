@@ -384,6 +384,7 @@ instance seals nothing: then store the value plain), `readValue(orgId, { table, 
 handler's access check, or returns a plain value from before as it is. The organization's key never leaves the key store
 (docs/dev/ACCESS.md "Sealed fields"); a module seals its old plain rows in a background pass. Sealed columns cannot be
 searched in SQL.
+A sealed field's label gets the quiet grey lock `EncryptedFieldMark` (`@apensum/web/plugin`; `kind="e2e"` a green one for end-to-end values), and a confidential document's row `DocumentLockIcon`.
 
 ## E-signature
 

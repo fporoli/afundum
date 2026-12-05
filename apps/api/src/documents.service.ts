@@ -7,6 +7,7 @@ import type { Db } from './db.service';
 import type { Response } from 'express';
 import { documents } from './db/schema';
 import { decryptStored, encryptStored } from './document-keys';
+import type { DocumentLock } from '@apensum/shared/vault';
 import { confidentialKeyId, isConfidentialKeyId, VaultGroupsService, type ConfidentialKeys } from './vault-groups.service';
 import { clock } from './clock';
 
@@ -29,6 +30,8 @@ export interface PersonalDocument {
   superseded: boolean;
   /** Context for the list: absence type and end, request subject, ... (the web part describes it). */
   context: Record<string, string | number | null>;
+  /** A confidential document's lock for the caller (`DocumentLock`, set by the lists; docs/VAULT.md "Confidential documents"). */
+  lock?: DocumentLock | null;
 }
 
 /** A plugin's documents of one person (DocumentsService.registerPersonalDocuments). */

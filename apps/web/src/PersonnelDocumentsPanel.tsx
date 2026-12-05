@@ -34,6 +34,8 @@ import { TableSearch, useTableView } from './TableView';
 import { errorText } from './errorText';
 import { documentBlob, encryptConfidential } from './confidentialDocuments';
 import { KeyringError } from './vaultKeyring';
+import type { DocumentLock } from '@apensum/shared/vault';
+import { LOCK_COLOR } from './ConfidentialMarks';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -55,6 +57,8 @@ interface PersonnelDocument {
   uploaded_by: string | null;
   /** End to end (docs/VAULT.md): only the browsers of the person / their department's key / HR open it; who sees it is fixed. */
   confidential?: boolean;
+  /** Its lock for the caller: the key they open it with. */
+  lock?: DocumentLock | null;
 }
 
 type CategoryRow = { values: Record<string, unknown>; translation: Record<string, Record<string, string>> };
@@ -448,8 +452,8 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
                     <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{doc.title}</Typography>
                     <Chip size="small" variant="outlined" label={label(doc.category)} />
                     {doc.confidential && (
-                      <Tooltip title={t('confidential.help')}>
-                        <Chip size="small" color="warning" variant="outlined" icon={<LockIcon fontSize="small" />} label={t('confidential.chip')} />
+                      <Tooltip title={t(`confidential.lock.${doc.lock ?? 'none'}`)}>
+                        <Chip size="small" variant="outlined" icon={<LockIcon fontSize="small" color={LOCK_COLOR[doc.lock ?? 'none']} />} label={t('confidential.chip')} />
                       </Tooltip>
                     )}
                     {doc.effective_date && <Chip size="small" variant="outlined" label={t('personnelDocs.keyDateOn', { date: d(doc.effective_date) })} />}

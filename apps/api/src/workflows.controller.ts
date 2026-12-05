@@ -10,6 +10,7 @@ import { WorkflowsService, takenOf, workflowHistory, type WorkflowStepDefinition
 import { ForwardMailService, type ForwardInput } from './forward-mail.service';
 import { cursorOf, isUuid, parseCursor, parseLimit, parseListFilters, wordsMatch } from './list-filters';
 import { sqlNow } from './clock';
+import { documentLocks } from './vault-groups.service';
 
 /**
  * Generic surface over any workflow_definitions-driven approval: a manager's
@@ -239,7 +240,12 @@ export class WorkflowsController {
         return { ...a, probation_until: until && a.date_start <= until ? until : null };
       }),
     );
-    const absenceById = new Map(absenceItems.map((a) => [a.id, a]));
+    // A confidential document's lock for the caller, per organization (docs/VAULT.md "Confidential documents").
+    const locks: Record<string, string> = {};
+    for (const org of new Set(absenceRows.filter((a) => a.document_id && a.organization_id).map((a) => a.organization_id as string))) {
+      Object.assign(locks, await documentLocks(db, org, absenceRows.filter((a) => a.organization_id === org).map((a) => a.document_id), callerId));
+    }
+    const absenceById = new Map(absenceItems.map((a) => [a.id, { ...a, document_lock: (a.document_id && locks[a.document_id]) || null }]));
     // Each item's history, with the names of who did what.
     const histories = new Map(rows.map((r) => [r.id, workflowHistory(r.workflow_data, { started: r.workflow_started, finished: r.finished, status: r.step_status })]));
     const actorIds = [...new Set([...histories.values()].flat().map((e) => e.by).filter((x): x is string => !!x))];

@@ -85,6 +85,7 @@ document key --wrapped with the group's public key-->                (vault_obje
   Server features that read files (signing, mail) refuse it (`confidential-document`); a deleted document takes its keys along (trigger).
 - Hand-overs only a browser can do run after each unlock (`onKeyringUnlocked`, `vault/confidential/pending`): HR's first unlock makes the groups, a member hands a group's access key to a new leader or HR person who has set up encryption, and a document to the person it is about once they have set up theirs.\
   Opening a confidential document while locked opens the unlock dialog (`requestUnlock`, `VaultUnlockPrompt` in the user menu).
+- The lists (absences, approvals, the personnel file, Documents) show a lock by the key the caller opens it with (`DocumentLock`, `VaultGroupsService.documentLocks`, `DocumentLockIcon` in `ConfidentialMarks.tsx`): green their own, blue their department's, violet the organization's (HR), grey none (yet).
 - Routes (`vault-documents.controller.ts`, `organizations/:orgId/vault/confidential/...`): `recipients` (`person`, `me` for the caller; `forPerson`; `group`), `documents/:id/key` (the caller's copy, or a group's with what opens it), `pending`, `groups` (POST), `groups/:id/members/:userId` (PUT), `documents/:id/keys/:userId` (PUT, the person it is about only).
 
 ## Database

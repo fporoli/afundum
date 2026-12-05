@@ -17,6 +17,7 @@ import type { WorkflowKindCatalogue } from '@apensum/shared/workflowConfig';
 import { sql } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { storeConfidentialUpload } from './confidential-upload';
+import { documentLocks } from './vault-groups.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { clock, sqlToday } from './clock';
 
@@ -248,7 +249,7 @@ export class AbsencesController implements OnModuleInit {
       conditions.push(eq(absences.status, status as Status));
     }
 
-    return db
+    const rows = await db
       .select({
         id: absences.id,
         user_id: absences.user_id,
@@ -268,6 +269,9 @@ export class AbsencesController implements OnModuleInit {
       .innerJoin(users, eq(users.id, absences.user_id))
       .where(and(...conditions))
       .orderBy(desc(absences.date_start));
+    // A confidential document's lock for the caller (docs/VAULT.md "Confidential documents").
+    const locks = await documentLocks(db, orgId, rows.map((r) => r.document_id), callerId);
+    return rows.map((r) => ({ ...r, document_lock: (r.document_id && locks[r.document_id]) || null }));
   }
 
   /** Caller cancels their own still-pending request. */

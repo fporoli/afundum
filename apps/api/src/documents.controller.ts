@@ -8,6 +8,7 @@ import { callerUserId, can, canSeeUserData, isOrgMember } from './access';
 import { AuditService } from './audit.service';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { clock } from './clock';
+import { documentLocks } from './vault-groups.service';
 
 export type { PersonalDocument } from './documents.service';
 
@@ -37,7 +38,7 @@ export class DocumentsController {
     const callerId = await this.caller(db, orgId, req);
     if (!callerId) return { ok: false, error: 'forbidden', documents: [] };
     await this.timesheetDocs.issueMissing(db, orgId, callerId, clock.now().getFullYear());
-    return { ok: true, userId: callerId, documents: await this.own(db, orgId, callerId) };
+    return { ok: true, userId: callerId, documents: await withLocks(db, orgId, await this.own(db, orgId, callerId), callerId) };
   }
 
   /** One of the caller's documents (any category). */
@@ -68,6 +69,12 @@ export class DocumentsController {
   own(db: Db, orgId: string, userId: string): Promise<PersonalDocument[]> {
     return personalDocumentsOf(db, this.documents, orgId, userId);
   }
+}
+
+/** The documents with each confidential one's lock for the caller. */
+async function withLocks(db: Db, orgId: string, docs: PersonalDocument[], callerId: string): Promise<PersonalDocument[]> {
+  const locks = await documentLocks(db, orgId, docs.map((d) => d.documentId), callerId);
+  return docs.map((d) => ({ ...d, lock: locks[d.documentId.toLowerCase()] ?? null }));
 }
 
 /** Everything that concerns `userId`, newest first (the Documents page's list; no access check here). */
@@ -168,7 +175,7 @@ export class PersonDocumentsController {
     const access = await this.access(db, orgId, userId, req);
     if (!access) return { ok: false, error: 'forbidden', documents: [] };
     if (access.seen.has('timesheet') || access.seen.has('project_timesheet')) await this.timesheetDocs.issueMissing(db, orgId, userId, clock.now().getFullYear());
-    return { ok: true, userId, documents: documentsSeen(await personalDocumentsOf(db, this.documents, orgId, userId), access.seen) };
+    return { ok: true, userId, documents: await withLocks(db, orgId, documentsSeen(await personalDocumentsOf(db, this.documents, orgId, userId), access.seen), access.callerId) };
   }
 
   @Get(':documentId/download')

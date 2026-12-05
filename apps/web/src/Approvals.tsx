@@ -38,6 +38,8 @@ import ForwardMailDialog from './ForwardMailDialog';
 import { errorText } from './errorText';
 import { documentBlob } from './confidentialDocuments';
 import { KeyringError } from './vaultKeyring';
+import type { DocumentLock } from '@apensum/shared/vault';
+import { DocumentLockIcon } from './ConfidentialMarks';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -80,6 +82,8 @@ interface AbsenceRow {
   absence_type: string;
   half_day: boolean;
   document_id: string | null;
+  /** A confidential document's lock for the caller (docs/VAULT.md "Confidential documents"). */
+  document_lock?: DocumentLock | null;
   /** Set when the vacation starts in the person's probation. */
   probation_until?: string | null;
 }
@@ -592,7 +596,7 @@ export default function Approvals({ orgId, role, canDecide, authHeaders, onChang
                         <Button size="small" variant="outlined" sx={{ mr: 1 }} onClick={() => void inspectProjectMonth(item.project_time_period!, decidable(item))}>{t('approvals.inspect')}</Button>
                       )}
                       {item.absence?.document_id && (
-                        <Button size="small" variant="outlined" sx={{ mr: 1 }} onClick={() => void viewAbsenceDocument(item.absence!)}>{t('approvals.documents')}</Button>
+                        <Button size="small" variant="outlined" sx={{ mr: 1 }} startIcon={item.absence.document_lock ? <DocumentLockIcon lock={item.absence.document_lock} /> : undefined} onClick={() => void viewAbsenceDocument(item.absence!)}>{t('approvals.documents')}</Button>
                       )}
                       {(() => {
                         // A kind done on its own page (PluginWorkflowKind.page): open the record there.
