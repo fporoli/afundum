@@ -79,11 +79,6 @@ export function paymentReference(iban: string, base: number | string): { type: '
   return isQrIban(iban) ? { type: 'QRR', reference: qrReference(String(base)) } : { type: 'SCOR', reference: creditorReference(String(base)) };
 }
 
-/** A reference as it comes back from the bank, without spaces, upper case (to compare with a stored one). */
-export function bankReference(ref: string): string {
-  return ref.replace(/\s+/g, '').toUpperCase();
-}
-
 /** A reference in groups as printed on the payment part (QRR: 2 + 5x5 digits; SCOR: groups of 4). */
 export function formatReference(ref: string): string {
   if (/^\d{27}$/.test(ref)) return `${ref.slice(0, 2)} ${ref.slice(2).replace(/(\d{5})(?=\d)/g, '$1 ')}`;

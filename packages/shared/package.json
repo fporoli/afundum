@@ -102,6 +102,11 @@
       "types": "./dist/country/ch-qr-bill.d.ts",
       "default": "./dist/country/ch-qr-bill.js"
     },
+    "./camt": {
+      "source": "./src/camt.ts",
+      "types": "./dist/camt.d.ts",
+      "default": "./dist/camt.js"
+    },
     "./reportTable": {
       "source": "./src/reportTable.ts",
       "types": "./dist/reportTable.d.ts",

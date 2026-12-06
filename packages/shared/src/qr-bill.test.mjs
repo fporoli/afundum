@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  bankReference, creditorReference, formatQrAmount, formatReference, isQrIban, isValidCreditorReference, isValidIban, isValidQrReference,
+  creditorReference, formatQrAmount, formatReference, isQrIban, isValidCreditorReference, isValidIban, isValidQrReference,
   mod10Recursive, paymentReference, qrBillProblems, qrPayload, qrReference, splitStreet,
 } from './country/ch-qr-bill.ts';
 
@@ -38,7 +38,6 @@ test('the reference follows the IBAN: QRR with a QR-IBAN, SCOR with a plain one;
   assert.equal(paymentReference(QR_IBAN, 7).type, 'QRR');
   assert.equal(paymentReference(IBAN, 7).type, 'SCOR');
   assert.equal(paymentReference(IBAN, 'V2026000123').reference, creditorReference('V2026000123'));
-  assert.equal(bankReference(' rf18 5390 0754 7034 '), 'RF18539007547034');
 });
 
 test('QR bill payload: 0200, structured addresses, 31 lines up to EPD', () => {
