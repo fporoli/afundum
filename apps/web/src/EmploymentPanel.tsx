@@ -27,6 +27,7 @@ import { useI18n } from './i18n';
 import { formatLocaleDate } from './localeFormat';
 import { ConfirmDialog } from './components';
 import { AddIcon, DeleteIcon, EditIcon } from './icons';
+import { EncryptedFieldMark } from './ConfidentialMarks';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -332,7 +333,7 @@ export default function EmploymentPanel({
         {data.permitNote !== undefined && (
           <Box sx={{ minWidth: 0, maxWidth: 360 }}>
             <Tooltip title={t('employment.permitNoteHint')}>
-              <Typography variant="caption" color="text.secondary">{t('employment.permitNote')}</Typography>
+              <Typography variant="caption" color="text.secondary">{t('employment.permitNote')}<EncryptedFieldMark /></Typography>
             </Tooltip>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               <Typography variant="body2" sx={{ fontWeight: 500, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{data.permitNote || t('employment.noPermitNote')}</Typography>
@@ -604,7 +605,7 @@ export default function EmploymentPanel({
             minRows={3}
             size="small"
             fullWidth
-            label={t('employment.permitNote')}
+            label={<>{t('employment.permitNote')}<EncryptedFieldMark /></>}
             value={noteDraft ?? ''}
             onChange={(e) => setNoteDraft(e.target.value)}
             slotProps={{ htmlInput: { maxLength: 2000 } }}

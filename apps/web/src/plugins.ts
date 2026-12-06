@@ -1,4 +1,5 @@
 import PLUGINS, { manifests as PLUGIN_MANIFESTS, permissions as PLUGIN_PERMISSIONS } from 'virtual:apensum-plugins';
+import type { EncryptedField } from './encryption';
 import { namespaceMismatch, type PluginName } from '@apensum/shared/pluginApi';
 import { registerPermissionObjects } from '@apensum/shared/permissions';
 import { registerReport } from '@apensum/shared/reports';
@@ -77,4 +78,5 @@ export const PLUGIN_WORKFLOW_KINDS: readonly PluginWorkflowKind[] = [...CORE_WOR
 export const PLUGIN_TEAM_VIEWS: readonly PluginTeamView[] = WEB_PLUGINS.flatMap((p) => p.teamViews ?? []);
 export const PLUGIN_DOCUMENT_CATEGORIES: readonly PluginDocumentCategory[] = WEB_PLUGINS.flatMap((p) => p.documentCategories ?? []);
 export const PLUGIN_NOTIFICATION_SECTIONS: Readonly<Record<string, string>> = Object.assign({}, ...WEB_PLUGINS.map((p) => p.notificationSections ?? {}));
+export const PLUGIN_ENCRYPTED_FIELDS: readonly EncryptedField[] = WEB_PLUGINS.flatMap((p) => p.encryptedFields ?? []);
 export const PLUGIN_NOTIFICATION_PAGES: Readonly<Record<string, (id: string) => string>> = Object.assign({}, ...WEB_PLUGINS.map((p) => p.notificationPages ?? {}));

@@ -26,15 +26,17 @@ export function DocumentLockIcon({ lock }: { lock?: DocumentLock | null }) {
 }
 
 /**
- * Marks an encrypted field: `sealed` encrypted at rest and opened only after the access check (`sealValue`), `e2e`
- * end-to-end (only the browsers holding its key read it). Quiet: a small grey lock beside the label.
+ * Marks an encrypted field: `sealed` encrypted at rest and opened only after the access check (`sealValue`): a small
+ * grey lock beside the label; `e2e` end-to-end (only the browsers holding its key read it): the lock in the colors of
+ * confidential documents, by the key the caller opens it with (`lock`, default their own). Grey means no key of one's
+ * own, everywhere (docs/VAULT.md "What is encrypted how").
  */
-export function EncryptedFieldMark({ kind = 'sealed' }: { kind?: 'sealed' | 'e2e' }) {
+export function EncryptedFieldMark({ kind = 'sealed', lock = 'own' }: { kind?: 'sealed' | 'e2e'; lock?: DocumentLock }) {
   const t = useT();
-  const title = t(`confidential.field.${kind}`);
+  const title = kind === 'e2e' ? `${t('confidential.field.e2e')} ${t(`confidential.lock.${lock}`)}` : t('confidential.field.sealed');
   return (
     <Tooltip title={title}>
-      <LockIcon color={kind === 'e2e' ? 'success' : 'action'} aria-label={title} role="img" sx={{ fontSize: '0.9em', verticalAlign: 'middle', ml: 0.5, opacity: kind === 'e2e' ? 1 : 0.7 }} />
+      <LockIcon color={kind === 'e2e' ? LOCK_COLOR[lock] : 'action'} aria-label={title} role="img" sx={{ fontSize: '0.9em', verticalAlign: 'middle', ml: 0.5, opacity: kind === 'e2e' ? 1 : 0.7 }} />
     </Tooltip>
   );
 }

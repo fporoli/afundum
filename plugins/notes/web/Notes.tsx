@@ -20,7 +20,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { ConfirmDialog, EmptyState, EditIcon, ExpandLessIcon, ExpandMoreIcon, formatLocaleDateTime, LockIcon, MarkdownHelp, MarkdownView, PageHeader, SearchIcon, useI18n, Button, VisibilityIcon, VaultControl, createObjectKeyFor, forgetObjectKey, objectKeyFor, useKeyringState } from '@apensum/web/plugin';
+import { ConfirmDialog, EmptyState, EditIcon, ExpandLessIcon, ExpandMoreIcon, formatLocaleDateTime, LockIcon, MarkdownHelp, MarkdownView, PageHeader, SearchIcon, useI18n, Button, VisibilityIcon, VaultControl, createObjectKeyFor, forgetObjectKey, objectKeyFor, useKeyringState, EncryptedFieldMark } from '@apensum/web/plugin';
 import { decryptJson, encryptJson, isEnvelope, type Envelope } from '@apensum/shared/vault';
 import { isMailAddress, MAX_MAIL_ADDRESSES, splitAddresses } from '../shared/mail';
 
@@ -278,7 +278,7 @@ export default function Notes({ orgId, userId, authHeaders }: { orgId: string; u
         <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           <FormControlLabel
             control={<Checkbox size="small" checked={privateNew} disabled={keyring !== 'unlocked'} onChange={(e) => setPrivateNew(e.target.checked)} />}
-            label={t('notes.private.new')}
+            label={<>{t('notes.private.new')}<EncryptedFieldMark kind="e2e" lock="own" /></>}
           />
           <Button type="submit" variant="contained" disabled={busy || !text.trim() || (privateNew && keyring !== 'unlocked')}>{t('notes.add')}</Button>
         </Box>

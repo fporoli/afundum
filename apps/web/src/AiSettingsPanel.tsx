@@ -5,6 +5,7 @@ import { AI_LEVELS, AI_REASONING, type AiLevel, type AiOwnAzure, type AiSettings
 import { regionalLocale } from './localeFormat';
 import { useI18n } from './i18n';
 import { formatMoney } from './localeFormat';
+import { EncryptedFieldMark } from './ConfidentialMarks';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -202,7 +203,7 @@ function OwnAzure({ url, own, keyStored, keyHint, canEdit, possible, authHeaders
         <>
           <TextField size="small" label={t('ai.own.endpoint')} value={endpoint} disabled={!canEdit || busy} placeholder="https://<name>.openai.azure.com"
             onChange={(e) => setEndpoint(e.target.value)} sx={{ maxWidth: 520 }} />
-          <TextField size="small" type="password" autoComplete="off" label={t('ai.own.key')} value={key} disabled={!canEdit || busy}
+          <TextField size="small" type="password" autoComplete="off" label={<>{t('ai.own.key')}<EncryptedFieldMark /></>} value={key} disabled={!canEdit || busy}
             onChange={(e) => setKey(e.target.value)} sx={{ maxWidth: 520 }}
             helperText={keyStored ? t('ai.own.keyStored', { hint: keyHint ? `…${keyHint}` : '' }) : t('ai.own.keyHelp')} />
           {AI_LEVELS.map((level) => (

@@ -12,6 +12,7 @@ import {
 import { Button } from './Button';
 import { ContentCopyIcon, VerifiedUserIcon } from './icons';
 import { useI18n } from './i18n';
+import { EncryptedFieldMark } from './ConfidentialMarks';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -199,7 +200,7 @@ export function EsignSettingsPanel({
         <TextField
           size="small"
           type="password"
-          label={t('esign.apiKey')}
+          label={<>{t('esign.apiKey')}<EncryptedFieldMark /></>}
           value={apiKey}
           disabled={!canEdit || saving}
           onChange={(e) => setApiKey(e.target.value)}

@@ -28,6 +28,7 @@ import ModuleSettings from './ModuleSettings';
 import { PLUGIN_ORG_SETTINGS } from './plugins';
 import { AiSettingsPanel } from './AiSettingsPanel';
 import { VaultSettingsPanel } from './VaultSettingsPanel';
+import { EncryptionOverview } from './EncryptionOverview';
 import ExchangeRateSettings from './ExchangeRateSettings';
 import { TwoFactorPolicyPanel } from './TwoFactor';
 import { LinkedLoginsPolicyPanel } from './LinkedLogins';
@@ -357,6 +358,10 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
         {PLUGIN_ORG_SETTINGS.filter((section) => section.within === 'org.vault').map((section) => (
           <Suspense key={section.id} fallback={<LinearProgress />}>{section.render({ orgId, authHeaders })}</Suspense>
         ))}
+      </SettingsSection>
+
+      <SettingsSection id="org.encryption" title={t('encryption.title')} subtitle={t('encryption.subtitle')}>
+        <EncryptionOverview orgId={orgId} authHeaders={authHeaders} />
       </SettingsSection>
 
       <SettingsSection id="org.domains" title={t('orgSettings.domains')}>

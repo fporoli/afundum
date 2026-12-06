@@ -25,7 +25,7 @@ plugins/<id>/
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
   api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, payroll, workflows, forms, documents, assistantTools, assistantHint, flowAssignees, triggers, permitReminders, billables, projectBilling, historySources, vaultObjects, esignSources, demoCompany })
-  web/index.tsx       export default defineWebPlugin({ id, texts, pages, navGroups, orgSettings, publicRoutes, workflowKinds, notificationSections, notificationPages, projectDialog, projectActions, customerCards, customerTabs, customerFiles, homeCards, stepActions, teamViews, documentCategories, reports })
+  web/index.tsx       export default defineWebPlugin({ id, texts, pages, navGroups, orgSettings, publicRoutes, workflowKinds, notificationSections, notificationPages, encryptedFields, projectDialog, projectActions, customerCards, customerTabs, customerFiles, homeCards, stepActions, teamViews, documentCategories, reports })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
   test/*.test.ts      API tests (tsx, node:test), like test/api
@@ -384,7 +384,8 @@ instance seals nothing: then store the value plain), `readValue(orgId, { table, 
 handler's access check, or returns a plain value from before as it is. The organization's key never leaves the key store
 (docs/dev/ACCESS.md "Sealed fields"); a module seals its old plain rows in a background pass. Sealed columns cannot be
 searched in SQL.
-A sealed field's label gets the quiet grey lock `EncryptedFieldMark` (`@apensum/web/plugin`; `kind="e2e"` a green one for end-to-end values), and a confidential document's row `DocumentLockIcon`.
+A sealed field's label gets the quiet grey lock `EncryptedFieldMark` (`@apensum/web/plugin`; `kind="e2e"` with `lock` for end-to-end values, in the confidential documents' colors by the caller's key), and a confidential document's row `DocumentLockIcon`.
+The web part lists what it encrypts in `encryptedFields` (`{ id: '<id>.<what>', module, level: 'sealed' | 'e2e' | 'sealedOrE2e', label, why }`, text keys), for Organization settings -> What is encrypted how (docs/VAULT.md).
 
 ## E-signature
 

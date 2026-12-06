@@ -5,6 +5,7 @@
  * plugins declare, App.tsx, main.tsx and OrganizationSettings.tsx show it. docs/PLUGINS.md.
  */
 import type { ComponentType, ReactNode } from 'react';
+import type { EncryptedField } from './encryption';
 import type { HomeSlot } from '@apensum/shared/homeLayout';
 import type { ReportDefinition } from '@apensum/shared/reports';
 import type { Locale, TFunction } from './i18n';
@@ -255,6 +256,11 @@ export interface WebPlugin {
    * `(id) => '#/hr-reviews?id=' + id`; before `notificationSections`, which stays the fallback without an id.
    */
   notificationPages?: Record<string, (id: string) => string>;
+  /**
+   * What the plugin encrypts and how, for the overview under Organization settings (`EncryptedField`, its `module` set
+   * to the plugin's module); its form fields carry `EncryptedFieldMark` (docs/VAULT.md "What is encrypted how").
+   */
+  encryptedFields?: EncryptedField[];
   /** Fields in the project and subproject dialogs (Projects & Teams), e.g. Billing's customer, rate and reference. */
   projectDialog?: PluginProjectDialog[];
   /** Actions on a project or subproject wherever one is shown (`ProjectActions`), e.g. Billing's "Rechnung erstellen". */
@@ -408,6 +414,7 @@ export {
 } from './localeFormat';
 export { ConfigFieldGroup, DateInput, useGroupTitle, type FieldOption } from './ConfigField';
 export { DocumentLockIcon, EncryptedFieldMark } from './ConfidentialMarks';
+export type { EncryptedField, EncryptionLevel } from './encryption';
 export { FieldDesignScope, useFormTemplate, type FormTemplate } from './designMode';
 export { DESIGN_PANEL_WIDTH, FormDesignPanel } from './FormDesigner';
 export { CollapsibleCard, ConfirmDialog, EmptyState, PageHeader, PersonPicker, TableEmptyRow } from './components';

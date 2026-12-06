@@ -61,6 +61,14 @@ A module reads and writes keys only through `VaultService` (plugin contract: `ke
 
 Values the server still has to read are not end to end but sealed with the organization's key (docs/dev/ACCESS.md "Sealed fields").
 
+## What is encrypted how
+
+Organization settings -> What is encrypted how (`EncryptionOverview.tsx`, read only) lists what is encrypted, at which level and why: the core's entries (`CORE_ENCRYPTED_FIELDS` in `apps/web/src/encryption.ts`) and the plugins' (`encryptedFields` in the web plugin contract), those of modules that are on.\
+The levels: `sealed` (encrypted at rest, the server opens it after the access check because it reads it itself: a PDF, the AI, a mail login), `e2e` (end to end), `sealedOrE2e` (sealed, or end to end when chosen: an upload marked confidential, a case's level).\
+A note says what is not encrypted field by field (names, addresses, social security number, IBAN, times, absences, projects: listed, searched or sorted values).\
+The forms carry the same marks (`EncryptedFieldMark`): a small grey lock for `sealed`, a lock in the confidential documents' colors for `e2e` (`lock`: the key the caller opens it with, default their own); grey means no key of one's own everywhere.\
+A new encrypted value gets its entry and its mark in the same change.
+
 ## Confidential documents
 
 A doctor's note on an absence (`Absences.tsx`) or a personnel file upload (`PersonnelDocumentsPanel.tsx`) can be marked "Vertraulich (Ende-zu-Ende verschlüsselt)" when it is uploaded.\

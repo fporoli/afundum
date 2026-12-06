@@ -9,6 +9,10 @@ const Notes = lazy(() => import('./Notes'));
 export default defineWebPlugin({
   id: 'notes',
   texts: NOTES_TEXTS,
+  // What it encrypts and how, for Organization settings -> What is encrypted how (docs/VAULT.md).
+  encryptedFields: [
+    { id: 'notes.private', module: 'notes', level: 'e2e', label: 'notes.encryption.private', why: 'notes.encryption.private.why' },
+  ],
   // A note shared with someone: the bell opens the Notes page.
   notificationSections: { 'notes.notes': 'notes' },
   pages: [

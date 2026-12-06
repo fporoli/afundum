@@ -7,6 +7,8 @@ import type { Locale } from '@apensum/web/plugin';
 // prettier-ignore
 export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
   en: {
+    'notes.encryption.private': "Private notes",
+    'notes.encryption.private.why': "Only for you: encrypted in your browser, the server never sees the text.",
     'nav.notes': 'Notes',
     'modules.notes': 'Notes',
     'modules.notes.description': 'Personal notes for everyone, visible only to themselves (example plugin).',
@@ -70,6 +72,8 @@ export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
     'notes.error.private-failed': "The note could not be encrypted. Unlock your keys and try again.",
   },
   de: {
+    'notes.encryption.private': "Private Notizen",
+    'notes.encryption.private.why': "Nur für dich: in deinem Browser verschlüsselt, der Server sieht den Text nie.",
     'nav.notes': 'Notizen',
     'modules.notes': 'Notizen',
     'modules.notes.description': 'Persönliche Notizen für alle, nur für sie selbst sichtbar (Beispiel-Plugin).',
@@ -133,6 +137,8 @@ export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
     'notes.error.private-failed': "Die Notiz liess sich nicht verschlüsseln. Entsperren Sie Ihre Schlüssel und versuchen Sie es noch einmal.",
   },
   fr: {
+    'notes.encryption.private': "Notes privées",
+    'notes.encryption.private.why': "Pour vous seul·e : chiffrées dans votre navigateur, le serveur ne voit jamais le texte.",
     'nav.notes': 'Notes',
     'modules.notes': 'Notes',
     'modules.notes.description': 'Des notes personnelles pour chacun, visibles par lui seul (plugin d’exemple).',
@@ -196,6 +202,8 @@ export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
     'notes.error.private-failed': "La note n’a pas pu être chiffrée. Déverrouillez vos clés et réessayez.",
   },
   it: {
+    'notes.encryption.private': "Note private",
+    'notes.encryption.private.why': "Solo per te: cifrate nel tuo browser, il server non vede mai il testo.",
     'nav.notes': 'Note',
     'modules.notes': 'Note',
     'modules.notes.description': 'Note personali per tutti, visibili solo a sé stessi (plugin d’esempio).',
