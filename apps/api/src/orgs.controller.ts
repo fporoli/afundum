@@ -16,6 +16,7 @@ import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';
 import { parseBranding, validateBranding, type OrgBranding } from '@apensum/shared/branding';
 import { normalizeHomeLayout, validateHomeLayout } from '@apensum/shared/homeLayout';
+import { parseAddressForm } from '@apensum/shared/addressForm';
 import { MODULES, licensedIn, parseKind, readOnlyModules, resolveModules, switchKind, validateModules, type ModuleSettings } from '@apensum/shared/modules';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import {
@@ -216,11 +217,11 @@ export class OrgsController {
     };
     return {
       ok: true, modules: resolveModules(settings.modules, Object.keys(licenses), lapsed), catalogue, licenses, trials,
-      readOnly: readOnlyModules(settings.modules, Object.keys(licenses), lapsed), canManage, seats, kind: parseKind(settings.kind),
+      readOnly: readOnlyModules(settings.modules, Object.keys(licenses), lapsed), canManage, seats, kind: parseKind(settings.kind), addressForm: parseAddressForm(settings),
     };
   }
 
-  /** The organization's kind (company or club, `settings.kind`): every member reads it (the web names people by it). */
+  /** The organization's kind (company or club, `settings.kind`) and form of address: every member reads them (the web names and addresses people by them). */
   @Get(':id/kind')
   async getKind(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     const db = this.db.getDb();
@@ -228,7 +229,27 @@ export class OrgsController {
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId || !(await isOrgMember(db, id, callerId))) return { ok: true, kind: 'company' };
     const [org] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, id));
-    return { ok: true, kind: parseKind(((org?.settings ?? {}) as Record<string, unknown>).kind) };
+    return { ok: true, kind: parseKind(((org?.settings ?? {}) as Record<string, unknown>).kind), addressForm: parseAddressForm(org?.settings) };
+  }
+
+  /** How the app addresses the organization's people (`settings.addressForm`, @apensum/shared/addressForm). */
+  @Put(':id/address-form')
+  async setAddressForm(@Param('id') id: string, @Body() body: { addressForm?: unknown }, @Req() req: AuthenticatedRequest) {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true };
+    const callerId = req.user ? await callerUserId(db, req.user) : null;
+    if (!callerId) return { ok: false, error: 'unauthenticated' };
+    if (id === OPERATOR_ORG_ID || !(await can(db, id, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
+    if (body?.addressForm !== 'formal' && body?.addressForm !== 'informal') return { ok: false, error: 'invalid-address-form' };
+    const [org] = await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, id));
+    if (!org) return { ok: false, error: 'not-found' };
+    await db.update(organizations)
+      .set({ settings: sql`${organizations.settings} || ${JSON.stringify({ addressForm: body.addressForm })}::jsonb` })
+      .where(eq(organizations.id, id));
+    const logged = { settings: { addressForm: body.addressForm } };
+    void this.audit.record(id, callerId, 'organization.addressForm', 'organization', id, logged).catch(() => {});
+    void this.versions.record('organizations', id, 'update_delta', callerId, logged).catch(() => {});
+    return { ok: true, addressForm: body.addressForm };
   }
 
   /**

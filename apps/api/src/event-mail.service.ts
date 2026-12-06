@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { AddressForm } from '@apensum/shared/addressForm';
+import { addressed, orgAddressForm } from './address-form';
 import { sql } from 'drizzle-orm';
 import { appBaseUrl } from './app-url';
 import type { Db } from './db.service';
@@ -64,6 +66,10 @@ const TEXTS: Record<string, { subject: Record<Kind, string>; when: string; where
     open: `Events in ${PRODUCT.name}`,
   },
 };
+/** The informal form of address (an organization's `addressForm`): the texts that differ. */
+const INFORMAL: Record<string, { answer?: string }> = {
+  de: { answer: `Sag in deinem Kalender zu oder ab, oder in ${PRODUCT.name} unter Termine.` },
+};
 
 /** Where the organization is: its time zone (the dates' wall times) and country (how it writes them). */
 export interface EventPlace {
@@ -85,8 +91,8 @@ export function eventWhen(e: Pick<MailEvent, 'startsAt' | 'endsAt' | 'allDay'>, 
 }
 
 /** The mail's subject and text for one reader: what happened, the date, when and where, how to answer. */
-export function eventMailText(kind: Kind, events: MailEvent[], locale: string, link: string, place: EventPlace = DEFAULT_PLACE): { subject: string; text: string } {
-  const t = TEXTS[locale] ?? TEXTS.de;
+export function eventMailText(kind: Kind, events: MailEvent[], locale: string, link: string, place: EventPlace = DEFAULT_PLACE, form: AddressForm = 'formal'): { subject: string; text: string } {
+  const t = addressed(form, TEXTS[locale] ?? TEXTS.de, TEXTS[locale] ? INFORMAL[locale] : INFORMAL.de);
   const first = events[0];
   const subject = `${t.subject[kind]}: ${first.title.replace(/[\r\n]+/g, ' ')}, ${eventWhen(first, locale, place)}`;
   const lines = [first.title, '', `${t.when}: ${eventWhen(first, locale, place)}`];
@@ -173,6 +179,7 @@ export class EventMailService {
     const organizerName = org.name.replace(/[\r\n"]+/g, ' ');
     const fromName = (actor ? `${actor.name} (${organizerName})` : organizerName).replace(/[\r\n"]+/g, ' ');
     const link = `${appBaseUrl()}/#/events`;
+    const form = await orgAddressForm(db, orgId);
     for (const { who, events: mine } of byPerson.values()) {
       const content = buildCalendar({
         method,
@@ -183,7 +190,7 @@ export class EventMailService {
         stamp: clock.now().toISOString(),
         timeZone: place.timeZone,
       });
-      const mail = eventMailText(kind, mine, who.locale, link, place);
+      const mail = eventMailText(kind, mine, who.locale, link, place, form);
       await sendMail({
         to: who.email, from: `"${fromName}" <${mailbox}>`, replyTo: actor?.email, subject: mail.subject, text: mail.text,
         icalEvent: { method, content },

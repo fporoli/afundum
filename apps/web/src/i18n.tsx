@@ -1,6 +1,8 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { DICTIONARIES, type Locale } from './dictionaries';
+import { INFORMAL } from './dictionariesInformal';
+import { useAddressForm } from './orgAddress';
 import { withProduct } from '@apensum/shared/product';
 
 export type { Locale };
@@ -52,14 +54,17 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     } catch { /* private-browsing etc. */ }
   }
 
+  const form = useAddressForm();
   const t = useMemo(() => {
+    // The organization's informal form of address (orgAddress.ts): its texts where the language has them.
+    const informal = form === 'informal' ? INFORMAL[locale] : undefined;
     return (key: string, vars?: Vars) => {
       // {{product}} / {{productSite}}: the product's name and site (packages/shared/src/product.ts), in every text.
-      const template = withProduct(DICTIONARIES[locale]?.[key] ?? DICTIONARIES.en[key] ?? key);
+      const template = withProduct(informal?.[key] ?? DICTIONARIES[locale]?.[key] ?? DICTIONARIES.en[key] ?? key);
       if (!vars) return template;
       return template.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars[name] ?? ''));
     };
-  }, [locale]);
+  }, [locale, form]);
 
   const value = useMemo(() => ({ locale, setLocale, t }), [locale, t]);
 

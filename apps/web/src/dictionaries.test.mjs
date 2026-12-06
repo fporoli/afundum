@@ -62,3 +62,10 @@ test('no language calls a flow or its steps a workflow', () => {
     Object.entries(dict).filter(([key, text]) => !key.startsWith('assistant.') && /workflow/i.test(text)).map(([key, text]) => `${locale} ${key}: ${text}`));
   assert.deepEqual(offending, []);
 });
+
+test('the informal form of address: every formal German text has its informal one, with the same placeholders', async () => {
+  const { INFORMAL } = await import('./dictionariesInformal.ts');
+  const { informalProblems } = await import('@apensum/shared/addressForm');
+  assert.deepEqual(informalProblems(DICTIONARIES.de, INFORMAL.de ?? {}), []);
+  assert.deepEqual(Object.keys(INFORMAL).filter((l) => !(l in DICTIONARIES)), []);
+});

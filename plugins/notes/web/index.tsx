@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { defineWebPlugin, EditIcon } from '@apensum/web/plugin';
-import { NOTES_TEXTS } from './texts';
+import { NOTES_TEXTS, NOTES_INFORMAL } from './texts';
 
 const Notes = lazy(() => import('./Notes'));
 
@@ -9,6 +9,7 @@ const Notes = lazy(() => import('./Notes'));
 export default defineWebPlugin({
   id: 'notes',
   texts: NOTES_TEXTS,
+  informalTexts: NOTES_INFORMAL,
   // What it encrypts and how, for Organization settings -> What is encrypted how (docs/VAULT.md).
   encryptedFields: [
     { id: 'notes.private', module: 'notes', level: 'e2e', label: 'notes.encryption.private', why: 'notes.encryption.private.why' },

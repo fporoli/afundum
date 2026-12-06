@@ -9,6 +9,8 @@ import { errorText } from './errorText';
 import { ConfirmDialog } from './components';
 import { parseKind, type OrganizationKind } from '@apensum/shared/modules';
 import { setOrgKind } from './orgKind';
+import { parseAddressForm, type AddressForm } from '@apensum/shared/addressForm';
+import { setAddressForm } from './orgAddress';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -61,6 +63,8 @@ export default function ModuleSettings({
   const [kind, setKind] = useState<OrganizationKind | null>(null);
   /** The organization's kind as stored. */
   const [currentKind, setCurrentKind] = useState<OrganizationKind>('company');
+  /** How the app addresses the organization's people (@apensum/shared/addressForm). */
+  const [addressForm, setAddressFormState] = useState<AddressForm>('formal');
 
   useEffect(() => {
     (async () => {
@@ -75,6 +79,7 @@ export default function ModuleSettings({
         setCanManage(data?.canManage === true);
         setSeats(data?.seats ?? null);
         setCurrentKind(parseKind(data?.kind));
+        setAddressFormState(parseAddressForm({ addressForm: data?.addressForm }));
       } catch {
         setError(t('common.cannotReachApi'));
       }
@@ -133,6 +138,16 @@ export default function ModuleSettings({
    * The organization's kind and its modules at once (PUT kind, switchKind): a club remembers the modules it had, and
    * becoming a company again brings them back.
    */
+  async function applyAddressForm(f: AddressForm) {
+    setBusy(true);
+    setError(null);
+    const answer = await apiRequest<{ addressForm: AddressForm }>(`${API}/organizations/${orgId}/address-form`, { method: 'PUT', body: { addressForm: f }, headers: await authHeaders() });
+    setBusy(false);
+    if (!answer.ok) { setError(t('modules.error', { error: errorText(t, answer) })); return; }
+    setAddressFormState(answer.data.addressForm);
+    setAddressForm(answer.data.addressForm);
+  }
+
   async function applyKind(k: OrganizationKind) {
     setKind(null);
     setBusy(true);
@@ -207,6 +222,17 @@ export default function ModuleSettings({
             <Button size="small" variant={currentKind === 'club' ? 'contained' : 'outlined'} disabled={busy} onClick={() => setKind('club')}>{t('modules.kind.club')}</Button>
           </Stack>
           <Typography variant="caption" color="text.secondary">{t('modules.kind.hint')}</Typography>
+        </Box>
+      )}
+      {canManage && (
+        <Box sx={{ display: 'grid', gap: 1, mb: 1 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('modules.address.title')}</Typography>
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
+            {(['formal', 'informal'] as const).map((f) => (
+              <Button key={f} size="small" variant={addressForm === f ? 'contained' : 'outlined'} disabled={busy} onClick={() => { if (addressForm !== f) void applyAddressForm(f); }}>{t(`modules.address.${f}`)}</Button>
+            ))}
+          </Stack>
+          <Typography variant="caption" color="text.secondary">{t('modules.address.hint')}</Typography>
         </Box>
       )}
       <ConfirmDialog open={kind !== null} title={kind ? t(`modules.kind.${kind}`) : ''} message={kind ? t(`modules.kind.confirm.${kind}`) : ''}

@@ -4,6 +4,7 @@ import { namespaceMismatch, type PluginName } from '@apensum/shared/pluginApi';
 import { registerPermissionObjects } from '@apensum/shared/permissions';
 import { registerReport } from '@apensum/shared/reports';
 import { DICTIONARIES, type Locale } from './dictionaries';
+import { INFORMAL } from './dictionariesInformal';
 import { CORE_WORKFLOW_KINDS } from './coreWorkflowKinds';
 import { registerProjectActions } from './ProjectActions';
 import { registerCustomerCards, registerCustomerTabs } from './CustomerCards';
@@ -37,10 +38,16 @@ for (const plugin of WEB_PLUGINS) {
   if (mismatch) throw new Error(mismatch);
 }
 
-export function mergePluginTexts(plugins: readonly WebPlugin[], dictionaries: Record<Locale, Record<string, string>>): void {
+export function mergePluginTexts(
+  plugins: readonly WebPlugin[], dictionaries: Record<Locale, Record<string, string>>, informal: Partial<Record<Locale, Record<string, string>>> = {},
+): void {
   for (const plugin of plugins) {
     for (const [locale, texts] of Object.entries(plugin.texts ?? {}) as [Locale, Record<string, string>][]) {
       if (dictionaries[locale]) Object.assign(dictionaries[locale], texts);
+    }
+    // Their informal texts (`informalTexts`) join the informal overlay (dictionariesInformal.ts).
+    for (const [locale, texts] of Object.entries(plugin.informalTexts ?? {}) as [Locale, Record<string, string>][]) {
+      informal[locale] = Object.assign(informal[locale] ?? {}, texts);
     }
     for (const report of plugin.reports ?? []) {
       for (const [locale, texts] of Object.entries(report.texts ?? {}) as [Locale, Record<string, string>][]) {
@@ -50,7 +57,7 @@ export function mergePluginTexts(plugins: readonly WebPlugin[], dictionaries: Re
   }
 }
 
-mergePluginTexts(WEB_PLUGINS, DICTIONARIES);
+mergePluginTexts(WEB_PLUGINS, DICTIONARIES, INFORMAL);
 // The plugins' permission objects join the catalogue (roles editor, what owners hand out) as the API's do.
 registerPermissionObjects(PLUGIN_PERMISSIONS);
 // Their reports join the Reports page's tabs (the API registers the same definitions with their rows).

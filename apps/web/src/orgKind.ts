@@ -4,6 +4,8 @@
 // `kindKeyOf` picks for a club.
 import { useSyncExternalStore } from 'react';
 import { parseKind, type OrganizationKind } from '@apensum/shared/modules';
+import { ADDRESS_FORMS, type AddressForm } from '@apensum/shared/addressForm';
+import { setAddressForm } from './orgAddress';
 import { DICTIONARIES } from './dictionaries';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -21,14 +23,17 @@ export function useOrgKind(): OrganizationKind {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => kind);
 }
 
-/** The organization's kind from the API (every member may read it); a company when it cannot be read. */
+/** The organization's kind and form of address from the API (every member may read them); a formal company when they cannot be read. */
 export async function loadOrgKind(orgId: string, authHeaders: () => Promise<Record<string, string>>): Promise<void> {
   try {
     const res = await fetch(`${API}/organizations/${orgId}/kind`, { headers: await authHeaders() });
     const data = await res.json().catch(() => null);
     setOrgKind(parseKind(data?.kind));
+    // The form of address comes with it (orgAddress.ts); formal when the answer has none.
+    setAddressForm(ADDRESS_FORMS.includes(data?.addressForm) ? (data.addressForm as AddressForm) : 'formal');
   } catch {
     setOrgKind('company');
+    setAddressForm('formal');
   }
 }
 

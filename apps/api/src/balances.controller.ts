@@ -1,4 +1,5 @@
 import { extraTimeRules } from '@apensum/shared/country';
+import { orgAddressForm } from './address-form';
 import { orgCountry } from './country';
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { DbService } from './db.service';
@@ -212,7 +213,7 @@ export class BalancesController {
     if (!Number.isInteger(body.year)) return { ok: false, error: 'invalid-year' };
     const res = await this.balances.reopenYear(db, orgId, body.userId, body.year as number, callerId);
     if (!res.ok) return res;
-    void this.notifyPerson(db, orgId, body.userId, res.id, (locale) => yearReopenedNotice(locale, body.year as number)).catch(() => {});
+    void this.notifyPerson(db, orgId, body.userId, res.id, async (locale) => yearReopenedNotice(locale, body.year as number, await orgAddressForm(db, orgId))).catch(() => {});
     return { ok: true };
   }
 
@@ -241,9 +242,9 @@ export class BalancesController {
   }
 
   /** The person hears that their year was closed or reopened, in their language (best effort, never fails the action). */
-  private async notifyPerson(db: Db, orgId: string, userId: string, id: string, text: (locale: string | null) => { title: string; body: string }) {
+  private async notifyPerson(db: Db, orgId: string, userId: string, id: string, text: (locale: string | null) => { title: string; body: string } | Promise<{ title: string; body: string }>) {
     const [person] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId)).limit(1);
-    const { title, body } = text(person?.locale ?? null);
+    const { title, body } = await text(person?.locale ?? null);
     await this.notifications.notifyMany({
       organizationId: orgId,
       recipientUserIds: [userId],

@@ -224,6 +224,7 @@ export type { ReportDefinition, ReportRow } from '@apensum/shared/reports';
 export { clock, sqlNow, sqlOrgZone, sqlToday, timeIn, todayIn } from './clock';
 // An organization's country and time zone (docs/dev/COUNTRIES.md): its business date, its pack's rules.
 export { orgCountry, orgTimeZone } from './country';
+export { addressed, orgAddressForm } from './address-form';
 // The core's events (ApiPlugin.coreEvents): what happened to which record, as ids.
 export { CORE_EVENT_TYPES, type CoreEvent, type CoreEventHandler, type CoreEventType } from './core-events';
 // Background jobs: a module's pass every so often (reminders, a mailbox, a cleanup), on one instance at a time, shown to

@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { addressed, orgAddressForm } from './address-form';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { sql } from 'drizzle-orm';
@@ -17,6 +18,10 @@ const NOTICE: Record<string, { shows: string; asks: string }> = {
   de: { shows: '{name} zeigt Ihnen den Bildschirm: zum Ansehen öffnen', asks: '{name} bittet Sie, den Bildschirm zu zeigen' },
   fr: { shows: '{name} vous montre son écran : ouvrez pour le voir', asks: '{name} vous demande de montrer votre écran' },
   it: { shows: '{name} le mostra il suo schermo: apra per vederlo', asks: '{name} le chiede di mostrare il suo schermo' },
+};
+/** The informal form of address (an organization's `addressForm`): the texts that differ. */
+const NOTICE_INFORMAL: Record<string, { shows: string; asks: string }> = {
+  de: { shows: '{name} zeigt dir den Bildschirm: zum Ansehen öffnen', asks: '{name} bittet dich, den Bildschirm zu zeigen' },
 };
 
 /**
@@ -42,7 +47,8 @@ export class ScreenShareController {
       sql`SELECT f.display_name AS name, t.locale FROM users f, users t WHERE f.id = ${fromId} AND t.id = ${toId}`,
     );
     const row = rows.rows[0] as { name?: string; locale?: string } | undefined;
-    const texts = NOTICE[String(row?.locale ?? '').slice(0, 2)] ?? NOTICE.en;
+    const lang = String(row?.locale ?? '').slice(0, 2);
+    const texts = addressed(await orgAddressForm(db, orgId), NOTICE[lang] ?? NOTICE.en, NOTICE[lang] ? NOTICE_INFORMAL[lang] : undefined);
     await this.notifications.notifyMany({
       organizationId: orgId,
       recipientUserIds: [toId],

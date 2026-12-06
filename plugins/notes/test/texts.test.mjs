@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { NOTES_TEXTS } from '../web/texts.ts';
+import { NOTES_TEXTS, NOTES_INFORMAL } from '../web/texts.ts';
+import { informalProblems } from '../../../packages/shared/src/addressForm.ts';
 import { DICTIONARIES } from '../../../apps/web/src/dictionaries.ts';
 
 const placeholders = (text) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
@@ -30,4 +31,8 @@ test('every literal t() key in the plugin pages exists (plugin or core)', () => 
     for (const m of src.matchAll(/\bt\('([a-zA-Z][\w.]*)'/g)) if (!(m[1] in en) && !(m[1] in DICTIONARIES.en)) missing.push(`${f}: ${m[1]}`);
   }
   assert.deepEqual(missing, []);
+});
+
+test('the informal form of address: every formal German text has its informal one (or is kept formal on purpose)', () => {
+  assert.deepEqual(informalProblems(NOTES_TEXTS.de, NOTES_INFORMAL.de ?? {}), []);
 });

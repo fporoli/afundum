@@ -1,4 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import type { AddressForm } from '@apensum/shared/addressForm';
+import { addressed, orgAddressForm } from './address-form';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Request, Response } from 'express';
@@ -71,15 +73,17 @@ const ACK: Record<string, string> = {
   it: `La preghiamo di confermare in ${PRODUCT.name} di aver letto questa comunicazione.`,
   en: `Please confirm in ${PRODUCT.name} that you have read this post.`,
 };
+/** The informal form of address (an organization's `addressForm`); the product's own news stay formal. */
+const ACK_INFORMAL: Record<string, string> = { de: `Bitte bestätige in ${PRODUCT.name}, dass du diese Mitteilung gelesen hast.` };
 
 /** The mail to one reader: the post's title, the start of its text and the link into the app, in their language. */
-export function newsMail(texts: NewsTexts, requireAck: boolean, locale: string | null | undefined, link: string) {
+export function newsMail(texts: NewsTexts, requireAck: boolean, locale: string | null | undefined, link: string, form: AddressForm = 'formal') {
   const lang = (locale ?? 'de').slice(0, 2);
   const text = newsTextFor(texts, lang);
   if (!text) return null;
   const preview = markdownPlain(text.body);
   const short = preview.length > 600 ? `${preview.slice(0, 600).replace(/\s+\S*$/, '')} …` : preview;
-  const parts = [short, requireAck ? ACK[lang] ?? ACK.en : '', `${OPEN[lang] ?? OPEN.en}: ${link}`].filter(Boolean);
+  const parts = [short, requireAck ? addressed(form, { ack: ACK[lang] ?? ACK.en }, { ack: ACK_INFORMAL[lang] }).ack : '', `${OPEN[lang] ?? OPEN.en}: ${link}`].filter(Boolean);
   return { subject: text.title, text: `${parts.join('\n\n')}\n` };
 }
 
@@ -406,8 +410,9 @@ export class NewsController {
       const link = `${appBaseUrl()}/#/news?id=${id}`;
       // In the background: a large audience should not keep the browser waiting.
       void (async () => {
+        const form = orgId && !product ? await orgAddressForm(db, orgId) : 'formal';
         for (const a of audience) {
-          const mail = newsMail(post.texts, post.require_ack, a.locale, link);
+          const mail = newsMail(post.texts, post.require_ack, a.locale, link, form);
           if (!mail) continue;
           await sendMail({ to: a.email, subject: mail.subject, text: mail.text }, 15_000).catch(() => {});
         }

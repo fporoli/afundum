@@ -1,4 +1,6 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import type { AddressForm } from '@apensum/shared/addressForm';
+import { addressed, orgAddressForm } from './address-form';
 import { JobsService } from './jobs.service';
 import { sql, type SQL } from 'drizzle-orm';
 import { resolveModules } from '@apensum/shared/modules';
@@ -120,6 +122,10 @@ const URGENT_UNTAKEN: Record<Lang, { subject: string; body: string; open: string
   fr: { subject: 'Urgent, personne ne l’a encore pris : {{subject}}', body: 'Ce flow urgent attend depuis {{hours}} heures sans que personne ne l’ait pris. Pouvez-vous le faire ?', open: 'Ouvrir', confidential: 'Flow confidentiel' },
   it: { subject: 'Urgente, nessuno l’ha ancora preso: {{subject}}', body: 'Questo flow urgente attende da {{hours}} ore senza che nessuno l’abbia preso. Può farlo lei?', open: 'Apri', confidential: 'Flow confidenziale' },
 };
+/** The informal form of address (an organization's `addressForm`): the texts that differ. */
+const URGENT_UNTAKEN_INFORMAL: Partial<Record<Lang, { body: string }>> = {
+  de: { body: 'Dieser dringende Flow wartet seit {{hours}} Stunden, ohne dass ihn jemand übernommen hat. Kannst du es tun?' },
+};
 const fill = (text: string, v: Record<string, string>) => text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => v[k] ?? '');
 const langOf = (locale: string | null | undefined): Lang => {
   const l = (locale ?? '').slice(0, 2);
@@ -144,8 +150,8 @@ export function overdueRecipients(assignee: string | null, handlers: readonly st
   return urgent ? [...new Set([assignee, ...handlers])] : [assignee];
 }
 
-export function urgentUntakenMail(r: { subject: string; confidential?: boolean; id: string }, locale: string | null | undefined): { subject: string; text: string; title: string } {
-  const m = URGENT_UNTAKEN[langOf(locale)];
+export function urgentUntakenMail(r: { subject: string; confidential?: boolean; id: string }, locale: string | null | undefined, form: AddressForm = 'formal'): { subject: string; text: string; title: string } {
+  const m = addressed(form, URGENT_UNTAKEN[langOf(locale)], URGENT_UNTAKEN_INFORMAL[langOf(locale)]);
   const shown = r.confidential ? m.confidential : r.subject;
   const vars = { subject: shown, hours: String(URGENT_UNTAKEN_MS / 3_600_000) };
   const link = `${appBaseUrl()}/#/flows?id=${r.id}`;
@@ -528,8 +534,9 @@ export class FlowsService implements OnModuleInit {
                 WHERE u.id IN (${sql.join(recipients.map((x) => sql`${x}`), sql`, `)})`,
           )
         ).rows as { id: string; email: string | null; locale: string | null }[];
+        const form = await orgAddressForm(db, r.organization_id);
         for (const u of users) {
-          const mail = urgentUntakenMail(r, u.locale);
+          const mail = urgentUntakenMail(r, u.locale, form);
           await this.notifications
             .notifyMany({ organizationId: r.organization_id, recipientUserIds: [u.id], type: 'flow.urgent', title: mail.title, sourceTable: 'flows', sourceTableUuid: r.id, data: { requestId: r.id } })
             .catch(() => {});

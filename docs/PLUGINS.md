@@ -102,6 +102,10 @@ The id is followed by nothing, `.`, `_`, `-` or a capital letter. The API's star
 it (`namespaceMismatch` in `packages/shared/src/pluginApi.ts`) and refuse a plugin that breaks it, naming
 each offending name. Text keys need no prefix but may not override a core text.
 
+The organization chooses how the app addresses its people ("Sie" or "du", docs/dev/FEATURES.md "Modules").
+A plugin writes its texts formal and gives `informalTexts` (`{ de: { key: 'informal text' } }`) for those that differ; the plugin's `texts.test.mjs` checks them with `informalProblems` of `@apensum/shared/addressForm`.
+Its mails and notices to the organization's people take `orgAddressForm(db, orgId)` and `addressed(form, formal, informal)` from `@apensum/api/plugin`; what it sends to outsiders (customers, the public) stays formal.
+
 `"legacyNames": true` turns the check off. It is only for a plugin carved out of the core that keeps
 the names it had there (e.g. tables in `public` and `nav.*` objects not named after its id).
 A new plugin never sets it.

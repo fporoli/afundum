@@ -5,6 +5,8 @@
  */
 
 import { regionalLocale } from '@apensum/shared/country';
+import type { AddressForm } from '@apensum/shared/addressForm';
+import { addressed } from './address-form';
 
 const TEXTS: Record<string, { closed: string; closedBody: string; legal: string; reopened: string; reopenedBody: string }> = {
   en: {
@@ -38,9 +40,14 @@ const TEXTS: Record<string, { closed: string; closedBody: string; legal: string;
 };
 
 
-function textsFor(locale: string | null | undefined) {
+/** The informal form of address (an organization's `addressForm`): the texts that differ. */
+const INFORMAL: Record<string, { reopenedBody: string }> = {
+  de: { reopenedBody: 'Deine Salden {year} werden wieder laufend berechnet und können sich noch ändern.' },
+};
+
+function textsFor(locale: string | null | undefined, form: AddressForm = 'formal') {
   const lang = String(locale ?? '').slice(0, 2);
-  return { lang: TEXTS[lang] ? lang : 'en', texts: TEXTS[lang] ?? TEXTS.en };
+  return { lang: TEXTS[lang] ? lang : 'en', texts: addressed(form, TEXTS[lang] ?? TEXTS.en, TEXTS[lang] ? INFORMAL[lang] : undefined) };
 }
 
 function fill(text: string, values: Record<string, string>): string {
@@ -71,7 +78,7 @@ export function yearClosedNotice(
   };
 }
 
-export function yearReopenedNotice(locale: string | null | undefined, year: number): { title: string; body: string } {
-  const { texts } = textsFor(locale);
+export function yearReopenedNotice(locale: string | null | undefined, year: number, form: AddressForm = 'formal'): { title: string; body: string } {
+  const { texts } = textsFor(locale, form);
   return { title: fill(texts.reopened, { year: String(year) }), body: fill(texts.reopenedBody, { year: String(year) }) };
 }

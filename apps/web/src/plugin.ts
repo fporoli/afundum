@@ -234,6 +234,12 @@ export interface WebPlugin {
   id: string;
   /** The plugin's UI texts per language; every language the same keys (the plugin's tests check it). */
   texts?: Record<Locale, Record<string, string>>;
+  /**
+   * The informal form of address (@apensum/shared/addressForm), per language that has one: the texts that differ from
+   * `texts`, by key; shown to an organization that chose it. Every German text that addresses the reader formally needs
+   * one (or the same text, kept formal on purpose): the plugin's tests check it with `informalProblems`.
+   */
+  informalTexts?: Partial<Record<Locale, Record<string, string>>>;
   pages?: PluginPage[];
   navGroups?: PluginNavGroup[];
   /** Sections on Organization settings (shown after the core's work-time section). */
@@ -406,6 +412,8 @@ export function defineWebPlugin(plugin: WebPlugin): WebPlugin {
 /** Not a production instance: the login shows the demo accounts (VITE_SHOW_DEMO_ACCOUNTS), and plugins may show demo hints. */
 export const SHOW_DEMO_HINTS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS !== 'false';
 export { useI18n, useT, LOCALES, type Locale, type TFunction } from './i18n';
+// The organization's form of address: a public page sets what its endpoint says (the signed-in app loads it itself).
+export { setAddressForm, useAddressForm } from './orgAddress';
 export {
   formatDurationMinutes, formatFileSize, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatMoney, formatSignedMinutes, parseLocaleNumber,
   // Numbers and dates as the current organization's country writes them; its time zone for its days. `swissLocale` is

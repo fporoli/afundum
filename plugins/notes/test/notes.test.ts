@@ -156,6 +156,8 @@ test('a new member finds a welcome note in their language, written once per even
   assert.equal(recorded.length, 1, 'history once');
   assert.equal(welcomeText('de-CH'), WELCOME_TEXT.de);
   assert.equal(welcomeText(null), WELCOME_TEXT.en);
+  assert.match(welcomeText('de', 'informal'), /^Willkommen! Deine Notizen/, "in the organization's informal form of address");
+  assert.equal(welcomeText('fr', 'informal'), WELCOME_TEXT.fr);
   await welcomeNewMember(db as any, { ...event, userId: null }, core);
   assert.equal(statements.filter((s) => s.text.includes('INSERT')).length, 2, 'nobody to greet');
 });

@@ -267,3 +267,24 @@ export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
     'notes.error.private-failed': "Non è stato possibile cifrare la nota. Sblocchi le sue chiavi e riprovi.",
   },
 };
+
+/**
+ * The informal form of address ("du") for an organization that chose it (@apensum/shared/addressForm): the German
+ * texts above that address the reader formally, by key. A text equal to the formal one stays formal on purpose.
+ */
+// prettier-ignore
+export const NOTES_INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
+  de: {
+    "notes.subtitle": "Deine eigenen Notizen in dieser Organisation. Nur du siehst sie, ausser du teilst eine.",
+    "notes.linkCopied": "Link kopiert. Er öffnet die Notiz für dich und für alle, mit denen du sie geteilt hast.",
+    "notes.shareHint": "Die Empfängerinnen und Empfänger werden benachrichtigt und finden die Notiz auf ihrer Seite «Notizen» unter «Mit mir geteilt». Eine Abteilung: alle, die heute dazugehören.",
+    "notes.mailHint": "Der Text der Notiz geht per E-Mail hinaus, Antworten kommen zu dir. Kolleginnen und Kollegen bekommen sie zusätzlich geteilt, mit dem Link; Externe erhalten nur den Text.",
+    "notes.notice.shared": "{{who}} hat eine Notiz mit dir geteilt",
+    "notes.error.no-recipients": "Wähle mindestens eine Person oder Abteilung.",
+    "notes.error.no-addresses": "Gib mindestens eine E-Mail-Adresse an.",
+    "notes.error.mail-limit": "Du hast in der letzten Stunde viele Notizen weitergeleitet; versuch es später wieder.",
+    "notes.error.forbidden": "Du darfst hier keine Notizen schreiben.",
+    "notes.private.hint": "In deinem Browser mit deiner Verschlüsselungs-Passphrase verschlüsselt: Niemand sonst kann sie lesen, weder HR noch die Administration noch der Betreiber. Die Notiz lässt sich nicht teilen oder weiterleiten, und eine verlorene Passphrase heisst eine verlorene Notiz.",
+    "notes.error.private-failed": "Die Notiz liess sich nicht verschlüsseln. Entsperre deine Schlüssel und versuch es noch einmal.",
+  },
+};

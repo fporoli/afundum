@@ -6,6 +6,7 @@ import { DbService, type Db } from './db.service';
 import { NotificationsService } from './notifications.service';
 import { VersionsService } from './versions.service';
 import { sendMail } from './mailer';
+import { addressed, orgAddressForm } from './address-form';
 import { appBaseUrl } from './app-url';
 import { localDate } from './work-time-model.service';
 import { API_PLUGINS } from './plugin-registrar';
@@ -63,6 +64,15 @@ const MAIL: Record<Lang, { remind: string; remindBody: string; escalate: string;
     escalateBody: 'A flow has been waiting for the step{{step}} for {{days}} working days. It is now with you as well.',
     open: 'Open',
     quote: (n) => ` "${n}"`,
+  },
+};
+
+/** The informal form of address (an organization's `addressForm`): the texts that differ. */
+const MAIL_INFORMAL: Partial<Record<Lang, Partial<(typeof MAIL)['de']>>> = {
+  de: {
+    remind: 'Erinnerung: Ein Flow wartet auf deinen Schritt',
+    remindBody: 'Ein Flow wartet seit {{days}} Arbeitstagen auf deinen Schritt{{step}}.',
+    escalateBody: 'Ein Flow wartet seit {{days}} Arbeitstagen auf den Schritt{{step}}. Er liegt jetzt auch bei dir.',
   },
 };
 
@@ -288,7 +298,7 @@ export class WorkflowDuesService implements OnModuleInit {
           data: { workflowId: row.id, sourceTable: row.source_table, sourceTableUuid: row.source_table_uuid },
         })
         .catch(() => {});
-      if (n.mail) await this.mail(db, to, n.mail, step, now.days);
+      if (n.mail) await this.mail(db, row.organization_id, to, n.mail, step, now.days);
     }
     return { deputies: covering?.covered.length ?? 0, reminded: now.remind, escalated };
   }
@@ -334,25 +344,27 @@ export class WorkflowDuesService implements OnModuleInit {
         continue;
       }
       if (hr.length) await this.notifications.notifyMany({ ...base, recipientUserIds: hr, title: `The residence permit of ${p.name} ends on ${date}`, text: { key: 'notice.basicdata.permit', vars: { name: p.name, date } } }).catch(() => {});
-      await this.permitMail(db, p.user_id, hr, p.name, date);
+      await this.permitMail(db, p.organization_id, p.user_id, hr, p.name, date);
       sent++;
     }
     return sent;
   }
 
   /** The permit reminder's mail: to the person ("your permit"), to HR (whose). */
-  private async permitMail(db: Db, personId: string, hr: string[], name: string, date: string): Promise<void> {
+  private async permitMail(db: Db, orgId: string, personId: string, hr: string[], name: string, date: string): Promise<void> {
     const TEXT: Record<Lang, { own: string; other: string; body: string }> = {
       de: { own: 'Ihr Ausländerausweis läuft am {{date}} ab', other: 'Der Ausländerausweis von {{name}} läuft am {{date}} ab', body: 'Bitte rechtzeitig verlängern und das neue Ablaufdatum unter «Meine Daten» erfassen.' },
       fr: { own: 'Votre permis de séjour expire le {{date}}', other: 'Le permis de séjour de {{name}} expire le {{date}}', body: 'Merci de le renouveler à temps et de saisir la nouvelle date sous « Mes données ».' },
       it: { own: 'Il suo permesso di soggiorno scade il {{date}}', other: 'Il permesso di soggiorno di {{name}} scade il {{date}}', body: 'Per favore rinnovarlo in tempo e inserire la nuova data in «I miei dati».' },
       en: { own: 'Your residence permit ends on {{date}}', other: 'The residence permit of {{name}} ends on {{date}}', body: 'Please renew it in time and enter the new end date under "My Data".' },
     };
+    const INFORMAL: Partial<Record<Lang, Partial<(typeof TEXT)['de']>>> = { de: { own: 'Dein Ausländerausweis läuft am {{date}} ab' } };
+    const form = await orgAddressForm(db, orgId);
     const ids = [personId, ...hr];
     const users = (await db.execute(sql`SELECT id, email, locale FROM users WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])`)).rows as { id: string; email: string | null; locale: string | null }[];
     for (const u of users) {
       if (!u.email) continue;
-      const m = TEXT[langOf(u.locale)];
+      const m = addressed(form, TEXT[langOf(u.locale)], INFORMAL[langOf(u.locale)]);
       const subject = fill(u.id === personId ? m.own : m.other, { name, date });
       try {
         await sendMail({ to: u.email, subject, text: `${subject}.\n\n${m.body}\n\n${appBaseUrl()}\n` }, 15_000);
@@ -421,12 +433,13 @@ export class WorkflowDuesService implements OnModuleInit {
   }
 
   /** The reminder's or the escalation's mail, in each recipient's language; best effort. */
-  private async mail(db: Db, to: string[], kind: 'remind' | 'escalate', step: WorkflowStepDefinition, days: number): Promise<void> {
+  private async mail(db: Db, orgId: string, to: string[], kind: 'remind' | 'escalate', step: WorkflowStepDefinition, days: number): Promise<void> {
     const users = (await db.execute(sql`SELECT id, email, locale FROM users WHERE id = ANY(${`{${to.join(',')}}`}::uuid[])`)).rows as { id: string; email: string | null; locale: string | null }[];
+    const form = await orgAddressForm(db, orgId);
     for (const u of users) {
       if (!u.email) continue;
       const lang = langOf(u.locale);
-      const m = MAIL[lang];
+      const m = addressed(form, MAIL[lang], MAIL_INFORMAL[lang]);
       // The step's own name in the reader's language (English: also the blocks' names), else none.
       const name = (step.labels as Partial<Record<Lang, string>> | undefined)?.[lang]?.trim() || (lang === 'en' ? step.label : '');
       const vars = { step: name ? m.quote(name) : '', days: String(days) };

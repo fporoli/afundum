@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { sqlNow, type CoreEventHandler } from '@apensum/api/plugin';
+import { orgAddressForm, sqlNow, type CoreEventHandler } from '@apensum/api/plugin';
+import type { AddressForm } from '@apensum/shared/addressForm';
 
 // The plugin's example of a core event (docs/PLUGINS.md "Events"): whoever joins an organization finds a first note
 // there, in their language, telling what notes are. A plain note of their own, which they change or delete as any.
@@ -11,10 +12,15 @@ export const WELCOME_TEXT: Record<'en' | 'de' | 'fr' | 'it', string> = {
   it: 'Benvenuti! Le vostre note in questa organizzazione le vedete solo voi: annotate ciò che volete conservare, condividete una nota con i colleghi o rendetela privata (end-to-end). Questa potete eliminarla.',
 };
 
+/** The welcome note in the informal form of address (the organization's `addressForm`), where the language has one. */
+export const WELCOME_INFORMAL: Partial<Record<keyof typeof WELCOME_TEXT, string>> = {
+  de: 'Willkommen! Deine Notizen in dieser Organisation siehst nur du: Halte fest, was du behalten willst, teile eine Notiz mit Kolleginnen und Kollegen oder mach sie privat (Ende-zu-Ende). Diese hier kannst du löschen.',
+};
+
 /** The welcome note's text in a language (English for any other). */
-export function welcomeText(locale: string | null | undefined): string {
+export function welcomeText(locale: string | null | undefined, form: AddressForm = 'formal'): string {
   const lang = (locale ?? '').slice(0, 2) as keyof typeof WELCOME_TEXT;
-  return WELCOME_TEXT[lang] ?? WELCOME_TEXT.en;
+  return (form === 'informal' && WELCOME_INFORMAL[lang]) || WELCOME_TEXT[lang] || WELCOME_TEXT.en;
 }
 
 /**
@@ -25,7 +31,7 @@ export const welcomeNewMember: CoreEventHandler = async (db, event, core) => {
   if (!event.userId) return;
   const profile = (await core.people?.profiles(db, event.organizationId, [event.userId]))?.get(event.userId);
   if (!profile) return;
-  const text = welcomeText(profile.locale);
+  const text = welcomeText(profile.locale, await orgAddressForm(db, event.organizationId));
   const made = (await db.execute(sql`
     INSERT INTO notes.notes (id, organization_id, user_id, text, created_at)
     VALUES (${event.id}::uuid, ${event.organizationId}::uuid, ${event.userId}::uuid, ${text}, ${sqlNow()})

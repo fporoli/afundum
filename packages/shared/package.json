@@ -67,6 +67,11 @@
       "types": "./dist/modules.d.ts",
       "default": "./dist/modules.js"
     },
+    "./addressForm": {
+      "source": "./src/addressForm.ts",
+      "types": "./dist/addressForm.d.ts",
+      "default": "./dist/addressForm.js"
+    },
     "./events": {
       "source": "./src/events.ts",
       "types": "./dist/events.d.ts",
