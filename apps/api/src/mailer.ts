@@ -17,6 +17,8 @@ export interface MailOptions {
   subject: string;
   text: string;
   from?: string;
+  /** A name shown as the sender with the app's own address (a club's name on its mails to members); ignored with `from`. */
+  fromName?: string;
   /** Where answers go, e.g. the colleague who forwarded something (the sender stays the app). */
   replyTo?: string;
   /** An HTML part next to the text (news mails). */
@@ -98,12 +100,23 @@ export async function verifySmtp(timeoutMs = 10_000): Promise<SmtpStatus> {
   return smtpStatus;
 }
 
+/**
+ * The sender: `from` as given, else the configured address with `fromName` as its name (the address alone taken out of
+ * a configured `"Name" <address>`), else the configured one.
+ */
+export function senderOf(options: Pick<MailOptions, 'from' | 'fromName'>, configured: string): string | { name: string; address: string } {
+  if (options.from) return options.from;
+  const name = options.fromName?.replace(/[\r\n"<>]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!name) return configured;
+  return { name, address: /<([^>]+)>/.exec(configured)?.[1]?.trim() ?? configured.trim() };
+}
+
 export async function sendMail(options: MailOptions, timeoutMs = 5000): Promise<void> {
   const config = smtpConfig();
   const transport = transportFor(config, timeoutMs);
   try {
     await transport.sendMail({
-      from: options.from ?? config.from,
+      from: senderOf(options, config.from),
       to: options.to,
       ...(options.cc?.length ? { cc: options.cc } : {}),
       subject: options.subject,

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createServer } from 'node:net';
-import { sendMail, smtpConfig } from '../../apps/api/src/mailer';
+import { sendMail, senderOf, smtpConfig } from '../../apps/api/src/mailer';
 
 /** Minimal fake SMTP catcher: records envelope + message, then accepts. */
 async function withFakeSmtp(fn: (port: number, seen: { mailFrom: string; rcptTo: string; data: string }) => Promise<void>) {
@@ -140,4 +140,12 @@ test('a failed send is logged and reported as smtp failed, without the password'
     console.warn = warn;
     process.env = saved;
   }
+});
+
+test('the sender: from as given, else a name with the configured address alone', () => {
+  assert.equal(senderOf({ from: 'a@x.ch', fromName: 'Club' }, 'app@x.ch'), 'a@x.ch');
+  assert.equal(senderOf({}, '"App" <app@x.ch>'), '"App" <app@x.ch>');
+  assert.deepEqual(senderOf({ fromName: 'FC Social' }, '"App" <app@x.ch>'), { name: 'FC Social', address: 'app@x.ch' });
+  assert.deepEqual(senderOf({ fromName: 'FC "Social"\r\nBcc: x@y' }, 'app@x.ch'), { name: 'FC Social Bcc: x@y', address: 'app@x.ch' });
+  assert.equal(senderOf({ fromName: '  ' }, 'app@x.ch'), 'app@x.ch');
 });
