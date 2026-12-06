@@ -113,8 +113,8 @@ export function switchKind(
   return { modules: allowed({ ...from.modules, ...(from.before ?? {}), ...modulesForKind('company', catalogue) }), before: null };
 }
 
-/** What a club keeps (everything else off). */
-export const CLUB_KEEPS: readonly string[] = ['news', 'events', 'notes', 'roster'];
+/** What a club keeps (everything else off); a licensed one (the member register, `club`) only with its license. */
+export const CLUB_KEEPS: readonly string[] = ['news', 'events', 'notes', 'roster', 'club'];
 
 export type ModuleSettings = Record<string, boolean>;
 
