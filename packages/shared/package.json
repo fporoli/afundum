@@ -97,6 +97,11 @@
       "types": "./dist/country/index.d.ts",
       "default": "./dist/country/index.js"
     },
+    "./qrBill": {
+      "source": "./src/country/ch-qr-bill.ts",
+      "types": "./dist/country/ch-qr-bill.d.ts",
+      "default": "./dist/country/ch-qr-bill.js"
+    },
     "./reportTable": {
       "source": "./src/reportTable.ts",
       "types": "./dist/reportTable.d.ts",

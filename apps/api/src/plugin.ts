@@ -328,3 +328,6 @@ export {
   type EsignProvider, type EsignQuality, type EsignStatus, type EsignSourceTable,
 } from './esign';
 export { extractPdfText, isPdf, tidyExtractedText } from './case-document-text';
+
+// The Swiss QR bill's payment part on a PDFKit page (the rules: `@apensum/shared/qrBill`, the CH country pack).
+export { drawQrBill, qrAddressLines, QR_BILL_TEXTS, type QrBillLanguage, type QrBillTexts } from './qr-bill-pdf';
