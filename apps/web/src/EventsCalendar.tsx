@@ -93,7 +93,7 @@ export function EventsCalendar({ month, onMonth, events, items = [], teams, memb
                 {Number(d.slice(8))}
               </Box>
               {(itemsByDay.get(d) ?? []).map((x) => {
-                const who = people.length > 1 ? nameOf.get(x.userId) : undefined;
+                const who = people.length > 1 && x.userId ? nameOf.get(x.userId) : undefined;
                 const label = `${x.allDay ? '' : `${time(x.startsAt)}${x.endsAt ? `–${time(x.endsAt)}` : ''} `}${x.title}${who ? ` · ${who}` : ''}`;
                 return (
                   <Box key={x.id} role="button" tabIndex={0} title={label}

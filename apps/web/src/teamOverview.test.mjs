@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { absenceDaysInMonth, absenceOn, awayOn, blocksOn, daysOfMonth, isWeekend, peopleInFilter, shiftMonth, totalsByCurrency } from './teamOverview.ts';
+import { absenceDaysInMonth, absenceOn, awayOn, blocksOn, datedByDay, daysOfMonth, isWeekend, peopleInFilter, shiftMonth, totalsByCurrency } from './teamOverview.ts';
 
 test('months: shift across years and list their days', () => {
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
@@ -62,4 +62,13 @@ test('blocks on a day, strictest first', () => {
   ];
   assert.deepEqual(blocksOn(blocks, '2027-03-05').map((b) => b.id), ['b', 'w']);
   assert.deepEqual(blocksOn(blocks, '2027-03-11'), []);
+});
+
+test('band of dates: entries by local day, each day by time', () => {
+  const e = (key, startsAt) => ({ key, kind: 'event', source: '', title: key, startsAt, allDay: false, cancelled: false, color: null, hash: '' });
+  // 23:30 UTC is the next day in Zurich in winter.
+  const dayOf = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date(iso));
+  const by = datedByDay([e('late', '2026-12-03T18:00:00Z'), e('early', '2026-12-03T07:00:00Z'), e('night', '2026-12-03T23:30:00Z')], dayOf);
+  assert.deepEqual(by.get('2026-12-03').map((x) => x.key), ['early', 'late']);
+  assert.deepEqual(by.get('2026-12-04').map((x) => x.key), ['night']);
 });

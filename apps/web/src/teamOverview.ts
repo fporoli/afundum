@@ -126,3 +126,30 @@ export function blocksOn<T extends { date_start: string; date_end: string; mode:
   const rank = (m: string) => (m === 'block' ? 0 : m === 'approval' ? 1 : 2);
   return blocks.filter((b) => b.date_start <= date && b.date_end >= date).sort((a, b) => rank(a.mode) - rank(b.mode));
 }
+
+/**
+ * An entry of the team calendar's band of dates: a Termin (`event`) or a module's entry for the organization or the
+ * caller (`item`, e.g. a club's event), with the page that shows it.
+ */
+export interface DatedEntry {
+  key: string;
+  kind: 'event' | 'item';
+  /** The module of an item (its name in the legend), '' for a Termin. */
+  source: string;
+  title: string;
+  startsAt: string;
+  allDay: boolean;
+  cancelled: boolean;
+  color: string | null;
+  hash: string;
+}
+
+/** The entries by local day (`dayOf` gives an instant's day in the organization's time zone), each day's by time. */
+export function datedByDay(entries: readonly DatedEntry[], dayOf: (iso: string) => string): Map<string, DatedEntry[]> {
+  const out = new Map<string, DatedEntry[]>();
+  for (const e of [...entries].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
+    const d = dayOf(e.startsAt);
+    out.set(d, [...(out.get(d) ?? []), e]);
+  }
+  return out;
+}

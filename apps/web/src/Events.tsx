@@ -44,7 +44,7 @@ export interface EventRow {
 
 /** A module's entry in the calendar (e.g. a published shift): shown on its day, a click opens the module's page. */
 export interface CalendarItem {
-  id: string; source: string; userId: string; title: string; startsAt: string; endsAt: string | null; allDay: boolean; color: string | null; hash: string;
+  id: string; source: string; userId: string | null; title: string; startsAt: string; endsAt: string | null; allDay: boolean; color: string | null; hash: string;
   /** The caller's own, still to come: answered yes, maybe or no as a Termin (POST events/items/answer). */
   answerable?: boolean;
   answer?: EventAnswer | null;
@@ -71,6 +71,19 @@ export function dayFromToday(n: number): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: orgTimeZone() }).format(d);
 }
 
+/** A team calendar's link to one date: `#/events?open=<id>&month=<yyyy-mm>`, else null. */
+export function eventLink(hash: string): { id: string; month: string } | null {
+  const q = new URLSearchParams(hash.split('?')[1] ?? '');
+  const id = q.get('open') ?? '';
+  const month = q.get('month') ?? '';
+  return /^[0-9a-f-]{36}$/i.test(id) && /^\d{4}-\d{2}$/.test(month) ? { id, month } : null;
+}
+
+/** The link that opens a date on the Termine page, in the calendar of its month (organization's time zone). */
+export function eventHash(e: Pick<EventRow, 'id' | 'startsAt'>): string {
+  return `#/events?open=${e.id}&month=${local(e.startsAt).day.slice(0, 7)}`;
+}
+
 /** The local day and time (HH:MM) of an instant in the organization's time zone. */
 function local(iso: string): { day: string; time: string } {
   const d = new Date(iso);
@@ -95,9 +108,11 @@ export function eventWhen(e: Pick<EventRow, 'startsAt' | 'endsAt' | 'allDay'>, l
  */
 export default function Events({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();
-  const [view, setView] = useState<View>(() => (sessionStorage.getItem('events.view') as View | null) ?? 'upcoming');
+  // A link to one date (`#/events?open=<id>&month=<yyyy-mm>`, e.g. from the team calendar) opens it in its month.
+  const [linked] = useState(() => eventLink(window.location.hash));
+  const [view, setView] = useState<View>(() => (linked ? 'calendar' : (sessionStorage.getItem('events.view') as View | null) ?? 'upcoming'));
   const past = view === 'past';
-  const [month, setMonth] = useState(() => dayFromToday(0).slice(0, 7));
+  const [month, setMonth] = useState(() => linked?.month ?? dayFromToday(0).slice(0, 7));
   const [filter, setFilterState] = useState<CalendarFilter>(() => {
     try { return { teamIds: [], userIds: [], ...JSON.parse(sessionStorage.getItem(`${FILTER_KEY}.${orgId}`) ?? '{}') }; } catch { return { teamIds: [], userIds: [] }; }
   });
@@ -109,7 +124,7 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
   const api = useApi<EventsAnswer>(`${API}/organizations/${orgId}/events?from=${from}&to=${to}${calendarQuery}`, authHeaders);
   const [editing, setEditing] = useState<EventRow | 'new' | null>(null);
   const [newDay, setNewDay] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(linked?.id ?? null);
   const [openItemId, setOpenItemId] = useState<string | null>(null);
   const [answering, setAnswering] = useState<{ event: EventRow; answer: EventAnswer } | null>(null);
   const [answeringItem, setAnsweringItem] = useState<{ item: CalendarItem; answer: EventAnswer } | null>(null);

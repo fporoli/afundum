@@ -11,8 +11,11 @@ import { PRODUCT_DOMAIN_PATTERN } from '@apensum/shared/product';
 export interface CalendarItem {
   /** Stable within the module (e.g. `<userId>:<date>`); the core prefixes the module's id. */
   id: string;
-  /** Whose entry it is (the caller, or one of the people picked in the calendar's filter). */
-  userId: string;
+  /**
+   * Whose entry it is (the caller, or one of the people picked in the calendar's filter); null for the organization's,
+   * no one person's (e.g. a club's event), shown whoever is picked to all the module lets see it.
+   */
+  userId: string | null;
   title: string;
   /** Instants (ISO, UTC); an all-day entry counts by its local day. */
   startsAt: string;

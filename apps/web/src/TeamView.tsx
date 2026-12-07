@@ -5,6 +5,7 @@ import {
   Chip,
   LinearProgress,
   ListSubheader,
+  Menu,
   MenuItem,
   Paper,
   Tab,
@@ -26,17 +27,21 @@ import {
 import { Button } from './Button';
 import { holidayName, type Holiday } from '@apensum/shared/worktime';
 import { useI18n } from './i18n';
-import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatSignedMinutes, regionalLocale } from './localeFormat';
+import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatSignedMinutes, orgTimeZone, regionalLocale } from './localeFormat';
 import { PageHeader, TableEmptyRow } from './components';
 import { BlockIcon, ChevronLeftIcon, ChevronRightIcon, ExpandLessIcon, ExpandMoreIcon, PersonIcon, GroupIcon } from './icons';
 import { AbsenceBlocksDialog } from './AbsenceBlocks';
 import { useLive } from './liveEvents';
+import { useApi } from './useApi';
+import { eventHash, type CalendarItem, type EventRow } from './Events';
 import {
   absenceDaysInMonth,
   absenceOn,
   awayOn,
   blocksOn,
+  datedByDay,
   daysOfMonth,
+  type DatedEntry,
   GROUP_KINDS,
   peopleInFilter,
   isWeekend,
@@ -170,14 +175,25 @@ export default function TeamView({
   );
 }
 
-/** The team calendar page (`nav.calendar`): the Absences page's team calendar on its own, for HR and managers. */
+/**
+ * The team calendar page (`nav.calendar`): the Absences page's team calendar on its own, for HR and managers, with a
+ * band of the month's dates: the Termine the caller sees and the modules' entries (e.g. a club's events), each
+ * opening its page.
+ */
 export function TeamCalendar({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t } = useI18n();
   const [month, setMonth] = useState(monthOf());
+  const days = daysOfMonth(month);
+  const dates = useApi<{ events?: EventRow[]; items?: CalendarItem[] }>(
+    `${API}/organizations/${orgId}/events?from=${days[0]}&to=${days[days.length - 1]}`, authHeaders, { live: ['events'] });
+  const dated: DatedEntry[] = useMemo(() => [
+    ...(dates.data?.events ?? []).map((e) => ({ key: e.id, kind: 'event' as const, source: '', title: e.title, startsAt: e.startsAt, allDay: e.allDay, cancelled: e.cancelled, color: null, hash: eventHash(e) })),
+    ...(dates.data?.items ?? []).map((x) => ({ key: x.id, kind: 'item' as const, source: x.source, title: x.title, startsAt: x.startsAt, allDay: x.allDay, cancelled: false, color: x.color, hash: x.hash })),
+  ], [dates.data]);
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
       <PageHeader title={t('nav.calendar')} subtitle={t('team.calendarPage.subtitle')} />
-      <TeamOverview orgId={orgId} kind="absences" month={month} onMonth={setMonth} authHeaders={authHeaders} />
+      <TeamOverview orgId={orgId} kind="absences" month={month} onMonth={setMonth} authHeaders={authHeaders} dated={dated} />
     </Box>
   );
 }
@@ -189,6 +205,7 @@ function TeamOverview({
   onMonth: setMonth,
   authHeaders,
   onOpenPerson,
+  dated,
 }: {
   orgId: string;
   kind: TeamKind;
@@ -196,6 +213,8 @@ function TeamOverview({
   onMonth: (month: string) => void;
   authHeaders: () => Promise<Record<string, string>>;
   onOpenPerson?: (userId: string) => void;
+  /** The team calendar page's band of dates (Termine and the modules' entries). */
+  dated?: DatedEntry[];
 }) {
   const { t, locale } = useI18n();
   const [data, setData] = useState<Overview | null>(null);
@@ -291,7 +310,7 @@ function TeamOverview({
       {loading && <LinearProgress />}
       {error && <Alert severity="error">{error}</Alert>}
       {data && kind === 'absences' && layout === 'calendar' && (
-        <AbsenceCalendar month={month} people={people} absences={data.absences ?? []} holidays={data.holidays ?? []} personHolidays={data.personHolidays ?? {}} blocks={data.blocks ?? []} />
+        <AbsenceCalendar month={month} people={people} absences={data.absences ?? []} holidays={data.holidays ?? []} personHolidays={data.personHolidays ?? {}} blocks={data.blocks ?? []} dated={dated ?? []} />
       )}
       {shown && !(kind === 'absences' && layout === 'calendar') && (
         <TeamTable
@@ -558,7 +577,7 @@ export function DetailTable({ headers, rows }: { headers: string[]; rows: ReactN
  * approved filled). A band on top shows the vacation blocks, tinted on the days of the people each reaches; a row
  * below counts who is away each day.
  */
-function AbsenceCalendar({ month, people, absences, holidays, personHolidays, blocks }: { month: string; people: Person[]; absences: TeamAbsence[]; holidays: Holiday[]; personHolidays: Record<string, Holiday[]>; blocks: TeamBlock[] }) {
+function AbsenceCalendar({ month, people, absences, holidays, personHolidays, blocks, dated }: { month: string; people: Person[]; absences: TeamAbsence[]; holidays: Holiday[]; personHolidays: Record<string, Holiday[]>; blocks: TeamBlock[]; dated: DatedEntry[] }) {
   const { t, locale } = useI18n();
   const theme = useTheme();
   const typeLabel = useAbsenceTypeLabel();
@@ -583,6 +602,17 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays, bl
   const modeColor = (mode: string) => (mode === 'block' ? theme.palette.error.main : mode === 'approval' ? theme.palette.warning.main : theme.palette.info.main);
   const blockTitle = (list: TeamBlock[]) => list.map((b) => `${b.name} · ${t(`absenceBlocks.mode.${b.mode}`)}${b.target_name ? ` · ${b.target_name}` : ''}`).join('\n');
   const ids = people.map((p) => p.id);
+  // The band of dates: each day's entries; a click on a day with some lists them to open one.
+  const datedOf = useMemo(() => datedByDay(dated, (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: orgTimeZone() }).format(new Date(iso))), [dated]);
+  const [datedMenu, setDatedMenu] = useState<{ anchor: HTMLElement; list: DatedEntry[] } | null>(null);
+  const datedColor = (e: DatedEntry) => e.color ?? theme.palette.primary.main;
+  const datedTime = (e: DatedEntry) => (e.allDay ? '' : `${new Date(e.startsAt).toLocaleTimeString(regionalLocale(locale), { timeZone: orgTimeZone(), hour: '2-digit', minute: '2-digit' })} `);
+  const datedSources = [...new Map(dated.map((e) => [e.kind === 'event' ? '' : e.source, e])).values()];
+  const sourceLabel = (e: DatedEntry) => {
+    if (e.kind === 'event') return t('nav.events');
+    const label = t(`modules.${e.source}`);
+    return label === `modules.${e.source}` ? e.source : label;
+  };
   const modes = [...new Set(blocks.map((b) => b.mode))].sort((a, b) => ['block', 'approval', 'warn'].indexOf(a) - ['block', 'approval', 'warn'].indexOf(b));
   // Every holiday of the month someone shown has, the organization's and the locations' (once per date and name).
   const monthHolidays = [...new Map(
@@ -619,6 +649,28 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays, bl
                     <Tooltip key={d} title={<span style={{ whiteSpace: 'pre-line' }}>{blockTitle(on)}</span>}>
                       <TableCell sx={{ ...cell, height: 14, py: 0.25 }}>
                         {on.length > 0 && <Box sx={{ height: 8, bgcolor: modeColor(on[0].mode), opacity: 0.85 }} />}
+                      </TableCell>
+                    </Tooltip>
+                  );
+                })}
+              </TableRow>
+            )}
+            {dated.length > 0 && (
+              <TableRow>
+                <TableCell sx={{ position: 'sticky', left: 0, zIndex: 3, bgcolor: 'background.paper', py: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary">{t('nav.events')}</Typography>
+                </TableCell>
+                {days.map((d) => {
+                  const list = datedOf.get(d) ?? [];
+                  return (
+                    <Tooltip key={d} title={list.length ? <span style={{ whiteSpace: 'pre-line' }}>{list.map((e) => `${datedTime(e)}${e.title}`).join('\n')}</span> : ''}>
+                      <TableCell sx={{ ...cell, height: 22, py: 0.25, cursor: list.length ? 'pointer' : 'default' }}
+                        onClick={(ev) => list.length && setDatedMenu({ anchor: ev.currentTarget, list })}>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '2px' }}>
+                          {list.slice(0, 4).map((e) => (
+                            <Box key={e.key} sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: datedColor(e), opacity: e.cancelled ? 0.35 : 1 }} />
+                          ))}
+                        </Box>
                       </TableCell>
                     </Tooltip>
                   );
@@ -692,6 +744,15 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays, bl
         </Table>
       </TableContainer>
 
+      <Menu open={!!datedMenu} anchorEl={datedMenu?.anchor} onClose={() => setDatedMenu(null)}>
+        {(datedMenu?.list ?? []).map((e) => (
+          <MenuItem key={e.key} onClick={() => { setDatedMenu(null); window.location.hash = e.hash; }} sx={{ gap: 1, textDecoration: e.cancelled ? 'line-through' : 'none' }}>
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: datedColor(e), flexShrink: 0 }} />
+            <Typography variant="body2">{`${datedTime(e)}${e.title}`}</Typography>
+            <Typography variant="caption" color="text.secondary">{sourceLabel(e)}</Typography>
+          </MenuItem>
+        ))}
+      </Menu>
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
         {types.map((type) => (
           <Legend key={type} swatch={{ bgcolor: colorOf(type), border: `2px solid ${colorOf(type)}` }} label={typeLabel(type)} />
@@ -699,6 +760,9 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays, bl
         <Legend swatch={{ border: `2px dashed ${theme.palette.text.secondary}` }} label={t('absences.status.pending')} />
         <Legend swatch={{ bgcolor: holidayBg }} label={t('team.holiday')} />
         <Legend swatch={{ bgcolor: offBg }} label={t('team.weekend')} />
+        {datedSources.map((e) => (
+          <Legend key={e.key} swatch={{ bgcolor: datedColor(e), borderRadius: '50%', width: 10, height: 10 }} label={sourceLabel(e)} />
+        ))}
         {modes.map((m) => (
           <Legend key={m} swatch={{ bgcolor: modeColor(m), height: 8 }} label={`${t('absenceBlocks.title')}: ${t(`absenceBlocks.mode.${m}`)}`} />
         ))}
