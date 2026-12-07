@@ -189,6 +189,7 @@
     <include file="171-drop-global-roles.sql" relativeToChangelogFile="true"/>
     <include file="172-rls-all-tables.sql" relativeToChangelogFile="true"/>
     <include file="173-rls-child-tables.sql" relativeToChangelogFile="true"/>
+    <include file="174-versions-organization.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { DbService, type Db } from './db.service';
+import { DbService, orgScope, type Db } from './db.service';
 import { clock } from './clock';
 
 export type VersionAction = 'insert' | 'update' | 'update_delta' | 'delete';
@@ -13,20 +13,41 @@ interface Pending {
   sourceTable: string;
   sourceTableUuid: string;
   actorUserId: string | null;
+  /** The organization when the recorded row's table has none to read it from (versionOrganization). */
+  orgId: string | null;
   entry: { action: VersionAction; actioned_by_user_uuid: string | null; actioned_date: string; record: unknown };
   done: () => void;
   failed: (err: unknown) => void;
 }
 
+/** History of a person's own rows (the account, "My data"): no organization's (175 shows it to the person's organizations). */
+export const PERSON_HISTORY_TABLES: readonly string[] = ['users', 'basicdata'];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whose a history entry is, as far as the code knows when it is recorded: an organization's row is its own, a person's
+ * none, otherwise the organization the recorded values name, else the request's. Where the recorded row's table has
+ * an organization_id, the write takes that one (version_org, 174). Pure, for the tests.
+ */
+export function versionOrganization(sourceTable: string, sourceTableUuid: string, record: unknown, requestOrgId: string | null | undefined): string | null {
+  if (PERSON_HISTORY_TABLES.includes(sourceTable)) return null;
+  if (sourceTable === 'organizations') return UUID.test(sourceTableUuid) ? sourceTableUuid : null;
+  const named = record && typeof record === 'object' ? (record as Record<string, unknown>).organization_id : undefined;
+  if (typeof named === 'string' && UUID.test(named)) return named;
+  return requestOrgId ?? null;
+}
+
 /**
  * The records of a batch, one row per record with its entries in order (renumbered from 1). Pure, for the tests.
  */
-export function groupVersionEntries(batch: readonly Pick<Pending, 'sourceTable' | 'sourceTableUuid' | 'actorUserId' | 'entry'>[]) {
-  const rows = new Map<string, { source_table: string; source_table_uuid: string; actor: string | null; entries: Record<string, unknown>[] }>();
+export function groupVersionEntries(batch: readonly (Pick<Pending, 'sourceTable' | 'sourceTableUuid' | 'actorUserId' | 'entry'> & { orgId?: string | null })[]) {
+  const rows = new Map<string, { source_table: string; source_table_uuid: string; actor: string | null; org: string | null; entries: Record<string, unknown>[] }>();
   for (const p of batch) {
     const key = `${p.sourceTable}\u0000${p.sourceTableUuid}`;
-    const row = rows.get(key) ?? { source_table: p.sourceTable, source_table_uuid: p.sourceTableUuid, actor: p.actorUserId, entries: [] };
+    const row = rows.get(key) ?? { source_table: p.sourceTable, source_table_uuid: p.sourceTableUuid, actor: p.actorUserId, org: null, entries: [] };
     row.actor = p.actorUserId;
+    row.org = p.orgId ?? row.org;
     row.entries.push({ version: row.entries.length + 1, ...p.entry });
     rows.set(key, row);
   }
@@ -71,6 +92,8 @@ export class VersionsService implements OnModuleDestroy {
     return new Promise<void>((done, failed) => {
       this.queue.push({
         sourceTable, sourceTableUuid, actorUserId,
+        // Now, inside the request: the batch is written later, from whichever request's context its timer runs in.
+        orgId: versionOrganization(sourceTable, sourceTableUuid, record, orgScope.getStore()?.orgId),
         entry: { action, actioned_by_user_uuid: actorUserId, actioned_date: clock.now().toISOString(), record: record ?? null },
         done, failed,
       });
@@ -104,19 +127,26 @@ export class VersionsService implements OnModuleDestroy {
     await this.flush();
   }
 
+  /**
+   * As the system (DbService.systemDb): a batch holds entries of several organizations' requests, each with its own
+   * organization; a person's rows have none.
+   */
   private async write(part: Pending[]): Promise<void> {
-    const db = this.db.getDb();
+    const db = typeof this.db.systemDb === 'function' ? this.db.systemDb() : this.db.getDb();
     if (!db) return;
     const rows = groupVersionEntries(part);
     const values = sql.join(
-      rows.map((r) => sql`(${r.source_table}, ${r.source_table_uuid}::uuid, ${r.entries.length}, ${r.actor}::uuid, ${r.actor}::uuid, ${JSON.stringify(r.entries)}::jsonb)`),
+      rows.map((r) => sql`(${r.source_table}, ${r.source_table_uuid}::uuid, ${r.entries.length}, ${r.actor}::uuid, ${r.actor}::uuid, ${JSON.stringify(r.entries)}::jsonb, ${
+        PERSON_HISTORY_TABLES.includes(r.source_table) ? sql`NULL::uuid` : sql`COALESCE(version_org(${r.source_table}, ${r.source_table_uuid}::uuid), ${r.org}::uuid)`
+      })`),
       sql`, `,
     );
     // A new record gets its entries as they are; an existing one appends them, numbered on from its version_nr.
     await db.execute(sql`
-      INSERT INTO versions (source_table, source_table_uuid, version_nr, created_by_user_id, lastmodified_by_user_id, history)
+      INSERT INTO versions (source_table, source_table_uuid, version_nr, created_by_user_id, lastmodified_by_user_id, history, organization_id)
       VALUES ${values}
       ON CONFLICT (source_table, source_table_uuid) DO UPDATE SET
+        organization_id = COALESCE(versions.organization_id, EXCLUDED.organization_id),
         version_nr = versions.version_nr + jsonb_array_length(EXCLUDED.history),
         lastmodified = now(), -- real time: the row's own bookkeeping (its entries carry the business time)
         lastmodified_by_user_id = EXCLUDED.lastmodified_by_user_id,

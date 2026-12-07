@@ -18,6 +18,18 @@ import { Pool, type PoolClient } from 'pg';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 
 const ROLE = 'app_tenant';
+/**
+ * Tables with an organization_id that get RLS only in a later release (a deploy migrates while the API before it still
+ * runs, docs/dev/ENVIRONMENTS.md), and the changeset that brings it. Remove the entry with that changeset.
+ */
+const PENDING = new Map<string, string>([['public.versions', '175-versions-rls.sql, the release after 174']]);
+/**
+ * Tables whose rows without an organization are a person's (175: the history of the account and its "My data"): seen by
+ * the organizations the person belongs to, and nowhere else. The condition picks those rows; `person` is the person.
+ */
+const PERSON_ROWS = new Map<string, { where: string; person: string }>([
+  ['public.versions', { where: `source_table IN ('users', 'basicdata')`, person: 'source_table_uuid' }],
+]);
 /** Roles every organization has from the core's templates and that hold grants (owner holds its own without rows). */
 const GRANTED_ROLES = ['admin', 'billing_admin', 'developer', 'guest', 'hr', 'manager', 'member'];
 
@@ -81,7 +93,7 @@ async function main() {
         `SELECT format('%I.%I', n.nspname, c.relname) AS name, c.relrowsecurity AS rls,
                 has_table_privilege($1, c.oid, 'SELECT, INSERT, UPDATE, DELETE') AS writable,
                 a.attname IS NOT NULL AS org, EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname AND $1 = ANY (p.roles)
-                        AND p.qual LIKE '%organization_id IS NULL%') AS shared,
+                        AND p.qual LIKE '((organization_id IS NULL) OR %') AS shared,
                 EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND (SELECT oid FROM pg_roles WHERE rolname = $1) = ANY (p.polroles)) AS policy,
                 NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND (SELECT oid FROM pg_roles WHERE rolname = $1) = ANY (p.polroles)
                             AND p.polcmd IN ('*', 'a', 'w') AND p.polwithcheck IS NULL AND p.polqual IS NULL) AS checked
@@ -90,6 +102,7 @@ async function main() {
          WHERE c.relkind = 'r' AND n.nspname = ANY ($2) ORDER BY 1`, [ROLE, schemas.map((s) => s.nspname)])).rows;
       for (const t of tables) if (!t.writable) problems.push(`${ROLE} may not read and write ${t.name}`);
       for (const t of tables.filter((x) => x.org && !x.rls)) {
+        if (PENDING.has(t.name)) { console.log(`check-isolation: ${t.name} without RLS until ${PENDING.get(t.name)}`); continue; }
         problems.push(`${t.name} has an organization_id but no Row-Level Security: a changeset with SELECT org_isolation('${t.name}'), a plugin's org_isolation_schema('<schema>')`);
       }
       // Tables without organization_id below one that has it: the first required single-column foreign key there.
@@ -97,7 +110,7 @@ async function main() {
         `SELECT DISTINCT ON (c.conrelid) format('%I.%I', cn.nspname, cr.relname) AS name, ca.attname AS col,
                 format('%I.%I', pn.nspname, pr.relname) AS parent, pa.attname AS ref,
                 EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = pn.nspname AND p.tablename = pr.relname AND $1 = ANY (p.roles)
-                        AND p.qual LIKE '%organization_id IS NULL%') AS parent_shared
+                        AND p.qual LIKE '((organization_id IS NULL) OR %') AS parent_shared
          FROM pg_constraint c
          JOIN pg_class cr ON cr.oid = c.conrelid JOIN pg_namespace cn ON cn.oid = cr.relnamespace
          JOIN pg_class pr ON pr.oid = c.confrelid JOIN pg_namespace pn ON pn.oid = pr.relnamespace
@@ -130,7 +143,15 @@ async function main() {
           `SELECT organization_id, count(*)::int AS n FROM ${t.name} WHERE organization_id IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 2`)).rows;
         const none = await inTenant(client, null, async () => (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${t.name}`)).rows[0].n);
         if (none !== shared) problems.push(`${t.name}: ${none} rows seen without an organization (${shared} shared)`);
+        const person = PERSON_ROWS.get(t.name);
         for (const o of orgs) {
+          // A person's rows: as many as belong to its members, and only of those.
+          const personal = person
+            ? (await client.query<{ n: number }>(
+                `SELECT count(*)::int AS n FROM ${t.name} t WHERE t.organization_id IS NULL AND ${person.where}
+                   AND EXISTS (SELECT 1 FROM organization_memberships m WHERE m.organization_id = $1 AND m.user_id = t.${person.person})`,
+                [o.organization_id])).rows[0].n
+            : 0;
           const seen = await inTenant(client, o.organization_id, async () => (await client.query<{ own: number; other: number; shared: number }>(
             `SELECT count(*) FILTER (WHERE organization_id = $1)::int AS own,
                     count(*) FILTER (WHERE organization_id <> $1)::int AS other,
@@ -138,7 +159,9 @@ async function main() {
             [o.organization_id])).rows[0]);
           if (seen.other !== 0) problems.push(`${t.name}: organization ${o.organization_id} sees ${seen.other} rows of others`);
           if (seen.own !== o.n) problems.push(`${t.name}: organization ${o.organization_id} sees ${seen.own} of its ${o.n} rows`);
-          if (seen.shared !== shared) problems.push(`${t.name}: organization ${o.organization_id} sees ${seen.shared} of the ${shared} shared rows`);
+          if (seen.shared !== shared + personal) {
+            problems.push(`${t.name}: organization ${o.organization_id} sees ${seen.shared} rows without an organization, not ${shared} shared and ${personal} of its people`);
+          }
         }
         checked++;
       }

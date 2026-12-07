@@ -844,14 +844,20 @@ see who comes (names and answers, not the reasons).
 Generic per-record version history: one row per tracked
 `(source_table, source_table_uuid)` entity, holding the current version
 number plus a full history of past actions.
+`organization_id` (174) is the recorded row's organization (`version_org(table, id)` reads it from that row,
+VersionsService writes it with every entry); none for a person's own rows (`users`, `basicdata`).
+Row-Level Security on it comes with 175, in the release after 174 (docs/dev/ACCESS.md).
 
 ```mermaid
 erDiagram
     USERS ||--o{ VERSIONS : "created_by_user_id"
     USERS ||--o{ VERSIONS : "lastmodified_by_user_id"
 
+    ORGANIZATIONS ||--o{ VERSIONS : "organization_id"
+
     VERSIONS {
         uuid version_id PK
+        uuid organization_id FK "nullable — none for a person's own rows (users, basicdata)"
         text source_table "polymorphic — no FK"
         uuid source_table_uuid "polymorphic — no FK"
         integer version_nr "default 1, check: >= 1"
