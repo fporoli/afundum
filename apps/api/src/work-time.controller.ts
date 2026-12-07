@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { and, asc, eq, getTableColumns, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
-import { DbService, type Db } from './db.service';
+import { DbService, runAsSystem, runInOrg, type Db } from './db.service';
 import { WorkTimeService } from './work-time.service';
 import { VersionsService } from './versions.service';
 import { addDays, isIsoDate, isLongSession } from '@apensum/shared/worktime';
@@ -58,29 +58,39 @@ export class WorkTimeController {
   /** Starts a new session. Only one may be open (no `check_out`) per person at a time, across every org. */
   @Post('organizations/:orgId/work-time/check-in')
   async checkIn(@Param('orgId') orgId: string, @Body() body: { comment?: string; homeOffice?: boolean }, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const userId = req.user ? await callerUserId(db, req.user) : null;
-    if (!userId) return { ok: false, error: 'unknown-user' };
-    if (!(await isOrgMember(db, orgId, userId))) return { ok: false, error: 'forbidden' };
+    if (!this.db.getDb()) return { ok: true, offline: true };
+    const pre = await runAsSystem(this.db, async (sysDb) => {
+      const userId = req.user ? await callerUserId(sysDb, req.user) : null;
+      if (!userId) return { ok: false as const, error: 'unknown-user' };
+      // Open-session uniqueness spans every organization the user belongs to.
+      const open = await this.findOpenSession(sysDb, userId);
+      if (open) return { ok: false as const, error: 'already-checked-in' };
+      return { ok: true as const, userId };
+    });
+    if (!pre || !pre.ok) return pre ?? { ok: true, offline: true };
 
-    const now = clock.now().toISOString();
-    if (await isPeriodLocked(db, orgId, userId, now)) return { ok: false, error: 'period-locked' };
-    if (await isTimeNotRecorded(db, orgId, userId, now)) return { ok: false, error: 'time-not-recorded' };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      if (!(await isOrgMember(tx, orgId, pre.userId))) return { ok: false as const, error: 'forbidden' };
 
-    const open = await this.findOpenSession(db, userId);
-    if (open) return { ok: false, error: 'already-checked-in' };
-    // A session that runs from now on must not meet one recorded later (an entry added by hand).
-    const clash = await this.overlapping(db, orgId, userId, now, null);
-    if (clash) return overlapError(clash);
+      const now = clock.now().toISOString();
+      if (await isPeriodLocked(tx, orgId, pre.userId, now)) return { ok: false as const, error: 'period-locked' };
+      if (await isTimeNotRecorded(tx, orgId, pre.userId, now)) return { ok: false as const, error: 'time-not-recorded' };
 
-    const values = {
-      user_id: userId, organization_id: orgId, check_in: now, comment: body.comment ?? null,
-      home_office: body.homeOffice === true && (await this.model.settings(db, orgId)).homeOffice, client_ip: clientIp(req),
-    };
-    const [row] = await db.insert(work_times).values(values).returning({ id: work_times.id });
-    void this.versions.record('work_times', row.id, 'insert', userId, { id: row.id, ...historyValues(values) }).catch(() => {});
-    return { ok: true, id: row.id, checkIn: now };
+      // A session that runs from now on must not meet one recorded later (an entry added by hand).
+      const clash = await this.overlapping(tx, orgId, pre.userId, now, null);
+      if (clash) return overlapError(clash);
+
+      const values = {
+        user_id: pre.userId, organization_id: orgId, check_in: now, comment: body.comment ?? null,
+        home_office: body.homeOffice === true && (await this.model.settings(tx, orgId)).homeOffice, client_ip: clientIp(req),
+      };
+      const [row] = await tx.insert(work_times).values(values).returning({ id: work_times.id });
+      return { ok: true as const, id: row.id, checkIn: now, values };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('work_times', result.id, 'insert', pre.userId, { id: result.id, ...historyValues(result.values) }).catch(() => {});
+    return { ok: true, id: result.id, checkIn: result.checkIn };
   }
 
   /**
@@ -90,43 +100,63 @@ export class WorkTimeController {
    */
   @Post('work-time/check-out')
   async checkOut(@Body() body: { acknowledgeLongSession?: boolean } | undefined, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const userId = req.user ? await callerUserId(db, req.user) : null;
-    if (!userId) return { ok: false, error: 'unknown-user' };
+    if (!this.db.getDb()) return { ok: true, offline: true };
+    const pre = await runAsSystem(this.db, async (sysDb) => {
+      const userId = req.user ? await callerUserId(sysDb, req.user) : null;
+      if (!userId) return { ok: false as const, error: 'unknown-user' };
+      const open = await this.findOpenSession(sysDb, userId);
+      if (!open) return { ok: false as const, error: 'not-checked-in' };
+      return { ok: true as const, userId, open };
+    });
+    if (!pre || !pre.ok) return pre ?? { ok: true, offline: true };
 
-    const open = await this.findOpenSession(db, userId);
-    if (!open) return { ok: false, error: 'not-checked-in' };
+    const run = async (tx: Db) => {
+      const now = clock.now().toISOString();
+      if (isLongSession(pre.open.check_in, now) && !body?.acknowledgeLongSession) {
+        return { ok: false as const, error: 'long-session-confirm', checkIn: pre.open.check_in };
+      }
+      // A session past a month end is cut there (each month is its own timesheet): the open row ends at
+      // midnight of the 1st, the rest becomes a session of the new month, home office and comment kept.
+      const pieces = splitAtMonthEnds(pre.open.check_in, now, await this.model.timeZone(tx, pre.userId));
+      const patch = { check_out: pieces[0].end };
+      await tx.update(work_times).set(patch).where(eq(work_times.id, pre.open.id));
+      const splitInserts: { id: string; values: Record<string, unknown> }[] = [];
+      for (const piece of pieces.slice(1)) {
+        const values = {
+          user_id: pre.userId, organization_id: pre.open.organization_id, check_in: piece.start, check_out: piece.end,
+          comment: pre.open.comment, home_office: pre.open.home_office, client_ip: clientIp(req),
+        };
+        const [row] = await tx.insert(work_times).values(values).returning({ id: work_times.id });
+        splitInserts.push({ id: row.id, values });
+      }
+      return { ok: true as const, checkOut: now, patch, splitInserts };
+    };
 
-    const now = clock.now().toISOString();
-    if (isLongSession(open.check_in, now) && !body?.acknowledgeLongSession) {
-      return { ok: false, error: 'long-session-confirm', checkIn: open.check_in };
+    const result = pre.open.organization_id
+      ? await runInOrg(this.db, pre.open.organization_id, run)
+      : await runAsSystem(this.db, run);
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('work_times', pre.open.id, 'update_delta', pre.userId, result.patch).catch(() => {});
+    for (const s of result.splitInserts) {
+      void this.versions.record('work_times', s.id, 'insert', pre.userId, { id: s.id, ...historyValues(s.values) }).catch(() => {});
     }
-    // A session past a month end is cut there (each month is its own timesheet): the open row ends at
-    // midnight of the 1st, the rest becomes a session of the new month, home office and comment kept.
-    const pieces = splitAtMonthEnds(open.check_in, now, await this.model.timeZone(db, userId));
-    const patch = { check_out: pieces[0].end };
-    await db.update(work_times).set(patch).where(eq(work_times.id, open.id));
-    void this.versions.record('work_times', open.id, 'update_delta', userId, patch).catch(() => {});
-    for (const piece of pieces.slice(1)) {
-      const values = {
-        user_id: userId, organization_id: open.organization_id, check_in: piece.start, check_out: piece.end,
-        comment: open.comment, home_office: open.home_office, client_ip: clientIp(req),
-      };
-      const [row] = await db.insert(work_times).values(values).returning({ id: work_times.id });
-      void this.versions.record('work_times', row.id, 'insert', userId, { id: row.id, ...historyValues(values) }).catch(() => {});
-    }
-    return { ok: true, id: open.id, checkOut: now, ...(pieces.length > 1 ? { splitAtMonthEnd: pieces.length - 1 } : {}) };
+    return {
+      ok: true,
+      id: pre.open.id,
+      checkOut: result.checkOut,
+      ...(result.splitInserts.length ? { splitAtMonthEnd: result.splitInserts.length } : {}),
+    };
   }
 
   /** The caller's currently-open session, if any — drives the frontend button's initial state. */
   @Get('work-time/status')
   async status(@Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return null;
-    const userId = req.user ? await callerUserId(db, req.user) : null;
-    if (!userId) return null;
-    return this.findOpenSession(db, userId);
+    return (await runAsSystem(this.db, async (sysDb) => {
+      const userId = req.user ? await callerUserId(sysDb, req.user) : null;
+      if (!userId) return null;
+      return this.findOpenSession(sysDb, userId);
+    })) ?? null;
   }
 
   /**
@@ -140,34 +170,37 @@ export class WorkTimeController {
     @Body() body: { checkIn?: string; checkOut?: string; comment?: string; homeOffice?: boolean; acknowledgeLongSession?: boolean; lateReason?: string },
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId) return { ok: false, error: 'unknown-user' };
-    if (!(await isOrgMember(db, orgId, targetUserId))) return { ok: false, error: 'unknown-user' };
-    if (!(await canEditUserData(db, orgId, callerId, 'nav.workTime', targetUserId))) return { ok: false, error: 'forbidden' };
-    const checkIn = typeof body.checkIn === 'string' ? body.checkIn : '';
-    const checkOut = typeof body.checkOut === 'string' ? body.checkOut : '';
-    if (Number.isNaN(Date.parse(checkIn)) || Number.isNaN(Date.parse(checkOut)) || Date.parse(checkOut) <= Date.parse(checkIn)) {
-      return { ok: false, error: 'invalid-range' };
-    }
-    // Every month the session touches must be open (a night shift on the 31st reaches the 1st).
-    if (await isPeriodLocked(db, orgId, targetUserId, checkIn, checkOut)) return { ok: false, error: 'period-locked' };
-    if (await isTimeNotRecorded(db, orgId, targetUserId, checkIn)) return { ok: false, error: 'time-not-recorded' };
-    if (crossesMonthEnd(checkIn, checkOut, await this.model.timeZone(db, targetUserId))) return { ok: false, error: 'crosses-month' };
-    const clash = await this.overlapping(db, orgId, targetUserId, checkIn, checkOut);
-    if (clash) return overlapError(clash);
-    if (isLongSession(checkIn, checkOut) && !body.acknowledgeLongSession) return { ok: false, error: 'long-session-confirm' };
-    const late = await this.lateReason(db, orgId, targetUserId, [checkIn], body.lateReason);
-    if ('error' in late) return late;
-    const values = {
-      user_id: targetUserId, organization_id: orgId, check_in: checkIn, check_out: checkOut, comment: body.comment?.trim() || null,
-      ...(late.reason ? { late_reason: late.reason } : {}),
-      home_office: body.homeOffice === true && (await this.model.settings(db, orgId)).homeOffice, client_ip: clientIp(req),
-    };
-    const [row] = await db.insert(work_times).values(values).returning({ id: work_times.id });
-    void this.versions.record('work_times', row.id, 'insert', callerId, { id: row.id, ...historyValues(values) }).catch(() => {});
-    return { ok: true, id: row.id };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false as const, error: 'unknown-user' };
+      if (!(await isOrgMember(tx, orgId, targetUserId))) return { ok: false as const, error: 'unknown-user' };
+      if (!(await canEditUserData(tx, orgId, callerId, 'nav.workTime', targetUserId))) return { ok: false as const, error: 'forbidden' };
+      const checkIn = typeof body.checkIn === 'string' ? body.checkIn : '';
+      const checkOut = typeof body.checkOut === 'string' ? body.checkOut : '';
+      if (Number.isNaN(Date.parse(checkIn)) || Number.isNaN(Date.parse(checkOut)) || Date.parse(checkOut) <= Date.parse(checkIn)) {
+        return { ok: false as const, error: 'invalid-range' };
+      }
+      // Every month the session touches must be open (a night shift on the 31st reaches the 1st).
+      if (await isPeriodLocked(tx, orgId, targetUserId, checkIn, checkOut)) return { ok: false as const, error: 'period-locked' };
+      if (await isTimeNotRecorded(tx, orgId, targetUserId, checkIn)) return { ok: false as const, error: 'time-not-recorded' };
+      if (crossesMonthEnd(checkIn, checkOut, await this.model.timeZone(tx, targetUserId))) return { ok: false as const, error: 'crosses-month' };
+      const clash = await this.overlapping(tx, orgId, targetUserId, checkIn, checkOut);
+      if (clash) return overlapError(clash);
+      if (isLongSession(checkIn, checkOut) && !body.acknowledgeLongSession) return { ok: false as const, error: 'long-session-confirm' };
+      const late = await this.lateReason(tx, orgId, targetUserId, [checkIn], body.lateReason);
+      if ('error' in late) return late;
+      const values = {
+        user_id: targetUserId, organization_id: orgId, check_in: checkIn, check_out: checkOut, comment: body.comment?.trim() || null,
+        ...(late.reason ? { late_reason: late.reason } : {}),
+        home_office: body.homeOffice === true && (await this.model.settings(tx, orgId)).homeOffice, client_ip: clientIp(req),
+      };
+      const [row] = await tx.insert(work_times).values(values).returning({ id: work_times.id });
+      return { ok: true as const, id: row.id, callerId, values };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('work_times', result.id, 'insert', result.callerId, { id: result.id, ...historyValues(result.values) }).catch(() => {});
+    return { ok: true, id: result.id };
   }
 
   /**
@@ -177,25 +210,25 @@ export class WorkTimeController {
    */
   @Get('organizations/:orgId/time-record-people')
   async timeRecordPeople(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest, @Query('kind') kind?: string) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, people: [] };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return { ok: false, error: 'forbidden', people: [] };
-    const object = TIME_RECORD_OBJECTS[kind ?? ''];
-    if (!object) return { ok: false, error: 'invalid-kind', people: [] };
-    // Everyone whose records the caller may see (the whole reporting line below them, grants), each
-    // flagged `editable` when they may also change them (self, direct reports, HR); the page is
-    // read-only for the others.
-    const [editable, visible] = await Promise.all([editableUserIds(db, orgId, callerId, object), listableUserIds(db, orgId, callerId, object)]);
-    const conditions = [eq(organization_memberships.organization_id, orgId), eq(organization_memberships.status, 'active')];
-    if (visible !== 'all' && editable !== 'all') conditions.push(inArray(organization_memberships.user_id, [...new Set([...visible, ...editable])]));
-    const rows = await db
-      .select({ id: users.id, name: users.display_name, email: users.email })
-      .from(organization_memberships)
-      .innerJoin(users, eq(users.id, organization_memberships.user_id))
-      .where(and(...conditions))
-      .orderBy(asc(users.display_name));
-    return { ok: true, people: rows.map((r) => ({ ...r, editable: editable === 'all' || editable.has(r.id) })) };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await isOrgMember(tx, orgId, callerId))) return { ok: false, error: 'forbidden', people: [] };
+      const object = TIME_RECORD_OBJECTS[kind ?? ''];
+      if (!object) return { ok: false, error: 'invalid-kind', people: [] };
+      // Everyone whose records the caller may see (the whole reporting line below them, grants), each
+      // flagged `editable` when they may also change them (self, direct reports, HR); the page is
+      // read-only for the others.
+      const [editable, visible] = await Promise.all([editableUserIds(tx, orgId, callerId, object), listableUserIds(tx, orgId, callerId, object)]);
+      const conditions = [eq(organization_memberships.organization_id, orgId), eq(organization_memberships.status, 'active')];
+      if (visible !== 'all' && editable !== 'all') conditions.push(inArray(organization_memberships.user_id, [...new Set([...visible, ...editable])]));
+      const rows = await tx
+        .select({ id: users.id, name: users.display_name, email: users.email })
+        .from(organization_memberships)
+        .innerJoin(users, eq(users.id, organization_memberships.user_id))
+        .where(and(...conditions))
+        .orderBy(asc(users.display_name));
+      return { ok: true, people: rows.map((r) => ({ ...r, editable: editable === 'all' || editable.has(r.id) })) };
+    })) ?? { ok: true, offline: true, people: [] };
   }
 
   @Get('organizations/:orgId/work-time')
@@ -207,39 +240,39 @@ export class WorkTimeController {
     @Query('to') to?: string,
     @Query('view') view?: 'daily' | 'weekly' | 'monthly',
   ) {
-    const db = this.db.getDb();
-    if (!db) return { entries: [], summary: {} };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return { entries: [], summary: {} };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await isOrgMember(tx, orgId, callerId))) return { entries: [], summary: {} };
 
-    let targetUserId = userId;
-    if (targetUserId && targetUserId !== callerId) {
-      if (!(await canSeeUserData(db, orgId, callerId, 'nav.workTime', targetUserId))) {
-        return { entries: [], summary: {} };
+      let targetUserId = userId;
+      if (targetUserId && targetUserId !== callerId) {
+        if (!(await canSeeUserData(tx, orgId, callerId, 'nav.workTime', targetUserId))) {
+          return { entries: [], summary: {} };
+        }
+      } else if (!targetUserId && !(await reachesAll(tx, orgId, callerId, 'nav.workTime'))) {
+        // No person asked for: everyone's entries only for grants reaching all; otherwise one's own.
+        targetUserId = callerId;
       }
-    } else if (!targetUserId && !(await reachesAll(db, orgId, callerId, 'nav.workTime'))) {
-      // No person asked for: everyone's entries only for grants reaching all; otherwise one's own.
-      targetUserId = callerId;
-    }
 
-    const conditions = [eq(work_times.organization_id, orgId)];
-    if (targetUserId) conditions.push(eq(work_times.user_id, targetUserId));
-    if (from) conditions.push(gte(work_times.check_in, from));
-    if (to) conditions.push(lt(work_times.check_in, to));
+      const conditions = [eq(work_times.organization_id, orgId)];
+      if (targetUserId) conditions.push(eq(work_times.user_id, targetUserId));
+      if (from) conditions.push(gte(work_times.check_in, from));
+      if (to) conditions.push(lt(work_times.check_in, to));
 
-    // `locked`: its month is submitted/approved or its year closed (as the writes check), so the page shows it read-only.
-    const rows = await db
-      .select({ ...SESSION_COLUMNS, locked: periodLockedSql(work_times.organization_id, work_times.user_id, work_times.check_in, work_times.check_out) })
-      .from(work_times)
-      .where(and(...conditions))
-      .orderBy(asc(work_times.check_in));
+      // `locked`: its month is submitted/approved or its year closed (as the writes check), so the page shows it read-only.
+      const rows = await tx
+        .select({ ...SESSION_COLUMNS, locked: periodLockedSql(work_times.organization_id, work_times.user_id, work_times.check_in, work_times.check_out) })
+        .from(work_times)
+        .where(and(...conditions))
+        .orderBy(asc(work_times.check_in));
 
-    const closed = rows.filter((r) => r.check_out);
-    const summary = this.wt.bucket(
-      closed.map((r) => ({ startTime: r.check_in, endTime: r.check_out as string })),
-      view ?? 'daily',
-    );
-    return { entries: rows, summary };
+      const closed = rows.filter((r) => r.check_out);
+      const summary = this.wt.bucket(
+        closed.map((r) => ({ startTime: r.check_in, endTime: r.check_out as string })),
+        view ?? 'daily',
+      );
+      return { entries: rows, summary };
+    })) ?? { entries: [], summary: {} };
   }
 
   @Patch('work-time/:id')
@@ -248,50 +281,64 @@ export class WorkTimeController {
     @Body() body: { checkIn?: string; checkOut?: string | null; comment?: string; homeOffice?: boolean; acknowledgeLongSession?: boolean; lateReason?: string },
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const owned = await this.assertEditableEntry(db, id, req);
-    if ('error' in owned) return owned;
+    if (!this.db.getDb()) return { ok: true, offline: true };
+    const meta = await runAsSystem(this.db, async (sysDb) => {
+      const [row] = await sysDb.select({ organization_id: work_times.organization_id }).from(work_times).where(eq(work_times.id, id));
+      return row ?? null;
+    });
+    if (!meta) return { ok: false, error: 'not-found' };
 
-    const checkIn = body.checkIn ?? owned.entry.check_in;
-    const checkOut = body.checkOut !== undefined ? body.checkOut : owned.entry.check_out;
-    const moved = checkIn !== owned.entry.check_in || checkOut !== owned.entry.check_out;
-    if (moved) {
-      if (Number.isNaN(Date.parse(checkIn)) || (checkOut && (Number.isNaN(Date.parse(checkOut)) || Date.parse(checkOut) <= Date.parse(checkIn)))) {
-        return { ok: false, error: 'invalid-range' };
+    const run = async (tx: Db) => {
+      const owned = await this.assertEditableEntry(tx, id, req);
+      if ('error' in owned) return owned;
+
+      const checkIn = body.checkIn ?? owned.entry.check_in;
+      const checkOut = body.checkOut !== undefined ? body.checkOut : owned.entry.check_out;
+      const moved = checkIn !== owned.entry.check_in || checkOut !== owned.entry.check_out;
+      if (moved) {
+        if (Number.isNaN(Date.parse(checkIn)) || (checkOut && (Number.isNaN(Date.parse(checkOut)) || Date.parse(checkOut) <= Date.parse(checkIn)))) {
+          return { ok: false as const, error: 'invalid-range' };
+        }
+        // Where the session ends up must be open too, over every day it covers.
+        if (owned.entry.organization_id && (await isPeriodLocked(tx, owned.entry.organization_id, owned.entry.user_id, checkIn, checkOut))) {
+          return { ok: false as const, error: 'period-locked' };
+        }
+        if (checkOut && crossesMonthEnd(checkIn, checkOut, await this.model.timeZone(tx, owned.entry.user_id))) return { ok: false as const, error: 'crosses-month' };
+        if (owned.entry.organization_id) {
+          const clash = await this.overlapping(tx, owned.entry.organization_id, owned.entry.user_id, checkIn, checkOut, id);
+          if (clash) return overlapError(clash);
+        }
+        if (checkOut && isLongSession(checkIn, checkOut) && !body.acknowledgeLongSession) return { ok: false as const, error: 'long-session-confirm' };
       }
-      // Where the session ends up must be open too, over every day it covers.
-      if (owned.entry.organization_id && (await isPeriodLocked(db, owned.entry.organization_id, owned.entry.user_id, checkIn, checkOut))) {
-        return { ok: false, error: 'period-locked' };
+
+      const patch: Partial<typeof work_times.$inferInsert> = {};
+      if (body.checkIn !== undefined) patch.check_in = body.checkIn;
+      if (body.checkOut !== undefined) patch.check_out = body.checkOut;
+      if (body.comment !== undefined) patch.comment = body.comment;
+      // The mark only changes while the organization uses it (work-time settings `homeOffice`).
+      if (typeof body.homeOffice === 'boolean' && owned.entry.organization_id && (await this.model.settings(tx, owned.entry.organization_id)).homeOffice) {
+        patch.home_office = body.homeOffice;
       }
-      if (checkOut && crossesMonthEnd(checkIn, checkOut, await this.model.timeZone(db, owned.entry.user_id))) return { ok: false, error: 'crosses-month' };
+      if (Object.keys(patch).length === 0) return { ok: true as const, noop: true as const };
+      // A late change (the session's day, before or after it moved, past the country's deadline) needs its reason.
       if (owned.entry.organization_id) {
-        const clash = await this.overlapping(db, owned.entry.organization_id, owned.entry.user_id, checkIn, checkOut, id);
-        if (clash) return overlapError(clash);
+        const late = await this.lateReason(tx, owned.entry.organization_id, owned.entry.user_id, [owned.entry.check_in, checkIn], body.lateReason);
+        if ('error' in late) return late;
+        if (late.reason) patch.late_reason = late.reason;
       }
-      if (checkOut && isLongSession(checkIn, checkOut) && !body.acknowledgeLongSession) return { ok: false, error: 'long-session-confirm' };
-    }
+      if (patch.check_in && owned.entry.organization_id && (await isTimeNotRecorded(tx, owned.entry.organization_id, owned.userId, patch.check_in))) {
+        return { ok: false as const, error: 'time-not-recorded' };
+      }
+      await tx.update(work_times).set({ ...patch, client_ip: clientIp(req) }).where(eq(work_times.id, id));
+      return { ok: true as const, noop: false as const, userId: owned.userId, patch };
+    };
 
-    const patch: Partial<typeof work_times.$inferInsert> = {};
-    if (body.checkIn !== undefined) patch.check_in = body.checkIn;
-    if (body.checkOut !== undefined) patch.check_out = body.checkOut;
-    if (body.comment !== undefined) patch.comment = body.comment;
-    // The mark only changes while the organization uses it (work-time settings `homeOffice`).
-    if (typeof body.homeOffice === 'boolean' && owned.entry.organization_id && (await this.model.settings(db, owned.entry.organization_id)).homeOffice) {
-      patch.home_office = body.homeOffice;
-    }
-    if (Object.keys(patch).length === 0) return { ok: true };
-    // A late change (the session's day, before or after it moved, past the country's deadline) needs its reason.
-    if (owned.entry.organization_id) {
-      const late = await this.lateReason(db, owned.entry.organization_id, owned.entry.user_id, [owned.entry.check_in, checkIn], body.lateReason);
-      if ('error' in late) return late;
-      if (late.reason) patch.late_reason = late.reason;
-    }
-    if (patch.check_in && owned.entry.organization_id && (await isTimeNotRecorded(db, owned.entry.organization_id, owned.userId, patch.check_in))) {
-      return { ok: false, error: 'time-not-recorded' };
-    }
-    await db.update(work_times).set({ ...patch, client_ip: clientIp(req) }).where(eq(work_times.id, id));
-    void this.versions.record('work_times', id, 'update_delta', owned.userId, patch).catch(() => {});
+    const result = meta.organization_id
+      ? await runInOrg(this.db, meta.organization_id, run)
+      : await runAsSystem(this.db, run);
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    if (!result.noop) void this.versions.record('work_times', id, 'update_delta', result.userId, result.patch).catch(() => {});
     return { ok: true };
   }
 
@@ -308,51 +355,65 @@ export class WorkTimeController {
     @Query('to') to: string | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, changes: [] };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, targetUserId)) || !(await canSeeUserData(db, orgId, callerId, 'nav.workTime', targetUserId))) {
-      return { ok: false, error: 'forbidden', changes: [] };
-    }
-    if (!isIsoDate(from) || !isIsoDate(to) || from > to || to > addDays(from, 366)) return { ok: false, error: 'invalid-range', changes: [] };
-    const timeZone = await this.model.timeZone(db, targetUserId);
-    // The person's sessions in this organization (their added or deleted record names them) that started near the
-    // period at some point; a day of margin each side, the period is in the person's zone.
-    const rows = (await db.execute(sql`
-      SELECT v.source_table_uuid AS id, v.history
-      FROM versions v
-      WHERE v.source_table = 'work_times'
-        AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.history) e
-                    WHERE e->'record'->>'user_id' = ${targetUserId} AND e->'record'->>'organization_id' = ${orgId})
-        AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.history) e
-                    WHERE (e->'record'->>'check_in')::timestamptz >= ${from}::date - interval '1 day'
-                      AND (e->'record'->>'check_in')::timestamptz < ${to}::date + interval '2 days')`)).rows as { id: string; history: SessionVersionEntry[] }[];
-    const dayOf = (instant: string) => zonedDate(new Date(instant), timeZone);
-    const changes = rows
-      .flatMap((r) => sessionChanges(r.id, Array.isArray(r.history) ? r.history : []))
-      .filter((c) => changeInPeriod(c, from, to, dayOf))
-      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-    const ids = [...new Set(changes.map((c) => c.byUserId).filter((x): x is string => !!x))];
-    const names = ids.length ? await db.select({ id: users.id, name: users.display_name, email: users.email }).from(users).where(inArray(users.id, ids)) : [];
-    const nameOf = new Map(names.map((n) => [n.id, n.name || n.email]));
-    return { ok: true, timeZone, changes: changes.map((c) => ({ ...c, byName: c.byUserId ? nameOf.get(c.byUserId) ?? null : null })) };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await isOrgMember(tx, orgId, targetUserId)) || !(await canSeeUserData(tx, orgId, callerId, 'nav.workTime', targetUserId))) {
+        return { ok: false, error: 'forbidden', changes: [] };
+      }
+      if (!isIsoDate(from) || !isIsoDate(to) || from > to || to > addDays(from, 366)) return { ok: false, error: 'invalid-range', changes: [] };
+      const timeZone = await this.model.timeZone(tx, targetUserId);
+      // The person's sessions in this organization (their added or deleted record names them) that started near the
+      // period at some point; a day of margin each side, the period is in the person's zone.
+      const rows = (await tx.execute(sql`
+        SELECT v.source_table_uuid AS id, v.history
+        FROM versions v
+        WHERE v.source_table = 'work_times'
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.history) e
+                      WHERE e->'record'->>'user_id' = ${targetUserId} AND e->'record'->>'organization_id' = ${orgId})
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(v.history) e
+                      WHERE (e->'record'->>'check_in')::timestamptz >= ${from}::date - interval '1 day'
+                        AND (e->'record'->>'check_in')::timestamptz < ${to}::date + interval '2 days')`)).rows as { id: string; history: SessionVersionEntry[] }[];
+      const dayOf = (instant: string) => zonedDate(new Date(instant), timeZone);
+      const changes = rows
+        .flatMap((r) => sessionChanges(r.id, Array.isArray(r.history) ? r.history : []))
+        .filter((c) => changeInPeriod(c, from, to, dayOf))
+        .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+      const ids = [...new Set(changes.map((c) => c.byUserId).filter((x): x is string => !!x))];
+      const names = ids.length ? await tx.select({ id: users.id, name: users.display_name, email: users.email }).from(users).where(inArray(users.id, ids)) : [];
+      const nameOf = new Map(names.map((n) => [n.id, n.name || n.email]));
+      return { ok: true, timeZone, changes: changes.map((c) => ({ ...c, byName: c.byUserId ? nameOf.get(c.byUserId) ?? null : null })) };
+    })) ?? { ok: true, offline: true, changes: [] };
   }
 
   /** Deletes a session; a late one (past the country's deadline) with its reason as `?lateReason=`, kept in its history. */
   @Delete('work-time/:id')
   async remove(@Param('id') id: string, @Req() req: AuthenticatedRequest, @Query('lateReason') lateReasonParam?: string) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const owned = await this.assertEditableEntry(db, id, req);
-    if ('error' in owned) return owned;
-    let lateReason: string | null = null;
-    if (owned.entry.organization_id) {
-      const late = await this.lateReason(db, owned.entry.organization_id, owned.entry.user_id, [owned.entry.check_in], lateReasonParam);
-      if ('error' in late) return late;
-      lateReason = late.reason;
-    }
-    await db.delete(work_times).where(eq(work_times.id, id));
-    void this.versions.record('work_times', id, 'delete', owned.userId, { ...owned.entry, ...(lateReason ? { late_reason: lateReason } : {}) }).catch(() => {});
+    if (!this.db.getDb()) return { ok: true, offline: true };
+    const meta = await runAsSystem(this.db, async (sysDb) => {
+      const [row] = await sysDb.select({ organization_id: work_times.organization_id }).from(work_times).where(eq(work_times.id, id));
+      return row ?? null;
+    });
+    if (!meta) return { ok: false, error: 'not-found' };
+
+    const run = async (tx: Db) => {
+      const owned = await this.assertEditableEntry(tx, id, req);
+      if ('error' in owned) return owned;
+      let lateReason: string | null = null;
+      if (owned.entry.organization_id) {
+        const late = await this.lateReason(tx, owned.entry.organization_id, owned.entry.user_id, [owned.entry.check_in], lateReasonParam);
+        if ('error' in late) return late;
+        lateReason = late.reason;
+      }
+      await tx.delete(work_times).where(eq(work_times.id, id));
+      return { ok: true as const, userId: owned.userId, entry: owned.entry, lateReason };
+    };
+
+    const result = meta.organization_id
+      ? await runInOrg(this.db, meta.organization_id, run)
+      : await runAsSystem(this.db, run);
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('work_times', id, 'delete', result.userId, { ...result.entry, ...(result.lateReason ? { late_reason: result.lateReason } : {}) }).catch(() => {});
     return { ok: true };
   }
 
@@ -374,57 +435,57 @@ export class WorkTimeController {
     @Query('excludeId') excludeId?: string,
   ) {
     const empty = { entries: [], absences: [], holiday: null, overlaps: [], findings: [] };
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, ...empty };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return { ok: false, error: 'forbidden', ...empty };
-    if (targetUserId !== callerId && !(await canSeeUserData(db, orgId, callerId, 'nav.workTime', targetUserId))) return { ok: false, error: 'forbidden', ...empty };
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: 'invalid-date', ...empty };
-    const draft = checkIn && !Number.isNaN(Date.parse(checkIn))
-      ? { id: excludeId || null, checkIn, checkOut: checkOut && !Number.isNaN(Date.parse(checkOut)) ? checkOut : null }
-      : null;
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await isOrgMember(tx, orgId, callerId))) return { ok: false, error: 'forbidden', ...empty };
+      if (targetUserId !== callerId && !(await canSeeUserData(tx, orgId, callerId, 'nav.workTime', targetUserId))) return { ok: false, error: 'forbidden', ...empty };
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: 'invalid-date', ...empty };
+      const draft = checkIn && !Number.isNaN(Date.parse(checkIn))
+        ? { id: excludeId || null, checkIn, checkOut: checkOut && !Number.isNaN(Date.parse(checkOut)) ? checkOut : null }
+        : null;
 
-    const [settings, timeZone, holidays] = await Promise.all([
-      this.model.settings(db, orgId),
-      this.model.timeZone(db, targetUserId),
-      this.model.holidays(db, orgId, date, addDays(date, 1), { userId: targetUserId }),
-    ]);
-    const [sessions, dayAbsences] = await Promise.all([
-      db
-        .select({ id: work_times.id, check_in: work_times.check_in, check_out: work_times.check_out, comment: work_times.comment, home_office: work_times.home_office, late_reason: work_times.late_reason })
-        .from(work_times)
-        .where(and(
-          eq(work_times.organization_id, orgId),
-          eq(work_times.user_id, targetUserId),
-          gte(work_times.check_in, `${dayContextFrom(date)}T00:00:00Z`),
-          lt(work_times.check_in, `${addDays(dayContextTo(date), 1)}T00:00:00Z`),
-        ))
-        .orderBy(asc(work_times.check_in)),
-      db
-        .select({ id: absences.id, absence_type: absences.absence_type, status: absences.status, half_day: absences.half_day, date_start: absences.date_start, date_end: absences.date_end })
-        .from(absences)
-        .where(and(
-          eq(absences.organization_id, orgId),
-          eq(absences.user_id, targetUserId),
-          lte(absences.date_start, date),
-          gte(absences.date_end, date),
-          inArray(absences.status, ['pending', 'approved']),
-        )),
-    ]);
-    // The day's sessions: those that start on it or reach into it, in the person's zone.
-    const dayStart = zonedTime(date, 0, timeZone).getTime();
-    const dayEnd = zonedTime(addDays(date, 1), 0, timeZone).getTime();
-    const entries = sessions.filter((x) => Date.parse(x.check_in) < dayEnd && (x.check_out === null || Date.parse(x.check_out) > dayStart) && x.id !== draft?.id);
-    // An open session that began before the loaded weeks still meets the draft.
-    const open = await this.findOpenSession(db, targetUserId);
-    const candidates = open && open.organization_id === orgId && !sessions.some((x) => x.id === open.id) ? [...sessions, open] : sessions;
-    const overlaps = draft ? overlappingSessions(candidates, draft.checkIn, draft.checkOut, draft.id).map((x) => x.id) : [];
-    // The country's working-time checks (Switzerland's ArG), none where its pack has none.
-    const checks = workingTimeChecks(settings.country);
-    const findings = checks && settings.legalMaxWeeklyMinutes !== null
-      ? dayFindings(sessions, draft, date, { checks, timeZone, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes, yearLimitMinutes: settings.legalOvertimeYearLimitMinutes })
-      : [];
-    return { ok: true, timeZone, entries, absences: dayAbsences, holiday: holidays.get(date) ?? null, overlaps, findings };
+      const [settings, timeZone, holidays] = await Promise.all([
+        this.model.settings(tx, orgId),
+        this.model.timeZone(tx, targetUserId),
+        this.model.holidays(tx, orgId, date, addDays(date, 1), { userId: targetUserId }),
+      ]);
+      const [sessions, dayAbsences] = await Promise.all([
+        tx
+          .select({ id: work_times.id, check_in: work_times.check_in, check_out: work_times.check_out, comment: work_times.comment, home_office: work_times.home_office, late_reason: work_times.late_reason })
+          .from(work_times)
+          .where(and(
+            eq(work_times.organization_id, orgId),
+            eq(work_times.user_id, targetUserId),
+            gte(work_times.check_in, `${dayContextFrom(date)}T00:00:00Z`),
+            lt(work_times.check_in, `${addDays(dayContextTo(date), 1)}T00:00:00Z`),
+          ))
+          .orderBy(asc(work_times.check_in)),
+        tx
+          .select({ id: absences.id, absence_type: absences.absence_type, status: absences.status, half_day: absences.half_day, date_start: absences.date_start, date_end: absences.date_end })
+          .from(absences)
+          .where(and(
+            eq(absences.organization_id, orgId),
+            eq(absences.user_id, targetUserId),
+            lte(absences.date_start, date),
+            gte(absences.date_end, date),
+            inArray(absences.status, ['pending', 'approved']),
+          )),
+      ]);
+      // The day's sessions: those that start on it or reach into it, in the person's zone.
+      const dayStart = zonedTime(date, 0, timeZone).getTime();
+      const dayEnd = zonedTime(addDays(date, 1), 0, timeZone).getTime();
+      const entries = sessions.filter((x) => Date.parse(x.check_in) < dayEnd && (x.check_out === null || Date.parse(x.check_out) > dayStart) && x.id !== draft?.id);
+      // An open session that began before the loaded weeks still meets the draft.
+      const open = await this.findOpenSession(tx, targetUserId);
+      const candidates = open && open.organization_id === orgId && !sessions.some((x) => x.id === open.id) ? [...sessions, open] : sessions;
+      const overlaps = draft ? overlappingSessions(candidates, draft.checkIn, draft.checkOut, draft.id).map((x) => x.id) : [];
+      // The country's working-time checks (Switzerland's ArG), none where its pack has none.
+      const checks = workingTimeChecks(settings.country);
+      const findings = checks && settings.legalMaxWeeklyMinutes !== null
+        ? dayFindings(sessions, draft, date, { checks, timeZone, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes, yearLimitMinutes: settings.legalOvertimeYearLimitMinutes })
+        : [];
+      return { ok: true, timeZone, entries, absences: dayAbsences, holiday: holidays.get(date) ?? null, overlaps, findings };
+    })) ?? { ok: true, offline: true, ...empty };
   }
 
   /** The person's first session in this organization that [start, end) overlaps (end null = still running), `excludeId` left out. */

@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from './db/schema';
 
 export type Db = NodePgDatabase<typeof schema>;
+
+/** Non-owner Postgres role used inside `withOrg` so Row-Level Security applies. */
+export const APP_DB_ROLE = 'apensum_app';
 
 @Injectable()
 export class DbService {
@@ -30,4 +34,56 @@ export class DbService {
     this.db = drizzle(pool, { schema });
     return this.db;
   }
+
+  /**
+   * Runs `fn` inside a transaction scoped to `orgId` under the unprivileged `apensum_app` role
+   * (`SET LOCAL ROLE` + `SET LOCAL app.org_id`), so PostgreSQL enforces Row-Level Security on
+   * RLS-enabled tables without needing a second connection pool.
+   */
+  async withOrg<T>(orgId: string, fn: (tx: Db) => Promise<T>): Promise<T> {
+    const db = this.getDb();
+    if (!db) throw new Error('Database not configured');
+    if (typeof (db as { transaction?: unknown }).transaction !== 'function') return fn(db);
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL ROLE apensum_app`);
+      await tx.execute(sql`SELECT set_config('app.org_id', ${orgId}, true)`);
+      return fn(tx as unknown as Db);
+    });
+  }
+
+  /**
+   * Runs `fn` in system context (connection owner, outside tenant RLS) for deliberate
+   * cross-organization checks, pre-org lookups, and background jobs.
+   */
+  async withSystem<T>(fn: (db: Db) => Promise<T>): Promise<T> {
+    const db = this.getDb();
+    if (!db) throw new Error('Database not configured');
+    return fn(db);
+  }
+}
+
+/**
+ * Runs `fn` in `withOrg` (or returns `null` when offline without a database). Also accepts
+ * lightweight test doubles that only stub `getDb()`.
+ */
+export async function runInOrg<T>(dbService: DbService, orgId: string, fn: (tx: Db) => Promise<T>): Promise<T | null> {
+  const db = dbService.getDb();
+  if (!db) return null;
+  if (typeof (dbService as Partial<DbService>).withOrg === 'function') {
+    return dbService.withOrg(orgId, fn);
+  }
+  return fn(db);
+}
+
+/**
+ * Runs `fn` in `withSystem` (or returns `null` when offline without a database). Also accepts
+ * lightweight test doubles that only stub `getDb()`.
+ */
+export async function runAsSystem<T>(dbService: DbService, fn: (db: Db) => Promise<T>): Promise<T | null> {
+  const db = dbService.getDb();
+  if (!db) return null;
+  if (typeof (dbService as Partial<DbService>).withSystem === 'function') {
+    return dbService.withSystem(fn);
+  }
+  return fn(db);
 }

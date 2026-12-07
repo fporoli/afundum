@@ -7,7 +7,7 @@ import { callerUserId, can, isOrgMember, listableUserIds } from './access';
 import { AuditService } from './audit.service';
 import { monthRange, splitCustomerTimes, validMonth, type CustomerTimeRow } from './customer-times';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
 import { customerTerm } from './customers.service';
@@ -406,74 +406,101 @@ export class CustomersController {
    */
   @Get('customers/:id/notes')
   async notes(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.noteAccess(orgId, req, id);
-    if (!a) return { ok: true, notes: [], editable: false };
-    const rows = (await a.db.execute(sql`SELECT n.id, n.customer_id, n.project_id, p.name AS project_name, n.kind, n.happened_on::text AS happened_on, to_char(n.happened_time, 'HH24:MI') AS happened_time,
-        n.subject, n.body, n.author_user_id, COALESCE(u.display_name, u.email::text) AS author_name
-      FROM customer_notes n LEFT JOIN projects p ON p.id = n.project_id LEFT JOIN users u ON u.id = n.author_user_id
-      WHERE n.organization_id = ${orgId}::uuid AND n.customer_id = ${id}::uuid
-      ORDER BY n.happened_on DESC, n.happened_time DESC NULLS LAST, n.subject LIMIT 500`)).rows as unknown as NoteRow[];
-    return {
-      ok: true, editsAll: a.editsAll, userId: a.userId,
-      notes: rows.map((n) => ({
-        id: n.id, projectId: n.project_id, projectName: n.project_name, kind: n.kind, happenedOn: n.happened_on, happenedTime: n.happened_time, subject: n.subject, body: n.body,
-        authorName: n.author_name, mine: n.author_user_id === a.userId,
-      })),
-    };
+    if (!UUID.test(orgId) || !UUID.test(id)) return { ok: true, notes: [], editable: false };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const a = await this.checkNoteAccess(tx, orgId, req, id);
+      if (!a) return { ok: true, notes: [], editable: false };
+      const rows = (await tx.execute(sql`SELECT n.id, n.customer_id, n.project_id, p.name AS project_name, n.kind, n.happened_on::text AS happened_on, to_char(n.happened_time, 'HH24:MI') AS happened_time,
+          n.subject, n.body, n.author_user_id, COALESCE(u.display_name, u.email::text) AS author_name
+        FROM customer_notes n LEFT JOIN projects p ON p.id = n.project_id LEFT JOIN users u ON u.id = n.author_user_id
+        WHERE n.organization_id = ${orgId}::uuid AND n.customer_id = ${id}::uuid
+        ORDER BY n.happened_on DESC, n.happened_time DESC NULLS LAST, n.subject LIMIT 500`)).rows as unknown as NoteRow[];
+      return {
+        ok: true, editsAll: a.editsAll, userId: a.userId,
+        notes: rows.map((n) => ({
+          id: n.id, projectId: n.project_id, projectName: n.project_name, kind: n.kind, happenedOn: n.happened_on, happenedTime: n.happened_time, subject: n.subject, body: n.body,
+          authorName: n.author_name, mine: n.author_user_id === a.userId,
+        })),
+      };
+    })) ?? { ok: true, notes: [], editable: false };
   }
 
   @Post('customers/:id/notes')
   async addNote(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const a = await this.noteAccess(orgId, req, id);
-    if (!a) return { ok: false, error: 'forbidden' };
-    const n = cleanCustomerNote(body, todayIn(await orgTimeZone(a.db, orgId)));
-    if (!n.ok) return n;
-    if (n.value.projectId && !(await this.projectOf(a.db, orgId, id, n.value.projectId))) return { ok: false, error: 'unknown-project' };
-    const v = n.value;
-    const [row] = (await a.db.execute(sql`INSERT INTO customer_notes (organization_id, customer_id, project_id, kind, happened_on, happened_time, subject, body, author_user_id)
-      VALUES (${orgId}::uuid, ${id}::uuid, ${v.projectId}, ${v.kind}, ${v.happenedOn}::date, ${v.happenedTime}::time, ${v.subject}, ${v.body}, ${a.userId}::uuid) RETURNING id`)).rows as { id: string }[];
-    void this.versions.record('customer_notes', row.id, 'insert', a.userId, { customer_id: id, ...v }).catch(() => {});
-    return { ok: true, id: row.id };
+    if (!UUID.test(orgId) || !UUID.test(id)) return { ok: false, error: 'forbidden' };
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const a = await this.checkNoteAccess(tx, orgId, req, id);
+      if (!a) return { ok: false as const, error: 'forbidden' };
+      const n = cleanCustomerNote(body, todayIn(await orgTimeZone(tx, orgId)));
+      if (!n.ok) return n;
+      if (n.value.projectId && !(await this.projectOf(tx, orgId, id, n.value.projectId))) return { ok: false as const, error: 'unknown-project' };
+      const v = n.value;
+      const [row] = (await tx.execute(sql`INSERT INTO customer_notes (organization_id, customer_id, project_id, kind, happened_on, happened_time, subject, body, author_user_id)
+        VALUES (${orgId}::uuid, ${id}::uuid, ${v.projectId}, ${v.kind}, ${v.happenedOn}::date, ${v.happenedTime}::time, ${v.subject}, ${v.body}, ${a.userId}::uuid) RETURNING id`)).rows as { id: string }[];
+      return { ok: true as const, id: row.id, userId: a.userId, value: v };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customer_notes', result.id, 'insert', result.userId, { customer_id: id, ...result.value }).catch(() => {});
+    return { ok: true, id: result.id };
   }
 
   @Put('customers/:id/notes/:noteId')
   async updateNote(@Param('orgId') orgId: string, @Param('id') id: string, @Param('noteId') noteId: string, @Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const a = await this.noteAccess(orgId, req, id);
-    if (!a) return { ok: false, error: 'forbidden' };
-    const own = await this.noteOf(a.db, orgId, id, noteId);
-    if (!own) return { ok: false, error: 'not-found' };
-    if (!a.editsAll && own.author_user_id !== a.userId) return { ok: false, error: 'forbidden' };
-    const n = cleanCustomerNote(body, todayIn(await orgTimeZone(a.db, orgId)));
-    if (!n.ok) return n;
-    if (n.value.projectId && !(await this.projectOf(a.db, orgId, id, n.value.projectId))) return { ok: false, error: 'unknown-project' };
-    const v = n.value;
-    await a.db.execute(sql`UPDATE customer_notes SET project_id = ${v.projectId}, kind = ${v.kind}, happened_on = ${v.happenedOn}::date, happened_time = ${v.happenedTime}::time, subject = ${v.subject}, body = ${v.body}
-      WHERE id = ${noteId}::uuid`);
-    void this.versions.record('customer_notes', noteId, 'update', a.userId, { customer_id: id, ...v }).catch(() => {});
+    if (!UUID.test(orgId) || !UUID.test(id)) return { ok: false, error: 'forbidden' };
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const a = await this.checkNoteAccess(tx, orgId, req, id);
+      if (!a) return { ok: false as const, error: 'forbidden' };
+      const own = await this.noteOf(tx, orgId, id, noteId);
+      if (!own) return { ok: false as const, error: 'not-found' };
+      if (!a.editsAll && own.author_user_id !== a.userId) return { ok: false as const, error: 'forbidden' };
+      const n = cleanCustomerNote(body, todayIn(await orgTimeZone(tx, orgId)));
+      if (!n.ok) return n;
+      if (n.value.projectId && !(await this.projectOf(tx, orgId, id, n.value.projectId))) return { ok: false as const, error: 'unknown-project' };
+      const v = n.value;
+      await tx.execute(sql`UPDATE customer_notes SET project_id = ${v.projectId}, kind = ${v.kind}, happened_on = ${v.happenedOn}::date, happened_time = ${v.happenedTime}::time, subject = ${v.subject}, body = ${v.body}
+        WHERE id = ${noteId}::uuid`);
+      return { ok: true as const, userId: a.userId, value: v };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customer_notes', noteId, 'update', result.userId, { customer_id: id, ...result.value }).catch(() => {});
     return { ok: true };
   }
 
   @Delete('customers/:id/notes/:noteId')
   async removeNote(@Param('orgId') orgId: string, @Param('id') id: string, @Param('noteId') noteId: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.noteAccess(orgId, req, id);
-    if (!a) return { ok: false, error: 'forbidden' };
-    const own = await this.noteOf(a.db, orgId, id, noteId);
-    if (!own) return { ok: false, error: 'not-found' };
-    if (!a.editsAll && own.author_user_id !== a.userId) return { ok: false, error: 'forbidden' };
-    await a.db.execute(sql`DELETE FROM customer_notes WHERE id = ${noteId}::uuid`);
-    void this.versions.record('customer_notes', noteId, 'delete', a.userId, { customer_id: id }).catch(() => {});
+    if (!UUID.test(orgId) || !UUID.test(id)) return { ok: false, error: 'forbidden' };
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const a = await this.checkNoteAccess(tx, orgId, req, id);
+      if (!a) return { ok: false as const, error: 'forbidden' };
+      const own = await this.noteOf(tx, orgId, id, noteId);
+      if (!own) return { ok: false as const, error: 'not-found' };
+      if (!a.editsAll && own.author_user_id !== a.userId) return { ok: false as const, error: 'forbidden' };
+      await tx.execute(sql`DELETE FROM customer_notes WHERE id = ${noteId}::uuid`);
+      return { ok: true as const, userId: a.userId };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customer_notes', noteId, 'delete', result.userId, { customer_id: id }).catch(() => {});
     return { ok: true };
   }
 
   /** Whoever sees customers (the overview's right), for a customer of the organization; whether they edit every entry. */
-  private async noteAccess(orgId: string, req: AuthenticatedRequest, customerId: string): Promise<{ db: Db; userId: string; editsAll: boolean } | null> {
-    const db = this.dbService.getDb();
-    if (!db || !UUID.test(orgId) || !UUID.test(customerId)) return null;
+  private async checkNoteAccess(db: Db, orgId: string, req: AuthenticatedRequest, customerId: string): Promise<{ userId: string; editsAll: boolean } | null> {
+    if (!UUID.test(orgId) || !UUID.test(customerId)) return null;
     const userId = req.user ? await callerUserId(db, req.user) : null;
     if (!userId || !(await can(db, orgId, userId, 'nav.customers', 'see'))) return null;
     const exists = (await db.execute(sql`SELECT 1 FROM customers WHERE id = ${customerId}::uuid AND organization_id = ${orgId}::uuid`)).rows.length > 0;
     if (!exists) return null;
-    return { db, userId, editsAll: await can(db, orgId, userId, 'nav.customers', 'edit') };
+    return { userId, editsAll: await can(db, orgId, userId, 'nav.customers', 'edit') };
+  }
+
+  private async noteAccess(orgId: string, req: AuthenticatedRequest, customerId: string): Promise<{ db: Db; userId: string; editsAll: boolean } | null> {
+    const db = this.dbService.getDb();
+    if (!db) return null;
+    const access = await this.checkNoteAccess(db, orgId, req, customerId);
+    return access ? { db, ...access } : null;
   }
 
   private async noteOf(db: Db, orgId: string, customerId: string, noteId: string): Promise<{ author_user_id: string | null } | null> {
