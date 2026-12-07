@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, unique, uuid, varchar, timestamp, boolean, jsonb, check, text, date, uniqueIndex, integer, pgPolicy, time, inet, numeric, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, unique, uuid, varchar, timestamp, check, text, date, uniqueIndex, integer, jsonb, boolean, pgPolicy, time, inet, numeric, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -47,24 +47,6 @@ export const organization_invitations = pgTable("organization_invitations", {
 			name: "organization_invitations_role_id_fkey"
 		}),
 	unique("organization_invitations_token_key").on(table.token),
-]);
-
-export const roles = pgTable("roles", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid(),
-	name: varchar({ length: 64 }).notNull(),
-	description: varchar({ length: 255 }),
-	is_system_role: boolean().default(false).notNull(),
-	settings: jsonb().default({}).notNull(),
-	translations: jsonb().default({}).notNull(),
-	admin_user_ids: uuid().array().default(sql`'{}'`).notNull(),
-}, (table) => [
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "roles_organization_id_fkey"
-		}).onDelete("cascade"),
-	unique("uq_role_per_org").on(table.organization_id, table.name),
 ]);
 
 export const projects = pgTable("projects", {
@@ -160,29 +142,6 @@ export const versions = pgTable("versions", {
 			name: "versions_lastmodified_by_user_id_fkey"
 		}).onDelete("set null"),
 	check("chk_versions_version_nr_positive", sql`version_nr >= 1`),
-]);
-
-export const static_data = pgTable("static_data", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	entity: varchar({ length: 128 }).notNull(),
-	entity_uuid: uuid(),
-	enum_name: varchar({ length: 128 }).notNull(),
-	values: jsonb().default({}).notNull(),
-	translation: jsonb().default({}).notNull(),
-	organization_id: uuid(),
-	operator_keys: text().array().default(sql`'{}'`).notNull(),
-	description: jsonb().default({}).notNull(),
-	dialog_width: integer(),
-}, (table) => [
-	index("idx_static_data_global_entity").using("btree", table.entity.asc().nullsLast(), table.enum_name.asc().nullsLast()).where(sql`(organization_id IS NULL)`),
-	index("idx_static_data_org_entity").using("btree", table.organization_id.asc().nullsLast(), table.entity.asc().nullsLast(), table.enum_name.asc().nullsLast()),
-	uniqueIndex("uq_static_data_org_entity_enum").using("btree", sql`COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'::uuid)`, sql`entity`, sql`enum_name`),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "static_data_organization_id_fkey"
-		}).onDelete("cascade"),
-	check("static_data_dialog_width_check", sql`(dialog_width >= 320) AND (dialog_width <= 1600)`),
 ]);
 
 export const notifications = pgTable("notifications", {
@@ -305,6 +264,48 @@ export const audit_logs = pgTable("audit_logs", {
 			name: "audit_logs_organization_id_fkey"
 		}).onDelete("cascade"),
 	pgPolicy("audit_logs_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+]);
+
+export const static_data = pgTable("static_data", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	entity: varchar({ length: 128 }).notNull(),
+	entity_uuid: uuid(),
+	enum_name: varchar({ length: 128 }).notNull(),
+	values: jsonb().default({}).notNull(),
+	translation: jsonb().default({}).notNull(),
+	organization_id: uuid().notNull(),
+	operator_keys: text().array().default(sql`'{}'`).notNull(),
+	description: jsonb().default({}).notNull(),
+	dialog_width: integer(),
+}, (table) => [
+	index("idx_static_data_org_entity").using("btree", table.organization_id.asc().nullsLast(), table.entity.asc().nullsLast(), table.enum_name.asc().nullsLast()),
+	uniqueIndex("uq_static_data_org_entity_enum").using("btree", table.organization_id.asc().nullsLast(), table.entity.asc().nullsLast(), table.enum_name.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "static_data_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("static_data_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("static_data_dialog_width_check", sql`(dialog_width >= 320) AND (dialog_width <= 1600)`),
+]);
+
+export const roles = pgTable("roles", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	name: varchar({ length: 64 }).notNull(),
+	description: varchar({ length: 255 }),
+	is_system_role: boolean().default(false).notNull(),
+	settings: jsonb().default({}).notNull(),
+	translations: jsonb().default({}).notNull(),
+	admin_user_ids: uuid().array().default(sql`'{}'`).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "roles_organization_id_fkey"
+		}).onDelete("cascade"),
+	unique("uq_role_per_org").on(table.organization_id, table.name),
+	pgPolicy("roles_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
 export const flow_triggers = pgTable("flow_triggers", {
@@ -546,6 +547,11 @@ export const organization_esign_keys = pgTable("organization_esign_keys", {
 	check("organization_esign_keys_provider_check", sql`(provider)::text = ANY ((ARRAY['skribble'::character varying, 'deepsign'::character varying])::text[])`),
 	check("organization_esign_keys_signature_quality_check", sql`(signature_quality)::text = ANY ((ARRAY['FES'::character varying, 'QES'::character varying])::text[])`),
 ]);
+
+export const instance_settings = pgTable("instance_settings", {
+	key: text().primaryKey().notNull(),
+	values: jsonb().default({}).notNull(),
+});
 
 export const organization_domains = pgTable("organization_domains", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
@@ -832,22 +838,6 @@ export const workflows = pgTable("workflows", {
 	check("chk_workflows_assignee_required", sql`(assigned_to_user_id IS NOT NULL) OR (assigned_to_team_id IS NOT NULL)`),
 ]);
 
-export const field_config = pgTable("field_config", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid(),
-	form_id: varchar({ length: 64 }).notNull(),
-	field_key: varchar({ length: 64 }).notNull(),
-	is_custom: boolean().default(false).notNull(),
-	config: jsonb().default({}).notNull(),
-}, (table) => [
-	uniqueIndex("uq_field_config").using("btree", sql`COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'::uuid)`, sql`form_id`, sql`field_key`),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "field_config_organization_id_fkey"
-		}).onDelete("cascade"),
-]);
-
 export const absences = pgTable("absences", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -967,6 +957,23 @@ export const org_holidays = pgTable("org_holidays", {
 		}).onDelete("cascade"),
 	pgPolicy("org_holidays_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_org_holidays_fraction", sql`(fraction > (0)::numeric) AND (fraction <= (1)::numeric)`),
+]);
+
+export const field_config = pgTable("field_config", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	form_id: varchar({ length: 64 }).notNull(),
+	field_key: varchar({ length: 64 }).notNull(),
+	is_custom: boolean().default(false).notNull(),
+	config: jsonb().default({}).notNull(),
+}, (table) => [
+	uniqueIndex("uq_field_config").using("btree", table.organization_id.asc().nullsLast(), table.form_id.asc().nullsLast(), table.field_key.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "field_config_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("field_config_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
 export const employee_assignments = pgTable("employee_assignments", {
@@ -1316,7 +1323,7 @@ export const ai_usage = pgTable("ai_usage", {
 
 export const exchange_rates = pgTable("exchange_rates", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid(),
+	organization_id: uuid().notNull(),
 	currency: char({ length: 3 }).notNull(),
 	target_currency: char({ length: 3 }).notNull(),
 	valid_from: date().notNull(),
@@ -1328,6 +1335,7 @@ export const exchange_rates = pgTable("exchange_rates", {
 			name: "exchange_rates_organization_id_fkey"
 		}).onDelete("cascade"),
 	unique("uq_exchange_rates").on(table.organization_id, table.currency, table.target_currency, table.valid_from),
+	pgPolicy("exchange_rates_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_exchange_rates_currency", sql`currency ~ '^[A-Z]{3}$'::text`),
 	check("chk_exchange_rates_rate", sql`rate > (0)::numeric`),
 	check("chk_exchange_rates_target", sql`(target_currency ~ '^[A-Z]{3}$'::text) AND (target_currency <> currency)`),

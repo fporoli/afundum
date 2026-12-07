@@ -74,7 +74,7 @@ export class DemoController {
     const db = this.db.getDb();
     if (!db) return { ok: true, people: [] };
     if (!this.pool.enabled()) {
-      const seeded = (await db.execute(sql`SELECT 1 FROM static_data WHERE organization_id IS NULL AND entity = 'login' AND enum_name = 'demo_accounts'`)).rows.length > 0;
+      const seeded = (await db.execute(sql`SELECT 1 FROM instance_settings WHERE key = 'login.demo_accounts'`)).rows.length > 0;
       if (!seeded || !/^[0-9a-f-]{36}$/i.test(orgId)) return { ok: true, people: [] };
       const userId = req.user ? await callerUserId(db, req.user) : null;
       if (!userId || !(await isOrgMember(db, orgId, userId))) return { ok: true, people: [] };

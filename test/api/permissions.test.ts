@@ -104,11 +104,10 @@ test('visibleUserIds(): own-only grant is just the caller; all is all', async ()
   assert.equal(await visibleUserIds(noQueryDb, ORG, ME, 'nav.balances', 'see', new Set(['nav.balances:see:all'])), 'all');
 });
 
-test('roles are assignable when global (without an org copy) or owned by the same org', () => {
-  assert.equal(isRoleAssignableInOrg({ organization_id: null }, ORG, false), true);
-  assert.equal(isRoleAssignableInOrg({ organization_id: null }, ORG, true), false);
-  assert.equal(isRoleAssignableInOrg({ organization_id: ORG }, ORG, false), true);
-  assert.equal(isRoleAssignableInOrg({ organization_id: 'org-2' }, ORG, false), false);
+test('roles are assignable only when owned by the same org', () => {
+  assert.equal(isRoleAssignableInOrg({ organization_id: ORG }, ORG), true);
+  assert.equal(isRoleAssignableInOrg({ organization_id: 'org-2' }, ORG), false);
+  assert.equal(isRoleAssignableInOrg({ organization_id: null }, ORG), false);
 });
 
 test('the migration catalogue matches the shared registry, and default grants use catalogue ids', () => {

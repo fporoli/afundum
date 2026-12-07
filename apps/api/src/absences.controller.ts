@@ -204,7 +204,7 @@ export class AbsencesController implements OnModuleInit {
       const range = dateStart === dateEnd ? dateStart : `${dateStart} – ${dateEnd}`;
       // The type's name in every language (the organization's list, else the one for all), for the reader's.
       const typeRow = (await db.execute(sql`SELECT translation FROM static_data WHERE entity = 'absences' AND enum_name = 'absence_type'
-        AND (organization_id = ${orgId}::uuid OR organization_id IS NULL) ORDER BY organization_id NULLS LAST LIMIT 1`)).rows[0] as { translation?: Record<string, Record<string, string>> } | undefined;
+        AND organization_id = ${orgId}::uuid LIMIT 1`)).rows[0] as { translation?: Record<string, Record<string, string>> } | undefined;
       const typeNames = Object.fromEntries(Object.entries(typeRow?.translation ?? {}).flatMap(([lang, t]) => (t?.[absenceType] ? [[lang, t[absenceType]]] : [])));
       void this.notifications
         .notifyMany({

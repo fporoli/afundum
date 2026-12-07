@@ -236,7 +236,7 @@ export { VersionsService } from './versions.service';
 // Record history people read (ApiPlugin.historySources): the shown fields' changes, newest first.
 export { historyEntries, type HistoryChange, type HistoryEntry, type HistorySource, type HistoryValue } from './history';
 // Exchange rates (the core's, Organization settings): the rates in force for an organization and its reporting currency.
-export { effectiveRates, exchangeRatesOf, FALLBACK_REPORTING_CURRENCY, reportingCurrencyOf } from './exchange-rates';
+export { exchangeRatesOf, FALLBACK_REPORTING_CURRENCY, reportingCurrencyOf } from './exchange-rates';
 export { AuditService } from './audit.service';
 // A push to the operator's phone (ntfy, NTFY_TOPIC_URL): never personal data.
 export { pushToOperator, type OperatorPush } from './operator-push';

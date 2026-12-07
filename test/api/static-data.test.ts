@@ -116,19 +116,8 @@ test('StaticDataController.create always makes an org row and handles duplicates
 });
 
 test('StaticDataController.update and remove enforce org vs global ownership', async () => {
-  // No one edits or deletes rows for all organizations, operators included
-  for (const operator of [false, true]) {
-    const global = setupStaticData({ roles: ['admin'], operator, existingRow: { id: 'g1', organization_id: null } });
-    assert.deepEqual(await global.controller.update('org-1', 'g1', { values: { en: 'English' } }, global.req), {
-      ok: false,
-      error: 'global-read-only',
-    });
-    assert.deepEqual(await global.controller.remove('org-1', 'g1', global.req), { ok: false, error: 'global-read-only' });
-    assert.equal(global.updated.length + global.deleted.length, 0);
-  }
-
-  // An org admin edits and deletes the org's own rows, not another org's
-  const own = setupStaticData({ roles: ['admin'], existingRow: { id: 'o1', organization_id: 'org-1' } });
+  // Admins edit and delete only their own org's rows
+  const own = setupStaticData({ roles: ['admin'], existingRow: { id: 'o1', organization_id: 'org-1', entity: 'projects', enum_name: 'custom' } as any });
   assert.deepEqual(await own.controller.update('org-1', 'o1', { values: { a: 'A' } }, own.req), { ok: true });
   assert.deepEqual(await own.controller.remove('org-1', 'o1', own.req), { ok: true });
 
@@ -145,6 +134,54 @@ test('StaticDataController.update and remove enforce org vs global ownership', a
     ok: false,
     error: 'not-found',
   });
+});
+
+test('diffStaticDataTemplates detects missing lists and new keys while respecting seen/dismissed keys', async () => {
+  const { diffStaticDataTemplates, defaultStaticDataTemplates } = await import('../../apps/api/src/static-data-templates');
+  assert.ok(defaultStaticDataTemplates().length >= 18);
+
+  const templates = [
+    {
+      entity: 'absences',
+      enum_name: 'absence_type',
+      values: { vacation: {}, parental_leave: { unpaid: false } },
+      translation: { en: { vacation: 'Vacation', parental_leave: 'Parental leave' } },
+      description: { en: 'Absence types' },
+      dialog_width: 800,
+    },
+    {
+      entity: 'sales',
+      enum_name: 'segment',
+      values: { end_user: {} },
+      translation: { en: { end_user: 'End user' } },
+      description: {},
+      dialog_width: null,
+    },
+  ];
+  const orgRows = [{ entity: 'absences', enum_name: 'absence_type', values: { vacation: { custom: true } } }];
+  const pending = diffStaticDataTemplates(templates, orgRows, new Set());
+  assert.equal(pending.length, 2);
+  assert.deepEqual(pending[0].keys, ['parental_leave']);
+  assert.equal(pending[0].isNewList, false);
+  assert.equal(pending[1].isNewList, true);
+
+  const afterDismiss = diffStaticDataTemplates(templates, orgRows, new Set(['absences/absence_type:parental_leave', 'sales/segment:end_user']));
+  assert.deepEqual(afterDismiss, []);
+});
+
+test('OperatorStaticDataController exposes Git templates read-only', async () => {
+  const { OperatorStaticDataController } = await import('../../apps/api/src/operator-static-data.controller');
+  const db = {
+    execute: async (q: unknown) => (sqlText(q).includes('is_operator') ? { rows: [{ is_operator: true }] } : { rows: [] }),
+  };
+  const op = new OperatorStaticDataController({ getDb: () => db } as unknown as DbService);
+  const req = { user: { kind: 'local', sub: 'op-1' } } as unknown as AuthenticatedRequest;
+  const rows: any[] = await op.list(req);
+  assert.ok(rows.length >= 18);
+  assert.equal(rows[0].readonly, true);
+  assert.deepEqual(await op.create(req), { ok: false, error: 'git-managed-read-only' });
+  assert.deepEqual(await op.update('id-1', req), { ok: false, error: 'git-managed-read-only' });
+  assert.deepEqual(await op.remove('id-1', req), { ok: false, error: 'git-managed-read-only' });
 });
 
 test("residence permits are the country pack's list, with 'other'; a country without a pack has none", async () => {

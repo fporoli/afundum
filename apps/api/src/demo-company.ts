@@ -22,6 +22,8 @@ import type { Pool } from 'pg';
 import { cantonHolidays } from '@apensum/shared/worktime';
 import { clock } from './clock';
 import { DbService } from './db.service';
+import { seedDefaultRoles } from './role-templates';
+import { seedDefaultStaticData } from './static-data-templates';
 import { loadedDemoModules } from './plugins';
 import type { DemoBooking, DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import { mintResetToken } from './password-reset';
@@ -412,8 +414,9 @@ class DemoCompany {
     const [org] = await this.q(`INSERT INTO organizations (slug, name, type, created_by_user_id) VALUES ($1, $2, 'enterprise', $3) RETURNING id`, [this.options.name.toLowerCase(), this.options.name, u.id]);
     this.org = org.id;
     const [m] = await this.q(`INSERT INTO organization_memberships (organization_id, user_id, status, joined_at) VALUES ($1, $2, 'active', $3) RETURNING id`, [this.org, u.id, now]);
-    const roles = await this.q<{ id: string; name: string }>(`SELECT id, name FROM roles WHERE organization_id IS NULL`);
-    this.roles = Object.fromEntries(roles.map((r) => [r.name, r.id]));
+    const seededDb = this.c(DbService).getDb()!;
+    const roleIds = await seedDefaultRoles(seededDb, this.org);
+    this.roles = Object.fromEntries(roleIds);
     for (const r of ['owner', 'admin', 'hr']) await this.q(`INSERT INTO membership_roles (membership_id, role_id, granted_at) VALUES ($1, $2, $3)`, [m.id, this.roles[r], now]);
     const founder: Person = { ...alice, email, userId: u.id, membershipId: m.id, start: this.founded, hired: true };
     this.people.push(founder);
@@ -427,6 +430,7 @@ class DemoCompany {
       fullTimeWeeklyMinutes: 2400, legalMaxWeeklyMinutes: 2700, projectTimeToleranceMinutes: 15, region: 'ZH', ai: { monthlyLimitChf: 1, maxLevel: 'standard' },
       demo: { name: this.options.name },
     })]);
+    if (seededDb) await seedDefaultStaticData(seededDb, this.org);
 
     const orgs = this.c(OrgsController) as any;
     await this.must('org.update', () => orgs.update(this.org, { name: this.options.name, defaultCurrency: 'CHF' }, as(founder.userId)));

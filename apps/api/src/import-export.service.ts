@@ -1,6 +1,6 @@
 import { seatState, seatsFit } from './seats';
 import { Injectable } from '@nestjs/common';
-import { and, eq, isNull, lte, ne, or } from 'drizzle-orm';
+import { and, eq, lte, ne } from 'drizzle-orm';
 import { mergedBasicdata } from './basicdata.service';
 import { sendMail } from './mailer';
 import { buildInviteEmail } from './orgs.controller';
@@ -670,12 +670,10 @@ export class ImportExportService {
 
     try {
     await db.transaction(async (tx) => {
-      // The member role: the organization's own copy when it has one (as an invitation does), else the system role.
-      const memberCandidates = await tx
+      const [memberRole] = await tx
         .select({ id: roles.id, organization_id: roles.organization_id })
         .from(roles)
-        .where(and(eq(roles.name, 'member'), or(eq(roles.organization_id, orgId), isNull(roles.organization_id))));
-      const memberRole = memberCandidates.find((r) => r.organization_id === orgId) ?? memberCandidates[0];
+        .where(and(eq(roles.organization_id, orgId), eq(roles.name, 'member')));
 
       const userIdByEmail = new Map<string, string>();
 
@@ -875,12 +873,10 @@ async function inviteExistingAccount(db: Pick<Db, 'select' | 'insert'>, orgId: s
     .from(organization_invitations)
     .where(and(eq(organization_invitations.organization_id, orgId), eq(organization_invitations.email, email), eq(organization_invitations.status, 'pending')));
   if (pending.some((i) => Date.parse(i.expires_at) > Date.now())) return null; // real time: invitations expire in real time
-  const candidates = await db
+  const [role] = await db
     .select({ id: roles.id, organization_id: roles.organization_id })
     .from(roles)
-    .where(and(eq(roles.name, 'member'), or(eq(roles.organization_id, orgId), isNull(roles.organization_id))));
-  // The organization's own copy of the role, when it has one.
-  const role = candidates.find((r) => r.organization_id === orgId) ?? candidates[0];
+    .where(and(eq(roles.organization_id, orgId), eq(roles.name, 'member')));
   if (!role) return null;
   const token = randomUUID();
   await db.insert(organization_invitations).values({

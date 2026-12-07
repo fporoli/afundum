@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Chip, IconButton, MenuItem, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  Alert, Box, IconButton, MenuItem, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from '@mui/material';
 import { Button } from './Button';
 import dayjs from 'dayjs';
@@ -13,16 +13,17 @@ import { SectionPaper } from './SettingsSection';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-interface RateRow { id: string; currency: string; targetCurrency: string; validFrom: string; rate: number; standard?: boolean }
+interface RateRow { id: string; currency: string; targetCurrency: string; validFrom: string; rate: number }
+interface PendingRate { currency: string; targetCurrency: string; validFrom: string; rate: number }
 
 /**
- * Organization settings -> Exchange rates (the core's, exchange-rates.controller.ts): rates kept by hand, with
- * history, over the defaults for every organization. An amount in another currency (e.g. an expense) is converted
- * with the rate in force on its date and keeps it, so changing or deleting a rate here changes nothing converted.
+ * Organization settings -> Exchange rates (exchange-rates.controller.ts): org-owned rates with history,
+ * plus a prompt when new Git CSV default rates match this organization's reporting currency.
  */
 export default function ExchangeRateSettings({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();
   const [rates, setRates] = useState<RateRow[]>([]);
+  const [pendingDefaults, setPendingDefaults] = useState<PendingRate[]>([]);
   const [reporting, setReporting] = useState('');
   const [editable, setEditable] = useState(false);
   const [currencies, setCurrencies] = useState<{ values: Record<string, string>; translation: Record<string, Record<string, string>> }>({ values: {}, translation: {} });
@@ -46,6 +47,7 @@ export default function ExchangeRateSettings({ orgId, authHeaders }: { orgId: st
       ]);
       const data = await res.json();
       setRates(Array.isArray(data?.rates) ? data.rates : []);
+      setPendingDefaults(Array.isArray(data?.pendingDefaults) ? data.pendingDefaults : []);
       setReporting(typeof data?.reportingCurrency === 'string' ? data.reportingCurrency : '');
       setEditable(data?.editable === true);
       const rows = await staticRes.json();
@@ -96,9 +98,44 @@ export default function ExchangeRateSettings({ orgId, authHeaders }: { orgId: st
     }
   };
 
+  const resolveDefaults = async (action: 'apply-defaults' | 'dismiss-defaults') => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`${API}/organizations/${orgId}/exchange-rates/${action}`, { method: 'POST', headers: await authHeaders() });
+      const data = await res.json();
+      if (!data?.ok) { setError(errorText(data?.error)); return; }
+      await load();
+    } catch {
+      setError(t('common.cannotReachApi'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SectionPaper title={t('exchangeRates.title')} subtitle={t('exchangeRates.subtitle', { currency: reporting || '—' })}>
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
+      {editable && pendingDefaults.length > 0 && (
+        <Alert
+          severity="info"
+          action={
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Button size="small" disabled={busy} onClick={() => void resolveDefaults('dismiss-defaults')}>{t('exchangeRates.dismissDefaults')}</Button>
+              <Button size="small" variant="contained" disabled={busy} onClick={() => void resolveDefaults('apply-defaults')}>{t('exchangeRates.applyDefaults')}</Button>
+            </Box>
+          }
+        >
+          <Typography variant="body2" fontWeight={600}>{t('exchangeRates.pendingDefaultsTitle', { count: pendingDefaults.length })}</Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2 }}>
+            {pendingDefaults.map((r) => (
+              <li key={`${r.currency}-${r.targetCurrency}-${r.validFrom}`}>
+                1 {r.currency} = {formatLocaleNumber(r.rate, locale)} {r.targetCurrency} ({formatLocaleDate(r.validFrom, locale)})
+              </li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {editable && (
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
           <TextField id="exchange-rate-currency" select size="small" label={t('expenses.currency')} value={currency} onChange={(e) => setCurrency(e.target.value)} sx={{ minWidth: 180 }}>
@@ -123,18 +160,10 @@ export default function ExchangeRateSettings({ orgId, authHeaders }: { orgId: st
           <TableBody>
             {rates.map((r) => (
               <TableRow key={r.id}>
-                <TableCell>
-                  {r.currency}
-                  {r.standard && (
-                    <Tooltip title={t('exchangeRates.standardHint')}>
-                      <Chip size="small" variant="outlined" label={t('exchangeRates.standard')} sx={{ ml: 1 }} />
-                    </Tooltip>
-                  )}
-                </TableCell>
+                <TableCell>{r.currency}</TableCell>
                 <TableCell>{formatLocaleDate(r.validFrom, locale)}</TableCell>
                 <TableCell align="right">1 {r.currency} = {formatLocaleNumber(r.rate, locale)} {r.targetCurrency}</TableCell>
-                {editable && r.standard && <TableCell />}
-                {editable && !r.standard && (
+                {editable && (
                   <TableCell align="right">
                     <Tooltip title={t('common.remove')}>
                       <IconButton size="small" color="error" aria-label={t('common.remove')} onClick={() => void remove(r.id)}><DeleteIcon fontSize="small" /></IconButton>

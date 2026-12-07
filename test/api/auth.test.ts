@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { demoPassword, demoPeople, withAvatarUrls } from '../../apps/api/src/demo-switch';
-import { ADMIN_ROLE_ID, HR_ROLE_ID, isValidEmail, isValidPassword, OWNER_ROLE_ID, parseDemoAccounts, registrationRoleIds, slugBase } from '../../apps/api/src/auth.controller';
+import { isValidEmail, isValidPassword, parseDemoAccounts, registrationRoleNames, slugBase } from '../../apps/api/src/auth.controller';
 
 test('rejects malformed emails', () => {
   assert.equal(isValidEmail('admin@acme.example'), true);
@@ -42,7 +42,7 @@ test('parseDemoAccounts reads JSON-string entries in key order and skips malform
 });
 
 test('whoever registers is owner, admin and HR of their own workspace', () => {
-  assert.deepEqual(registrationRoleIds(), [OWNER_ROLE_ID, ADMIN_ROLE_ID, HR_ROLE_ID]);
+  assert.deepEqual(registrationRoleNames(), ['owner', 'admin', 'hr']);
 });
 
 test('demoPassword is the demo seed convention: the local part of the address', () => {

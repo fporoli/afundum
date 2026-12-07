@@ -1,12 +1,11 @@
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from './db.service';
 import { static_data } from './db/schema';
 
 /**
- * Absence types live only in static_data (entity "absences", enum_name "absence_type"): the org's
- * own row, else the global one (inserted by 047-absence-approval-flag.sql). `values` maps each type
- * key to its attributes, e.g. `{"vacation": {}, "sickness": {"approval": false}}`; labels are in
- * `translation`.
+ * Absence types live in static_data (entity "absences", enum_name "absence_type", `organization_id NOT NULL`).
+ * `values` maps each type key to its attributes, e.g. `{"vacation": {}, "sickness": {"approval": false}}`;
+ * labels are in `translation`.
  */
 export interface AbsenceTypeAttributes {
   /** false: the absence is approved on submit and the manager is notified instead of asked. */
@@ -20,22 +19,21 @@ export interface AbsenceTypeAttributes {
 }
 
 /**
- * The org's absence types as the static_data `values` object (type key -> attributes such as
- * `{approval: false}`): its own override if set, else the global row (`organization_id IS NULL`).
+ * The org's absence types as the static_data `values` object (type key -> attributes such as `{approval: false}`).
  * No row means no types.
  */
 export async function resolveAbsenceTypes(db: Db, orgId: string): Promise<Record<string, unknown>> {
   const rows = await db
-    .select({ organization_id: static_data.organization_id, values: static_data.values })
+    .select({ values: static_data.values })
     .from(static_data)
     .where(
       and(
-        or(eq(static_data.organization_id, orgId), isNull(static_data.organization_id)),
+        eq(static_data.organization_id, orgId),
         eq(static_data.entity, 'absences'),
         eq(static_data.enum_name, 'absence_type'),
       ),
     );
-  const picked = rows.find((r) => r.organization_id === orgId) ?? rows.find((r) => r.organization_id === null);
+  const picked = rows[0];
   if (picked?.values && typeof picked.values === 'object' && !Array.isArray(picked.values)) return picked.values as Record<string, unknown>;
   return {};
 }

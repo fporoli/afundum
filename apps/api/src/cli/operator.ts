@@ -258,7 +258,7 @@ async function setOwner(pool: Pool, orgId: string, email: string): Promise<boole
   const { rowCount } = await pool.query(
     `WITH granted AS (
        INSERT INTO membership_roles (membership_id, role_id)
-       SELECT $2::uuid, id FROM roles WHERE name = 'owner' AND organization_id IS NULL
+       SELECT $2::uuid, id FROM roles WHERE name = 'owner' AND organization_id = $1::uuid
        ON CONFLICT DO NOTHING
        RETURNING membership_id, role_id
      )

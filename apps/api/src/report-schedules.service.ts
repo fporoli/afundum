@@ -1,7 +1,7 @@
 import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { JobsService } from './jobs.service';
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, lte, sql } from 'drizzle-orm';
 import { DbService, runAsSystem, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { NotificationsService } from './notifications.service';
@@ -179,18 +179,17 @@ export class ReportSchedulesService implements OnModuleInit {
     return outcome;
   }
 
-  /** The static data labels the report's dimensions need (absence types, ...): the organization's row, else the global one. */
+  /** The static data labels the report's dimensions need (absence types, ...). */
   private async staticLabels(db: Db, orgId: string, def: ReportDefinition): Promise<LabelSources> {
     const wanted = staticDataLabelsOf(def);
     if (!wanted.length) return { static: {} };
     const rows = await db
       .select({ entity: static_data.entity, enum: static_data.enum_name, org: static_data.organization_id, values: static_data.values, translation: static_data.translation })
       .from(static_data)
-      .where(and(inArray(static_data.enum_name, wanted.map((w) => w.enum)), or(isNull(static_data.organization_id), eq(static_data.organization_id, orgId))));
+      .where(and(inArray(static_data.enum_name, wanted.map((w) => w.enum)), eq(static_data.organization_id, orgId)));
     const out: LabelSources = { static: {} };
     for (const w of wanted) {
-      const mine = rows.filter((r) => r.entity === w.entity && r.enum === w.enum);
-      const row = mine.find((r) => r.org === orgId) ?? mine[0];
+      const row = rows.find((r) => r.entity === w.entity && r.enum === w.enum);
       out.static[w.dim] = { translation: (row?.translation ?? {}) as StaticLabels['translation'], values: (row?.values ?? {}) as Record<string, string> };
     }
     return out;

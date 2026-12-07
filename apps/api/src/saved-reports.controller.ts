@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { DbService, runInOrg } from './db.service';
 import { VersionsService } from './versions.service';
 import { callerUserId, can, isOrgMember } from './access';
@@ -67,7 +67,7 @@ export class SavedReportsController {
       const known = await db
         .select({ name: roles.name })
         .from(roles)
-        .where(or(isNull(roles.organization_id), eq(roles.organization_id, orgId)));
+        .where(eq(roles.organization_id, orgId));
       const names = new Set(known.map((r) => r.name));
       if (asked.some((r) => !names.has(r))) return { error: 'unknown-role' };
     }

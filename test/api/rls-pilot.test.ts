@@ -10,14 +10,18 @@ import {
   customer_contacts,
   customer_documents,
   customer_notes,
+  exchange_rates,
+  field_config,
   org_holidays,
   organization_ai_keys,
   organization_esign_keys,
   personnel_documents,
   report_runs,
   report_schedules,
+  roles,
   saved_reports,
   scim_tokens,
+  static_data,
   vacation_entitlements,
   vault_groups,
   vault_object_escrow,
@@ -212,6 +216,18 @@ test('PostgreSQL RLS enforces organization isolation across pilot, Batch 1, and 
       await sys.execute(sql`INSERT INTO org_holidays (organization_id, date, name) VALUES
         (${orgA}::uuid, '2026-12-25', 'Holiday A'),
         (${orgB}::uuid, '2026-12-25', 'Holiday B')`);
+      await sys.execute(sql`INSERT INTO exchange_rates (organization_id, currency, target_currency, valid_from, rate) VALUES
+        (${orgA}::uuid, 'EUR', 'CHF', '2026-01-01', 0.94),
+        (${orgB}::uuid, 'EUR', 'CHF', '2026-01-01', 0.95)`);
+      await sys.execute(sql`INSERT INTO field_config (organization_id, form_id, field_key, is_custom, config) VALUES
+        (${orgA}::uuid, 'basicdata', 'middleName', false, '{"hidden":true}'::jsonb),
+        (${orgB}::uuid, 'basicdata', 'middleName', false, '{"hidden":false}'::jsonb)`);
+      await sys.execute(sql`INSERT INTO static_data (organization_id, entity, enum_name, "values") VALUES
+        (${orgA}::uuid, 'rls_test', 'sample', '{"a":"A"}'::jsonb),
+        (${orgB}::uuid, 'rls_test', 'sample', '{"b":"B"}'::jsonb)`);
+      await sys.execute(sql`INSERT INTO roles (organization_id, name, description, is_system_role) VALUES
+        (${orgA}::uuid, 'rls_test_role', 'Role A', false),
+        (${orgB}::uuid, 'rls_test_role', 'Role B', false)`);
     });
 
     // Inside withOrg(orgA), queries WITHOUT an org filter see ONLY orgA rows (not orgB).
@@ -242,6 +258,10 @@ test('PostgreSQL RLS enforces organization isolation across pilot, Batch 1, and 
       onlyOrgA(await tx.select({ organization_id: report_schedules.organization_id }).from(report_schedules), 'report_schedules');
       onlyOrgA(await tx.select({ organization_id: report_runs.organization_id }).from(report_runs), 'report_runs');
       onlyOrgA(await tx.select({ organization_id: org_holidays.organization_id }).from(org_holidays), 'org_holidays');
+      onlyOrgA(await tx.select({ organization_id: exchange_rates.organization_id }).from(exchange_rates), 'exchange_rates');
+      onlyOrgA(await tx.select({ organization_id: field_config.organization_id }).from(field_config), 'field_config');
+      onlyOrgA(await tx.select({ organization_id: static_data.organization_id }).from(static_data), 'static_data');
+      onlyOrgA(await tx.select({ organization_id: roles.organization_id }).from(roles), 'roles');
     });
 
     // Direct cross-org INSERTs are blocked by the WITH CHECK policy (Postgres SQLSTATE 42501).
@@ -265,6 +285,10 @@ test('PostgreSQL RLS enforces organization isolation across pilot, Batch 1, and 
       sql`INSERT INTO report_schedules (organization_id, saved_report_id, frequency, weekday, time_zone, next_run_at) VALUES (${orgB}::uuid, ${repBlkB}::uuid, 'weekly', 3, 'Europe/Zurich', '2026-12-10T06:00:00Z')`,
       sql`INSERT INTO report_runs (organization_id, user_id, title, period_from, period_to) VALUES (${orgB}::uuid, ${userId}::uuid, 'Blocked Run', '2026-01-01', '2026-01-31')`,
       sql`INSERT INTO org_holidays (organization_id, date, name) VALUES (${orgB}::uuid, '2026-12-26', 'Blocked Holiday')`,
+      sql`INSERT INTO exchange_rates (organization_id, currency, target_currency, valid_from, rate) VALUES (${orgB}::uuid, 'USD', 'CHF', '2026-01-01', 0.88)`,
+      sql`INSERT INTO field_config (organization_id, form_id, field_key, is_custom, config) VALUES (${orgB}::uuid, 'basicdata', 'blockedField', false, '{}'::jsonb)`,
+      sql`INSERT INTO static_data (organization_id, entity, enum_name, "values") VALUES (${orgB}::uuid, 'rls_test', 'blocked', '{}'::jsonb)`,
+      sql`INSERT INTO roles (organization_id, name, is_system_role) VALUES (${orgB}::uuid, 'rls_blocked_role', false)`,
     ];
     for (const stmt of crossInserts) {
       await assert.rejects(
@@ -280,6 +304,10 @@ test('PostgreSQL RLS enforces organization isolation across pilot, Batch 1, and 
     });
   } finally {
     await service.withSystem(async (sys) => {
+      await sys.execute(sql`DELETE FROM roles WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM static_data WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM field_config WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM exchange_rates WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
       await sys.execute(sql`DELETE FROM org_holidays WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
       await sys.execute(sql`DELETE FROM report_runs WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
       await sys.execute(sql`DELETE FROM report_schedules WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);

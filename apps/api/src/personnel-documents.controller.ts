@@ -342,13 +342,13 @@ export class PersonnelDocumentsController {
     return sql``;
   }
 
-  /** The organization's categories: its own copy of personnel/document_category, else the global one. */
+  /** The organization's categories (`personnel/document_category`). */
   private async categoryRow(db: Db, orgId: string): Promise<{ values: Record<string, unknown>; translation: Record<string, Record<string, string>> }> {
     const rows = await db.execute(sql`
       SELECT "values", translation FROM static_data
       WHERE entity = ${PERSONNEL_CATEGORY_LIST.entity} AND enum_name = ${PERSONNEL_CATEGORY_LIST.enumName}
-        AND (organization_id = ${orgId} OR organization_id IS NULL)
-      ORDER BY organization_id NULLS LAST LIMIT 1`);
+        AND organization_id = ${orgId}
+      LIMIT 1`);
     const r = rows.rows[0] as { values?: Record<string, unknown>; translation?: Record<string, Record<string, string>> } | undefined;
     return { values: r?.values ?? {}, translation: r?.translation ?? {} };
   }

@@ -1,0 +1,1100 @@
+[
+  {
+    "entity": "absences",
+    "enum_name": "absence_type",
+    "values": {
+      "death": {},
+      "other": {
+        "fromOvertime": true
+      },
+      "moving": {},
+      "school": {},
+      "accident": {
+        "approval": false,
+        "noOvertime": true
+      },
+      "marriage": {},
+      "sickness": {
+        "approval": false,
+        "noOvertime": true
+      },
+      "vacation": {},
+      "maternity": {},
+      "paternity": {},
+      "other_paid": {},
+      "compensation": {
+        "fromOvertime": true
+      },
+      "unpaid_leave": {
+        "unpaid": true
+      },
+      "military_service": {}
+    },
+    "translation": {
+      "de": {
+        "death": "Todesfall (1–3 Tage)",
+        "other": "Sonstiges (Arztbesuch …) aus Überstunden",
+        "moving": "Umzug (1–2 Tage)",
+        "school": "Schule / Ausbildung",
+        "accident": "Unfall",
+        "marriage": "Hochzeit (1–3 Tage)",
+        "sickness": "Krankheit",
+        "vacation": "Ferien",
+        "maternity": "Mutterschaftsurlaub (14 Wochen)",
+        "paternity": "Vaterschaftsurlaub (2 Wochen)",
+        "other_paid": "Andere bezahlt (Rekrutierung: 3 Tage)",
+        "compensation": "Kompensation",
+        "unpaid_leave": "Unbezahlter Urlaub",
+        "military_service": "Militärdienst"
+      },
+      "en": {
+        "death": "Death in the family (1–3 days)",
+        "other": "Other (doctor …) from overtime",
+        "moving": "Moving (1–2 days)",
+        "school": "School / education",
+        "accident": "Accident",
+        "marriage": "Marriage (1–3 days)",
+        "sickness": "Sickness",
+        "vacation": "Vacation",
+        "maternity": "Maternity leave (14 weeks)",
+        "paternity": "Paternity leave (2 weeks)",
+        "other_paid": "Other paid (recruitment: 3 days)",
+        "compensation": "Compensation",
+        "unpaid_leave": "Unpaid leave",
+        "military_service": "Military service"
+      },
+      "fr": {
+        "death": "Décès (1–3 jours)",
+        "other": "Autre (médecin …) sur les heures supplémentaires",
+        "moving": "Déménagement (1–2 jours)",
+        "school": "École / formation",
+        "accident": "Accident",
+        "marriage": "Mariage (1–3 jours)",
+        "sickness": "Maladie",
+        "vacation": "Vacances",
+        "maternity": "Congé de maternité (14 semaines)",
+        "paternity": "Congé de paternité (2 semaines)",
+        "other_paid": "Autre payé (recrutement : 3 jours)",
+        "compensation": "Compensation",
+        "unpaid_leave": "Congé non payé",
+        "military_service": "Service militaire"
+      },
+      "it": {
+        "death": "Decesso (1–3 giorni)",
+        "other": "Altro (medico …) dalle ore straordinarie",
+        "moving": "Trasloco (1–2 giorni)",
+        "school": "Scuola / formazione",
+        "accident": "Infortunio",
+        "marriage": "Matrimonio (1–3 giorni)",
+        "sickness": "Malattia",
+        "vacation": "Vacanza",
+        "maternity": "Congedo di maternità (14 settimane)",
+        "paternity": "Congedo di paternità (2 settimane)",
+        "other_paid": "Altro retribuito (reclutamento: 3 giorni)",
+        "compensation": "Compensazione",
+        "unpaid_leave": "Congedo non retribuito",
+        "military_service": "Servizio militare"
+      }
+    },
+    "description": {
+      "de": "Die Absenzarten, die man beantragen oder erfassen kann. Pro Art: ob sie eine Genehmigung braucht (Krankheit und Unfall nicht) und ob sie unbezahlt ist (zählt für Lohnexport und Ferienkürzung).",
+      "en": "The absence types people request or record. Per type: whether it needs approval (sickness and accident do not) and whether it is unpaid (payroll export, vacation cut).",
+      "fr": "Les types d'absence que l'on peut demander ou saisir. Pour chacun : s'il faut une approbation (pas pour maladie et accident) et s'il est non payé (export des salaires, réduction des vacances).",
+      "it": "I tipi di assenza che si possono richiedere o registrare. Per ciascuno: se richiede un'approvazione (non malattia e infortunio) e se non è retribuito (export salari, riduzione delle vacanze)."
+    },
+    "dialog_width": 800
+  },
+  {
+    "entity": "expenses",
+    "enum_name": "allowance",
+    "values": {
+      "lunch": {},
+      "dinner": {},
+      "day_full": {},
+      "day_half": {},
+      "breakfast": {},
+      "overnight": {}
+    },
+    "translation": {
+      "de": {
+        "lunch": "Mittagessen",
+        "dinner": "Abendessen",
+        "day_full": "Ganzer Tag auswärts",
+        "day_half": "Halber Tag auswärts",
+        "breakfast": "Frühstück",
+        "overnight": "Übernachtung"
+      },
+      "en": {
+        "lunch": "Lunch",
+        "dinner": "Dinner",
+        "day_full": "Full day away",
+        "day_half": "Half day away",
+        "breakfast": "Breakfast",
+        "overnight": "Overnight stay"
+      },
+      "fr": {
+        "lunch": "Repas de midi",
+        "dinner": "Repas du soir",
+        "day_full": "Journée entière à l'extérieur",
+        "day_half": "Demi-journée à l'extérieur",
+        "breakfast": "Petit-déjeuner",
+        "overnight": "Nuitée"
+      },
+      "it": {
+        "lunch": "Pranzo",
+        "dinner": "Cena",
+        "day_full": "Giornata intera fuori sede",
+        "day_half": "Mezza giornata fuori sede",
+        "breakfast": "Colazione",
+        "overnight": "Pernottamento"
+      }
+    },
+    "description": {
+      "de": "Die Arten von Pauschalspesen (Frühstück, Mittagessen, ganzer Tag auswärts …). Die Beträge legt die Organisation unter Organisationseinstellungen → Pauschalspesen fest.",
+      "en": "The flat-rate allowance types (breakfast, lunch, full day away …). The amounts are set in Organization settings → Flat-rate expenses.",
+      "fr": "Les types de frais forfaitaires (petit-déjeuner, repas de midi, journée entière à l'extérieur …). Les montants se définissent dans Paramètres de l'organisation → Frais forfaitaires.",
+      "it": "I tipi di spese forfettarie (colazione, pranzo, giornata intera fuori …). Gli importi si definiscono in Impostazioni organizzazione → Spese forfettarie."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "expenses",
+    "enum_name": "currency",
+    "values": {
+      "CHF": "Swiss franc",
+      "EUR": "Euro",
+      "GBP": "British pound",
+      "USD": "US dollar"
+    },
+    "translation": {
+      "de": {
+        "CHF": "Schweizer Franken",
+        "EUR": "Euro",
+        "GBP": "Britisches Pfund",
+        "USD": "US-Dollar"
+      },
+      "fr": {
+        "CHF": "Franc suisse",
+        "EUR": "Euro",
+        "GBP": "Livre sterling",
+        "USD": "Dollar américain"
+      },
+      "it": {
+        "CHF": "Franco svizzero",
+        "EUR": "Euro",
+        "GBP": "Sterlina britannica",
+        "USD": "Dollaro statunitense"
+      }
+    },
+    "description": {
+      "de": "Die Währungen, in denen Spesen erfasst werden können. Umgerechnet wird mit den Wechselkursen der Organisation.",
+      "en": "The currencies expenses can be entered in. They are converted with the organization's exchange rates.",
+      "fr": "Les devises dans lesquelles on peut saisir des frais. La conversion utilise les taux de change de l'organisation.",
+      "it": "Le valute in cui si possono registrare le spese. La conversione usa i tassi di cambio dell'organizzazione."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "expenses",
+    "enum_name": "mileage_rate",
+    "values": {
+      "2000-01-01": "0.70"
+    },
+    "translation": {},
+    "description": {
+      "de": "Der Kilometeransatz für Kilometerspesen, gültig ab dem Datum im Schlüssel (z. B. 2000-01-01 → 0.70).",
+      "en": "The rate per km for mileage, valid from the date in the key (e.g. 2000-01-01 → 0.70).",
+      "fr": "Le tarif kilométrique des frais de déplacement, valable dès la date de la clé (p. ex. 2000-01-01 → 0.70).",
+      "it": "La tariffa chilometrica per le spese di viaggio, valida dalla data della chiave (p. es. 2000-01-01 → 0.70)."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "expenses",
+    "enum_name": "vat_kind",
+    "values": {
+      "none": "No VAT",
+      "reduced": "Reduced rate",
+      "standard": "Normal rate",
+      "accommodation": "Accommodation"
+    },
+    "translation": {
+      "de": {
+        "none": "Ohne MWST",
+        "reduced": "Reduzierter Satz",
+        "standard": "Normalsatz",
+        "accommodation": "Beherbergung"
+      },
+      "fr": {
+        "none": "Sans TVA",
+        "reduced": "Taux réduit",
+        "standard": "Taux normal",
+        "accommodation": "Hébergement"
+      },
+      "it": {
+        "none": "Senza IVA",
+        "reduced": "Aliquota ridotta",
+        "standard": "Aliquota normale",
+        "accommodation": "Alloggio"
+      }
+    },
+    "description": {
+      "de": "Die MWST-Arten einer Spese (Normalsatz, Beherbergung, reduziert, ohne). Der Satz folgt aus dem Datum der Spese.",
+      "en": "An expense's VAT kinds (standard, accommodation, reduced, none). The rate follows from the expense's date.",
+      "fr": "Les types de TVA d'un frais (taux normal, hébergement, réduit, sans). Le taux découle de la date du frais.",
+      "it": "I tipi di IVA di una spesa (aliquota normale, alloggio, ridotta, senza). L'aliquota dipende dalla data della spesa."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "flows",
+    "enum_name": "flow_type",
+    "values": {
+      "hr": {
+        "sort": 4,
+        "confidential": true
+      },
+      "other": {
+        "sort": 3
+      },
+      "service": {
+        "sort": 1
+      },
+      "support": {
+        "sort": 2
+      }
+    },
+    "translation": {
+      "de": {
+        "hr": "HR-Anliegen (vertraulich)",
+        "other": "Anderes",
+        "service": "Serviceanfrage",
+        "support": "Support"
+      },
+      "en": {
+        "hr": "HR matter (confidential)",
+        "other": "Other",
+        "service": "Service request",
+        "support": "Support"
+      },
+      "fr": {
+        "hr": "Question RH (confidentielle)",
+        "other": "Autre",
+        "service": "Demande de service",
+        "support": "Support"
+      },
+      "it": {
+        "hr": "Questione HR (confidenziale)",
+        "other": "Altro",
+        "service": "Richiesta di servizio",
+        "support": "Supporto"
+      }
+    },
+    "description": {
+      "de": "Die Flow-Arten, die man unter «Neuer Flow» wählt (Service, Support, HR …). Pro Art: Reihenfolge und ob sie vertraulich ist (nur die Person und die Bearbeitenden sehen sie). Anlegen, umbenennen und ihre Schritte festlegen: im Flow-Designer.",
+      "en": "The flow types people choose under «New flow» (service, support, HR …). Per type: its order and whether it is confidential (only the person and its handlers see it). Add, rename and set their steps in the Flow-Designer.",
+      "fr": "Les types de flow que l'on choisit sous « Nouveau flow » (service, support, RH …). Pour chacun : l'ordre et s'il est confidentiel (visible seulement par la personne et ceux qui le traitent). Créer, renommer et définir leurs étapes : dans le Flow-Designer.",
+      "it": "I tipi di flow che si scelgono sotto «Nuovo flow» (servizio, supporto, HR …). Per ciascuno: l'ordine e se è confidenziale (lo vedono solo la persona e chi lo tratta). Crearli, rinominarli e definirne le fasi: nel Flow-Designer."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "personnel",
+    "enum_name": "document_category",
+    "values": {
+      "bonus": {
+        "sort": "3",
+        "keyDate": true,
+        "acknowledge": true
+      },
+      "other": {
+        "sort": "6"
+      },
+      "salary": {
+        "sort": "2",
+        "keyDate": true,
+        "acknowledge": true
+      },
+      "contract": {
+        "sort": "4",
+        "keyDate": true,
+        "acknowledge": true
+      },
+      "evaluation": {
+        "sort": "1",
+        "manager": true,
+        "acknowledge": true,
+        "followUpMonths": "12"
+      },
+      "certificate": {
+        "sort": "5"
+      }
+    },
+    "translation": {
+      "de": {
+        "bonus": "Bonus",
+        "other": "Anderes",
+        "salary": "Lohn",
+        "contract": "Vertrag",
+        "evaluation": "Mitarbeiterbeurteilung",
+        "certificate": "Zeugnis / Bestätigung"
+      },
+      "en": {
+        "bonus": "Bonus",
+        "other": "Other",
+        "salary": "Salary",
+        "contract": "Contract",
+        "evaluation": "Performance review",
+        "certificate": "Reference / certificate"
+      },
+      "fr": {
+        "bonus": "Bonus",
+        "other": "Autre",
+        "salary": "Salaire",
+        "contract": "Contrat",
+        "evaluation": "Évaluation",
+        "certificate": "Certificat / attestation"
+      },
+      "it": {
+        "bonus": "Bonus",
+        "other": "Altro",
+        "salary": "Salario",
+        "contract": "Contratto",
+        "evaluation": "Valutazione",
+        "certificate": "Certificato / attestazione"
+      }
+    },
+    "description": {
+      "de": "Die Kategorien im Personaldossier. Pro Kategorie: ob ein Stichtag nötig ist, ob die Person bestätigen soll, ob die vorgesetzte Person das Dokument sieht und nach wie vielen Monaten es zur Wiedervorlage kommt.",
+      "en": "The personnel file's categories. Per category: whether a key date is required, whether the person confirms it, whether the manager sees it, and after how many months it comes up again.",
+      "fr": "Les catégories du dossier du personnel. Pour chacune : date de référence obligatoire, confirmation par la personne, visible par le supérieur et rappel après combien de mois.",
+      "it": "Le categorie del dossier del personale. Per ciascuna: data di riferimento obbligatoria, conferma della persona, visibile al superiore e promemoria dopo quanti mesi."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "roster",
+    "enum_name": "qualification",
+    "values": {
+      "lead": "Shift lead",
+      "meds": "Medication",
+      "nurse": "Registered nurse",
+      "assistant": "Care assistant"
+    },
+    "translation": {
+      "de": {
+        "lead": "Schichtleitung",
+        "meds": "Medikamentenabgabe",
+        "nurse": "Pflegefachperson",
+        "assistant": "Pflegeassistenz"
+      },
+      "fr": {
+        "lead": "Responsable d'équipe",
+        "meds": "Distribution des médicaments",
+        "nurse": "Infirmier·ère",
+        "assistant": "Aide-soignant·e"
+      },
+      "it": {
+        "lead": "Responsabile di turno",
+        "meds": "Somministrazione farmaci",
+        "nurse": "Infermiere/a",
+        "assistant": "Assistente di cura"
+      }
+    },
+    "description": {
+      "de": "Die Qualifikationen im Dienstplan: was eine Schicht verlangt (Bedarf) und was eine Person kann.",
+      "en": "The roster's qualifications: what a shift requires (demand) and what a person can do.",
+      "fr": "Les qualifications du planning : ce qu'exige un service (besoin) et ce qu'une personne sait faire.",
+      "it": "Le qualifiche del piano turni: cosa richiede un turno (fabbisogno) e cosa sa fare una persona."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "sales",
+    "enum_name": "segment",
+    "values": {
+      "end_user": {},
+      "reseller": {},
+      "fiduciary": {}
+    },
+    "translation": {
+      "de": {
+        "end_user": "Endkunde",
+        "reseller": "Wiederverkäufer",
+        "fiduciary": "Treuhand"
+      },
+      "en": {
+        "end_user": "End user",
+        "reseller": "Reseller",
+        "fiduciary": "Fiduciary"
+      },
+      "fr": {
+        "end_user": "Client final",
+        "reseller": "Revendeur",
+        "fiduciary": "Fiduciaire"
+      },
+      "it": {
+        "end_user": "Cliente finale",
+        "reseller": "Rivenditore",
+        "fiduciary": "Fiduciaria"
+      }
+    },
+    "description": {
+      "de": "Wer ein Lead ist: die Segmente, nach denen die Seite Leads filtert und für die Mailvorlagen gelten.",
+      "en": "Who a lead is: the segments the Leads page filters by and the mail templates are for.",
+      "fr": "Qui est un lead : les segments que la page Leads filtre et auxquels s'adressent les modèles de mail.",
+      "it": "Chi è un lead: i segmenti che la pagina Lead filtra e a cui si rivolgono i modelli di mail."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "sales",
+    "enum_name": "size",
+    "values": {
+      "s1_19": {},
+      "s20_49": {},
+      "s50_199": {},
+      "s200_500": {},
+      "s500_plus": {}
+    },
+    "translation": {
+      "de": {
+        "s1_19": "1–19 Mitarbeitende",
+        "s20_49": "20–49 Mitarbeitende",
+        "s50_199": "50–199 Mitarbeitende",
+        "s200_500": "200–500 Mitarbeitende",
+        "s500_plus": "Über 500 Mitarbeitende"
+      },
+      "en": {
+        "s1_19": "1–19 employees",
+        "s20_49": "20–49 employees",
+        "s50_199": "50–199 employees",
+        "s200_500": "200–500 employees",
+        "s500_plus": "More than 500 employees"
+      },
+      "fr": {
+        "s1_19": "1–19 collaborateurs",
+        "s20_49": "20–49 collaborateurs",
+        "s50_199": "50–199 collaborateurs",
+        "s200_500": "200–500 collaborateurs",
+        "s500_plus": "Plus de 500 collaborateurs"
+      },
+      "it": {
+        "s1_19": "1–19 collaboratori",
+        "s20_49": "20–49 collaboratori",
+        "s50_199": "50–199 collaboratori",
+        "s200_500": "200–500 collaboratori",
+        "s500_plus": "Oltre 500 collaboratori"
+      }
+    },
+    "description": {
+      "de": "Wie gross ein Lead ist (seine Mitarbeitenden).",
+      "en": "How big a lead is (its employees).",
+      "fr": "La taille d'un lead (ses collaborateurs).",
+      "it": "Quanto è grande un lead (i suoi collaboratori)."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "sales",
+    "enum_name": "software",
+    "values": {
+      "none": {},
+      "bexio": {},
+      "other": {},
+      "abacus": {}
+    },
+    "translation": {
+      "de": {
+        "none": "Keine",
+        "bexio": "bexio",
+        "other": "Andere",
+        "abacus": "Abacus"
+      },
+      "en": {
+        "none": "None",
+        "bexio": "bexio",
+        "other": "Other",
+        "abacus": "Abacus"
+      },
+      "fr": {
+        "none": "Aucun",
+        "bexio": "bexio",
+        "other": "Autre",
+        "abacus": "Abacus"
+      },
+      "it": {
+        "none": "Nessuno",
+        "bexio": "bexio",
+        "other": "Altro",
+        "abacus": "Abacus"
+      }
+    },
+    "description": {
+      "de": "Die Software, die ein Lead nutzt (bei einem Wiederverkäufer: deren Partner er ist).",
+      "en": "The software a lead uses (or, for a reseller, is a partner of).",
+      "fr": "Le logiciel qu'un lead utilise (pour un revendeur : dont il est partenaire).",
+      "it": "Il software che un lead usa (per un rivenditore: di cui è partner)."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "sales",
+    "enum_name": "status",
+    "values": {
+      "new": {
+        "sort": "1"
+      },
+      "won": {
+        "sort": "6",
+        "closed": true
+      },
+      "demo": {
+        "sort": "4"
+      },
+      "lost": {
+        "sort": "7",
+        "closed": true
+      },
+      "later": {
+        "sort": "8",
+        "closed": true
+      },
+      "trial": {
+        "sort": "5"
+      },
+      "contacted": {
+        "sort": "2"
+      },
+      "interested": {
+        "sort": "3"
+      }
+    },
+    "translation": {
+      "de": {
+        "new": "Neu",
+        "won": "Gewonnen",
+        "demo": "Demo",
+        "lost": "Verloren",
+        "later": "Später",
+        "trial": "Test",
+        "contacted": "Kontaktiert",
+        "interested": "Interessiert"
+      },
+      "en": {
+        "new": "New",
+        "won": "Won",
+        "demo": "Demo",
+        "lost": "Lost",
+        "later": "Not now",
+        "trial": "Trial",
+        "contacted": "Contacted",
+        "interested": "Interested"
+      },
+      "fr": {
+        "new": "Nouveau",
+        "won": "Gagné",
+        "demo": "Démo",
+        "lost": "Perdu",
+        "later": "Plus tard",
+        "trial": "Essai",
+        "contacted": "Contacté",
+        "interested": "Intéressé"
+      },
+      "it": {
+        "new": "Nuovo",
+        "won": "Vinto",
+        "demo": "Demo",
+        "lost": "Perso",
+        "later": "Più tardi",
+        "trial": "Prova",
+        "contacted": "Contattato",
+        "interested": "Interessato"
+      }
+    },
+    "description": {
+      "de": "Wo ein Lead steht, in der Reihenfolge der Pipeline (Sortierung); abgeschlossene (gewonnen, verloren, später) brauchen keinen nächsten Schritt.",
+      "en": "Where a lead stands, in the pipeline's order (sort); closed ones (won, lost, not now) need no next step.",
+      "fr": "Où en est un lead, dans l'ordre du pipeline (tri) ; les clos (gagné, perdu, plus tard) n'ont pas besoin de prochaine étape.",
+      "it": "A che punto è un lead, nell'ordine della pipeline (ordinamento); quelli chiusi (vinto, perso, più tardi) non richiedono un prossimo passo."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "static_data",
+    "enum_name": "properties",
+    "values": {
+      "sales.status.sort": {
+        "sort": "1",
+        "type": "text",
+        "pattern": "[0-9]{1,3}"
+      },
+      "sales.status.closed": {
+        "sort": "2",
+        "type": "checkbox"
+      },
+      "absences.absence_type.sort": {
+        "sort": "9",
+        "type": "text",
+        "pattern": "[0-9]{1,3}"
+      },
+      "static_data.properties.list": {
+        "sort": "2",
+        "type": "text",
+        "pattern": "[a-z0-9_]+\\.[a-z0-9_]+"
+      },
+      "static_data.properties.sort": {
+        "sort": "5",
+        "type": "text",
+        "pattern": "[0-9]{1,3}"
+      },
+      "static_data.properties.type": {
+        "list": "static_data.property_type",
+        "sort": "1",
+        "type": "select"
+      },
+      "absences.absence_type.unpaid": {
+        "sort": "2",
+        "type": "checkbox"
+      },
+      "flows.flow_type.confidential": {
+        "type": "checkbox"
+      },
+      "expenses.expense_category.vat": {
+        "list": "expenses.vat_kind",
+        "sort": "1",
+        "type": "select"
+      },
+      "absences.absence_type.approval": {
+        "sort": "1",
+        "type": "checkbox",
+        "default": true
+      },
+      "static_data.properties.default": {
+        "sort": "4",
+        "type": "checkbox"
+      },
+      "static_data.properties.pattern": {
+        "sort": "3",
+        "type": "text"
+      },
+      "absences.absence_type.noOvertime": {
+        "sort": "4",
+        "type": "checkbox"
+      },
+      "expenses.expense_category.account": {
+        "sort": "2",
+        "type": "text",
+        "pattern": "[A-Za-z0-9._:/-]{1,30}"
+      },
+      "absences.absence_type.fromOvertime": {
+        "sort": "3",
+        "type": "checkbox"
+      },
+      "personnel.document_category.keyDate": {
+        "sort": "1",
+        "type": "checkbox"
+      },
+      "personnel.document_category.manager": {
+        "sort": "3",
+        "type": "checkbox"
+      },
+      "personnel.document_category.acknowledge": {
+        "sort": "2",
+        "type": "checkbox"
+      },
+      "personnel.document_category.followUpMonths": {
+        "sort": "4",
+        "type": "text",
+        "pattern": "[0-9]{1,2}"
+      }
+    },
+    "translation": {
+      "de": {
+        "sales.status.sort": "Reihenfolge",
+        "sales.status.closed": "Abgeschlossen",
+        "absences.absence_type.sort": "Position",
+        "static_data.properties.list": "Auswahl aus Liste (Bereich.Liste)",
+        "static_data.properties.sort": "Reihenfolge",
+        "static_data.properties.type": "Art",
+        "absences.absence_type.unpaid": "unbezahlt",
+        "flows.flow_type.confidential": "Vertraulich",
+        "expenses.expense_category.vat": "Standard-MWST",
+        "absences.absence_type.approval": "Braucht Genehmigung",
+        "static_data.properties.default": "Standardmässig angekreuzt",
+        "static_data.properties.pattern": "Erlaubter Text (Muster)",
+        "absences.absence_type.noOvertime": "keine Überstunden an dem Tag",
+        "expenses.expense_category.account": "Aufwandkonto",
+        "absences.absence_type.fromOvertime": "von den Überstunden",
+        "personnel.document_category.keyDate": "Stichtag nötig",
+        "personnel.document_category.manager": "Für Vorgesetzte sichtbar",
+        "personnel.document_category.acknowledge": "Person bestätigt",
+        "personnel.document_category.followUpMonths": "Wiedervorlage nach Monaten"
+      },
+      "en": {
+        "sales.status.sort": "Order",
+        "sales.status.closed": "Closed",
+        "absences.absence_type.sort": "Position",
+        "static_data.properties.list": "Choices from list (area.list)",
+        "static_data.properties.sort": "Order",
+        "static_data.properties.type": "Type",
+        "absences.absence_type.unpaid": "unpaid",
+        "flows.flow_type.confidential": "Confidential",
+        "expenses.expense_category.vat": "Default VAT",
+        "absences.absence_type.approval": "Needs approval",
+        "static_data.properties.default": "Checked by default",
+        "static_data.properties.pattern": "Allowed text (pattern)",
+        "absences.absence_type.noOvertime": "no overtime that day",
+        "expenses.expense_category.account": "Expense account",
+        "absences.absence_type.fromOvertime": "taken from overtime",
+        "personnel.document_category.keyDate": "Key date required",
+        "personnel.document_category.manager": "Shared with the manager",
+        "personnel.document_category.acknowledge": "Person confirms",
+        "personnel.document_category.followUpMonths": "Follow-up after months"
+      },
+      "fr": {
+        "sales.status.sort": "Ordre",
+        "sales.status.closed": "Clos",
+        "absences.absence_type.sort": "Position",
+        "static_data.properties.list": "Choix dans la liste (domaine.liste)",
+        "static_data.properties.sort": "Ordre",
+        "static_data.properties.type": "Type",
+        "absences.absence_type.unpaid": "non payé",
+        "flows.flow_type.confidential": "Confidentielle",
+        "expenses.expense_category.vat": "TVA par défaut",
+        "absences.absence_type.approval": "Approbation requise",
+        "static_data.properties.default": "Coché par défaut",
+        "static_data.properties.pattern": "Texte permis (modèle)",
+        "absences.absence_type.noOvertime": "pas d’heures supplémentaires ce jour-là",
+        "expenses.expense_category.account": "Compte de charges",
+        "absences.absence_type.fromOvertime": "sur les heures supplémentaires",
+        "personnel.document_category.keyDate": "Date de référence requise",
+        "personnel.document_category.manager": "Visible pour le supérieur",
+        "personnel.document_category.acknowledge": "La personne confirme",
+        "personnel.document_category.followUpMonths": "Rappel après mois"
+      },
+      "it": {
+        "sales.status.sort": "Ordine",
+        "sales.status.closed": "Chiuso",
+        "absences.absence_type.sort": "Posizione",
+        "static_data.properties.list": "Scelta dalla lista (ambito.lista)",
+        "static_data.properties.sort": "Ordine",
+        "static_data.properties.type": "Tipo",
+        "absences.absence_type.unpaid": "non retribuito",
+        "flows.flow_type.confidential": "Confidenziale",
+        "expenses.expense_category.vat": "IVA predefinita",
+        "absences.absence_type.approval": "Richiede approvazione",
+        "static_data.properties.default": "Selezionata per default",
+        "static_data.properties.pattern": "Testo ammesso (modello)",
+        "absences.absence_type.noOvertime": "nessuna ora supplementare quel giorno",
+        "expenses.expense_category.account": "Conto di costo",
+        "absences.absence_type.fromOvertime": "dalle ore supplementari",
+        "personnel.document_category.keyDate": "Data di riferimento richiesta",
+        "personnel.document_category.manager": "Visibile al superiore",
+        "personnel.document_category.acknowledge": "La persona conferma",
+        "personnel.document_category.followUpMonths": "Promemoria dopo mesi"
+      }
+    },
+    "description": {
+      "de": "Beschreibt, welche Eigenschaften die Werte anderer Listen haben (z. B. «Genehmigung» bei den Absenzarten) und wie sie bearbeitet werden. Eine Änderung hier ändert, wie andere Listen bearbeitet werden.",
+      "en": "Describes which properties the values of other lists have (e.g. «approval» on absence types) and how they are edited. Changing it changes how other lists are edited.",
+      "fr": "Décrit les propriétés des valeurs des autres listes (p. ex. « approbation » des types d'absence) et comment on les modifie. Un changement ici change la façon de modifier d'autres listes.",
+      "it": "Descrive le proprietà dei valori delle altre liste (p. es. «approvazione» dei tipi di assenza) e come si modificano. Una modifica qui cambia come si modificano altre liste."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "static_data",
+    "enum_name": "property_type",
+    "values": {
+      "text": "Text",
+      "radio": "One value of the list",
+      "select": "Choice from a list",
+      "checkbox": "Checkbox"
+    },
+    "translation": {
+      "de": {
+        "text": "Text",
+        "radio": "Ein Wert der Liste",
+        "select": "Auswahl aus einer Liste",
+        "checkbox": "Kontrollkästchen"
+      },
+      "fr": {
+        "text": "Texte",
+        "radio": "Une valeur de la liste",
+        "select": "Choix dans une liste",
+        "checkbox": "Case à cocher"
+      },
+      "it": {
+        "text": "Testo",
+        "radio": "Un valore della lista",
+        "select": "Scelta da una lista",
+        "checkbox": "Casella di controllo"
+      }
+    },
+    "description": {
+      "de": "Die Arten von Eigenschaften (Kontrollkästchen, ein Wert der Liste, Auswahl, Text), die die Liste der Eigenschaften verwendet.",
+      "en": "The kinds of properties (checkbox, one value of the list, choice, text) the list of properties uses.",
+      "fr": "Les sortes de propriétés (case à cocher, une valeur de la liste, choix, texte) qu'utilise la liste des propriétés.",
+      "it": "I tipi di proprietà (casella, un valore della lista, scelta, testo) usati dalla lista delle proprietà."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "users",
+    "enum_name": "civil_statuses",
+    "values": {
+      "single": "single",
+      "married": "married",
+      "widowed": "widowed",
+      "divorced": "divorced",
+      "separated": "separated",
+      "dissolved_partnership": "dissolved partnership",
+      "registered_partnership": "in a registered partnership"
+    },
+    "translation": {
+      "de": {
+        "single": "ledig",
+        "married": "verheiratet",
+        "widowed": "verwitwet",
+        "divorced": "geschieden",
+        "separated": "getrennt",
+        "dissolved_partnership": "aufgelöste Partnerschaft",
+        "registered_partnership": "in eingetragener Partnerschaft"
+      },
+      "en": {
+        "single": "single",
+        "married": "married",
+        "widowed": "widowed",
+        "divorced": "divorced",
+        "separated": "separated",
+        "dissolved_partnership": "dissolved partnership",
+        "registered_partnership": "in a registered partnership"
+      },
+      "fr": {
+        "single": "célibataire",
+        "married": "marié(e)",
+        "widowed": "veuf/veuve",
+        "divorced": "divorcé(e)",
+        "separated": "séparé(e)",
+        "dissolved_partnership": "partenariat dissous",
+        "registered_partnership": "en partenariat enregistré"
+      },
+      "it": {
+        "single": "celibe/nubile",
+        "married": "coniugato/a",
+        "widowed": "vedovo/a",
+        "divorced": "divorziato/a",
+        "separated": "separato/a",
+        "dissolved_partnership": "unione domestica sciolta",
+        "registered_partnership": "in unione domestica registrata"
+      }
+    },
+    "description": {},
+    "dialog_width": null
+  },
+  {
+    "entity": "users",
+    "enum_name": "countries",
+    "values": {
+      "AT": "Austria",
+      "CH": "Switzerland",
+      "CZ": "Czechia",
+      "DE": "Germany",
+      "ES": "Spain",
+      "FR": "France",
+      "GB": "United Kingdom",
+      "IT": "Italy",
+      "LI": "Liechtenstein",
+      "PL": "Poland",
+      "PT": "Portugal",
+      "SK": "Slovakia",
+      "US": "United States",
+      "OTHER": "Others"
+    },
+    "translation": {
+      "de": {
+        "AT": "Österreich",
+        "CH": "Schweiz",
+        "CZ": "Tschechien",
+        "DE": "Deutschland",
+        "ES": "Spanien",
+        "FR": "Frankreich",
+        "GB": "Vereinigtes Königreich",
+        "IT": "Italien",
+        "LI": "Liechtenstein",
+        "PL": "Polen",
+        "PT": "Portugal",
+        "SK": "Slowakei",
+        "US": "Vereinigte Staaten",
+        "OTHER": "Andere"
+      },
+      "en": {
+        "AT": "Austria",
+        "CH": "Switzerland",
+        "CZ": "Czechia",
+        "DE": "Germany",
+        "ES": "Spain",
+        "FR": "France",
+        "GB": "United Kingdom",
+        "IT": "Italy",
+        "LI": "Liechtenstein",
+        "PL": "Poland",
+        "PT": "Portugal",
+        "SK": "Slovakia",
+        "US": "United States",
+        "OTHER": "Others"
+      },
+      "fr": {
+        "AT": "Autriche",
+        "CH": "Suisse",
+        "CZ": "Tchéquie",
+        "DE": "Allemagne",
+        "ES": "Espagne",
+        "FR": "France",
+        "GB": "Royaume-Uni",
+        "IT": "Italie",
+        "LI": "Liechtenstein",
+        "PL": "Pologne",
+        "PT": "Portugal",
+        "SK": "Slovaquie",
+        "US": "États-Unis",
+        "OTHER": "Autres"
+      },
+      "it": {
+        "AT": "Austria",
+        "CH": "Svizzera",
+        "CZ": "Cechia",
+        "DE": "Germania",
+        "ES": "Spagna",
+        "FR": "Francia",
+        "GB": "Regno Unito",
+        "IT": "Italia",
+        "LI": "Liechtenstein",
+        "PL": "Polonia",
+        "PT": "Portogallo",
+        "SK": "Slovacchia",
+        "US": "Stati Uniti",
+        "OTHER": "Altri"
+      }
+    },
+    "description": {
+      "de": "Die Länder zur Auswahl in den Personalien (Adresse, Nationalität).",
+      "en": "The countries to choose from in personal details (address, nationality).",
+      "fr": "Les pays proposés dans les données personnelles (adresse, nationalité).",
+      "it": "I paesi proposti nei dati personali (indirizzo, nazionalità)."
+    },
+    "dialog_width": null
+  },
+  {
+    "entity": "users",
+    "enum_name": "genders",
+    "values": {
+      "male": "male",
+      "female": "female",
+      "diverse": "diverse"
+    },
+    "translation": {
+      "de": {
+        "male": "männlich",
+        "female": "weiblich",
+        "diverse": "divers"
+      },
+      "en": {
+        "male": "male",
+        "female": "female",
+        "diverse": "diverse"
+      },
+      "fr": {
+        "male": "masculin",
+        "female": "féminin",
+        "diverse": "divers"
+      },
+      "it": {
+        "male": "maschile",
+        "female": "femminile",
+        "diverse": "diverso"
+      }
+    },
+    "description": {},
+    "dialog_width": null
+  },
+  {
+    "entity": "users",
+    "enum_name": "locales",
+    "values": {
+      "cs": "Czech",
+      "de": "Deutsch",
+      "en": "English",
+      "es": "Spanish",
+      "fr": "Français",
+      "it": "Italiano",
+      "pl": "Polish",
+      "pt": "Portuguese",
+      "rm": "Rumantsch",
+      "sk": "Slovak",
+      "other": "Others"
+    },
+    "translation": {
+      "de": {
+        "cs": "Tschechisch",
+        "de": "Deutsch",
+        "en": "Englisch",
+        "es": "Spanisch",
+        "fr": "Französisch",
+        "it": "Italienisch",
+        "pl": "Polnisch",
+        "pt": "Portugiesisch",
+        "rm": "Rätoromanisch",
+        "sk": "Slowakisch",
+        "other": "Andere"
+      },
+      "en": {
+        "cs": "Czech",
+        "de": "German",
+        "en": "English",
+        "es": "Spanish",
+        "fr": "French",
+        "it": "Italian",
+        "pl": "Polish",
+        "pt": "Portuguese",
+        "rm": "Romansh",
+        "sk": "Slovak",
+        "other": "Others"
+      },
+      "fr": {
+        "cs": "Tchèque",
+        "de": "Allemand",
+        "en": "Anglais",
+        "es": "Espagnol",
+        "fr": "Français",
+        "it": "Italien",
+        "pl": "Polonais",
+        "pt": "Portugais",
+        "rm": "Romanche",
+        "sk": "Slovaque",
+        "other": "Autres"
+      },
+      "it": {
+        "cs": "Ceco",
+        "de": "Tedesco",
+        "en": "Inglese",
+        "es": "Spagnolo",
+        "fr": "Francese",
+        "it": "Italiano",
+        "pl": "Polacco",
+        "pt": "Portoghese",
+        "rm": "Romancio",
+        "sk": "Slovacco",
+        "other": "Altri"
+      }
+    },
+    "description": {
+      "de": "Die Sprachen zur Auswahl in den Personalien (Sprachcode).",
+      "en": "The languages to choose from in personal details (language code).",
+      "fr": "Les langues proposées dans les données personnelles (code de langue).",
+      "it": "Le lingue proposte nei dati personali (codice lingua)."
+    },
+    "dialog_width": null
+  }
+]

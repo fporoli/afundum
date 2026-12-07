@@ -3,6 +3,7 @@ import { DbService } from './db.service';
 import { callerUserId } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { NotificationsService } from './notifications.service';
+import { ensureStaticDataNotifications } from './static-data-templates';
 
 /** REST surface for the notification bell: initial hydration + mark-read, alongside the live WebSocket push (NotificationsGateway). */
 @Controller('notifications')
@@ -18,6 +19,7 @@ export class NotificationsController {
     if (!db) return [];
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId) return [];
+    await ensureStaticDataNotifications(this.db, this.notifications, callerId).catch(() => {});
     return this.notifications.list(callerId, { unreadOnly: unread === 'true' });
   }
 

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from '@nestjs/common';
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
-import { DbService } from './db.service';
+import { and, asc, eq } from 'drizzle-orm';
+import { DbService, runInOrg } from './db.service';
 import { VersionsService } from './versions.service';
 import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -8,6 +8,12 @@ import { static_data } from './db/schema';
 import { cleanDescription, cleanDialogWidth } from '@apensum/shared/staticData';
 import { residencePermits, type Lang } from '@apensum/shared/country';
 import { orgCountry } from './country';
+import {
+  applyStaticDataDefaults,
+  dismissStaticDataDefaults,
+  pendingStaticDataDefaults,
+  suppressRemovedTemplateKeys,
+} from './static-data-templates';
 
 export interface StaticDataRowLike {
   organization_id: string | null;
@@ -16,8 +22,8 @@ export interface StaticDataRowLike {
 }
 
 /**
- * Collapses global (`organization_id === null`) and organization-specific rows per
- * `(entity, enum_name)`: an org row overrides any global row with the same key pair.
+ * Collapses country-pack fallback (`organization_id === null`) and organization-specific rows per
+ * `(entity, enum_name)`: an org row overrides any fallback row with the same key pair.
  */
 export function resolveEffectiveStaticData<T extends StaticDataRowLike>(rows: T[], orgId: string): T[] {
   const byKey = new Map<string, T>();
@@ -35,9 +41,8 @@ const LANGS: readonly Lang[] = ['en', 'de', 'fr', 'it'];
 const OTHER = { en: 'Other', de: 'Andere', fr: 'Autre', it: 'Altro' };
 
 /**
- * The lists the organization's country pack keeps (its residence permits, `users`/`residence_permits`), as rows of
- * all organizations: an organization's own row of the same list replaces them, and a country without one has none.
- * Their id names the pack: they are not stored, so nobody edits or deletes them (an organization keeps its own copy).
+ * The lists the organization's country pack keeps (its residence permits, `users`/`residence_permits`), when the
+ * organization has not customized its own row yet.
  */
 export function packStaticRows(country: string) {
   const permits = residencePermits(country);
@@ -70,44 +75,83 @@ export class StaticDataController {
     private readonly versions: VersionsService,
   ) {}
 
-  /** All enum definitions visible in this org (org-specific + global `organization_id IS NULL`), for Admin Settings. */
+  /** All enum definitions owned by this org (+ virtual country-pack fallback if not copied yet). */
   @Get()
   async listAll(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return [];
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return [];
-    const rows = await db
-      .select()
-      .from(static_data)
-      .where(or(eq(static_data.organization_id, orgId), isNull(static_data.organization_id)))
-      .orderBy(asc(static_data.entity), asc(static_data.enum_name), asc(static_data.organization_id));
-    // The country pack's lists, where no stored row of all organizations has them.
-    const stored = new Set(rows.filter((r) => r.organization_id === null).map((r) => `${r.entity}\0${r.enum_name}`));
-    const fromPack = packStaticRows(await orgCountry(db, orgId)).filter((r) => !stored.has(`${r.entity}\0${r.enum_name}`));
-    return [...rows, ...fromPack];
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await isOrgMember(tx, orgId, callerId))) return [];
+      const rows = await tx
+        .select()
+        .from(static_data)
+        .where(eq(static_data.organization_id, orgId))
+        .orderBy(asc(static_data.entity), asc(static_data.enum_name));
+      const stored = new Set(rows.map((r) => `${r.entity}\0${r.enum_name}`));
+      const fromPack = packStaticRows(await orgCountry(tx, orgId)).filter((r) => !stored.has(`${r.entity}\0${r.enum_name}`));
+      return [...rows, ...fromPack];
+    });
+    return out ?? [];
   }
 
-  /** Effective enums for a given entity category, resolving org overrides over global rows. */
+  /** Pending Git template lists/items not yet adopted or dismissed by this org. */
+  @Get('pending-defaults')
+  async pendingDefaults(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.admin', 'edit'))) return { ok: true, pending: [] };
+      return { ok: true, pending: await pendingStaticDataDefaults(tx, orgId) };
+    });
+    return out ?? { ok: true, offline: true, pending: [] };
+  }
+
+  /** Applies pending Git static data additions into this organization without overwriting custom values. */
+  @Post('apply-defaults')
+  async applyDefaults(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false as const, error: 'unauthenticated' };
+      if (!(await can(tx, orgId, callerId, 'nav.admin', 'edit'))) return { ok: false as const, error: 'forbidden' };
+      const res = await applyStaticDataDefaults(tx, orgId);
+      return { ok: true as const, callerId, ...res };
+    });
+    if (!out) return { ok: true, offline: true, applied: 0 };
+    if (!out.ok) return out;
+    for (const item of out.items) {
+      void this.versions.record('static_data', item.id, item.isNewList ? 'insert' : 'update_delta', out.callerId, {
+        organization_id: orgId, entity: item.entity, enum_name: item.enum_name, keys: item.keys,
+      }).catch(() => {});
+    }
+    return { ok: true, applied: out.applied };
+  }
+
+  /** Marks currently pending Git static data additions as dismissed so they are not offered again. */
+  @Post('dismiss-defaults')
+  async dismissDefaults(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false as const, error: 'unauthenticated' };
+      if (!(await can(tx, orgId, callerId, 'nav.admin', 'edit'))) return { ok: false as const, error: 'forbidden' };
+      const dismissed = await dismissStaticDataDefaults(tx, orgId);
+      return { ok: true as const, dismissed };
+    });
+    return out ?? { ok: true, offline: true, dismissed: 0 };
+  }
+
+  /** Effective enums for a given entity category. */
   @Get(':category')
   async get(@Param('orgId') orgId: string, @Param('category') category: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return [];
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return [];
-    const rows = await db
-      .select()
-      .from(static_data)
-      .where(
-        and(
-          or(eq(static_data.organization_id, orgId), isNull(static_data.organization_id)),
-          eq(static_data.entity, category),
-        ),
-      )
-      .orderBy(asc(static_data.enum_name));
-    // The country pack's lists come after the stored rows: a stored one of the same list wins.
-    const fromPack = packStaticRows(await orgCountry(db, orgId)).filter((r) => r.entity === category);
-    return resolveEffectiveStaticData([...rows, ...fromPack], orgId);
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await isOrgMember(tx, orgId, callerId))) return [];
+      const rows = await tx
+        .select()
+        .from(static_data)
+        .where(and(eq(static_data.organization_id, orgId), eq(static_data.entity, category)))
+        .orderBy(asc(static_data.enum_name));
+      const fromPack = packStaticRows(await orgCountry(tx, orgId)).filter((r) => r.entity === category);
+      return resolveEffectiveStaticData([...rows, ...fromPack], orgId);
+    });
+    return out ?? [];
   }
 
   @Post()
@@ -125,14 +169,6 @@ export class StaticDataController {
     },
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId) return { ok: false, error: 'unauthenticated' };
-
-    // Always the org's own row: rows for all organizations come only from migrations.
-    if (!(await can(db, orgId, callerId, 'nav.admin', 'edit'))) return { ok: false, error: 'forbidden' };
-
     if (!body.entity?.trim() || !body.enumName?.trim()) return { ok: false, error: 'entity-and-enum-name-required' };
     const description = cleanDescription(body.description);
     if (!description) return { ok: false, error: 'invalid-description' };
@@ -148,14 +184,23 @@ export class StaticDataController {
       description,
       dialog_width: dialogWidth,
     };
-    try {
-      const [row] = await db.insert(static_data).values(values).returning({ id: static_data.id });
-      void this.versions.record('static_data', row.id, 'insert', callerId, { id: row.id, ...values }).catch(() => {});
-      return { ok: true, id: row.id };
-    } catch (err) {
-      if (isUniqueViolation(err)) return { ok: false, error: 'duplicate-enum' };
-      throw err;
-    }
+
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false as const, error: 'unauthenticated' };
+      if (!(await can(tx, orgId, callerId, 'nav.admin', 'edit'))) return { ok: false as const, error: 'forbidden' };
+      try {
+        const [row] = await tx.insert(static_data).values(values).returning({ id: static_data.id });
+        return { ok: true as const, id: row.id, callerId };
+      } catch (err) {
+        if (isUniqueViolation(err)) return { ok: false as const, error: 'duplicate-enum' };
+        throw err;
+      }
+    });
+    if (!out) return { ok: true, offline: true };
+    if (!out.ok) return out;
+    void this.versions.record('static_data', out.id, 'insert', out.callerId, { id: out.id, ...values }).catch(() => {});
+    return { ok: true, id: out.id };
   }
 
   @Patch(':id')
@@ -165,21 +210,6 @@ export class StaticDataController {
     @Body() body: { enumName?: string; values?: unknown; translation?: unknown; description?: unknown; dialogWidth?: unknown },
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId) return { ok: false, error: 'unauthenticated' };
-
-    const [existing] = await db
-      .select({ id: static_data.id, organization_id: static_data.organization_id })
-      .from(static_data)
-      .where(eq(static_data.id, id));
-    if (!existing) return { ok: false, error: 'not-found' };
-
-    // Rows for all organizations are read-only: an org copies one (create) and edits its copy.
-    if (existing.organization_id === null) return { ok: false, error: 'global-read-only' };
-    if (existing.organization_id !== orgId || !(await can(db, orgId, callerId, 'nav.admin', 'edit'))) return { ok: false, error: 'forbidden' };
-
     const patch: Partial<typeof static_data.$inferInsert> = {};
     if (body.enumName !== undefined) patch.enum_name = body.enumName.trim();
     if (body.values !== undefined) patch.values = body.values;
@@ -195,37 +225,59 @@ export class StaticDataController {
       patch.dialog_width = dialogWidth;
     }
 
-    if (Object.keys(patch).length > 0) {
-      try {
-        await db.update(static_data).set(patch).where(and(eq(static_data.id, id), eq(static_data.organization_id, orgId)));
-        void this.versions.record('static_data', id, 'update_delta', callerId, patch).catch(() => {});
-      } catch (err) {
-        if (isUniqueViolation(err)) return { ok: false, error: 'duplicate-enum' };
-        throw err;
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false as const, error: 'unauthenticated' };
+      const [existing] = await tx
+        .select({ id: static_data.id, organization_id: static_data.organization_id, entity: static_data.entity, enum_name: static_data.enum_name })
+        .from(static_data)
+        .where(eq(static_data.id, id));
+      if (!existing) return { ok: false as const, error: 'not-found' };
+      if (existing.organization_id !== orgId || !(await can(tx, orgId, callerId, 'nav.admin', 'edit'))) {
+        return { ok: false as const, error: 'forbidden' };
       }
+
+      if (Object.keys(patch).length > 0) {
+        try {
+          await tx.update(static_data).set(patch).where(and(eq(static_data.id, id), eq(static_data.organization_id, orgId)));
+          if (body.values && typeof body.values === 'object' && !Array.isArray(body.values)) {
+            await suppressRemovedTemplateKeys(tx, orgId, existing.entity, existing.enum_name, body.values as Record<string, unknown>);
+          }
+        } catch (err) {
+          if (isUniqueViolation(err)) return { ok: false as const, error: 'duplicate-enum' };
+          throw err;
+        }
+      }
+      return { ok: true as const, callerId };
+    });
+    if (!out) return { ok: true, offline: true };
+    if (!out.ok) return out;
+    if (Object.keys(patch).length > 0) {
+      void this.versions.record('static_data', id, 'update_delta', out.callerId, patch).catch(() => {});
     }
     return { ok: true };
   }
 
   @Delete(':id')
   async remove(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId) return { ok: false, error: 'unauthenticated' };
-
-    const [existing] = await db
-      .select({ id: static_data.id, organization_id: static_data.organization_id })
-      .from(static_data)
-      .where(eq(static_data.id, id));
-    if (!existing) return { ok: false, error: 'not-found' };
-
-    // Rows for all organizations are read-only: an org copies one (create) and edits its copy.
-    if (existing.organization_id === null) return { ok: false, error: 'global-read-only' };
-    if (existing.organization_id !== orgId || !(await can(db, orgId, callerId, 'nav.admin', 'edit'))) return { ok: false, error: 'forbidden' };
-
-    await db.delete(static_data).where(and(eq(static_data.id, id), eq(static_data.organization_id, orgId)));
-    void this.versions.record('static_data', id, 'delete', callerId, null).catch(() => {});
+    const out = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false as const, error: 'unauthenticated' };
+      const [existing] = await tx
+        .select({ id: static_data.id, organization_id: static_data.organization_id, entity: static_data.entity, enum_name: static_data.enum_name })
+        .from(static_data)
+        .where(eq(static_data.id, id));
+      if (!existing) return { ok: false as const, error: 'not-found' };
+      if (existing.organization_id !== orgId || !(await can(tx, orgId, callerId, 'nav.admin', 'edit'))) {
+        return { ok: false as const, error: 'forbidden' };
+      }
+      await tx.delete(static_data).where(and(eq(static_data.id, id), eq(static_data.organization_id, orgId)));
+      await suppressRemovedTemplateKeys(tx, orgId, existing.entity, existing.enum_name);
+      return { ok: true as const, callerId };
+    });
+    if (!out) return { ok: true, offline: true };
+    if (!out.ok) return out;
+    void this.versions.record('static_data', id, 'delete', out.callerId, null).catch(() => {});
     return { ok: true };
   }
 }

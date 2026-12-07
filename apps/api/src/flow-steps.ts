@@ -192,8 +192,8 @@ export class FlowSteps implements OnModuleInit {
   private async types(db: Db, orgId: string): Promise<{ key: string; label: string; labels?: Record<string, string> }[]> {
     const rows = await db.execute(sql`
       SELECT "values", translation FROM static_data
-      WHERE entity = 'flows' AND enum_name = 'flow_type' AND (organization_id = ${orgId}::uuid OR organization_id IS NULL)
-      ORDER BY organization_id NULLS LAST LIMIT 1`);
+      WHERE entity = 'flows' AND enum_name = 'flow_type' AND organization_id = ${orgId}::uuid
+      LIMIT 1`);
     const row = rows.rows[0] as { values?: unknown; translation?: Record<string, Record<string, string>> } | undefined;
     return flowTypeKeys(row?.values).map((key) => {
       const labels = Object.fromEntries(Object.entries(row?.translation ?? {}).flatMap(([lang, t]) => (t?.[key] ? [[lang, t[key]]] : [])));

@@ -365,12 +365,12 @@ export class FlowsController {
     );
   }
 
-  /** The org's request types (attributes by key): its own static_data row, else the global one. */
+  /** The org's request types (attributes by key): its own static_data row. */
   private async typeValues(db: Executor, orgId: string): Promise<unknown> {
     const rows = await db.execute(
       sql`SELECT "values" FROM static_data
-          WHERE entity = 'flows' AND enum_name = 'flow_type' AND (organization_id = ${orgId} OR organization_id IS NULL)
-          ORDER BY organization_id NULLS LAST LIMIT 1`,
+          WHERE entity = 'flows' AND enum_name = 'flow_type' AND organization_id = ${orgId}
+          LIMIT 1`,
     );
     return rows.rows[0]?.values;
   }

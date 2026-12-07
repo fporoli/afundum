@@ -40,7 +40,7 @@ const MAX_PREVIEW_VALUES = 15;
 interface StaticDataRow {
   id: string;
   organization_id: string | null;
-  /** Default lists: the keys operators added (the others came from migrations, 103). */
+  /** Default lists: kept for backwards shape compatibility; Git templates are read-only. */
   operator_keys?: string[];
   entity: string;
   entity_uuid: string | null;
@@ -51,6 +51,13 @@ interface StaticDataRow {
   description?: Record<string, string>;
   /** Its edit dialog's width in pixels, null = the dialog's own (156). */
   dialog_width?: number | null;
+}
+
+interface PendingStaticDataDefault {
+  entity: string;
+  enum_name: string;
+  isNewList: boolean;
+  keys: string[];
 }
 
 interface KV {
@@ -122,6 +129,8 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
   const nextRowId = useRef(1);
 
   const [enums, setEnums] = useState<StaticDataRow[]>([]);
+  const [pendingDefaults, setPendingDefaults] = useState<PendingStaticDataDefault[]>([]);
+  const [applyingDefaults, setApplyingDefaults] = useState(false);
   const [enumDialogOpen, setEnumDialogOpen] = useState(false);
   const [editingEnum, setEditingEnum] = useState<StaticDataRow | null>(null);
   const [enumEntity, setEnumEntity] = useState('');
@@ -168,9 +177,36 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
   async function reloadEnums() {
     try {
       const headers = await authHeaders();
-      const data = await (await fetch(base, { headers })).json();
+      if (operator) {
+        const data = await (await fetch(base, { headers })).json();
+        if (Array.isArray(data)) setEnums(data);
+        return;
+      }
+      const [data, pendingData] = await Promise.all([
+        fetch(base, { headers }).then((r) => r.json()),
+        fetch(`${base}/pending-defaults`, { headers }).then((r) => r.json()).catch(() => ({ pending: [] })),
+      ]);
       if (Array.isArray(data)) setEnums(data);
+      setPendingDefaults(Array.isArray(pendingData?.pending) ? pendingData.pending : []);
     } catch { /* offline fallback */ }
+  }
+
+  async function resolvePendingDefaults(action: 'apply-defaults' | 'dismiss-defaults') {
+    setApplyingDefaults(true);
+    setError(null);
+    try {
+      const res = await fetch(`${base}/${action}`, { method: 'POST', headers: await authHeaders() });
+      const data = await res.json();
+      if (!data?.ok) {
+        setError(apiErrorText(data?.error, 'staticdata.saveFailed'));
+        return;
+      }
+      await reloadEnums();
+    } catch {
+      setError(t('staticdata.saveFailed'));
+    } finally {
+      setApplyingDefaults(false);
+    }
   }
 
   useEffect(() => {
@@ -198,8 +234,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
     setEnumEntity(row.entity);
     setEnumName(row.enum_name);
     const attributeRow = propertiesFor(row.entity, row.enum_name) !== null || Object.values(row.values).some(isAttributes);
-    const operatorKeys = new Set(row.operator_keys ?? []);
-    const list = Object.entries(row.values).map(([k, v]) => ({ ...makeKv(k, v, attributeRow), builtIn: operator && !operatorKeys.has(k) }));
+    const list = Object.entries(row.values).map(([k, v]) => ({ ...makeKv(k, v, attributeRow), builtIn: operator }));
     setEnumKvList(list.length > 0 ? list : [makeKv('', '', attributeRow)]);
     setEnumTranslations(row.translation ?? {});
     setEnumDescription(row.description ?? {});
@@ -426,10 +461,10 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
                 const key = rowKey(row.entity, row.enum_name);
                 const hasOrgOverride = isGlobal && orgKeys.has(key);
                 const overridesGlobal = !isGlobal && globalKeys.has(key);
-                // Rows for all organizations are read-only; an org copies one and edits its copy. Operators edit them
-                // (Default lists) and delete only a list without values from migrations.
-                const canMutateRow = operator || !isGlobal;
-                const canDeleteRow = !operator || Object.keys(row.values).every((k) => (row.operator_keys ?? []).includes(k));
+                // Virtual country-pack lists (organization_id === null) are copied before editing; Git templates in
+                // Super Admin -> Default lists are strictly read-only.
+                const canMutateRow = !operator && !isGlobal;
+                const canDeleteRow = canMutateRow;
                 const translatedLocales = LOCALES.filter((l) => Object.keys(row.translation?.[l.code] ?? {}).length > 0);
                 const entries = Object.entries(row.values);
                 const visibleEntries = entries.slice(0, MAX_PREVIEW_VALUES);
@@ -526,6 +561,13 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
                           </IconButton>
                         </Tooltip>
                       )}
+                      {operator && (
+                        <Tooltip title={t('staticdata.view')}>
+                          <IconButton size="small" aria-label={t('staticdata.view')} onClick={() => openEditEnum(row)}>
+                            <SearchIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
                       {canMutateRow && (
                         <>
                           <Tooltip title={t('staticdata.edit')}>
@@ -553,15 +595,46 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
         title={t(operator ? 'staticdata.defaultsTitle' : 'staticdata.title')}
         subtitle={operator ? t('staticdata.defaultsSubtitle', { count: enums.length }) : t('staticdata.description', { count: enums.length })}
         end={
-          <>
-            {!operator && <Chip label={t('staticdata.adminAccess')} color="secondary" size="small" variant="outlined" />}
-            <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={() => openCreateEnum()}>
-              {t('staticdata.newEnum').replace('+ ', '')}
-            </Button>
-          </>
+          !operator ? (
+            <>
+              <Chip label={t('staticdata.adminAccess')} color="secondary" size="small" variant="outlined" />
+              <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={() => openCreateEnum()}>
+                {t('staticdata.newEnum').replace('+ ', '')}
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
+      {operator && (
+        <Alert severity="info" variant="outlined">{t('staticdata.defaultsReadOnly')}</Alert>
+      )}
+      {!operator && pendingDefaults.length > 0 && (
+        <Alert
+          severity="info"
+          action={
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Button size="small" disabled={applyingDefaults} onClick={() => void resolvePendingDefaults('dismiss-defaults')}>
+                {t('staticdata.dismissDefaults')}
+              </Button>
+              <Button size="small" variant="contained" disabled={applyingDefaults} onClick={() => void resolvePendingDefaults('apply-defaults')}>
+                {t('staticdata.applyDefaults')}
+              </Button>
+            </Box>
+          }
+        >
+          <Typography variant="body2" fontWeight={600}>
+            {t('staticdata.pendingDefaultsTitle', { count: pendingDefaults.length })}
+          </Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2 }}>
+            {pendingDefaults.map((p) => (
+              <li key={`${p.entity}.${p.enum_name}`}>
+                {p.entity}.{p.enum_name}: {p.keys.length > 0 ? p.keys.join(', ') : t('staticdata.empty')}
+              </li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       {success && <Alert severity="success" onClose={() => setSuccess(null)}>{success}</Alert>}
       {loading && <LinearProgress />}
@@ -664,6 +737,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
               onChange={(e) => setEnumName(e.target.value)}
               size="small"
               required
+              disabled={operator}
               placeholder={t('staticdata.enumNamePlaceholder')}
             />
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
@@ -674,6 +748,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
                 size="small"
                 multiline
                 minRows={2}
+                disabled={operator}
                 sx={{ flex: 1 }}
                 placeholder={(() => {
                   const global = enums.find((r) => r.organization_id === null && r.entity === enumEntity.trim() && r.enum_name === enumName.trim());
@@ -698,6 +773,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
               value={enumWidth}
               onChange={(e) => setEnumWidth(e.target.value.replace(/\D/g, '').slice(0, 4))}
               size="small"
+              disabled={operator}
               error={enumWidthValue === undefined}
               helperText={t(enumWidthValue === undefined ? 'staticdata.dialogWidthInvalid' : 'staticdata.dialogWidthHelper', { min: DIALOG_WIDTH_MIN, max: DIALOG_WIDTH_MAX })}
               slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { endAdornment: <Typography variant="body2" color="text.secondary">px</Typography> } }}
@@ -797,9 +873,11 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
             {visibleKvList.length === 0 && (
               <Typography variant="caption" color="text.secondary">{t('staticdata.empty')}</Typography>
             )}
-            <Button size="small" startIcon={<AddIcon fontSize="small" />} onClick={addKvRow} sx={{ justifySelf: 'start' }}>
-              {t('staticdata.addValue').replace('+ ', '')}
-            </Button>
+            {!operator && (
+              <Button size="small" startIcon={<AddIcon fontSize="small" />} onClick={addKvRow} sx={{ justifySelf: 'start' }}>
+                {t('staticdata.addValue').replace('+ ', '')}
+              </Button>
+            )}
 
             <Box sx={{ mt: 1, pt: 2, borderTop: 1, borderColor: 'divider' }}>
               <Typography variant="subtitle2">{t('staticdata.translations')}</Typography>
@@ -825,6 +903,7 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
                       fullWidth
                       placeholder={kv.label || kv.key}
                       value={enumTranslations[translationLocale]?.[kv.key] ?? ''}
+                      disabled={operator}
                       onChange={(e) => updateTranslation(translationLocale, kv.key, e.target.value)}
                     />
                   </Box>
@@ -837,13 +916,15 @@ export function StaticDataSettings({ orgId, authHeaders, operator = false }: Omi
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setEnumDialogOpen(false)}>{t('staticdata.cancel')}</Button>
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={!enumEntity.trim() || !enumName.trim()}
-            >
-              {t('staticdata.save')}
-            </Button>
+            {!operator && (
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={!enumEntity.trim() || !enumName.trim()}
+              >
+                {t('staticdata.save')}
+              </Button>
+            )}
           </DialogActions>
         </Box>
       </Dialog>

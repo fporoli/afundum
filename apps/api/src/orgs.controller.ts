@@ -7,7 +7,8 @@ import { CORE_LICENSE, seatLimit, seatRefusal, seatState } from './seats';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
+import { seedDefaultExchangeRatesOnSetup } from './exchange-rates';
 import { callerUserId, can, canManageRole, isOrgMember, reachesAll, roleNeedsOwner } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { sendMail } from './mailer';
@@ -65,8 +66,8 @@ export function brandingForLog(branding: OrgBranding): Record<string, unknown> {
   return logo ? { ...rest, logo: `<image, ${logo.length} chars>` } : rest;
 }
 
-export function isRoleAssignableInOrg(role: { organization_id: string | null }, orgId: string, orgHasCopy: boolean): boolean {
-  if (role.organization_id === null) return !orgHasCopy;
+/** A role may be granted only if it belongs to `orgId`. */
+export function isRoleAssignableInOrg(role: { organization_id: string | null }, orgId: string): boolean {
   return role.organization_id === orgId;
 }
 
@@ -84,18 +85,14 @@ export class OrgsController {
     return (await roleNeedsOwner(db, roleId)) ? 'owner-required' : 'forbidden';
   }
 
-  /** The role exists and may be granted in this organization (see `isRoleAssignableInOrg`). */
+  /** The role exists and belongs to this organization. */
   private async roleAssignable(db: Db, orgId: string, roleId: string): Promise<boolean> {
     const [role] = await db
-      .select({ name: roles.name, organization_id: roles.organization_id })
+      .select({ organization_id: roles.organization_id })
       .from(roles)
       .where(eq(roles.id, roleId));
     if (!role) return false;
-    const [orgCopy] =
-      role.organization_id === null
-        ? await db.select({ id: roles.id }).from(roles).where(and(eq(roles.organization_id, orgId), eq(roles.name, role.name)))
-        : [];
-    return isRoleAssignableInOrg(role, orgId, !!orgCopy);
+    return isRoleAssignableInOrg(role, orgId);
   }
 
   @Get(':id')
@@ -351,6 +348,9 @@ export class OrgsController {
     }
     if (Object.keys(patch).length > 0) {
       await db.update(organizations).set(patch).where(eq(organizations.id, id));
+      if (body.country !== undefined || body.defaultCurrency !== undefined) {
+        await runInOrg(this.db, id, (tx) => seedDefaultExchangeRatesOnSetup(tx, id));
+      }
       void this.audit.record(id, callerId, 'organization.update', 'organization', id, { ...patch, settings: settingsPatch }).catch(() => {});
       void this.versions.record('organizations', id, 'update_delta', callerId, { ...patch, settings: settingsPatch }).catch(() => {});
     }

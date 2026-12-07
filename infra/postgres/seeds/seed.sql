@@ -81,14 +81,21 @@ WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee' AND NOT jsonb_exists(settings,
 UPDATE organizations SET settings = settings || '{"homeOffice": true}'::jsonb
 WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid AND NOT jsonb_exists(settings, 'homeOffice');
 
-INSERT INTO roles(id, organization_id, "name", description, is_system_role, settings, translations, admin_user_ids) VALUES
-  ('00000000-0000-0000-0000-000000000001'::uuid, NULL, 'owner', 'Full organization owner and legal contact', true, '{}'::jsonb, '{}'::jsonb, '{}'),
-  ('00000000-0000-0000-0000-000000000002'::uuid, NULL, 'admin', 'Organization administrator', true, '{}'::jsonb, '{}'::jsonb, '{}'),
-  ('00000000-0000-0000-0000-000000000003'::uuid, NULL, 'member', 'Standard collaborator with read/write access', true, '{}'::jsonb, '{}'::jsonb, '{}'),
-  ('00000000-0000-0000-0000-000000000004'::uuid, NULL, 'guest', 'Restricted access to tbd', true, '{}'::jsonb, '{}'::jsonb, '{}'),
-  ('00000000-0000-0000-0000-000000000005'::uuid, NULL, 'billing_admin', 'Can manage billing and subscription tiers only', true, '{}'::jsonb, '{}'::jsonb, '{}'),
-  ('00000000-0000-0000-0000-000000000006'::uuid, NULL, 'manager', 'Manager with team, project, and subproject access', true, '{}'::jsonb, '{}'::jsonb, '{}')
-ON CONFLICT DO NOTHING;
+INSERT INTO roles(organization_id, "name", description, is_system_role, settings, translations, admin_user_ids)
+SELECT o.id, v.name, v.description, true, '{}'::jsonb, '{}'::jsonb, '{}'
+FROM organizations o
+CROSS JOIN (VALUES
+  ('owner', 'Full organization owner and legal contact'),
+  ('admin', 'Organization administrator'),
+  ('member', 'Standard collaborator with read/write access'),
+  ('guest', 'Restricted access to tbd'),
+  ('billing_admin', 'Can manage billing and subscription tiers only'),
+  ('manager', 'Manager with team, project, and subproject access'),
+  ('hr', 'Human resources'),
+  ('developer', 'Developer')
+) AS v(name, description)
+WHERE o.id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c')
+ON CONFLICT (organization_id, name) DO NOTHING;
 
 -- Memberships: admin->admin role, manager->manager role, user->member role
 INSERT INTO organization_memberships (id, organization_id, user_id, status, joined_at)
@@ -238,34 +245,32 @@ ON CONFLICT DO NOTHING;
 -- Roles per membership (a membership can hold more than one). Everyone who manages someone
 -- above holds the manager role; Ulla is also hr, Uma also developer.
 INSERT INTO membership_roles (membership_id, role_id)
-VALUES
-  ('aaaaaaaa-aaaa-aaaa-aaaa-111111111111', '00000000-0000-0000-0000-000000000002'), -- Admin: admin
-  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222', '00000000-0000-0000-0000-000000000006'), -- Alice: manager
-  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222', '00000000-0000-0000-0000-000000000001'), -- Alice: owner (decides who is admin and HR)
-  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222', '00000000-0000-0000-0000-000000000002'), -- Alice: admin too (request types and workflows by one person, as in a small firm)
-  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222223', '00000000-0000-0000-0000-000000000006'), -- Adam: manager
-  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333333', '00000000-0000-0000-0000-000000000006'), -- Marta: manager
-  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333334', '00000000-0000-0000-0000-000000000006'), -- Marco: manager
-  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333335', '00000000-0000-0000-0000-000000000003'), -- Ulla: member
-  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333335', '00000000-0000-0000-0000-000000000007'), -- Ulla: hr
-  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333336', '00000000-0000-0000-0000-000000000003'), -- Ueli: member
-  ('aaaaaaaa-aaaa-aaaa-aaaa-444444444444', '00000000-0000-0000-0000-000000000003'), -- Uma: member
-  ('aaaaaaaa-aaaa-aaaa-aaaa-444444444444', '00000000-0000-0000-0000-000000000008'), -- Uma: developer
-  ('aaaaaaaa-aaaa-aaaa-aaaa-444444444445', '00000000-0000-0000-0000-000000000003'), -- Fido: member (the expenses plugin's seed adds Acme's role finance)
-  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', '00000000-0000-0000-0000-000000000001'), -- Super: owner
-  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', '00000000-0000-0000-0000-000000000002'), -- Super: admin
-  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', '00000000-0000-0000-0000-000000000007'), -- Super: hr
-  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', '00000000-0000-0000-0000-000000000006'), -- Super: manager
-  ('eeeeeeee-eeee-eeee-eeee-111111111111', '00000000-0000-0000-0000-000000000002'),
-  ('eeeeeeee-eeee-eeee-eeee-111111111111', '00000000-0000-0000-0000-000000000001'), -- Globex: Admin created it and owns it
-  ('eeeeeeee-eeee-eeee-eeee-222222222222', '00000000-0000-0000-0000-000000000003')
-ON CONFLICT (membership_id, role_id) DO NOTHING;
-
--- Demo form designer: admin@acme.com edits Acme's form template (developer). It is no operator: each instance
--- gets its own operator account from its deploy (`operators ensure`, OPERATOR_PASSWORD), and operators must use
--- two-step login, which a published demo login could not.
-INSERT INTO membership_roles (membership_id, role_id)
-VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-111111111111', '00000000-0000-0000-0000-000000000008')
+SELECT v.membership_id::uuid, r.id
+FROM (VALUES
+  ('aaaaaaaa-aaaa-aaaa-aaaa-111111111111', 'admin'),     -- Admin: admin
+  ('aaaaaaaa-aaaa-aaaa-aaaa-111111111111', 'developer'), -- Admin: form designer (demo)
+  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222', 'manager'),   -- Alice: manager
+  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222', 'owner'),     -- Alice: owner (decides who is admin and HR)
+  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222222', 'admin'),     -- Alice: admin too (request types and workflows by one person, as in a small firm)
+  ('aaaaaaaa-aaaa-aaaa-aaaa-222222222223', 'manager'),   -- Adam: manager
+  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333333', 'manager'),   -- Marta: manager
+  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333334', 'manager'),   -- Marco: manager
+  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333335', 'member'),    -- Ulla: member
+  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333335', 'hr'),        -- Ulla: hr
+  ('aaaaaaaa-aaaa-aaaa-aaaa-333333333336', 'member'),    -- Ueli: member
+  ('aaaaaaaa-aaaa-aaaa-aaaa-444444444444', 'member'),    -- Uma: member
+  ('aaaaaaaa-aaaa-aaaa-aaaa-444444444444', 'developer'), -- Uma: developer
+  ('aaaaaaaa-aaaa-aaaa-aaaa-444444444445', 'member'),    -- Fido: member (the expenses plugin's seed adds Acme's role finance)
+  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', 'owner'),     -- Super: owner
+  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', 'admin'),     -- Super: admin
+  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', 'hr'),        -- Super: hr
+  ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', 'manager'),   -- Super: manager
+  ('eeeeeeee-eeee-eeee-eeee-111111111111', 'admin'),
+  ('eeeeeeee-eeee-eeee-eeee-111111111111', 'owner'),     -- Globex: Admin created it and owns it
+  ('eeeeeeee-eeee-eeee-eeee-222222222222', 'member')
+) AS v(membership_id, role_name)
+JOIN organization_memberships m ON m.id = v.membership_id::uuid
+JOIN roles r ON r.organization_id = m.organization_id AND r.name = v.role_name
 ON CONFLICT (membership_id, role_id) DO NOTHING;
 
 INSERT INTO teams (id, organization_id, name, description, lead_user_id, code)
@@ -383,14 +388,15 @@ ON CONFLICT DO NOTHING;
 -- Global (organization_id = NULL) countries, for nationality and address. Migrations already insert
 -- them (and `locales`), so on a migrated database this row is a no-op.
 INSERT INTO static_data (organization_id, entity, enum_name, "values", translation)
-VALUES
-  (NULL, 'users', 'countries', '{"CH":"Switzerland","DE":"Germany","FR":"France","IT":"Italy","AT":"Austria","LI":"Liechtenstein","ES":"Spain","PT":"Portugal","GB":"United Kingdom","US":"United States","CZ":"Czechia","SK":"Slovakia","PL":"Poland","OTHER":"Others"}'::jsonb, '{"en":{"CH":"Switzerland","DE":"Germany","FR":"France","IT":"Italy","AT":"Austria","LI":"Liechtenstein","ES":"Spain","PT":"Portugal","GB":"United Kingdom","US":"United States","CZ":"Czechia","SK":"Slovakia","PL":"Poland","OTHER":"Others"},"de":{"CH":"Schweiz","DE":"Deutschland","FR":"Frankreich","IT":"Italien","AT":"Österreich","LI":"Liechtenstein","ES":"Spanien","PT":"Portugal","GB":"Vereinigtes Königreich","US":"Vereinigte Staaten","CZ":"Tschechien","SK":"Slowakei","PL":"Polen","OTHER":"Andere"},"fr":{"CH":"Suisse","DE":"Allemagne","FR":"France","IT":"Italie","AT":"Autriche","LI":"Liechtenstein","ES":"Espagne","PT":"Portugal","GB":"Royaume-Uni","US":"États-Unis","CZ":"Tchéquie","SK":"Slovaquie","PL":"Pologne","OTHER":"Autres"},"it":{"CH":"Svizzera","DE":"Germania","FR":"Francia","IT":"Italia","AT":"Austria","LI":"Liechtenstein","ES":"Spagna","PT":"Portogallo","GB":"Regno Unito","US":"Stati Uniti","CZ":"Cechia","SK":"Slovacchia","PL":"Polonia","OTHER":"Altri"}}'::jsonb)
-ON CONFLICT ((COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'::uuid)), entity, enum_name) DO NOTHING;
+SELECT o.id, 'users', 'countries', '{"CH":"Switzerland","DE":"Germany","FR":"France","IT":"Italy","AT":"Austria","LI":"Liechtenstein","ES":"Spain","PT":"Portugal","GB":"United Kingdom","US":"United States","CZ":"Czechia","SK":"Slovakia","PL":"Poland","OTHER":"Others"}'::jsonb, '{"en":{"CH":"Switzerland","DE":"Germany","FR":"France","IT":"Italy","AT":"Austria","LI":"Liechtenstein","ES":"Spain","PT":"Portugal","GB":"United Kingdom","US":"United States","CZ":"Czechia","SK":"Slovakia","PL":"Poland","OTHER":"Others"},"de":{"CH":"Schweiz","DE":"Deutschland","FR":"Frankreich","IT":"Italien","AT":"Österreich","LI":"Liechtenstein","ES":"Spanien","PT":"Portugal","GB":"Vereinigtes Königreich","US":"Vereinigte Staaten","CZ":"Tschechien","SK":"Slowakei","PL":"Polen","OTHER":"Andere"},"fr":{"CH":"Suisse","DE":"Allemagne","FR":"France","IT":"Italie","AT":"Autriche","LI":"Liechtenstein","ES":"Espagne","PT":"Portugal","GB":"Royaume-Uni","US":"États-Unis","CZ":"Tchéquie","SK":"Slovaquie","PL":"Pologne","OTHER":"Autres"},"it":{"CH":"Svizzera","DE":"Germania","FR":"Francia","IT":"Italia","AT":"Austria","LI":"Liechtenstein","ES":"Spagna","PT":"Portogallo","GB":"Regno Unito","US":"Stati Uniti","CZ":"Cechia","SK":"Slovacchia","PL":"Polonia","OTHER":"Altri"}}'::jsonb
+FROM organizations o
+WHERE o.id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c')
+ON CONFLICT (organization_id, entity, enum_name) DO NOTHING;
 
 -- Existing keys win (`default || current`), so a translation edited since is kept.
-UPDATE roles SET translations = '{"de":"Administrator"}'::jsonb || translations WHERE id = '00000000-0000-0000-0000-000000000002';
-UPDATE roles SET translations = '{"de":"Manager"}'::jsonb || translations WHERE id = '00000000-0000-0000-0000-000000000006';
-UPDATE roles SET translations = '{"de":"Benutzer"}'::jsonb || translations WHERE id = '00000000-0000-0000-0000-000000000003';
+UPDATE roles SET translations = '{"de":"Administrator"}'::jsonb || translations WHERE name = 'admin';
+UPDATE roles SET translations = '{"de":"Manager"}'::jsonb || translations WHERE name = 'manager';
+UPDATE roles SET translations = '{"de":"Benutzer"}'::jsonb || translations WHERE name = 'member';
 
 
 -- Local password identities for the demo users: the password is the email's local part
@@ -419,27 +425,28 @@ UPDATE users SET email_verified_at = now() WHERE email LIKE '%@acme.com' AND ema
 -- Admin Settings static-data editor (flat key -> text) can still show and edit it.
 -- Only seeded databases have this row, so production login screens show no dropdown. The other
 -- demo users still sign in by typing their email and password.
-INSERT INTO static_data (organization_id, entity, enum_name, "values", translation)
-VALUES (NULL, 'login', 'demo_accounts', '{
+INSERT INTO instance_settings (key, "values")
+VALUES ('login.demo_accounts', '{
   "01": "{\"name\":\"Admin (Acme)\",\"user\":\"admin@acme.com\",\"password\":\"admin\"}",
   "02": "{\"name\":\"Manager (Acme)\",\"user\":\"marta@acme.com\",\"password\":\"marta\"}",
   "03": "{\"name\":\"HR User (Acme)\",\"user\":\"ulla@acme.com\",\"password\":\"ulla\"}",
   "04": "{\"name\":\"User (Acme)\",\"user\":\"ueli@acme.com\",\"password\":\"ueli\"}",
   "05": "{\"name\":\"Team Lead (Acme)\",\"user\":\"marco@acme.com\",\"password\":\"marco\"}"
-}'::jsonb, '{}'::jsonb)
-ON CONFLICT DO NOTHING;
--- Entries added since (only where the key is missing, so edits made in Admin settings stay).
-UPDATE static_data SET "values" = "values" || jsonb_build_object('05', '{"name":"Team Lead (Acme)","user":"marco@acme.com","password":"marco"}')
-WHERE organization_id IS NULL AND entity = 'login' AND enum_name = 'demo_accounts' AND NOT ("values" ? '05');
-UPDATE static_data SET "values" = "values" || jsonb_build_object('06', '{"name":"Finance (Acme)","user":"fido@acme.com","password":"fido"}')
-WHERE organization_id IS NULL AND entity = 'login' AND enum_name = 'demo_accounts' AND NOT ("values" ? '06');
-UPDATE static_data SET "values" = "values" || jsonb_build_object('07', '{"name":"Super (Acme: owner, admin, HR, manager, finance)","user":"super@acme.com","password":"super"}')
-WHERE organization_id IS NULL AND entity = 'login' AND enum_name = 'demo_accounts' AND NOT ("values" ? '07');
+}'::jsonb)
+ON CONFLICT (key) DO NOTHING;
+-- Entries added since (only where the key is missing).
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('05', '{"name":"Team Lead (Acme)","user":"marco@acme.com","password":"marco"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '05');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('06', '{"name":"Finance (Acme)","user":"fido@acme.com","password":"fido"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '06');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('07', '{"name":"Super (Acme: owner, admin, HR, manager, finance)","user":"super@acme.com","password":"super"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '07');
 
 -- Pending invitation for the login screen's "invited user" demo (token: dev-invite-0001).
 INSERT INTO organization_invitations (organization_id, email, role_id, token, invited_by_user_id, status, expires_at)
-VALUES
-  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'invited@acme.com', '00000000-0000-0000-0000-000000000003', 'dev-invite-0001', '11111111-1111-1111-1111-111111111111', 'pending', '2030-01-01T00:00:00Z')
+SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'invited@acme.com', r.id, 'dev-invite-0001', '11111111-1111-1111-1111-111111111111', 'pending', '2030-01-01T00:00:00Z'
+FROM roles r
+WHERE r.organization_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' AND r.name = 'member'
 ON CONFLICT DO NOTHING;
 
 -- Weekly schedules (work_schedules, HR's "Arbeitszeitmodell"): everyone at Acme and Globx full time from their start,
@@ -1061,13 +1068,17 @@ VALUES
 ON CONFLICT (organization_id, user_id) DO NOTHING;
 
 INSERT INTO membership_roles (membership_id, role_id)
-VALUES
-  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000001', '00000000-0000-0000-0000-000000000001'), -- Admin S: owner
-  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000001', '00000000-0000-0000-0000-000000000002'), -- Admin S: admin too (the club's settings, as Acme's Alice)
-  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000001', '00000000-0000-0000-0000-000000000003'), -- Admin S: member (his own hours and expenses)
-  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000002', '00000000-0000-0000-0000-000000000003'), -- Ueli S: member
-  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000003', '00000000-0000-0000-0000-000000000003'), -- Uma S: member
-  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000004', '00000000-0000-0000-0000-000000000003')  -- Urs S: member
+SELECT v.membership_id::uuid, r.id
+FROM (VALUES
+  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000001', 'owner'),  -- Admin S: owner
+  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000001', 'admin'),  -- Admin S: admin too (the club's settings, as Acme's Alice)
+  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000001', 'member'), -- Admin S: member (his own hours and expenses)
+  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000002', 'member'), -- Ueli S: member
+  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000003', 'member'), -- Uma S: member
+  ('5c5c5c5c-5c5c-5c5c-5c5c-000000000004', 'member')  -- Urs S: member
+) AS v(membership_id, role_name)
+JOIN organization_memberships m ON m.id = v.membership_id::uuid
+JOIN roles r ON r.organization_id = m.organization_id AND r.name = v.role_name
 ON CONFLICT (membership_id, role_id) DO NOTHING;
 
 -- Admin S approves the others' monthly project timesheets and expense reports (their manager).
@@ -1186,15 +1197,16 @@ WHERE e.organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c'
 ON CONFLICT (event_id, user_id) DO NOTHING;
 
 -- The club on the login screen's demo-account dropdown.
-UPDATE static_data SET "values" = "values" || jsonb_build_object('08', '{"name":"Verein (Social, owner)","user":"admin@social.com","password":"admin"}')
-WHERE organization_id IS NULL AND entity = 'login' AND enum_name = 'demo_accounts' AND NOT ("values" ? '08');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('08', '{"name":"Verein (Social, owner)","user":"admin@social.com","password":"admin"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '08');
 
 -- Whoever leads a department or is someone's manager holds the manager role (the approvals and their people's data
 -- go by reporting line, which the role's permissions open): Ulla (HR), Fido (Finance) and Admin (Frontdesk) at Acme,
 -- the club's admin at Social. Last, after every department and assignment above.
 INSERT INTO membership_roles (membership_id, role_id)
-SELECT m.id, '00000000-0000-0000-0000-000000000006'
+SELECT m.id, r.id
 FROM organization_memberships m
+JOIN roles r ON r.organization_id = m.organization_id AND r.name = 'manager'
 WHERE m.organization_id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c')
   AND (EXISTS (SELECT 1 FROM departments d WHERE d.organization_id = m.organization_id AND d.leader_user_id = m.user_id)
     OR EXISTS (SELECT 1 FROM employee_assignments a WHERE a.organization_id = m.organization_id AND a.manager_user_id = m.user_id))

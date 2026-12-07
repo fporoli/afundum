@@ -9,10 +9,11 @@ import { AuditService } from './audit.service';
 import { isValidEmail } from './auth.controller';
 import { clock, sqlNow, sqlToday } from './clock';
 import { DbService, runInOrg, type Db } from './db.service';
+import { orgRoleIdByName } from './role-templates';
 import { Public, type AuthenticatedRequest } from './jwt.guard';
 import { publicApiRoot } from './news-newsletter';
 import {
-  MEMBER_ROLE_ID, SCIM_CONTENT_TYPE, SCIM_CORE_USER_SCHEMA, SCIM_ENTERPRISE_USER_SCHEMA, SCIM_LIST_SCHEMA,
+  SCIM_CONTENT_TYPE, SCIM_CORE_USER_SCHEMA, SCIM_ENTERPRISE_USER_SCHEMA, SCIM_LIST_SCHEMA,
   generateScimToken, hashScimToken, parseScimFilter, parseScimPatchBody, parseScimUserBody, scimError, toScimUser,
   type ParsedScimUserInput, type ScimUserRecord,
 } from './scim';
@@ -361,8 +362,11 @@ export class ScimController {
           INSERT INTO organization_memberships (organization_id, user_id, status, is_active, scim_external_id, joined_at, exit_at)
           VALUES (${orgId}::uuid, ${user.id}::uuid, ${active ? 'active' : 'suspended'}::membership_status, ${active}, ${input.externalId ?? null}, ${sqlNow()}, ${active ? null : sqlNow()})
           RETURNING id`)).rows as { id: string }[];
-        await tx.execute(sql`INSERT INTO membership_roles (membership_id, role_id, granted_at)
-          VALUES (${mem.id}::uuid, ${MEMBER_ROLE_ID}::uuid, ${sqlNow()}) ON CONFLICT DO NOTHING`);
+        const memberRoleId = await orgRoleIdByName(tx as unknown as Db, orgId, 'member');
+        if (memberRoleId) {
+          await tx.execute(sql`INSERT INTO membership_roles (membership_id, role_id, granted_at)
+            VALUES (${mem.id}::uuid, ${memberRoleId}::uuid, ${sqlNow()}) ON CONFLICT DO NOTHING`);
+        }
         if (active) await this.events?.emit(tx as unknown as Db, { type: 'member.joined', organizationId: orgId, recordId: mem.id, userId: user.id, actorUserId: null });
       }
       await this.applyOrgAssignment(tx as unknown as Db, orgId, user.id, input);

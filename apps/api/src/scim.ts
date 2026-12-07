@@ -8,7 +8,6 @@ export const SCIM_LIST_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:ListRespo
 export const SCIM_ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 export const SCIM_PATCH_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 export const SCIM_CONTENT_TYPE = 'application/scim+json; charset=utf-8';
-export const MEMBER_ROLE_ID = '00000000-0000-0000-0000-000000000003';
 
 export function hashScimToken(raw: string): string {
   return createHash('sha256').update(raw).digest('hex');

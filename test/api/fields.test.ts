@@ -354,17 +354,13 @@ test('FieldsController: an org developer adds a custom field; its key must be fr
   assert.equal(res.ok, true);
   assert.deepEqual(lastInsert(dev.stored), { orgId: 'org-1', key: 'placeOfBirth', isCustom: true, config: { ...placeOfBirth, editableBy: 'hr' } });
 
-  const globalTaken = setup({ roles: ['developer'], rows: [{ organization_id: null, field_key: 'placeOfBirth', is_custom: true, config: placeOfBirth }] });
-  assert.deepEqual(await globalTaken.controller.putOrg('org-1', 'basicdata', 'placeOfBirth', { config: placeOfBirth, custom: true }, globalTaken.req), {
+  const overrideTaken = setup({ roles: ['developer'], rows: [{ organization_id: 'org-1', field_key: 'placeOfBirth', is_custom: false, config: { required: true } }] });
+  assert.deepEqual(await overrideTaken.controller.putOrg('org-1', 'basicdata', 'placeOfBirth', { config: placeOfBirth, custom: true }, overrideTaken.req), {
     ok: false,
     error: 'field-config-invalid',
     reason: 'key-taken',
     property: 'key',
   });
-  // …but the org may override that global custom field, like a code field.
-  const override: any = await globalTaken.controller.putOrg('org-1', 'basicdata', 'placeOfBirth', { config: { required: true } }, globalTaken.req);
-  assert.equal(override.ok, true);
-  assert.equal(lastInsert(globalTaken.stored).isCustom, false);
 });
 
 test('FieldsController: deleting a custom field retires it', async () => {

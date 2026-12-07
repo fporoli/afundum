@@ -27,6 +27,9 @@ import {
 import { dexConnectorOf, linkedLoginsAllowed } from './linked-logins';
 import { TWO_FACTOR_CHALLENGE_SEC, twoFactorChallengeKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
 import { clock, sqlNow } from './clock';
+import { seedDefaultExchangeRates } from './exchange-rates';
+import { seedDefaultRoles } from './role-templates';
+import { seedDefaultStaticData } from './static-data-templates';
 import { countryOf } from '@apensum/shared/country';
 
 /** Second-step attempts per account within an hour (in memory, per API process). */
@@ -41,24 +44,20 @@ export const TWO_FACTOR_ATTEMPTS_PER_HOUR = 10;
  *   signs in there and hands the ID token to `sso/exchange` once, for a session like a password login's.
  */
 
-export const OWNER_ROLE_ID = '00000000-0000-0000-0000-000000000001';
-export const ADMIN_ROLE_ID = '00000000-0000-0000-0000-000000000002';
-export const HR_ROLE_ID = '00000000-0000-0000-0000-000000000007';
-
 /**
  * Roles of a new registration in its own workspace: owner only governs, so admin and HR come as roles
  * of their own, which a larger company moves to other people.
  */
+export function registrationRoleNames(): string[] {
+  return ['owner', 'admin', 'hr'];
+}
+
 /**
  * `EMAIL_VERIFY=off` (test and demo only, never prod or preprod; docs/OPERATIONS.md): no address is proven by a link,
  * because the instance's mail goes to its Mailpit and would never reach the person: a registration or a new invited
  * account signs in at once, and accounts not proven yet may sign in.
  */
 export const emailVerifyOff = (): boolean => (process.env.EMAIL_VERIFY ?? '').trim().toLowerCase() === 'off';
-
-export function registrationRoleIds(): string[] {
-  return [OWNER_ROLE_ID, ADMIN_ROLE_ID, HR_ROLE_ID];
-}
 
 export function isValidEmail(email: unknown): boolean {
   return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -244,9 +243,12 @@ export class AuthController {
         .insert(organization_memberships)
         .values({ organization_id: org.id, user_id: uid, status: 'active', joined_at: clock.now().toISOString() })
         .returning({ id: organization_memberships.id });
-      await tx.insert(membership_roles).values(registrationRoleIds().map((role_id) => ({ membership_id: membership.id, role_id, granted_at: clock.now().toISOString() })));
-      // Static data (absence types, `locales`, `countries`) is inherited from the global rows
-      // (`organization_id = null`); an org gets its own copy only when it customizes one.
+      const roleIds = await seedDefaultRoles(tx, org.id);
+      await tx.insert(membership_roles).values(
+        registrationRoleNames().map((name) => ({ membership_id: membership.id, role_id: roleIds.get(name)!, granted_at: clock.now().toISOString() })),
+      );
+      await seedDefaultExchangeRates(tx, org.id);
+      await seedDefaultStaticData(tx, org.id);
       return { u, orgId: org.id, membershipId: membership.id, slug: workspaceSlug };
     });
 
@@ -327,11 +329,8 @@ export class AuthController {
   async demoAccounts(@Req() req?: { headers?: Record<string, string | string[] | undefined>; protocol?: string }) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true, accounts: [] };
-    const [row] = await db
-      .select({ values: static_data.values })
-      .from(static_data)
-      .where(and(isNull(static_data.organization_id), eq(static_data.entity, 'login'), eq(static_data.enum_name, 'demo_accounts')))
-      .limit(1);
+    const res = await db.execute(sql`SELECT "values" FROM instance_settings WHERE key = 'login.demo_accounts' LIMIT 1`);
+    const row = res.rows[0] as { values?: unknown } | undefined;
     // The demo instance (DEMO_AUTO_LOGIN): the people to switch between, and whom to sign in as without a session.
     const people = withAvatarUrls(await demoPeople(db, process.env.DEMO_AUTO_LOGIN), publicApiRoot(req ?? { headers: {} }));
     return { ok: true, accounts: parseDemoAccounts(row?.values), people, autoLogin: people[0]?.user ?? null };
@@ -585,8 +584,8 @@ export class AuthController {
         INSERT INTO membership_roles (membership_id, role_id, granted_at)
         SELECT ${membership.id}::uuid, member.id, ${sqlNow()}
         FROM (SELECT id FROM roles
-              WHERE name = 'member' AND (organization_id = ${invitation.organization_id} OR organization_id IS NULL)
-              ORDER BY organization_id NULLS LAST LIMIT 1) member
+              WHERE organization_id = ${invitation.organization_id} AND name = 'member'
+              LIMIT 1) member
         WHERE EXISTS (SELECT 1 FROM roles WHERE id = ${invitation.role_id} AND name = 'owner')
           AND NOT EXISTS (SELECT 1 FROM membership_roles WHERE membership_id = ${membership.id} AND role_id <> ${invitation.role_id})
         ON CONFLICT DO NOTHING`);
