@@ -6,13 +6,23 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { DbService, runAsSystem, runInOrg } from '../../apps/api/src/db.service';
 import {
   audit_logs,
+  balance_adjustments,
   customer_contacts,
   customer_documents,
   customer_notes,
+  org_holidays,
   organization_ai_keys,
   organization_esign_keys,
   personnel_documents,
+  report_runs,
+  report_schedules,
+  saved_reports,
   scim_tokens,
+  vacation_entitlements,
+  vault_groups,
+  vault_object_escrow,
+  vault_object_group_keys,
+  vault_object_keys,
   work_times,
 } from '../../apps/api/src/db/schema';
 import { WorkTimeController } from '../../apps/api/src/work-time.controller';
@@ -100,7 +110,7 @@ test('WorkTimeController routes cross-org lookups to withSystem and writes to wi
   assert.deepEqual(calls, ['system', 'org:org-a']);
 });
 
-test('PostgreSQL RLS enforces organization isolation across pilot and Batch 1 tables', { skip: !process.env.DATABASE_URL && 'DATABASE_URL not set' }, async (t) => {
+test('PostgreSQL RLS enforces organization isolation across pilot, Batch 1, and Batch 2 tables', { skip: !process.env.DATABASE_URL && 'DATABASE_URL not set' }, async (t) => {
   const service = new DbService();
   const db = service.getDb();
   assert.ok(db, 'Database client initialized');
@@ -121,6 +131,14 @@ test('PostgreSQL RLS enforces organization isolation across pilot and Batch 1 ta
   const docCustB = randomUUID();
   const docPersA = randomUUID();
   const docPersB = randomUUID();
+  const vgA = randomUUID();
+  const vgB = randomUUID();
+  const objA = randomUUID();
+  const objB = randomUUID();
+  const objBlk = randomUUID();
+  const repA = randomUUID();
+  const repB = randomUUID();
+  const repBlkB = randomUUID();
 
   try {
     await service.withSystem(async (sys) => {
@@ -163,6 +181,37 @@ test('PostgreSQL RLS enforces organization isolation across pilot and Batch 1 ta
       await sys.execute(sql`INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id) VALUES
         (${orgA}::uuid, ${userId}::uuid, 'rls.test.a', 'test', '1'),
         (${orgB}::uuid, ${userId}::uuid, 'rls.test.b', 'test', '2')`);
+      await sys.execute(sql`INSERT INTO vault_groups (id, organization_id, public_key, sealed_private_key) VALUES
+        (${vgA}::uuid, ${orgA}::uuid, 'pk-a', 'spk-a'),
+        (${vgB}::uuid, ${orgB}::uuid, 'pk-b', 'spk-b')`);
+      await sys.execute(sql`INSERT INTO vault_object_keys (organization_id, object_kind, object_id, user_id, wrapped_key) VALUES
+        (${orgA}::uuid, 'hr.document', ${objA}::uuid, ${userId}::uuid, 'wk-a'),
+        (${orgB}::uuid, 'hr.document', ${objB}::uuid, ${userId}::uuid, 'wk-b')`);
+      await sys.execute(sql`INSERT INTO vault_object_group_keys (organization_id, object_kind, object_id, group_id, wrapped_key) VALUES
+        (${orgA}::uuid, 'hr.document', ${objA}::uuid, ${vgA}::uuid, 'wgk-a'),
+        (${orgB}::uuid, 'hr.document', ${objB}::uuid, ${vgB}::uuid, 'wgk-b')`);
+      await sys.execute(sql`INSERT INTO vault_object_escrow (organization_id, object_kind, object_id, sealed_key, key_id) VALUES
+        (${orgA}::uuid, 'hr.document', ${objA}::uuid, 'esk-a', 'k-a'),
+        (${orgB}::uuid, 'hr.document', ${objB}::uuid, 'esk-b', 'k-b')`);
+      await sys.execute(sql`INSERT INTO balance_adjustments (organization_id, user_id, balance, kind, effective_date, amount) VALUES
+        (${orgA}::uuid, ${userId}::uuid, 'overtime', 'opening', '2026-01-01', 1.00),
+        (${orgB}::uuid, ${userId}::uuid, 'overtime', 'opening', '2026-01-01', 2.00)`);
+      await sys.execute(sql`INSERT INTO vacation_entitlements (organization_id, user_id, year, days) VALUES
+        (${orgA}::uuid, ${userId}::uuid, 2025, 25.00),
+        (${orgB}::uuid, ${userId}::uuid, 2025, 30.00)`);
+      await sys.execute(sql`INSERT INTO saved_reports (id, organization_id, owner_user_id, name, report_id) VALUES
+        (${repA}::uuid, ${orgA}::uuid, ${userId}::uuid, 'Report A', 'hours'),
+        (${repB}::uuid, ${orgB}::uuid, ${userId}::uuid, 'Report B', 'hours'),
+        (${repBlkB}::uuid, ${orgB}::uuid, ${userId}::uuid, 'Report Blk', 'hours')`);
+      await sys.execute(sql`INSERT INTO report_schedules (organization_id, saved_report_id, frequency, weekday, time_zone, next_run_at) VALUES
+        (${orgA}::uuid, ${repA}::uuid, 'weekly', 1, 'Europe/Zurich', '2026-12-08T06:00:00Z'),
+        (${orgB}::uuid, ${repB}::uuid, 'weekly', 2, 'Europe/Zurich', '2026-12-09T06:00:00Z')`);
+      await sys.execute(sql`INSERT INTO report_runs (organization_id, user_id, title, period_from, period_to) VALUES
+        (${orgA}::uuid, ${userId}::uuid, 'Run A', '2026-01-01', '2026-01-31'),
+        (${orgB}::uuid, ${userId}::uuid, 'Run B', '2026-01-01', '2026-01-31')`);
+      await sys.execute(sql`INSERT INTO org_holidays (organization_id, date, name) VALUES
+        (${orgA}::uuid, '2026-12-25', 'Holiday A'),
+        (${orgB}::uuid, '2026-12-25', 'Holiday B')`);
     });
 
     // Inside withOrg(orgA), queries WITHOUT an org filter see ONLY orgA rows (not orgB).
@@ -183,6 +232,16 @@ test('PostgreSQL RLS enforces organization isolation across pilot and Batch 1 ta
       onlyOrgA(await tx.select({ organization_id: organization_esign_keys.organization_id }).from(organization_esign_keys), 'organization_esign_keys');
       onlyOrgA(await tx.select({ organization_id: scim_tokens.organization_id }).from(scim_tokens), 'scim_tokens');
       onlyOrgA(await tx.select({ organization_id: audit_logs.organization_id }).from(audit_logs), 'audit_logs');
+      onlyOrgA(await tx.select({ organization_id: vault_groups.organization_id }).from(vault_groups), 'vault_groups');
+      onlyOrgA(await tx.select({ organization_id: vault_object_keys.organization_id }).from(vault_object_keys), 'vault_object_keys');
+      onlyOrgA(await tx.select({ organization_id: vault_object_group_keys.organization_id }).from(vault_object_group_keys), 'vault_object_group_keys');
+      onlyOrgA(await tx.select({ organization_id: vault_object_escrow.organization_id }).from(vault_object_escrow), 'vault_object_escrow');
+      onlyOrgA(await tx.select({ organization_id: balance_adjustments.organization_id }).from(balance_adjustments), 'balance_adjustments');
+      onlyOrgA(await tx.select({ organization_id: vacation_entitlements.organization_id }).from(vacation_entitlements), 'vacation_entitlements');
+      onlyOrgA(await tx.select({ organization_id: saved_reports.organization_id }).from(saved_reports), 'saved_reports');
+      onlyOrgA(await tx.select({ organization_id: report_schedules.organization_id }).from(report_schedules), 'report_schedules');
+      onlyOrgA(await tx.select({ organization_id: report_runs.organization_id }).from(report_runs), 'report_runs');
+      onlyOrgA(await tx.select({ organization_id: org_holidays.organization_id }).from(org_holidays), 'org_holidays');
     });
 
     // Direct cross-org INSERTs are blocked by the WITH CHECK policy (Postgres SQLSTATE 42501).
@@ -196,6 +255,16 @@ test('PostgreSQL RLS enforces organization isolation across pilot and Batch 1 ta
       sql`INSERT INTO organization_esign_keys (organization_id, provider, webhook_secret, sealed_secret, key_id) VALUES (${orgB}::uuid, 'skribble', 's', 'k', 'i')`,
       sql`INSERT INTO scim_tokens (organization_id, name, token_hash, token_prefix) VALUES (${orgB}::uuid, 'Blocked', ${`blk-${orgB}`}, 'blk')`,
       sql`INSERT INTO audit_logs (organization_id, action, target_type, target_id) VALUES (${orgB}::uuid, 'blocked', 'test', '3')`,
+      sql`INSERT INTO vault_groups (organization_id, public_key, sealed_private_key) VALUES (${orgB}::uuid, 'pk-blk', 'spk-blk')`,
+      sql`INSERT INTO vault_object_keys (organization_id, object_kind, object_id, user_id, wrapped_key) VALUES (${orgB}::uuid, 'hr.document', ${objBlk}::uuid, ${userId}::uuid, 'wk-blk')`,
+      sql`INSERT INTO vault_object_group_keys (organization_id, object_kind, object_id, group_id, wrapped_key) VALUES (${orgB}::uuid, 'hr.document', ${objBlk}::uuid, ${vgB}::uuid, 'wgk-blk')`,
+      sql`INSERT INTO vault_object_escrow (organization_id, object_kind, object_id, sealed_key, key_id) VALUES (${orgB}::uuid, 'hr.document', ${objBlk}::uuid, 'esk-blk', 'k-blk')`,
+      sql`INSERT INTO balance_adjustments (organization_id, user_id, balance, kind, effective_date, amount) VALUES (${orgB}::uuid, ${userId}::uuid, 'overtime', 'opening', '2026-01-02', 3.00)`,
+      sql`INSERT INTO vacation_entitlements (organization_id, user_id, year, days) VALUES (${orgB}::uuid, ${userId}::uuid, 2026, 20.00)`,
+      sql`INSERT INTO saved_reports (organization_id, owner_user_id, name, report_id) VALUES (${orgB}::uuid, ${userId}::uuid, 'Blocked Report', 'hours')`,
+      sql`INSERT INTO report_schedules (organization_id, saved_report_id, frequency, weekday, time_zone, next_run_at) VALUES (${orgB}::uuid, ${repBlkB}::uuid, 'weekly', 3, 'Europe/Zurich', '2026-12-10T06:00:00Z')`,
+      sql`INSERT INTO report_runs (organization_id, user_id, title, period_from, period_to) VALUES (${orgB}::uuid, ${userId}::uuid, 'Blocked Run', '2026-01-01', '2026-01-31')`,
+      sql`INSERT INTO org_holidays (organization_id, date, name) VALUES (${orgB}::uuid, '2026-12-26', 'Blocked Holiday')`,
     ];
     for (const stmt of crossInserts) {
       await assert.rejects(
@@ -211,6 +280,16 @@ test('PostgreSQL RLS enforces organization isolation across pilot and Batch 1 ta
     });
   } finally {
     await service.withSystem(async (sys) => {
+      await sys.execute(sql`DELETE FROM org_holidays WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM report_runs WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM report_schedules WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM saved_reports WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM vacation_entitlements WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM balance_adjustments WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM vault_object_escrow WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM vault_object_group_keys WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM vault_object_keys WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
+      await sys.execute(sql`DELETE FROM vault_groups WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
       await sys.execute(sql`DELETE FROM audit_logs WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
       await sys.execute(sql`DELETE FROM scim_tokens WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);
       await sys.execute(sql`DELETE FROM organization_esign_keys WHERE organization_id IN (${orgA}::uuid, ${orgB}::uuid)`);

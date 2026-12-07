@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { isWrappedKey } from '@apensum/shared/vault';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { callerUserId, canSeeUserData, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { AuditService } from './audit.service';
@@ -22,12 +22,11 @@ export class VaultDocumentsController {
     private readonly audit?: AuditService,
   ) {}
 
-  private async member(orgId: string, req: AuthenticatedRequest): Promise<{ db: Db; userId: string } | null> {
-    const db = this.dbService.getDb();
-    if (!db || !UUID.test(orgId)) return null;
+  private async member(db: Db, orgId: string, req: AuthenticatedRequest): Promise<string | null> {
+    if (!UUID.test(orgId)) return null;
     const userId = req.user ? await callerUserId(db, req.user) : null;
     if (!userId || !(await isOrgMember(db, orgId, userId))) return null;
-    return { db, userId };
+    return userId;
   }
 
   /**
@@ -37,76 +36,97 @@ export class VaultDocumentsController {
    */
   @Get('recipients')
   async recipients(@Param('orgId') orgId: string, @Query('person') personParam: string, @Query('forPerson') forPerson: string, @Query('group') group: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.member(orgId, req);
-    // `me`: the caller (their own absence).
-    const person = a && personParam === 'me' ? a.userId : personParam;
-    if (!a || !UUID.test(person ?? '') || !(await isOrgMember(a.db, orgId, person))) return { ok: false, error: 'forbidden' };
-    if (person !== a.userId && !(await canSeeUserData(a.db, orgId, a.userId, 'nav.absences', person)) && !(await canSeeUserData(a.db, orgId, a.userId, 'section.people.documents', person))) {
-      return { ok: false, error: 'forbidden' };
-    }
-    const r = await this.groups.recipients(a.db, orgId, person, { forPerson: forPerson !== '0', group: group === 'org' ? 'org' : 'department' });
-    if (!r.groups.length) return { ok: false, error: 'confidential-unavailable' };
-    return { ok: true, users: r.users, groups: r.groups };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.member(tx, orgId, req);
+      // `me`: the caller (their own absence).
+      const person = userId && personParam === 'me' ? userId : personParam;
+      if (!userId || !UUID.test(person ?? '') || !(await isOrgMember(tx, orgId, person))) return { ok: false, error: 'forbidden' };
+      if (person !== userId && !(await canSeeUserData(tx, orgId, userId, 'nav.absences', person)) && !(await canSeeUserData(tx, orgId, userId, 'section.people.documents', person))) {
+        return { ok: false, error: 'forbidden' };
+      }
+      const r = await this.groups.recipients(tx, orgId, person, { forPerson: forPerson !== '0', group: group === 'org' ? 'org' : 'department' });
+      if (!r.groups.length) return { ok: false, error: 'confidential-unavailable' };
+      return { ok: true, users: r.users, groups: r.groups };
+    })) ?? { ok: false, error: 'forbidden' };
   }
 
   /** The caller's way to a confidential document's key (their copy, or a group's); none when they hold neither. */
   @Get('documents/:documentId/key')
   async key(@Param('orgId') orgId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.member(orgId, req);
-    if (!a) return { ok: false, error: 'forbidden' };
-    const key = await this.groups.keyFor(a.db, orgId, documentId, a.userId);
-    return key ? { ok: true, ...key } : { ok: false, error: 'no-object-key' };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.member(tx, orgId, req);
+      if (!userId) return { ok: false, error: 'forbidden' };
+      const key = await this.groups.keyFor(tx, orgId, documentId, userId);
+      return key ? { ok: true, ...key } : { ok: false, error: 'no-object-key' };
+    })) ?? { ok: false, error: 'forbidden' };
   }
 
   /** What the caller's unlocked browser can do for others (groups to make, keys to hand on). */
   @Get('pending')
   async pending(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.member(orgId, req);
-    if (!a) return { ok: true, create: [], members: [], documents: [] };
-    return { ok: true, ...(await this.groups.pending(a.db, orgId, a.userId)) };
+    if (!UUID.test(orgId)) return { ok: true, create: [], members: [], documents: [] };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.member(tx, orgId, req);
+      if (!userId) return { ok: true, create: [], members: [], documents: [] };
+      return { ok: true, ...(await this.groups.pending(tx, orgId, userId)) };
+    })) ?? { ok: true, create: [], members: [], documents: [] };
   }
 
   /** Makes a group key (made in the browser); the caller must be allowed to hold it. */
   @Post('groups')
   async createGroup(@Param('orgId') orgId: string, @Body() body: { departmentId?: unknown; publicKey?: unknown; sealedPrivateKey?: unknown; wrappedKey?: unknown }, @Req() req: AuthenticatedRequest) {
-    const a = await this.member(orgId, req);
-    if (!a) return { ok: false, error: 'forbidden' };
-    const departmentId = body?.departmentId == null ? null : String(body.departmentId);
-    if (departmentId !== null && !UUID.test(departmentId)) return { ok: false, error: 'not-found' };
-    if (!b64(body?.publicKey, 1024) || !b64(body?.sealedPrivateKey, 8192) || !isWrappedKey(body?.wrappedKey)) return { ok: false, error: 'invalid-keys' };
-    if (!(await this.groups.eligible(a.db, orgId, a.userId, departmentId))) return { ok: false, error: 'forbidden' };
-    if (!(await this.groups.departmentInOrg(a.db, orgId, departmentId))) return { ok: false, error: 'not-found' };
-    const made = await this.groups.createGroup(a.db, orgId, departmentId, { publicKey: body.publicKey as string, sealedPrivateKey: body.sealedPrivateKey as string, wrappedKey: body.wrappedKey as string }, a.userId);
-    if (made) void this.audit?.record(orgId, a.userId, 'vault.group-created', 'department', departmentId ?? orgId).catch(() => {});
-    return made ? { ok: true } : { ok: false, error: 'group-exists' };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.member(tx, orgId, req);
+      if (!userId) return { ok: false as const, error: 'forbidden' };
+      const departmentId = body?.departmentId == null ? null : String(body.departmentId);
+      if (departmentId !== null && !UUID.test(departmentId)) return { ok: false as const, error: 'not-found' };
+      if (!b64(body?.publicKey, 1024) || !b64(body?.sealedPrivateKey, 8192) || !isWrappedKey(body?.wrappedKey)) return { ok: false as const, error: 'invalid-keys' };
+      if (!(await this.groups.eligible(tx, orgId, userId, departmentId))) return { ok: false as const, error: 'forbidden' };
+      if (!(await this.groups.departmentInOrg(tx, orgId, departmentId))) return { ok: false as const, error: 'not-found' };
+      const made = await this.groups.createGroup(tx, orgId, departmentId, { publicKey: body.publicKey as string, sealedPrivateKey: body.sealedPrivateKey as string, wrappedKey: body.wrappedKey as string }, userId);
+      return made ? { ok: true as const, userId, departmentId } : { ok: false as const, error: 'group-exists' };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.audit?.record(orgId, result.userId, 'vault.group-created', 'department', result.departmentId ?? orgId).catch(() => {});
+    return { ok: true };
   }
 
   /** Hands a group's access key to someone who may hold it and has set up encryption; the caller holds it. */
   @Put('groups/:groupId/members/:userId')
   async addMember(@Param('orgId') orgId: string, @Param('groupId') groupId: string, @Param('userId') target: string, @Body() body: { wrappedKey?: unknown }, @Req() req: AuthenticatedRequest) {
-    const a = await this.member(orgId, req);
-    if (!a) return { ok: false, error: 'forbidden' };
-    const g = await this.groups.groupById(a.db, orgId, groupId);
-    if (!g || !UUID.test(target)) return { ok: false, error: 'not-found' };
-    if (!isWrappedKey(body?.wrappedKey)) return { ok: false, error: 'invalid-key' };
-    if (!(await this.groups.isMember(a.db, g.id, a.userId)) || !(await this.groups.eligible(a.db, orgId, a.userId, g.department_id))) return { ok: false, error: 'no-object-key' };
-    if (!(await isOrgMember(a.db, orgId, target)) || !(await this.groups.eligible(a.db, orgId, target, g.department_id))) return { ok: false, error: 'forbidden' };
-    if (await this.groups.isMember(a.db, g.id, target)) return { ok: false, error: 'already-holder' };
-    await this.groups.addMember(a.db, g.id, target, body.wrappedKey as string, a.userId);
-    return { ok: true };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.member(tx, orgId, req);
+      if (!userId) return { ok: false, error: 'forbidden' };
+      const g = await this.groups.groupById(tx, orgId, groupId);
+      if (!g || !UUID.test(target)) return { ok: false, error: 'not-found' };
+      if (!isWrappedKey(body?.wrappedKey)) return { ok: false, error: 'invalid-key' };
+      if (!(await this.groups.isMember(tx, g.id, userId)) || !(await this.groups.eligible(tx, orgId, userId, g.department_id))) return { ok: false, error: 'no-object-key' };
+      if (!(await isOrgMember(tx, orgId, target)) || !(await this.groups.eligible(tx, orgId, target, g.department_id))) return { ok: false, error: 'forbidden' };
+      if (await this.groups.isMember(tx, g.id, target)) return { ok: false, error: 'already-holder' };
+      await this.groups.addMember(tx, g.id, target, body.wrappedKey as string, userId);
+      return { ok: true };
+    })) ?? { ok: false, error: 'forbidden' };
   }
 
   /** Hands a confidential document's key to the person it is about (once they have set up encryption); the caller can open it. */
   @Put('documents/:documentId/keys/:userId')
   async grantDocument(@Param('orgId') orgId: string, @Param('documentId') documentId: string, @Param('userId') target: string, @Body() body: { wrappedKey?: unknown }, @Req() req: AuthenticatedRequest) {
-    const a = await this.member(orgId, req);
-    if (!a) return { ok: false, error: 'forbidden' };
-    if (!isWrappedKey(body?.wrappedKey) || !UUID.test(target)) return { ok: false, error: 'invalid-key' };
-    const doc = await this.groups.documentPerson(a.db, orgId, documentId);
-    if (!doc.confidential || doc.personId !== target.toLowerCase()) return { ok: false, error: 'forbidden' };
-    if (!(await this.groups.keyFor(a.db, orgId, documentId, a.userId))) return { ok: false, error: 'no-object-key' };
-    if (await this.groups.hasDocumentKey(a.db, documentId, target)) return { ok: false, error: 'already-holder' };
-    await this.groups.grantDocument(a.db, orgId, documentId, target, body.wrappedKey as string, a.userId);
-    return { ok: true };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.member(tx, orgId, req);
+      if (!userId) return { ok: false, error: 'forbidden' };
+      if (!isWrappedKey(body?.wrappedKey) || !UUID.test(target)) return { ok: false, error: 'invalid-key' };
+      const doc = await this.groups.documentPerson(tx, orgId, documentId);
+      if (!doc.confidential || doc.personId !== target.toLowerCase()) return { ok: false, error: 'forbidden' };
+      if (!(await this.groups.keyFor(tx, orgId, documentId, userId))) return { ok: false, error: 'no-object-key' };
+      if (await this.groups.hasDocumentKey(tx, documentId, target)) return { ok: false, error: 'already-holder' };
+      await this.groups.grantDocument(tx, orgId, documentId, target, body.wrappedKey as string, userId);
+      return { ok: true };
+    })) ?? { ok: false, error: 'forbidden' };
   }
 }

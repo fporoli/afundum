@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { callerUserId, can, isOrgMember, canEditBeyondOwn } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
@@ -123,32 +123,32 @@ export class WorkSchedulesController {
     @Req() req: AuthenticatedRequest,
     @Query('userId') userId?: string,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, days: [] };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId) return { ok: false, error: 'unauthenticated', days: [] };
-    const target = userId ?? callerId;
-    if (!(await isOrgMember(db, orgId, callerId))) return { ok: false, error: 'forbidden', days: [] };
-    if (target !== callerId && !(await can(db, orgId, callerId, 'section.workTime.schedule', 'see', target))) return { ok: false, error: 'forbidden', days: [] };
-    if (!isIsoDate(from) || !isIsoDate(to) || to < from || to > addDays(from, 366)) return { ok: false, error: 'invalid-range', days: [] };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false, error: 'unauthenticated', days: [] };
+      const target = userId ?? callerId;
+      if (!(await isOrgMember(tx, orgId, callerId))) return { ok: false, error: 'forbidden', days: [] };
+      if (target !== callerId && !(await can(tx, orgId, callerId, 'section.workTime.schedule', 'see', target))) return { ok: false, error: 'forbidden', days: [] };
+      if (!isIsoDate(from) || !isIsoDate(to) || to < from || to > addDays(from, 366)) return { ok: false, error: 'invalid-range', days: [] };
 
-    const toExclusive = addDays(to, 1);
-    const timeZone = await this.workTime.timeZone(db, target);
-    const [targets, holidays, attendance] = await Promise.all([
-      this.workTime.targets(db, orgId, target, from, toExclusive),
-      this.workTime.holidays(db, orgId, from, toExclusive, { userId: target }),
-      this.workTime.attendanceByDay(db, orgId, target, from, toExclusive, timeZone, true),
-    ]);
-    return {
-      ok: true,
-      today: localDate(clock.now(), timeZone),
-      days: targets.map((d) => {
-        const attended = d.notRecorded ? 0 : attendance.get(d.date) ?? 0;
-        // Worked beyond the target on a day that earns no overtime (sickness): not credited (creditedAttendance).
-        const forfeited = forfeitedAttendance(d, attended);
-        return { ...d, holidayInfo: holidays.get(d.date) ?? null, attended, ...(forfeited > 0 ? { forfeited } : {}) };
-      }),
-    };
+      const toExclusive = addDays(to, 1);
+      const timeZone = await this.workTime.timeZone(tx, target);
+      const [targets, holidays, attendance] = await Promise.all([
+        this.workTime.targets(tx, orgId, target, from, toExclusive),
+        this.workTime.holidays(tx, orgId, from, toExclusive, { userId: target }),
+        this.workTime.attendanceByDay(tx, orgId, target, from, toExclusive, timeZone, true),
+      ]);
+      return {
+        ok: true,
+        today: localDate(clock.now(), timeZone),
+        days: targets.map((d) => {
+          const attended = d.notRecorded ? 0 : attendance.get(d.date) ?? 0;
+          // Worked beyond the target on a day that earns no overtime (sickness): not credited (creditedAttendance).
+          const forfeited = forfeitedAttendance(d, attended);
+          return { ...d, holidayInfo: holidays.get(d.date) ?? null, attended, ...(forfeited > 0 ? { forfeited } : {}) };
+        }),
+      };
+    })) ?? { ok: true, offline: true, days: [] };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -161,29 +161,29 @@ export class WorkSchedulesController {
    */
   @Get('organizations/:orgId/work-time-settings')
   async getOrgSettings(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest, @Query('year') yearParam?: string, @Query('locationId') locationId?: string) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, holidays: [], rows: [] };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return { ok: false, error: 'forbidden', holidays: [], rows: [] };
-    const year = /^\d{4}$/.test(yearParam ?? '') ? Number(yearParam) : clock.now().getFullYear();
-    const [from, toExclusive] = yearRange(year);
-    const locs = await this.workTime.locations(db, orgId);
-    const location = locationId ? locs.find((l) => l.id === locationId) ?? null : null;
-    const [settings, holidays, rows] = await Promise.all([
-      this.workTime.settings(db, orgId),
-      this.workTime.holidays(db, orgId, from, toExclusive, { locationId: location?.id ?? null }),
-      this.workTime.orgHolidayRows(db, orgId, from, toExclusive),
-    ]);
-    return {
-      ok: true,
-      year,
-      settings,
-      locations: locs,
-      locationId: location?.id ?? null,
-      holidays: [...holidays.values()].sort((a, b) => a.date.localeCompare(b.date)),
-      rows,
-      canEdit: await can(db, orgId, callerId, 'nav.orgSettings', 'edit'),
-    };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await isOrgMember(tx, orgId, callerId))) return { ok: false, error: 'forbidden', holidays: [], rows: [] };
+      const year = /^\d{4}$/.test(yearParam ?? '') ? Number(yearParam) : clock.now().getFullYear();
+      const [from, toExclusive] = yearRange(year);
+      const locs = await this.workTime.locations(tx, orgId);
+      const location = locationId ? locs.find((l) => l.id === locationId) ?? null : null;
+      const [settings, holidays, rows] = await Promise.all([
+        this.workTime.settings(tx, orgId),
+        this.workTime.holidays(tx, orgId, from, toExclusive, { locationId: location?.id ?? null }),
+        this.workTime.orgHolidayRows(tx, orgId, from, toExclusive),
+      ]);
+      return {
+        ok: true,
+        year,
+        settings,
+        locations: locs,
+        locationId: location?.id ?? null,
+        holidays: [...holidays.values()].sort((a, b) => a.date.localeCompare(b.date)),
+        rows,
+        canEdit: await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'),
+      };
+    })) ?? { ok: true, offline: true, holidays: [], rows: [] };
   }
 
   @Put('organizations/:orgId/work-time-settings')
@@ -285,51 +285,57 @@ export class WorkSchedulesController {
     @Body() body: { date?: string; name?: string | null; fraction?: number; observed?: boolean; locationId?: string | null },
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await can(db, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
-    if (!isIsoDate(body.date)) return { ok: false, error: 'invalid-date' };
-    const observed = body.observed !== false;
-    const fraction = body.fraction ?? 1;
-    if (fraction !== 1 && fraction !== 0.5) return { ok: false, error: 'invalid-fraction' };
-    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : null;
-    // For one location only (e.g. a municipality's own day), or (null) for everyone.
-    const locationId = body.locationId || null;
-    if (locationId) {
-      const [loc] = await db.select({ id: locations.id }).from(locations).where(and(eq(locations.id, locationId), eq(locations.organization_id, orgId)));
-      if (!loc) return { ok: false, error: 'unknown-location' };
-    }
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false as const, error: 'forbidden' };
+      if (!isIsoDate(body.date)) return { ok: false as const, error: 'invalid-date' };
+      const observed = body.observed !== false;
+      const fraction = body.fraction ?? 1;
+      if (fraction !== 1 && fraction !== 0.5) return { ok: false as const, error: 'invalid-fraction' };
+      const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : null;
+      // For one location only (e.g. a municipality's own day), or (null) for everyone.
+      const locationId = body.locationId || null;
+      if (locationId) {
+        const [loc] = await tx.select({ id: locations.id }).from(locations).where(and(eq(locations.id, locationId), eq(locations.organization_id, orgId)));
+        if (!loc) return { ok: false as const, error: 'unknown-location' };
+      }
 
-    const values = { organization_id: orgId, date: body.date, name, fraction: String(fraction), observed, location_id: locationId };
-    // One row per date and location (uq_org_holidays): replace the existing one.
-    const [existing] = await db
-      .select({ id: org_holidays.id })
-      .from(org_holidays)
-      .where(and(eq(org_holidays.organization_id, orgId), eq(org_holidays.date, body.date), locationId ? eq(org_holidays.location_id, locationId) : isNull(org_holidays.location_id)));
-    let id: string;
-    if (existing) {
-      await db.update(org_holidays).set({ name, fraction: values.fraction, observed }).where(eq(org_holidays.id, existing.id));
-      id = existing.id;
-    } else {
-      [{ id }] = await db.insert(org_holidays).values(values).returning({ id: org_holidays.id });
-    }
-    void this.versions.record('org_holidays', id, 'update', callerId, { id, ...values }).catch(() => {});
-    return { ok: true, id };
+      const values = { organization_id: orgId, date: body.date, name, fraction: String(fraction), observed, location_id: locationId };
+      // One row per date and location (uq_org_holidays): replace the existing one.
+      const [existing] = await tx
+        .select({ id: org_holidays.id })
+        .from(org_holidays)
+        .where(and(eq(org_holidays.organization_id, orgId), eq(org_holidays.date, body.date), locationId ? eq(org_holidays.location_id, locationId) : isNull(org_holidays.location_id)));
+      let id: string;
+      if (existing) {
+        await tx.update(org_holidays).set({ name, fraction: values.fraction, observed }).where(eq(org_holidays.id, existing.id));
+        id = existing.id;
+      } else {
+        [{ id }] = await tx.insert(org_holidays).values(values).returning({ id: org_holidays.id });
+      }
+      return { ok: true as const, id, callerId, values };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('org_holidays', result.id, 'update', result.callerId, { id: result.id, ...result.values }).catch(() => {});
+    return { ok: true, id: result.id };
   }
 
   @Delete('organizations/:orgId/holidays/:id')
   async deleteHoliday(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await can(db, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
-    const deleted = await db
-      .delete(org_holidays)
-      .where(and(eq(org_holidays.id, id), eq(org_holidays.organization_id, orgId)))
-      .returning({ id: org_holidays.id, date: org_holidays.date });
-    if (deleted.length === 0) return { ok: false, error: 'not-found' };
-    void this.versions.record('org_holidays', id, 'delete', callerId, deleted[0]).catch(() => {});
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false as const, error: 'forbidden' };
+      const deleted = await tx
+        .delete(org_holidays)
+        .where(and(eq(org_holidays.id, id), eq(org_holidays.organization_id, orgId)))
+        .returning({ id: org_holidays.id, date: org_holidays.date });
+      if (deleted.length === 0) return { ok: false as const, error: 'not-found' };
+      return { ok: true as const, callerId, deleted: deleted[0] };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('org_holidays', id, 'delete', result.callerId, result.deleted).catch(() => {});
     return { ok: true };
   }
 }

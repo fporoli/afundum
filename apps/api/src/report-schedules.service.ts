@@ -2,7 +2,7 @@ import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common'
 import { JobsService } from './jobs.service';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import { DbService, type Db } from './db.service';
+import { DbService, runAsSystem, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { NotificationsService } from './notifications.service';
 import { ReportsService } from './reports.service';
@@ -70,31 +70,33 @@ export class ReportSchedulesService implements OnModuleInit {
 
   /** Runs what is due. Public for tests and for a manual nudge. */
   async tick(now = new Date()): Promise<void> { // real time: scheduled deliveries run in real time
-    const db = this.db.getDb();
-    if (!db || this.running) return;
+    if (this.running) return;
+    if (!this.db.getDb()) return;
     this.running = true;
     try {
-      const due = await db
-        .select()
-        .from(report_schedules)
-        .where(and(eq(report_schedules.is_active, true), lte(report_schedules.next_run_at, now.toISOString())))
-        .orderBy(report_schedules.next_run_at)
-        .limit(BATCH);
-      for (const s of due) {
-        const next = nextRunAt(ruleOf(s), now);
-        const claimed = await db
-          .update(report_schedules)
-          .set({ next_run_at: next.toISOString(), last_run_at: now.toISOString() })
-          .where(and(eq(report_schedules.id, s.id), eq(report_schedules.next_run_at, s.next_run_at)))
-          .returning({ id: report_schedules.id });
-        if (!claimed.length) continue; // another instance took it
-        try {
-          const out = await this.deliver(db, s, now);
-          this.log.log(`schedule ${s.id}: ${out.delivered} delivered, ${out.failed} failed`);
-        } catch (e) {
-          this.log.warn(`schedule ${s.id} failed: ${(e as Error).message}`);
+      await runAsSystem(this.db, async (db) => {
+        const due = await db
+          .select()
+          .from(report_schedules)
+          .where(and(eq(report_schedules.is_active, true), lte(report_schedules.next_run_at, now.toISOString())))
+          .orderBy(report_schedules.next_run_at)
+          .limit(BATCH);
+        for (const s of due) {
+          const next = nextRunAt(ruleOf(s), now);
+          const claimed = await db
+            .update(report_schedules)
+            .set({ next_run_at: next.toISOString(), last_run_at: now.toISOString() })
+            .where(and(eq(report_schedules.id, s.id), eq(report_schedules.next_run_at, s.next_run_at)))
+            .returning({ id: report_schedules.id });
+          if (!claimed.length) continue; // another instance took it
+          try {
+            const out = await this.deliver(db, s, now);
+            this.log.log(`schedule ${s.id}: ${out.delivered} delivered, ${out.failed} failed`);
+          } catch (e) {
+            this.log.warn(`schedule ${s.id} failed: ${(e as Error).message}`);
+          }
         }
-      }
+      });
     } catch (e) {
       this.log.warn(`tick failed: ${(e as Error).message}`);
     } finally {

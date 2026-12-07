@@ -848,29 +848,6 @@ export const field_config = pgTable("field_config", {
 		}).onDelete("cascade"),
 ]);
 
-export const org_holidays = pgTable("org_holidays", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid().notNull(),
-	date: date().notNull(),
-	name: text(),
-	fraction: numeric({ precision: 3, scale:  2 }).default('1').notNull(),
-	observed: boolean().default(true).notNull(),
-	location_id: uuid(),
-}, (table) => [
-	uniqueIndex("uq_org_holidays").using("btree", sql`organization_id`, sql`date`, sql`COALESCE(location_id, '00000000-0000-0000-0000-000000000000'::uuid)`),
-	foreignKey({
-			columns: [table.location_id],
-			foreignColumns: [locations.id],
-			name: "org_holidays_location_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "org_holidays_organization_id_fkey"
-		}).onDelete("cascade"),
-	check("chk_org_holidays_fraction", sql`(fraction > (0)::numeric) AND (fraction <= (1)::numeric)`),
-]);
-
 export const absences = pgTable("absences", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -968,27 +945,28 @@ export const work_schedules = pgTable("work_schedules", {
 	check("chk_work_schedules_workload", sql`(workload_percent >= (0)::numeric) AND (workload_percent <= (100)::numeric)`),
 ]);
 
-export const vacation_entitlements = pgTable("vacation_entitlements", {
+export const org_holidays = pgTable("org_holidays", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
-	user_id: uuid().notNull(),
-	year: integer().notNull(),
-	days: numeric({ precision: 6, scale:  2 }).notNull(),
-	note: text(),
+	date: date().notNull(),
+	name: text(),
+	fraction: numeric({ precision: 3, scale:  2 }).default('1').notNull(),
+	observed: boolean().default(true).notNull(),
+	location_id: uuid(),
 }, (table) => [
+	uniqueIndex("uq_org_holidays").using("btree", sql`organization_id`, sql`date`, sql`COALESCE(location_id, '00000000-0000-0000-0000-000000000000'::uuid)`),
+	foreignKey({
+			columns: [table.location_id],
+			foreignColumns: [locations.id],
+			name: "org_holidays_location_id_fkey"
+		}).onDelete("cascade"),
 	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
-			name: "vacation_entitlements_organization_id_fkey"
+			name: "org_holidays_organization_id_fkey"
 		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "vacation_entitlements_user_id_fkey"
-		}).onDelete("cascade"),
-	unique("uq_vacation_entitlements").on(table.organization_id, table.user_id, table.year),
-	check("chk_vacation_entitlements_days", sql`(days >= (0)::numeric) AND (days <= (366)::numeric)`),
-	check("chk_vacation_entitlements_year", sql`(year >= 2000) AND (year <= 2100)`),
+	pgPolicy("org_holidays_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_org_holidays_fraction", sql`(fraction > (0)::numeric) AND (fraction <= (1)::numeric)`),
 ]);
 
 export const employee_assignments = pgTable("employee_assignments", {
@@ -1138,40 +1116,33 @@ export const balance_adjustments = pgTable("balance_adjustments", {
 			foreignColumns: [users.id],
 			name: "balance_adjustments_user_id_fkey"
 		}).onDelete("cascade"),
+	pgPolicy("balance_adjustments_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_balance_adjustments_balance", sql`balance = ANY (ARRAY['overtime'::text, 'vacation'::text, 'legal_overtime'::text])`),
 	check("chk_balance_adjustments_kind", sql`kind = ANY (ARRAY['opening'::text, 'correction'::text, 'payout'::text])`),
 ]);
 
-export const report_schedules = pgTable("report_schedules", {
+export const vacation_entitlements = pgTable("vacation_entitlements", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
-	saved_report_id: uuid().notNull(),
-	frequency: text().notNull(),
-	weekday: integer(),
-	month_day: integer(),
-	hour: integer().default(6).notNull(),
-	time_zone: text().notNull(),
-	format: text().default('pdf').notNull(),
-	recipient_user_ids: uuid().array().default(sql`'{}'`).notNull(),
-	is_active: boolean().default(true).notNull(),
-	next_run_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	last_run_at: timestamp({ withTimezone: true, mode: 'string' }),
+	user_id: uuid().notNull(),
+	year: integer().notNull(),
+	days: numeric({ precision: 6, scale:  2 }).notNull(),
+	note: text(),
 }, (table) => [
-	index("idx_report_schedules_due").using("btree", table.next_run_at.asc().nullsLast()).where(sql`is_active`),
 	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
-			name: "report_schedules_organization_id_fkey"
+			name: "vacation_entitlements_organization_id_fkey"
 		}).onDelete("cascade"),
 	foreignKey({
-			columns: [table.saved_report_id],
-			foreignColumns: [saved_reports.id],
-			name: "report_schedules_saved_report_id_fkey"
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "vacation_entitlements_user_id_fkey"
 		}).onDelete("cascade"),
-	unique("report_schedules_saved_report_id_key").on(table.saved_report_id),
-	check("chk_report_schedules_format", sql`format = ANY (ARRAY['pdf'::text, 'xlsx'::text])`),
-	check("chk_report_schedules_frequency", sql`((frequency = 'weekly'::text) AND ((weekday >= 1) AND (weekday <= 7))) OR ((frequency = 'monthly'::text) AND ((month_day >= 1) AND (month_day <= 28)))`),
-	check("chk_report_schedules_hour", sql`(hour >= 0) AND (hour <= 23)`),
+	unique("uq_vacation_entitlements").on(table.organization_id, table.user_id, table.year),
+	pgPolicy("vacation_entitlements_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_vacation_entitlements_days", sql`(days >= (0)::numeric) AND (days <= (366)::numeric)`),
+	check("chk_vacation_entitlements_year", sql`(year >= 2000) AND (year <= 2100)`),
 ]);
 
 export const timesheet_documents = pgTable("timesheet_documents", {
@@ -1231,7 +1202,41 @@ export const saved_reports = pgTable("saved_reports", {
 			foreignColumns: [users.id],
 			name: "saved_reports_owner_user_id_fkey"
 		}).onDelete("cascade"),
+	pgPolicy("saved_reports_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_saved_reports_name", sql`(length(btrim(name)) >= 1) AND (length(btrim(name)) <= 120)`),
+]);
+
+export const report_schedules = pgTable("report_schedules", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	saved_report_id: uuid().notNull(),
+	frequency: text().notNull(),
+	weekday: integer(),
+	month_day: integer(),
+	hour: integer().default(6).notNull(),
+	time_zone: text().notNull(),
+	format: text().default('pdf').notNull(),
+	recipient_user_ids: uuid().array().default(sql`'{}'`).notNull(),
+	is_active: boolean().default(true).notNull(),
+	next_run_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	last_run_at: timestamp({ withTimezone: true, mode: 'string' }),
+}, (table) => [
+	index("idx_report_schedules_due").using("btree", table.next_run_at.asc().nullsLast()).where(sql`is_active`),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "report_schedules_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.saved_report_id],
+			foreignColumns: [saved_reports.id],
+			name: "report_schedules_saved_report_id_fkey"
+		}).onDelete("cascade"),
+	unique("report_schedules_saved_report_id_key").on(table.saved_report_id),
+	pgPolicy("report_schedules_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_report_schedules_format", sql`format = ANY (ARRAY['pdf'::text, 'xlsx'::text])`),
+	check("chk_report_schedules_frequency", sql`((frequency = 'weekly'::text) AND ((weekday >= 1) AND (weekday <= 7))) OR ((frequency = 'monthly'::text) AND ((month_day >= 1) AND (month_day <= 28)))`),
+	check("chk_report_schedules_hour", sql`(hour >= 0) AND (hour <= 23)`),
 ]);
 
 export const report_runs = pgTable("report_runs", {
@@ -1269,6 +1274,7 @@ export const report_runs = pgTable("report_runs", {
 			name: "report_runs_user_id_fkey"
 		}).onDelete("cascade"),
 	unique("report_runs_document_id_key").on(table.document_id),
+	pgPolicy("report_runs_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
 export const ai_usage = pgTable("ai_usage", {
@@ -1777,32 +1783,6 @@ export const core_events = pgTable("core_events", {
 	check("core_events_type_check", sql`(char_length(type) >= 1) AND (char_length(type) <= 100)`),
 ]);
 
-export const vault_groups = pgTable("vault_groups", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid().notNull(),
-	department_id: uuid(),
-	public_key: text().notNull(),
-	sealed_private_key: text().notNull(),
-	created_by: uuid(),
-}, (table) => [
-	uniqueIndex("vault_groups_org_department_key").using("btree", sql`organization_id`, sql`COALESCE(department_id, '00000000-0000-0000-0000-000000000000'::uuid)`),
-	foreignKey({
-			columns: [table.created_by],
-			foreignColumns: [users.id],
-			name: "vault_groups_created_by_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.department_id],
-			foreignColumns: [departments.id],
-			name: "vault_groups_department_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "vault_groups_organization_id_fkey"
-		}).onDelete("cascade"),
-]);
-
 export const customer_documents = pgTable("customer_documents", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -1835,6 +1815,33 @@ export const customer_documents = pgTable("customer_documents", {
 		}).onDelete("set null"),
 	pgPolicy("customer_documents_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("customer_documents_title_check", sql`(title IS NULL) OR (char_length(title) <= 200)`),
+]);
+
+export const vault_groups = pgTable("vault_groups", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	department_id: uuid(),
+	public_key: text().notNull(),
+	sealed_private_key: text().notNull(),
+	created_by: uuid(),
+}, (table) => [
+	uniqueIndex("vault_groups_org_department_key").using("btree", sql`organization_id`, sql`COALESCE(department_id, '00000000-0000-0000-0000-000000000000'::uuid)`),
+	foreignKey({
+			columns: [table.created_by],
+			foreignColumns: [users.id],
+			name: "vault_groups_created_by_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.department_id],
+			foreignColumns: [departments.id],
+			name: "vault_groups_department_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "vault_groups_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("vault_groups_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
 export const event_teams = pgTable("event_teams", {
@@ -2029,6 +2036,7 @@ export const vault_object_escrow = pgTable("vault_object_escrow", {
 			name: "vault_object_escrow_organization_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.object_kind, table.object_id], name: "vault_object_escrow_pkey"}),
+	pgPolicy("vault_object_escrow_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("vault_object_escrow_object_kind_check", sql`object_kind ~ '^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$'::text`),
 ]);
 
@@ -2093,6 +2101,7 @@ export const vault_object_group_keys = pgTable("vault_object_group_keys", {
 			name: "vault_object_group_keys_organization_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.object_kind, table.object_id, table.group_id], name: "vault_object_group_keys_pkey"}),
+	pgPolicy("vault_object_group_keys_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("vault_object_group_keys_object_kind_check", sql`object_kind ~ '^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$'::text`),
 ]);
 
@@ -2122,6 +2131,7 @@ export const vault_object_keys = pgTable("vault_object_keys", {
 			name: "vault_object_keys_user_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.object_kind, table.object_id, table.user_id], name: "vault_object_keys_pkey"}),
+	pgPolicy("vault_object_keys_org_isolation", { as: "permissive", for: "all", to: ["apensum_app"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("vault_object_keys_object_kind_check", sql`object_kind ~ '^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$'::text`),
 ]);
 export const audit = pgView("audit", {	uuid: uuid(),
