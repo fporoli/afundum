@@ -365,9 +365,10 @@ changeset. Use the plugin id as changeset author.
 - **Permissions:** insert the `permissions` rows of the manifest's objects, with `ON CONFLICT DO NOTHING`; see
   `plugins/notes/changelog/001-notes.sql` and its test. Who holds them by default is the manifest's `grants`
   (older changelogs granted to the global roles, which 171 removes).
-- **Row-Level Security:** a handler inside the core's `runInOrg` runs as the role `app_tenant`
-  (docs/dev/ACCESS.md "Row-Level Security"); it may use the plugin's schema and tables (default privileges), and a
-  hook the core calls there (a person's documents, for one) reads them as that role. A plugin's table with
+- **Row-Level Security:** every request of an organization (a route with `:orgId`) runs in its scope: what the
+  plugin reads and writes through `getDb()` there goes as the role `app_tenant` for that organization
+  (docs/dev/ACCESS.md "Row-Level Security"). It may use the plugin's schema and tables (default privileges); a read
+  across organizations on purpose goes through `runAsSystem`. A plugin's table with
   `organization_id` may get a policy of its own like the core's (`TO app_tenant`, `app.org_id`).
 - **Tables** may live in `public`. List them in the manifest (`"tables": ["<id>", "<id>_items", ...]`):
   `npm run dev:introspect` then leaves them out of the core's `schema.ts` and writes them into the

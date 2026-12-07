@@ -120,6 +120,7 @@ import { MonitorService } from './monitor.service';
 import { AiBudgetService } from './ai-budget.service';
 import { loadApiPlugins } from './plugins';
 import { TemplatesSyncService } from './templates-sync';
+import { OrgScopeInterceptor } from './org-scope.interceptor';
 import { HistoryController } from './history.controller';
 import { JobsController } from './jobs.controller';
 import { JobsService } from './jobs.service';
@@ -256,6 +257,7 @@ const plugins = loadApiPlugins();
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // An unexpected error answers `server-error` with a reference that is also in the log (server-error.filter.ts).
     { provide: APP_FILTER, useClass: ServerErrorFilter },
+    { provide: APP_INTERCEPTOR, useClass: OrgScopeInterceptor },
     { provide: APP_INTERCEPTOR, useClass: AccessCacheInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ModuleGateInterceptor },
   ],

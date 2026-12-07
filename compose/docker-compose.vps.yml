@@ -158,6 +158,9 @@ services:
       WORKFLOW_RECALL_DAYS: ${WORKFLOW_RECALL_DAYS:-}
       # `off` = no two-step login on this instance (demo/test; GitHub Environment variable). Empty = on.
       TWO_FACTOR: ${TWO_FACTOR:-}
+      # `off` = every request as the database owner again, without the organization's scope (Row-Level Security's
+      # emergency brake, docs/dev/ACCESS.md). Empty = on.
+      ORG_SCOPE: ${ORG_SCOPE:-}
       EMAIL_VERIFY: ${EMAIL_VERIFY:-}
       # AI (assistant, Cases, receipts) on Azure OpenAI in Switzerland (optional, paid; see env.example.*.cfg).
       # Off unless keys, budget and prices are set.
