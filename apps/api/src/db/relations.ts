@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { users, flow_trigger_runs, organizations, departments, flow_triggers, support_conversations, demo_companies, events, work_times, audit_logs, static_data, roles, flow_messages, flows, versions, customer_notes, customers, projects, organization_esign_keys, vault_groups, balance_years, locations, notifications, workflows, organization_invitations, customer_contacts, timesheet_periods, organization_domains, user_identities, organization_memberships, teams, subprojects, workflow_definitions, project_times, org_holidays, documents, absences, work_schedules, field_config, employee_assignments, project_time_periods, work_time_months, balance_adjustments, vacation_entitlements, timesheet_documents, saved_reports, report_schedules, report_runs, ai_usage, exchange_rates, assistant_prompts, news_posts, user_two_factor, personnel_documents, organization_ai_keys, vault_user_keys, scim_tokens, esign_requests, support_messages, core_events, customer_documents, event_teams, permissions, role_permissions, project_teams, team_members, newsletter_deliveries, newsletter_subscribers, membership_roles, news_post_reads, organization_licenses, vault_group_members, vault_object_escrow, vault_object_group_keys, organization_module_trials, event_responses, vault_object_keys } from "./schema";
+import { users, flow_trigger_runs, organizations, departments, flow_triggers, support_conversations, demo_companies, events, work_times, audit_logs, static_data, roles, flow_messages, flows, versions, customer_notes, customers, projects, organization_esign_keys, vault_groups, balance_years, locations, notifications, workflows, organization_invitations, customer_contacts, timesheet_periods, absence_blocks, teams, organization_domains, user_identities, organization_memberships, subprojects, workflow_definitions, project_times, org_holidays, documents, absences, work_schedules, field_config, employee_assignments, project_time_periods, work_time_months, balance_adjustments, vacation_entitlements, timesheet_documents, saved_reports, report_schedules, report_runs, ai_usage, exchange_rates, assistant_prompts, news_posts, user_two_factor, personnel_documents, organization_ai_keys, vault_user_keys, scim_tokens, esign_requests, support_messages, core_events, customer_documents, event_teams, permissions, role_permissions, project_teams, team_members, newsletter_deliveries, newsletter_subscribers, membership_roles, news_post_reads, organization_licenses, vault_group_members, vault_object_escrow, vault_object_group_keys, organization_module_trials, event_responses, vault_object_keys } from "./schema";
 
 export const flow_trigger_runsRelations = relations(flow_trigger_runs, ({one}) => ({
 	user: one(users, {
@@ -44,6 +44,7 @@ export const usersRelations = relations(users, ({many}) => ({
 	timesheet_periods_user_id: many(timesheet_periods, {
 		relationName: "timesheet_periods_user_id_users_id"
 	}),
+	absence_blocks: many(absence_blocks),
 	user_identities: many(user_identities),
 	organizations: many(organizations),
 	organization_memberships_deputy_user_id: many(organization_memberships, {
@@ -161,6 +162,7 @@ export const organizationsRelations = relations(organizations, ({one, many}) => 
 	organization_invitations: many(organization_invitations),
 	projects: many(projects),
 	timesheet_periods: many(timesheet_periods),
+	absence_blocks: many(absence_blocks),
 	organization_domains: many(organization_domains),
 	user: one(users, {
 		fields: [organizations.created_by_user_id],
@@ -236,6 +238,7 @@ export const departmentsRelations = relations(departments, ({one, many}) => ({
 		fields: [departments.organization_id],
 		references: [organizations.id]
 	}),
+	absence_blocks: many(absence_blocks),
 	employee_assignments: many(employee_assignments),
 	flows: many(flows),
 }));
@@ -419,6 +422,7 @@ export const projectsRelations = relations(projects, ({one, many}) => ({
 		fields: [projects.owner_user_id],
 		references: [users.id]
 	}),
+	absence_blocks: many(absence_blocks),
 	subprojects: many(subprojects),
 	project_times: many(project_times),
 	project_time_periods: many(project_time_periods),
@@ -557,6 +561,45 @@ export const timesheet_periodsRelations = relations(timesheet_periods, ({one, ma
 	timesheet_documents: many(timesheet_documents),
 }));
 
+export const absence_blocksRelations = relations(absence_blocks, ({one}) => ({
+	user: one(users, {
+		fields: [absence_blocks.created_by_user_id],
+		references: [users.id]
+	}),
+	department: one(departments, {
+		fields: [absence_blocks.department_id],
+		references: [departments.id]
+	}),
+	organization: one(organizations, {
+		fields: [absence_blocks.organization_id],
+		references: [organizations.id]
+	}),
+	project: one(projects, {
+		fields: [absence_blocks.project_id],
+		references: [projects.id]
+	}),
+	team: one(teams, {
+		fields: [absence_blocks.team_id],
+		references: [teams.id]
+	}),
+}));
+
+export const teamsRelations = relations(teams, ({one, many}) => ({
+	absence_blocks: many(absence_blocks),
+	user: one(users, {
+		fields: [teams.lead_user_id],
+		references: [users.id]
+	}),
+	organization: one(organizations, {
+		fields: [teams.organization_id],
+		references: [organizations.id]
+	}),
+	workflows: many(workflows),
+	event_teams: many(event_teams),
+	project_teams: many(project_teams),
+	team_members: many(team_members),
+}));
+
 export const organization_domainsRelations = relations(organization_domains, ({one}) => ({
 	organization: one(organizations, {
 		fields: [organization_domains.organization_id],
@@ -588,21 +631,6 @@ export const organization_membershipsRelations = relations(organization_membersh
 	}),
 	team_members: many(team_members),
 	membership_roles: many(membership_roles),
-}));
-
-export const teamsRelations = relations(teams, ({one, many}) => ({
-	user: one(users, {
-		fields: [teams.lead_user_id],
-		references: [users.id]
-	}),
-	organization: one(organizations, {
-		fields: [teams.organization_id],
-		references: [organizations.id]
-	}),
-	workflows: many(workflows),
-	event_teams: many(event_teams),
-	project_teams: many(project_teams),
-	team_members: many(team_members),
 }));
 
 export const subprojectsRelations = relations(subprojects, ({one, many}) => ({

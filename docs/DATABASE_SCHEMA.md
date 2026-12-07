@@ -393,6 +393,7 @@ erDiagram
     ORGANIZATIONS ||--o{ ABSENCES : "scopes"
     USERS ||--o{ ABSENCES : "requests"
     USERS ||--o{ ABSENCES : "reviewed_by_user_id"
+    ORGANIZATIONS ||--o{ ABSENCE_BLOCKS : "scopes"
     USERS ||--o{ WORK_SCHEDULES : "works to"
     ORGANIZATIONS ||--o{ ORG_HOLIDAYS : "observes"
     USERS ||--o{ WORK_TIME_MONTHS : "closed month"
@@ -424,6 +425,20 @@ erDiagram
         timestamptz reviewed_at "nullable"
         text review_note "nullable"
         text note "nullable — requester's own note"
+    }
+    ABSENCE_BLOCKS {
+        uuid id PK
+        uuid organization_id FK
+        varchar name
+        text note "nullable"
+        date date_start
+        date date_end "check: date_end >= date_start"
+        varchar scope "organization / department / team / project"
+        uuid department_id FK "nullable — set only for scope department"
+        uuid team_id FK "nullable — set only for scope team"
+        uuid project_id FK "nullable — set only for scope project"
+        varchar mode "warn / approval / block"
+        uuid created_by_user_id FK "nullable"
     }
     WORK_SCHEDULES {
         uuid id PK

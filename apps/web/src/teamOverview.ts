@@ -65,3 +65,64 @@ export function totalsByCurrency(rows: { value: number | string; currency: strin
   }
   return [...totals.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
+
+/** A vacation block in the month (absence_blocks), with whom of the people shown it reaches. */
+export interface TeamBlock {
+  id: string;
+  name: string;
+  note: string | null;
+  date_start: string;
+  date_end: string;
+  scope: 'organization' | 'department' | 'team' | 'project';
+  mode: 'warn' | 'approval' | 'block';
+  target_name: string | null;
+  user_ids: string[];
+}
+
+/** A department, location, team or project and who of the people shown belongs to it. */
+export interface TeamGroup {
+  id: string;
+  name: string;
+  userIds: string[];
+}
+
+export interface TeamGroups {
+  departments: TeamGroup[];
+  locations: TeamGroup[];
+  teams: TeamGroup[];
+  projects: TeamGroup[];
+  /** The caller's direct reports among the people shown. */
+  directReports: string[];
+}
+
+export const GROUP_KINDS = ['departments', 'teams', 'projects', 'locations'] as const;
+
+/**
+ * The people a calendar filter keeps: `all` (null: everyone), `reports` (the caller's direct reports) or
+ * `<kind>:<id>` for one department, team, project or location (an unknown one keeps nobody).
+ */
+export function peopleInFilter(groups: TeamGroups | undefined, filter: string): Set<string> | null {
+  if (filter === 'all' || !groups) return null;
+  if (filter === 'reports') return new Set(groups.directReports);
+  const [kind, id] = filter.split(':');
+  const list = (GROUP_KINDS as readonly string[]).includes(kind) ? groups[kind as (typeof GROUP_KINDS)[number]] : [];
+  return new Set(list.find((g) => g.id === id)?.userIds ?? []);
+}
+
+/** How many of `userIds` are away on `date`: approved and only requested (rejected ones don't count). */
+export function awayOn(absences: TeamAbsence[], userIds: string[], date: string): { approved: number; pending: number } {
+  let approved = 0;
+  let pending = 0;
+  for (const id of userIds) {
+    const a = absenceOn(absences, id, date);
+    if (a?.status === 'approved') approved++;
+    else if (a) pending++;
+  }
+  return { approved, pending };
+}
+
+/** The blocks covering `date`, strictest first (block, approval, warn). */
+export function blocksOn<T extends { date_start: string; date_end: string; mode: string }>(blocks: T[], date: string): T[] {
+  const rank = (m: string) => (m === 'block' ? 0 : m === 'approval' ? 1 : 2);
+  return blocks.filter((b) => b.date_start <= date && b.date_end >= date).sort((a, b) => rank(a.mode) - rank(b.mode));
+}

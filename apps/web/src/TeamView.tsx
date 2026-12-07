@@ -4,6 +4,8 @@ import {
   Box,
   Chip,
   LinearProgress,
+  ListSubheader,
+  MenuItem,
   Paper,
   Tab,
   Table,
@@ -26,15 +28,23 @@ import { holidayName, type Holiday } from '@apensum/shared/worktime';
 import { useI18n } from './i18n';
 import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatSignedMinutes, regionalLocale } from './localeFormat';
 import { PageHeader, TableEmptyRow } from './components';
-import { ChevronLeftIcon, ChevronRightIcon, ExpandLessIcon, ExpandMoreIcon, PersonIcon, GroupIcon } from './icons';
+import { BlockIcon, ChevronLeftIcon, ChevronRightIcon, ExpandLessIcon, ExpandMoreIcon, PersonIcon, GroupIcon } from './icons';
+import { AbsenceBlocksDialog } from './AbsenceBlocks';
+import { useLive } from './liveEvents';
 import {
   absenceDaysInMonth,
   absenceOn,
+  awayOn,
+  blocksOn,
   daysOfMonth,
+  GROUP_KINDS,
+  peopleInFilter,
   isWeekend,
   monthOf,
   shiftMonth,
   type TeamAbsence,
+  type TeamBlock,
+  type TeamGroups,
 } from './teamOverview';
 import { PLUGIN_TEAM_VIEWS } from './plugins';
 import { IncapacityStatusPanel } from './IncapacityStatusPanel';
@@ -83,6 +93,10 @@ interface Overview {
   holidays?: Holiday[];
   /** People at a location whose holidays differ from the organization's (087), by user id. */
   personHolidays?: Record<string, Holiday[]>;
+  /** Vacation blocks in the month, with whom of the people shown each reaches (absences only). */
+  blocks?: TeamBlock[];
+  /** What the calendar filters by (absences only). */
+  groups?: TeamGroups;
 }
 
 /**
@@ -189,6 +203,12 @@ function TeamOverview({
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [layout, setLayout] = useState<'table' | 'calendar'>(kind === 'absences' ? 'calendar' : 'table');
+  // Absences: which people the calendar and table show ('all', 'reports', '<kind>:<id>'), the blocks dialog.
+  const [filter, setFilter] = useState('all');
+  const [blocksOpen, setBlocksOpen] = useState(false);
+  // Absences and blocks others change load again live.
+  const [stamp, setStamp] = useState(0);
+  useLive(() => setStamp((n) => n + 1), kind === 'absences' ? ['absences', 'absence_blocks'] : null);
 
   useEffect(() => {
     let cancelled = false;
@@ -200,7 +220,7 @@ function TeamOverview({
         const body = await res.json();
         if (cancelled) return;
         if (body.ok === false) setError(t('team.loadFailed'));
-        setData({ people: body.people ?? [], rows: body.rows ?? [], absences: body.absences ?? [], holidays: body.holidays ?? [], personHolidays: body.personHolidays ?? {} });
+        setData({ people: body.people ?? [], rows: body.rows ?? [], absences: body.absences ?? [], holidays: body.holidays ?? [], personHolidays: body.personHolidays ?? {}, blocks: body.blocks ?? [], groups: body.groups });
       } catch {
         if (!cancelled) setError(t('team.loadFailed'));
       } finally {
@@ -211,10 +231,18 @@ function TeamOverview({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId, kind, month]);
+  }, [orgId, kind, month, stamp]);
 
   const monthLabel = new Date(`${month}-01T12:00:00`).toLocaleDateString(regionalLocale(locale), { month: 'long', year: 'numeric' });
-  const people = data?.people ?? [];
+  // A group the month no longer has (or no direct reports left) goes back to everyone.
+  const filterGone =
+    filter !== 'all' &&
+    !!data?.groups &&
+    (filter === 'reports' ? data.groups.directReports.length === 0 : !GROUP_KINDS.some((k) => data.groups![k].some((g) => `${k}:${g.id}` === filter)));
+  const activeFilter = filterGone ? 'all' : filter;
+  const kept = kind === 'absences' ? peopleInFilter(data?.groups, activeFilter) : null;
+  const people = (data?.people ?? []).filter((p) => !kept || kept.has(p.id));
+  const shown = data ? { ...data, people } : null;
 
   return (
     <Paper sx={{ p: 2, display: 'grid', gap: 2 }}>
@@ -235,19 +263,41 @@ function TeamOverview({
           </ToggleButtonGroup>
         )}
       </Box>
+      {kind === 'absences' && data?.groups && (
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+          <TextField select size="small" label={t('team.filter')} value={activeFilter} onChange={(e) => setFilter(e.target.value)} sx={{ minWidth: 240 }}>
+            <MenuItem value="all">{t('team.filter.all')}</MenuItem>
+            {data.groups.directReports.length > 0 && <MenuItem value="reports">{t('team.filter.reports')}</MenuItem>}
+            {GROUP_KINDS.flatMap((k) =>
+              data.groups![k].length === 0
+                ? []
+                : [
+                    <ListSubheader key={k}>{t(`team.filter.${k}`)}</ListSubheader>,
+                    ...data.groups![k].map((g) => (
+                      <MenuItem key={`${k}:${g.id}`} value={`${k}:${g.id}`}>{`${g.name} (${g.userIds.length})`}</MenuItem>
+                    )),
+                  ],
+            )}
+          </TextField>
+          <Button size="small" variant="outlined" startIcon={<BlockIcon fontSize="small" />} onClick={() => setBlocksOpen(true)} sx={{ ml: 'auto' }}>
+            {t('absenceBlocks.title')}
+          </Button>
+          <AbsenceBlocksDialog open={blocksOpen} onClose={() => setBlocksOpen(false)} orgId={orgId} authHeaders={authHeaders} />
+        </Box>
+      )}
       <Typography variant="body2" color="text.secondary">
         {onOpenPerson ? t('team.hintOpen') : t('team.hintExpand')}
       </Typography>
       {loading && <LinearProgress />}
       {error && <Alert severity="error">{error}</Alert>}
       {data && kind === 'absences' && layout === 'calendar' && (
-        <AbsenceCalendar month={month} people={people} absences={data.absences ?? []} holidays={data.holidays ?? []} personHolidays={data.personHolidays ?? {}} />
+        <AbsenceCalendar month={month} people={people} absences={data.absences ?? []} holidays={data.holidays ?? []} personHolidays={data.personHolidays ?? {}} blocks={data.blocks ?? []} />
       )}
-      {data && !(kind === 'absences' && layout === 'calendar') && (
+      {shown && !(kind === 'absences' && layout === 'calendar') && (
         <TeamTable
           kind={kind}
           month={month}
-          data={data}
+          data={shown}
           expanded={expanded}
           onRow={(id) => (onOpenPerson ? onOpenPerson(id) : setExpanded((e) => (e === id ? null : id)))}
           expandable={!onOpenPerson}
@@ -503,8 +553,12 @@ export function DetailTable({ headers, rows }: { headers: string[]; rows: ReactN
   );
 }
 
-/** Month grid: one row per person, one column per day; weekends, holidays and absences marked. */
-function AbsenceCalendar({ month, people, absences, holidays, personHolidays }: { month: string; people: Person[]; absences: TeamAbsence[]; holidays: Holiday[]; personHolidays: Record<string, Holiday[]> }) {
+/**
+ * Month grid: one row per person, one column per day; weekends, holidays and absences marked (requested dashed,
+ * approved filled). A band on top shows the vacation blocks, tinted on the days of the people each reaches; a row
+ * below counts who is away each day.
+ */
+function AbsenceCalendar({ month, people, absences, holidays, personHolidays, blocks }: { month: string; people: Person[]; absences: TeamAbsence[]; holidays: Holiday[]; personHolidays: Record<string, Holiday[]>; blocks: TeamBlock[] }) {
   const { t, locale } = useI18n();
   const theme = useTheme();
   const typeLabel = useAbsenceTypeLabel();
@@ -526,6 +580,10 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays }: 
   const offBg = alpha(theme.palette.text.primary, theme.palette.mode === 'dark' ? 0.12 : 0.06);
   const holidayBg = alpha(theme.palette.warning.main, 0.22);
   const cell = { p: 0, width: 26, minWidth: 26, height: 30, textAlign: 'center' as const, borderLeft: `1px solid ${theme.palette.divider}` };
+  const modeColor = (mode: string) => (mode === 'block' ? theme.palette.error.main : mode === 'approval' ? theme.palette.warning.main : theme.palette.info.main);
+  const blockTitle = (list: TeamBlock[]) => list.map((b) => `${b.name} · ${t(`absenceBlocks.mode.${b.mode}`)}${b.target_name ? ` · ${b.target_name}` : ''}`).join('\n');
+  const ids = people.map((p) => p.id);
+  const modes = [...new Set(blocks.map((b) => b.mode))].sort((a, b) => ['block', 'approval', 'warn'].indexOf(a) - ['block', 'approval', 'warn'].indexOf(b));
   // Every holiday of the month someone shown has, the organization's and the locations' (once per date and name).
   const monthHolidays = [...new Map(
     [holidayOf, ...personHolidayOf.values()].flatMap((m) => days.map((d) => m.get(d)).filter((h): h is Holiday => !!h)).map((h) => [`${h.date}|${h.key ?? ''}|${h.name ?? ''}`, h]),
@@ -550,6 +608,23 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays }: 
                 );
               })}
             </TableRow>
+            {blocks.length > 0 && (
+              <TableRow>
+                <TableCell sx={{ position: 'sticky', left: 0, zIndex: 3, bgcolor: 'background.paper', py: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary">{t('absenceBlocks.title')}</Typography>
+                </TableCell>
+                {days.map((d) => {
+                  const on = blocksOn(blocks, d);
+                  return (
+                    <Tooltip key={d} title={<span style={{ whiteSpace: 'pre-line' }}>{blockTitle(on)}</span>}>
+                      <TableCell sx={{ ...cell, height: 14, py: 0.25 }}>
+                        {on.length > 0 && <Box sx={{ height: 8, bgcolor: modeColor(on[0].mode), opacity: 0.85 }} />}
+                      </TableCell>
+                    </Tooltip>
+                  );
+                })}
+              </TableRow>
+            )}
           </TableHead>
           <TableBody>
             {people.length === 0 && <TableEmptyRow colSpan={days.length + 1} title={t('team.empty')} />}
@@ -563,14 +638,14 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays }: 
                   const a = absenceOn(absences, p.id, d);
                   const off = isWeekend(d);
                   const color = a ? colorOf(a.absence_type) : null;
-                  const title = a
-                    ? `${typeLabel(a.absence_type)} · ${t(`absences.status.${a.status}`)}${a.half_day ? ' · ½' : ''}${a.note ? ` · ${a.note}` : ''}`
-                    : h
-                      ? holidayName(h, locale)
-                      : '';
+                  const mine = blocksOn(blocks, d).filter((b) => b.user_ids.includes(p.id));
+                  const title = [
+                    a ? `${typeLabel(a.absence_type)} · ${t(`absences.status.${a.status}`)}${a.half_day ? ' · ½' : ''}${a.note ? ` · ${a.note}` : ''}` : h ? holidayName(h, locale) : '',
+                    blockTitle(mine),
+                  ].filter(Boolean).join('\n');
                   return (
-                    <Tooltip key={d} title={title}>
-                      <TableCell sx={{ ...cell, bgcolor: h ? holidayBg : off ? offBg : undefined }}>
+                    <Tooltip key={d} title={title ? <span style={{ whiteSpace: 'pre-line' }}>{title}</span> : ''}>
+                      <TableCell sx={{ ...cell, bgcolor: h ? holidayBg : off ? offBg : mine.length ? alpha(modeColor(mine[0].mode), 0.12) : undefined }}>
                         {a && color && !off && !(h && h.fraction >= 1) && (
                           <Box
                             sx={{
@@ -589,6 +664,30 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays }: 
                 })}
               </TableRow>
             ))}
+            {people.length > 0 && (
+              <TableRow>
+                <TableCell sx={{ position: 'sticky', left: 0, zIndex: 1, bgcolor: 'background.paper', whiteSpace: 'nowrap' }}>
+                  <Typography variant="caption" color="text.secondary">{t('team.awayRow', { total: people.length })}</Typography>
+                </TableCell>
+                {days.map((d) => {
+                  // Weekends and the organization's full holidays are nobody's working day: nobody counts as away.
+                  const workDay = !isWeekend(d) && !((holidayOf.get(d)?.fraction ?? 0) >= 1);
+                  const away = workDay ? awayOn(absences, ids, d) : { approved: 0, pending: 0 };
+                  const count = away.approved + away.pending;
+                  return (
+                    <Tooltip key={d} title={count ? t('team.awayCount', { approved: away.approved, pending: away.pending, total: people.length }) : ''}>
+                      <TableCell sx={{ ...cell, bgcolor: holidayOf.get(d) ? holidayBg : isWeekend(d) ? offBg : undefined }}>
+                        {count > 0 && (
+                          <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                            {count}
+                          </Typography>
+                        )}
+                      </TableCell>
+                    </Tooltip>
+                  );
+                })}
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>
@@ -600,6 +699,9 @@ function AbsenceCalendar({ month, people, absences, holidays, personHolidays }: 
         <Legend swatch={{ border: `2px dashed ${theme.palette.text.secondary}` }} label={t('absences.status.pending')} />
         <Legend swatch={{ bgcolor: holidayBg }} label={t('team.holiday')} />
         <Legend swatch={{ bgcolor: offBg }} label={t('team.weekend')} />
+        {modes.map((m) => (
+          <Legend key={m} swatch={{ bgcolor: modeColor(m), height: 8 }} label={`${t('absenceBlocks.title')}: ${t(`absenceBlocks.mode.${m}`)}`} />
+        ))}
       </Box>
       {monthHolidays.length > 0 && (
         <Typography variant="body2" color="text.secondary">

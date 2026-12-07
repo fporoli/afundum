@@ -27,6 +27,7 @@ import { WorkTimeController } from './work-time.controller';
 import { WorkTimeService } from './work-time.service';
 import { DocumentsService } from './documents.service';
 import { AbsencesController } from './absences.controller';
+import { AbsenceBlocksController } from './absence-blocks.controller';
 import { BalancesController } from './balances.controller';
 import { WorkSchedulesController } from './work-schedules.controller';
 import { VacationController } from './vacation.controller';
@@ -151,6 +152,7 @@ const plugins = loadApiPlugins();
     ProjectTimeController,
     WorkTimeController,
     AbsencesController,
+    AbsenceBlocksController,
     BalancesController,
     WorkSchedulesController, VacationController, IncapacityController,
     TeamOverviewController,

@@ -13,13 +13,14 @@ import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';
 import { WorkflowsService, APPROVE_ABSENCE_WORKFLOW_NAME } from './workflows.service';
 import { absenceNeedsApproval, resolveAbsenceTypes, unpaidAbsenceTypes } from './absence-types';
-import type { WorkflowKindCatalogue } from '@apensum/shared/workflowConfig';
+import type { WorkflowKindCatalogue, WorkflowStepConfig } from '@apensum/shared/workflowConfig';
 import { sql } from 'drizzle-orm';
 import { NotificationsService } from './notifications.service';
 import { storeConfidentialUpload } from './confidential-upload';
 import { documentLocks } from './vault-groups.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { clock, sqlToday } from './clock';
+import { blocksFor, strictestMode } from './absence-blocks';
 
 const STATUSES = ['pending', 'approved', 'rejected'] as const;
 type Status = (typeof STATUSES)[number];
@@ -38,13 +39,15 @@ export async function touchesLockedPeriod(db: Db, orgId: string, userId: string,
  * An absence request's workflow (configurable, Admin settings -> Workflows): approvals one after the other, each a
  * decision (nobody approves their own); rejecting is final (the person asks anew). The absence is approved once the
  * last approval is done. Facts: its type, calendar days (a half day 0.5), unpaid, in probation, the person's department
- * (code) and management flag. Default: the manager. Types without approval (sickness, accident) have no workflow.
+ * (code) and management flag, and whether it falls in a vacation block asking for HR's approval (`blocked`, 176).
+ * Default: the manager. Whatever the organization configured, HR approves too when blocked (ABSENCE_ALWAYS_STEPS).
+ * Types without approval (sickness, accident) have no workflow.
  */
 export const ABSENCE_CATALOGUE: WorkflowKindCatalogue = {
   id: 'absences.request',
   definitionName: APPROVE_ABSENCE_WORKFLOW_NAME,
   rejectModes: ['none', 'end'],
-  facts: { type: 'string', days: 'number', unpaid: 'boolean', probation: 'boolean', 'requester.department': 'string', 'requester.management': 'boolean' },
+  facts: { type: 'string', days: 'number', unpaid: 'boolean', probation: 'boolean', 'requester.department': 'string', 'requester.management': 'boolean', blocked: 'boolean' },
   blocks: {
     review: {
       label: 'Approval', action: 'absence.reviewed', returnAction: 'absence.reject', decides: true,
@@ -58,6 +61,14 @@ export const ABSENCE_CATALOGUE: WorkflowKindCatalogue = {
   source: 'Vacation Request',
   source_name: 'getAbsenceTitle',
 };
+
+/**
+ * After the configured steps, always: a vacation block in mode `approval` (absence-blocks.ts) adds HR's approval, in
+ * every organization, whatever its own configuration (WorkflowKind.alwaysSteps).
+ */
+export const ABSENCE_ALWAYS_STEPS: WorkflowStepConfig[] = [
+  { key: 'block_review', do: ['review'], assignTo: 'permission:nav.absences', when: { blocked: true }, reject: 'end', label: { de: 'Prüfung Feriensperre (HR)', fr: 'Contrôle blocage des vacances (RH)', it: 'Verifica blocco ferie (HR)', en: 'Vacation block review (HR)' } },
+];
 
 @Controller()
 export class AbsencesController implements OnModuleInit {
@@ -85,6 +96,7 @@ export class AbsencesController implements OnModuleInit {
       description: 'An absence request: approved by the steps the organization set (the manager by default).',
       sourceTable: 'absences',
       facts: (db, id) => this.facts(db, id),
+      alwaysSteps: ABSENCE_ALWAYS_STEPS,
       onFinished: async (db, id, actorUserId) => {
         const patch = { status: 'approved' as const, reviewed_by_user_id: actorUserId, reviewed_at: clock.now().toISOString(), review_note: null };
         await db.update(absences).set(patch).where(and(eq(absences.id, id), eq(absences.status, 'pending')));
@@ -112,7 +124,9 @@ export class AbsencesController implements OnModuleInit {
       WHERE ea.organization_id = ${a.organization_id}::uuid AND ea.user_id = ${a.user_id}::uuid AND ea.valid_from <= ${sqlToday(a.organization_id)}
       ORDER BY ea.valid_from DESC LIMIT 1`);
     const assignment = rows.rows[0] as { code: string | null; is_management: boolean | null } | undefined;
+    const blocks = absenceNeedsApproval(types, a.absence_type) ? await blocksFor(db, a.organization_id, a.user_id, a.date_start, a.date_end) : [];
     return {
+      blocked: blocks.some((b) => b.mode === 'approval'),
       type: a.absence_type,
       days,
       unpaid: unpaidAbsenceTypes(types).has(a.absence_type),
@@ -174,6 +188,12 @@ export class AbsencesController implements OnModuleInit {
     const probationUntil = absenceType === VACATION_ABSENCE_TYPE ? await probationUntilOf(db, orgId, callerId) : null;
     const inProbation = !!probationUntil && dateStart <= probationUntil;
     const probationWarning = inProbation ? `Vacation during probation (until ${probationUntil})` : '';
+    // Vacation blocks reaching the person (absence-blocks.ts): `block` refuses, the others are named to the approver.
+    const blocks = needsApproval ? await blocksFor(db, orgId, callerId, dateStart, dateEnd) : [];
+    if (strictestMode(blocks) === 'block') {
+      return { ok: false, error: 'absence-blocked', blocks: blocks.filter((b) => b.mode === 'block').map((b) => ({ name: b.name, dateStart: b.date_start, dateEnd: b.date_end })) };
+    }
+    const blockWarning = blocks.map((b) => `Vacation block: ${b.name} (${b.date_start} – ${b.date_end})`).join('\n');
     const reviewFields = recordedAtOnce
       ? { status: 'approved' as const, reviewed_by_user_id: callerId, reviewed_at: now }
       : { status: 'pending' as const, reviewed_by_user_id: null, reviewed_at: null };
@@ -192,7 +212,7 @@ export class AbsencesController implements OnModuleInit {
         sourceTableUuid: created.id,
         actorUserId: callerId,
         workflowData: { note: note || null },
-        notification: { title: 'New absence request to review', text: { key: 'notice.absence.review' }, body: [probationWarning, note].filter(Boolean).join('\n') || undefined },
+        notification: { title: 'New absence request to review', text: { key: 'notice.absence.review' }, body: [blockWarning, probationWarning, note].filter(Boolean).join('\n') || undefined },
       });
       autoApproved = !!started?.finished;
     }
@@ -221,7 +241,7 @@ export class AbsencesController implements OnModuleInit {
         .catch((err) => console.error('notify-absence-recorded-failed', err));
     }
 
-    return { ok: true, id: created.id, autoApproved, managerNotified: autoApproved && !!managerUserId, ...(inProbation ? { inProbation } : {}) };
+    return { ok: true, id: created.id, autoApproved, managerNotified: autoApproved && !!managerUserId, ...(inProbation ? { inProbation } : {}), ...(blocks.length ? { blocks: blocks.map((b) => ({ name: b.name, mode: b.mode })) } : {}) };
   }
 
   @Get('organizations/:orgId/absences')

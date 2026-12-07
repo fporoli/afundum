@@ -141,6 +141,30 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId]);
+  // Vacation blocks reaching the person in the chosen days (absence_blocks): `block` refuses, the others are named.
+  const [blocks, setBlocks] = useState<{ id: string; name: string; note: string | null; date_start: string; date_end: string; mode: 'warn' | 'approval' | 'block' }[]>([]);
+  const [blocksStamp, setBlocksStamp] = useState(0);
+  useLive(() => setBlocksStamp((n) => n + 1), ['absence_blocks']);
+  useEffect(() => {
+    let cancelled = false;
+    if (!dateStart || !dateEnd || dateEnd < dateStart || !absenceType) {
+      setBlocks([]);
+      return;
+    }
+    (async () => {
+      try {
+        const q = new URLSearchParams({ from: dateStart, to: dateEnd, type: absenceType });
+        const res = await fetch(`${API}/organizations/${orgId}/absence-blocks/check?${q}`, { headers: await authHeaders() });
+        const data = await res.json();
+        if (!cancelled) setBlocks(data?.ok ? data.blocks ?? [] : []);
+      } catch { /* only a hint: the server checks the request anyway */ }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId, dateStart, dateEnd, absenceType, blocksStamp]);
+  const blocked = blocks.some((b) => b.mode === 'block');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [viewingRow, setViewingRow] = useState<AbsenceRow | null>(null);
@@ -341,6 +365,7 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
           'half-day-requires-single-day': t('absences.halfDayRequiresSingleDay'),
           'invalid-absence-type': t('absences.invalidAbsenceType'),
           'period-locked': t('absences.periodLocked'),
+          'absence-blocked': t('absenceBlocks.refused', { names: (data.blocks ?? []).map((b: { name: string }) => b.name).join(', ') }),
         };
         setError(messages[data.error] ?? t('absences.submitFailed', { error: errorText(t, data) }));
         return;
@@ -544,11 +569,17 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
               <FormControlLabel control={<Switch size="small" checked={confidential} onChange={(e) => setConfidential(e.target.checked)} />} label={t('confidential.label')} />
             </Tooltip>
           )}
-          <Button type="submit" variant="contained" sx={{ height: 40 }}>{noApprovalTypes.includes(absenceType) ? t('absences.record') : t('absences.request')}</Button>
+          <Button type="submit" variant="contained" sx={{ height: 40 }} disabled={blocked}>{noApprovalTypes.includes(absenceType) ? t('absences.record') : t('absences.request')}</Button>
         </Box>
         {absenceType === 'vacation' && dateStart && probationUntil && dateStart <= probationUntil && (
           <Alert severity="warning" sx={{ mt: 1.5 }}>{t('absences.probationWarning', { date: toDisplayDate(probationUntil) })}</Alert>
         )}
+        {blocks.map((b) => (
+          <Alert key={b.id} severity={b.mode === 'block' ? 'error' : 'warning'} sx={{ mt: 1.5 }}>
+            {t(`absenceBlocks.request.${b.mode}`, { name: b.name, from: toDisplayDate(b.date_start), to: toDisplayDate(b.date_end) })}
+            {b.note ? ` ${b.note}` : ''}
+          </Alert>
+        ))}
       </Paper>
 
       {/* The person's salary continuation and protection, once there is sickness, an accident or a protection period. */}

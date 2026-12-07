@@ -635,6 +635,52 @@ export const timesheet_periods = pgTable("timesheet_periods", {
 	check("chk_timesheet_period_order", sql`period_end > period_start`),
 ]);
 
+export const absence_blocks = pgTable("absence_blocks", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	name: varchar({ length: 120 }).notNull(),
+	note: text(),
+	date_start: date().notNull(),
+	date_end: date().notNull(),
+	scope: varchar({ length: 20 }).default('organization').notNull(),
+	department_id: uuid(),
+	team_id: uuid(),
+	project_id: uuid(),
+	mode: varchar({ length: 20 }).default('warn').notNull(),
+	created_by_user_id: uuid(),
+}, (table) => [
+	index("idx_absence_blocks_org_dates").using("btree", table.organization_id.asc().nullsLast(), table.date_start.asc().nullsLast(), table.date_end.asc().nullsLast()),
+	foreignKey({
+			columns: [table.created_by_user_id],
+			foreignColumns: [users.id],
+			name: "absence_blocks_created_by_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.department_id],
+			foreignColumns: [departments.id],
+			name: "absence_blocks_department_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "absence_blocks_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.project_id],
+			foreignColumns: [projects.id],
+			name: "absence_blocks_project_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.team_id],
+			foreignColumns: [teams.id],
+			name: "absence_blocks_team_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("absence_blocks_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("absence_blocks_dates", sql`date_end >= date_start`),
+	check("absence_blocks_mode", sql`(mode)::text = ANY ((ARRAY['warn'::character varying, 'approval'::character varying, 'block'::character varying])::text[])`),
+	check("absence_blocks_scope", sql`(((scope)::text = 'organization'::text) AND (department_id IS NULL) AND (team_id IS NULL) AND (project_id IS NULL)) OR (((scope)::text = 'department'::text) AND (department_id IS NOT NULL) AND (team_id IS NULL) AND (project_id IS NULL)) OR (((scope)::text = 'team'::text) AND (team_id IS NOT NULL) AND (department_id IS NULL) AND (project_id IS NULL)) OR (((scope)::text = 'project'::text) AND (project_id IS NOT NULL) AND (department_id IS NULL) AND (team_id IS NULL))`),
+]);
+
 export const organization_domains = pgTable("organization_domains", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),

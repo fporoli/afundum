@@ -89,6 +89,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "absences.autoApproved": "Genehmigt — du hast keinen hinterlegten Manager, daher ist keine Prüfung nötig.",
     "absences.recorded": "Erfasst — diese Absenzart braucht keine Genehmigung. Dein Manager wurde informiert.",
     "absences.noApprovalHint": "Keine Genehmigung nötig; dein Manager wird informiert.",
+    "absenceBlocks.request.warn": "Feriensperre «{{name}}» ({{from}} – {{to}}): Du kannst trotzdem anfragen; wer genehmigt, sieht die Sperre.",
     "absences.calendarFeed.intro": "Abonniere deine Abwesenheiten direkt in Apple Calendar, Microsoft Outlook, Google Calendar oder jeder iCal-kompatiblen App.",
     "absences.calendarFeed.disableConfirm": "Möchtest du deinen Kalender-Feed wirklich deaktivieren? Externe Kalender-Apps können deine Abwesenheiten nicht mehr synchronisieren.",
     "absences.calendarFeed.regenerateConfirm": "Das Neugenerieren macht deine bisherige Feed-URL ungültig. Du musst den neuen Link in Outlook, Google Calendar oder Apple Calendar einfügen. Fortfahren?",

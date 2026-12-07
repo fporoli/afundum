@@ -1,7 +1,9 @@
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { DbService, type Db } from './db.service';
-import { callerUserId, isOrgMember, listableUserIds } from './access';
+import { callerUserId, directReportUserIds, isAboveInReportingLine, isOrgMember, listableUserIds, reachesAll } from './access';
+import { absenceNeedsApproval, resolveAbsenceTypes } from './absence-types';
+import { blocksWithPeople } from './absence-blocks';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { WorkTimeModelService, localDate } from './work-time-model.service';
 import { organization_memberships, timesheet_periods, users } from './db/schema';
@@ -103,7 +105,7 @@ export class TeamOverviewController {
       case 'timesheet':
         return { ...base, rows: await this.attendance(db, orgId, ids, range.from, range.toExclusive) };
       case 'absences':
-        return { ...base, ...(await this.absences(db, orgId, ids, range.from, range.toExclusive)) };
+        return { ...base, ...(await this.absences(db, orgId, callerId, ids, range.from, range.toExclusive)) };
       default:
         return { ...base, rows: await this.projectMonths(db, orgId, ids, range.from, range.toExclusive) };
     }
@@ -178,8 +180,12 @@ export class TeamOverviewController {
     );
   }
 
-  /** Absences overlapping the month (calendar and table), plus the organization's holidays. */
-  private async absences(db: Db, orgId: string, ids: string[], from: string, toExclusive: string) {
+  /**
+   * Absences overlapping the month (calendar and table), plus the organization's holidays, the vacation blocks and what
+   * the calendar filters by. The note of an absence without approval (sickness, accident) only reaches HR and those
+   * above the person in the reporting line.
+   */
+  private async absences(db: Db, orgId: string, callerId: string, ids: string[], from: string, toExclusive: string) {
     const result = await db.execute(sql`
       SELECT id, user_id, date_start::text AS date_start, date_end::text AS date_end, status, absence_type, half_day, note
       FROM absences
@@ -197,7 +203,87 @@ export class TeamOverviewController {
         if (!sameAsOrg(own)) personHolidays[id] = [...own.values()];
       }
     }
-    return { absences: result.rows, holidays: [...holidays.values()], personHolidays };
+    const types = await resolveAbsenceTypes(db, orgId);
+    const hr = await reachesAll(db, orgId, callerId, 'nav.absences');
+    const above = new Map<string, boolean>();
+    const seesNote = async (userId: string) => {
+      if (hr || userId === callerId) return true;
+      if (!above.has(userId)) above.set(userId, await isAboveInReportingLine(db, orgId, callerId, userId));
+      return above.get(userId)!;
+    };
+    const rows = result.rows as { user_id: string; absence_type: string | null; note: string | null }[];
+    for (const r of rows) {
+      if (r.note && r.absence_type && !absenceNeedsApproval(types, r.absence_type) && !(await seesNote(r.user_id))) r.note = null;
+    }
+    const last = addDays(toExclusive, -1);
+    return {
+      absences: rows,
+      holidays: [...holidays.values()],
+      personHolidays,
+      blocks: await blocksWithPeople(db, orgId, from, last, ids),
+      ...(await this.groups(db, orgId, callerId, ids, from, toExclusive)),
+    };
+  }
+
+  /**
+   * What the calendar filters by, among the people shown: each person's department and location (their assignment on
+   * the month's first day, else their first), the teams (members and lead), the projects (owner, their teams' people,
+   * whoever booked on them this month) and the caller's direct reports.
+   */
+  private async groups(db: Db, orgId: string, callerId: string, ids: string[], from: string, toExclusive: string) {
+    const list = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+    const assignments = await db.execute(sql`
+      SELECT DISTINCT ON (ea.user_id) ea.user_id, ea.department_id, ea.location_id
+      FROM employee_assignments ea
+      WHERE ea.organization_id = ${orgId}::uuid AND ea.user_id IN (${list})
+      ORDER BY ea.user_id, (ea.valid_from <= ${from}::date) DESC, CASE WHEN ea.valid_from <= ${from}::date THEN ea.valid_from END DESC NULLS LAST, ea.valid_from`);
+    const teamPeople = await db.execute(sql`
+      SELECT t.id, t.name, x.user_id FROM teams t
+      JOIN LATERAL (
+        SELECT om.user_id FROM team_members tm JOIN organization_memberships om ON om.id = tm.membership_id AND om.status = 'active' WHERE tm.team_id = t.id
+        UNION SELECT t.lead_user_id WHERE t.lead_user_id IS NOT NULL
+      ) x ON x.user_id IN (${list})
+      WHERE t.organization_id = ${orgId}::uuid`);
+    const projectPeople = await db.execute(sql`
+      SELECT p.id, p.name, x.user_id FROM projects p
+      JOIN LATERAL (
+        SELECT p.owner_user_id AS user_id WHERE p.owner_user_id IS NOT NULL
+        UNION SELECT om.user_id FROM project_teams ptm JOIN team_members tm ON tm.team_id = ptm.team_id
+          JOIN organization_memberships om ON om.id = tm.membership_id AND om.status = 'active' WHERE ptm.project_id = p.id
+        UNION SELECT t.lead_user_id FROM project_teams ptm JOIN teams t ON t.id = ptm.team_id WHERE ptm.project_id = p.id AND t.lead_user_id IS NOT NULL
+        UNION SELECT pti.user_id FROM project_times pti WHERE pti.organization_id = p.organization_id AND pti.project_id = p.id
+          AND pti.start_time >= ${from}::date AND pti.start_time < ${toExclusive}::date
+      ) x ON x.user_id IN (${list})
+      WHERE p.organization_id = ${orgId}::uuid`);
+    const grouped = (rows: { id: string; name: string; user_id: string }[]) => {
+      const out = new Map<string, { id: string; name: string; userIds: string[] }>();
+      for (const r of rows) {
+        const g = out.get(r.id) ?? { id: r.id, name: r.name, userIds: [] };
+        g.userIds.push(r.user_id);
+        out.set(r.id, g);
+      }
+      return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+    };
+    const assignmentRows = assignments.rows as { user_id: string; department_id: string | null; location_id: string | null }[];
+    const named = async (table: 'departments' | 'locations', key: 'department_id' | 'location_id') => {
+      const wanted = [...new Set(assignmentRows.map((a) => a[key]).filter((v): v is string => !!v))];
+      if (wanted.length === 0) return [];
+      const rows = await db.execute(sql`SELECT id, name FROM ${table === 'departments' ? sql`departments` : sql`locations`}
+        WHERE organization_id = ${orgId}::uuid AND id IN (${sql.join(wanted.map((id) => sql`${id}::uuid`), sql`, `)})`);
+      return (rows.rows as { id: string; name: string }[])
+        .map((r) => ({ ...r, userIds: assignmentRows.filter((a) => a[key] === r.id).map((a) => a.user_id) }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    };
+    const shown = new Set(ids);
+    return {
+      groups: {
+        departments: await named('departments', 'department_id'),
+        locations: await named('locations', 'location_id'),
+        teams: grouped(teamPeople.rows as { id: string; name: string; user_id: string }[]),
+        projects: grouped(projectPeople.rows as { id: string; name: string; user_id: string }[]),
+        directReports: (await directReportUserIds(db, orgId, callerId)).filter((id) => shown.has(id)),
+      },
+    };
   }
 
   /** Project minutes per person and project, with that project month's timesheet status. */

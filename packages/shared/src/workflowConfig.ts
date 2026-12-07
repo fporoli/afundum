@@ -569,6 +569,15 @@ export interface CompiledWorkflowStep {
 }
 
 /** The engine's steps of a (validated) configuration. */
+/**
+ * A configuration with the steps a kind always has (e.g. HR's approval in a vacation block) appended, each unless the
+ * configuration already has a step of its key; they are not part of what the organization edits.
+ */
+export function withAlwaysSteps(config: WorkflowConfig, always: readonly WorkflowStepConfig[] | undefined): WorkflowConfig {
+  const missing = (always ?? []).filter((a) => !config.steps.some((s) => s.key === a.key));
+  return missing.length ? { ...config, steps: [...config.steps, ...missing] } : config;
+}
+
 export function compileWorkflow(kind: WorkflowKindCatalogue, config: WorkflowConfig): CompiledWorkflowStep[] {
   return config.steps.map((s) => {
     const blocks = s.do.map((b) => kind.blocks[b]);

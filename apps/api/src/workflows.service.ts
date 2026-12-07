@@ -4,8 +4,8 @@ import type { Db } from './db.service';
 import type { NoticeText, NoticeValue } from './notification-text';
 import { actingManagerId, isAboveInReportingLine, reachesAll } from './access';
 import {
-  compileWorkflow, nextApplicableStep, stepFieldValues, validateWorkflowConfig,
-  type CompiledWorkflowStep, type StepField, type StepMessage, type WorkflowConfig, type WorkflowKindCatalogue,
+  compileWorkflow, nextApplicableStep, stepFieldValues, validateWorkflowConfig, withAlwaysSteps,
+  type CompiledWorkflowStep, type StepField, type StepMessage, type WorkflowConfig, type WorkflowKindCatalogue, type WorkflowStepConfig,
 } from '@apensum/shared/workflowConfig';
 import { workflows, workflow_definitions, team_members, organization_memberships } from './db/schema';
 import { AuditService } from './audit.service';
@@ -153,6 +153,11 @@ export interface WorkflowKind {
   onFinished?: (db: Db, sourceTableUuid: string, actorUserId: string, core: { versions: VersionsService }) => Promise<void>;
   /** Someone took the pending step over (or gave it back, `released`): e.g. an event in the record's thread. */
   onTaken?: (db: Db, sourceTableUuid: string, actorUserId: string, step: { key: string; label: string; labels?: Partial<Record<string, string>> }, released: boolean) => Promise<void>;
+  /**
+   * Steps every workflow of the kind has after the configured ones, whatever the organization configured (each unless
+   * a step of its key is there, `withAlwaysSteps`), e.g. the absences' HR approval in a vacation block.
+   */
+  alwaysSteps?: WorkflowStepConfig[];
 }
 /**
  * Loads the records of one source table for the Workflow page (GET workflows/assigned-to-me): one
@@ -278,7 +283,7 @@ export class WorkflowsService {
     const kind = this.kindsById.get(kindId);
     if (!kind) throw new Error(`unknown workflow kind ${kindId}`);
     const catalogue = (await this.catalogueOf(db, organizationId, kindId, variant))!;
-    const steps = compileWorkflow(catalogue, config ?? catalogue.defaultConfig);
+    const steps = compileWorkflow(catalogue, withAlwaysSteps(config ?? catalogue.defaultConfig, kind.alwaysSteps));
     const definition = await this.ensureDefinition(db, organizationId, this.definitionNameOf(kind, variant), kind.description, steps as unknown as WorkflowStepDefinition[]);
     await db.update(workflow_definitions).set({ config }).where(eq(workflow_definitions.workflow_def_id, definition.workflow_def_id));
     void this.versions.record('workflow_definitions', definition.workflow_def_id, 'update_delta', callerId, { config }).catch(() => {});
@@ -309,7 +314,7 @@ export class WorkflowsService {
     const own = await this.ownConfig(db, params.organizationId, params.kind, params.variant);
     if (!own && kind.variants) return null;
     const catalogue = (await this.catalogueOf(db, params.organizationId, params.kind, params.variant))!;
-    const steps = compileWorkflow(catalogue, own ?? catalogue.defaultConfig) as unknown as WorkflowStepDefinition[];
+    const steps = compileWorkflow(catalogue, withAlwaysSteps(own ?? catalogue.defaultConfig, kind.alwaysSteps)) as unknown as WorkflowStepDefinition[];
     const definition = await this.ensureDefinition(db, params.organizationId, this.definitionNameOf(kind, params.variant), kind.description, steps);
     const now = clock.now().toISOString();
     // A task the system opens has no submitter: its actions and history name nobody (NULL in SQL).

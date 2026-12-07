@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { absenceDaysInMonth, absenceOn, daysOfMonth, isWeekend, shiftMonth, totalsByCurrency } from './teamOverview.ts';
+import { absenceDaysInMonth, absenceOn, awayOn, blocksOn, daysOfMonth, isWeekend, peopleInFilter, shiftMonth, totalsByCurrency } from './teamOverview.ts';
 
 test('months: shift across years and list their days', () => {
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
@@ -33,4 +33,33 @@ test('the calendar shows the approved absence of a day before a pending one, nev
 
 test('totals by currency', () => {
   assert.deepEqual(totalsByCurrency([{ value: '10.5', currency: 'CHF' }, { value: 4, currency: 'EUR' }, { value: 2, currency: 'CHF' }]), [['CHF', 12.5], ['EUR', 4]]);
+});
+
+test('calendar filter: everyone, direct reports, one group; an unknown group keeps nobody', () => {
+  const groups = { departments: [{ id: 'd1', name: 'R&D', userIds: ['a', 'b'] }], locations: [], teams: [{ id: 't1', name: 'Core', userIds: ['c'] }], projects: [], directReports: ['b'] };
+  assert.equal(peopleInFilter(groups, 'all'), null);
+  assert.deepEqual([...peopleInFilter(groups, 'reports')], ['b']);
+  assert.deepEqual([...peopleInFilter(groups, 'departments:d1')], ['a', 'b']);
+  assert.deepEqual([...peopleInFilter(groups, 'teams:t1')], ['c']);
+  assert.equal(peopleInFilter(groups, 'projects:p9').size, 0);
+  assert.equal(peopleInFilter(groups, 'nonsense:x').size, 0);
+});
+
+test('away on a day: approved and requested apart, rejected not at all', () => {
+  const abs = [
+    { id: '1', user_id: 'a', date_start: '2027-03-01', date_end: '2027-03-05', status: 'approved', absence_type: 'vacation', half_day: false, note: null },
+    { id: '2', user_id: 'b', date_start: '2027-03-02', date_end: '2027-03-02', status: 'pending', absence_type: 'vacation', half_day: false, note: null },
+    { id: '3', user_id: 'c', date_start: '2027-03-02', date_end: '2027-03-02', status: 'rejected', absence_type: 'vacation', half_day: false, note: null },
+  ];
+  assert.deepEqual(awayOn(abs, ['a', 'b', 'c'], '2027-03-02'), { approved: 1, pending: 1 });
+  assert.deepEqual(awayOn(abs, ['b', 'c'], '2027-03-03'), { approved: 0, pending: 0 });
+});
+
+test('blocks on a day, strictest first', () => {
+  const blocks = [
+    { id: 'w', date_start: '2027-03-01', date_end: '2027-03-10', mode: 'warn' },
+    { id: 'b', date_start: '2027-03-05', date_end: '2027-03-06', mode: 'block' },
+  ];
+  assert.deepEqual(blocksOn(blocks, '2027-03-05').map((b) => b.id), ['b', 'w']);
+  assert.deepEqual(blocksOn(blocks, '2027-03-11'), []);
 });
