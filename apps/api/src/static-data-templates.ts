@@ -31,26 +31,61 @@ export interface PendingStaticDataDefault {
 const TEMPLATE_PATH = join(__dirname, '..', 'templates', 'static-data.json');
 let cachedTemplates: readonly StaticDataTemplate[] | null = null;
 let cachedDigest: string | null = null;
+/** The plugins' lists (registerStaticDataTemplates), by plugin id, with their raw text for the digest. */
+const MODULE_TEMPLATES = new Map<string, { rows: StaticDataTemplate[]; raw: string }>();
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** Git-managed default static data templates from `apps/api/templates/static-data.json`. */
+function templateOf(row: Record<string, unknown>): StaticDataTemplate {
+  return {
+    entity: String(row.entity),
+    enum_name: String(row.enum_name),
+    values: isObject(row.values) ? row.values : {},
+    translation: isObject(row.translation) ? (row.translation as Record<string, Record<string, string>>) : {},
+    description: isObject(row.description) ? (row.description as Record<string, string>) : {},
+    dialog_width: typeof row.dialog_width === 'number' ? row.dialog_width : null,
+  };
+}
+
+/**
+ * Adds a plugin's static data lists (its package.json `apensum.staticData`, plugins.ts). Their entity is one of
+ * `entities` (the plugin's id or its module's); a list the core or another plugin has already is refused.
+ */
+export function registerStaticDataTemplates(pluginId: string, entities: readonly string[], rows: unknown): void {
+  if (!Array.isArray(rows)) throw new Error(`Plugin ${pluginId}: apensum.staticData must hold a list`);
+  const parsed = rows.map((r) => {
+    if (!isObject(r) || typeof r.entity !== 'string' || typeof r.enum_name !== 'string') throw new Error(`Plugin ${pluginId}: a static data list needs entity and enum_name`);
+    if (!entities.includes(r.entity)) throw new Error(`Plugin ${pluginId}: static data entity ${r.entity} is not ${entities.join(' or ')}`);
+    return templateOf(r);
+  });
+  const taken = new Set([...coreTemplates(), ...[...MODULE_TEMPLATES].filter(([id]) => id !== pluginId).flatMap(([, m]) => m.rows)].map((t) => `${t.entity}/${t.enum_name}`));
+  for (const t of parsed) if (taken.has(`${t.entity}/${t.enum_name}`)) throw new Error(`Plugin ${pluginId}: static data list ${t.entity}/${t.enum_name} exists already`);
+  MODULE_TEMPLATES.set(pluginId, { rows: parsed, raw: JSON.stringify(rows) });
+  cachedTemplates = null;
+  cachedDigest = null;
+}
+
+let coreRaw: string | null = null;
+let coreParsed: StaticDataTemplate[] | null = null;
+function coreTemplates(): StaticDataTemplate[] {
+  if (!coreParsed) {
+    coreRaw = readFileSync(TEMPLATE_PATH, 'utf8');
+    const parsed = JSON.parse(coreRaw) as unknown;
+    if (!Array.isArray(parsed)) throw new Error('static-data.json must be an array');
+    coreParsed = parsed.map((row) => templateOf(row as Record<string, unknown>));
+  }
+  return coreParsed;
+}
+
+/** Default static data lists: the core's (`apps/api/templates/static-data.json`) and the installed plugins'. */
 export function defaultStaticDataTemplates(): readonly StaticDataTemplate[] {
   if (!cachedTemplates) {
-    const raw = readFileSync(TEMPLATE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) throw new Error('static-data.json must be an array');
-    cachedTemplates = parsed.map((row) => ({
-      entity: String(row.entity),
-      enum_name: String(row.enum_name),
-      values: isObject(row.values) ? row.values : {},
-      translation: isObject(row.translation) ? (row.translation as Record<string, Record<string, string>>) : {},
-      description: isObject(row.description) ? (row.description as Record<string, string>) : {},
-      dialog_width: typeof row.dialog_width === 'number' ? row.dialog_width : null,
-    }));
-    cachedDigest = createHash('sha256').update(raw).digest('hex').slice(0, 16);
+    cachedTemplates = [...coreTemplates(), ...[...MODULE_TEMPLATES.values()].flatMap((m) => m.rows)];
+    const hash = createHash('sha256').update(coreRaw ?? '');
+    for (const id of [...MODULE_TEMPLATES.keys()].sort()) hash.update(`\0${id}\0${MODULE_TEMPLATES.get(id)!.raw}`);
+    cachedDigest = hash.digest('hex').slice(0, 16);
   }
   return cachedTemplates;
 }

@@ -69,7 +69,16 @@ plugins/<id>/
   `registerPermissionObjects`): the API grants and checks them, the roles editor lists them (navbar
   objects under Pages, sections under "Plugin sections"). Grant others' data to HR (and by reporting line to\
   managers), never to admin or developer; `owner` holds none. An id the core or another
-  plugin already uses is refused. Their rows and default grants come from the plugin's changelog.
+  plugin already uses is refused. Their rows come from the plugin's changelog, their default grants from `grants`.
+- `grants` (optional) gives the plugin's permission objects to the core's roles by default, e.g.
+  `{ "hr": ["nav.notes:edit:all"], "member": ["nav.notes:see:all"] }` (`registerModuleGrants`): every organization's
+  copy of the role gets them with its template (role-templates.ts; a copy nobody changed at the next start of the API,
+  a changed one is offered them on the Roles page). Only the plugin's own objects, never for `owner`; never a
+  changelog's `INSERT INTO role_permissions`, since organizations have their own roles.
+- `staticData` (optional) names a JSON file of the plugin's static data lists (`"templates/static-data.json"`, the
+  shape of the core's `apps/api/templates/static-data.json`; their entity is the plugin's id or its module's): every
+  organization gets them as its own lists (new ones at registration and after the demo seed, existing ones are
+  offered what is new in Admin settings); never a changelog's `INSERT INTO static_data`.
 - `roles` (optional) brings roles for the people who work only in the plugin's module, beside their usual role, e.g.
   `[{ "name": "sales", "appointedBy": "admin", "grants": ["nav.sales:edit:all", "nav.customers:edit:all"] }]`
   (`registerModuleRoles` in `packages/shared/src/permissions.ts`).\
@@ -77,9 +86,8 @@ plugins/<id>/
   `MODULE_ROLE_CORE_GRANTS` (customers, directory, projects), never people's data.\
   `appointedBy: "admin"` (an admin gives and takes it, like `manager`) only when no grant's object follows people
   (no `team` or `reports` scope, navbar entries only); otherwise `"owner"`.\
-  The plugin's changelog creates it as a global role with exactly these grants (`WHERE NOT EXISTS`, since NULL
-  organizations do not conflict; see `plugins/sales/changelog/005-role.sql` and its test); its name and description
-  are the web texts `roles.builtin.<name>` and `roles.builtinDescription.<name>` in the plugin's texts.\
+  Every organization gets its copy with these grants (role-templates.ts, as for `grants`; `description` in the
+  manifest is the role's text in the database); its name and description are the web texts `roles.builtin.<name>` and `roles.builtinDescription.<name>` in the plugin's texts.\
   Where the module is off, the role is not offered (its grants count nowhere then anyway); an organization may copy
   and change it like any default role, and is offered what its default gains later (docs/dev/ACCESS.md).
 - `api` and `web` are both optional.
@@ -196,7 +204,7 @@ A plugin's files that belong to a person (e.g. receipts) appear on that person's
 
 A plugin's static data lists may map each key to properties instead of a label (labels then in the list's translations), e.g. a category's account and default VAT type:
 
-- Describe them in your changelog: add `"<entity>.<list>.<property>": { "type": "checkbox" | "radio" | "select" | "text", ... }` (radio: one value of the list) to the global list `static_data` / `properties` (core changeset 101) and their labels to its translations, in all four languages.\
+- Describe them in the list `static_data` / `properties`: add `"<entity>.<list>.<property>": { "type": "checkbox" | "radio" | "select" | "text", ... }` (radio: one value of the list) and their labels to its translations, in all four languages (its template is the core's `apps/api/templates/static-data.json`; a plugin's own lists are its `staticData` file).\
   A `checkbox` may set `"default": true` (it is stored only when it differs), a `select` names the list its choices come from (`"list": "<entity>.<list>"`, a static data list of its own), a `text` may set a `pattern`; `"sort"` orders them.\
   Admin settings → static data shows a control for each, with no code of the plugin's; the core describes absence and request types the same way, and the list describes its own fields, so the same editor edits it.
 - Read labels with `staticValueLabel` (a property object is never a label) and the properties from the values; check them where they are used, since an organization's copy holds whatever its admin saved.
@@ -354,9 +362,13 @@ changeset. Use the plugin id as changeset author.
   stage-changelogs`, into `infra/liquibase/plugins`).
 - **`npm run dev:status`** checks the core's and every plugin's changelog. A changeset that no changelog
   of the checkout has (e.g. a plugin that was removed) is reported.
-- **Permissions:** insert the `permissions` rows of the manifest's objects and the default grants on the
-  global roles (`organization_id IS NULL`), with `ON CONFLICT DO NOTHING`; see
-  `plugins/notes/changelog/001-notes.sql` and its test.
+- **Permissions:** insert the `permissions` rows of the manifest's objects, with `ON CONFLICT DO NOTHING`; see
+  `plugins/notes/changelog/001-notes.sql` and its test. Who holds them by default is the manifest's `grants`
+  (older changelogs granted to the global roles, which 171 removes).
+- **Row-Level Security:** a handler inside the core's `runInOrg` runs as the role `app_tenant`
+  (docs/dev/ACCESS.md "Row-Level Security"); it may use the plugin's schema and tables (default privileges), and a
+  hook the core calls there (a person's documents, for one) reads them as that role. A plugin's table with
+  `organization_id` may get a policy of its own like the core's (`TO app_tenant`, `app.org_id`).
 - **Tables** may live in `public`. List them in the manifest (`"tables": ["<id>", "<id>_items", ...]`):
   `npm run dev:introspect` then leaves them out of the core's `schema.ts` and writes them into the
   plugin's own `api/db/schema.ts` (generated, never edit; it imports the core's tables it refers to

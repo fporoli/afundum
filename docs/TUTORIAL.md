@@ -54,8 +54,8 @@ It makes a complete working example under `plugins/groceries/` from `scripts/plu
 
 | Path | Purpose |
 | --- | --- |
-| `package.json` | Manifest (key `apensum`) with the id `groceries`, the plugin API version, `dbSchema`, the permission `nav.groceries` and the module (`defaultEnabled: false`) |
-| `changelog/` | Liquibase `db.changelog-master.xml` and `001-groceries.sql`: the `groceries` schema, a starter table, the permission and its default grants |
+| `package.json` | Manifest (key `apensum`) with the id `groceries`, the plugin API version, `dbSchema`, the permission `nav.groceries`, its default grants for the core's roles (`grants`) and the module (`defaultEnabled: false`) |
+| `changelog/` | Liquibase `db.changelog-master.xml` and `001-groceries.sql`: the `groceries` schema, a starter table and the permission rows |
 | `api/` | `index.ts` (`defineApiPlugin`), `items.controller.ts` (authorized CRUD with record history) and `items.jobs.ts` (a background job) |
 | `web/` | `index.tsx` (`defineWebPlugin`), `Groceries.tsx` and `texts.ts` (`en`, `de`, `fr`, `it`) |
 | `test/` | The controller's tests, `changelog.test.mjs` and `texts.test.mjs` |

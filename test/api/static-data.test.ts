@@ -138,7 +138,7 @@ test('StaticDataController.update and remove enforce org vs global ownership', a
 
 test('diffStaticDataTemplates detects missing lists and new keys while respecting seen/dismissed keys', async () => {
   const { diffStaticDataTemplates, defaultStaticDataTemplates } = await import('../../apps/api/src/static-data-templates');
-  assert.ok(defaultStaticDataTemplates().length >= 18);
+  assert.ok(defaultStaticDataTemplates().length >= 9); // the core's lists; a plugin's join at its start
 
   const templates = [
     {
@@ -177,7 +177,7 @@ test('OperatorStaticDataController exposes Git templates read-only', async () =>
   const op = new OperatorStaticDataController({ getDb: () => db } as unknown as DbService);
   const req = { user: { kind: 'local', sub: 'op-1' } } as unknown as AuthenticatedRequest;
   const rows: any[] = await op.list(req);
-  assert.ok(rows.length >= 18);
+  assert.ok(rows.length >= 9);
   assert.equal(rows[0].readonly, true);
   assert.deepEqual(await op.create(req), { ok: false, error: 'git-managed-read-only' });
   assert.deepEqual(await op.update('id-1', req), { ok: false, error: 'git-managed-read-only' });

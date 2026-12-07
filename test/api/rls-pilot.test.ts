@@ -35,7 +35,7 @@ import type { VersionsService } from '../../apps/api/src/versions.service';
 import type { WorkTimeModelService } from '../../apps/api/src/work-time-model.service';
 import type { AuthenticatedRequest } from '../../apps/api/src/jwt.guard';
 
-test('DbService.withOrg scopes a transaction to apensum_app and app.org_id', async () => {
+test('DbService.withOrg scopes a transaction to app_tenant and app.org_id', async () => {
   const dialect = new PgDialect();
   const executed: { sql: string; params: unknown[] }[] = [];
   const tx = {
@@ -55,7 +55,7 @@ test('DbService.withOrg scopes a transaction to apensum_app and app.org_id', asy
   });
   assert.equal(result, 'ok');
   assert.equal(executed.length, 2);
-  assert.equal(executed[0].sql, 'SET LOCAL ROLE apensum_app');
+  assert.equal(executed[0].sql, 'SET LOCAL ROLE app_tenant');
   assert.match(executed[1].sql, /set_config\('app\.org_id', \$1, true\)/);
   assert.deepEqual(executed[1].params, ['11111111-1111-4111-8111-111111111111']);
 });
@@ -120,9 +120,9 @@ test('PostgreSQL RLS enforces organization isolation across pilot, Batch 1, and 
   assert.ok(db, 'Database client initialized');
 
   // Verify the RLS migrations have been applied on this database before running SQL assertions.
-  const roleCheck = await db.execute(sql`SELECT 1 FROM pg_roles WHERE rolname = 'apensum_app'`);
+  const roleCheck = await db.execute(sql`SELECT 1 FROM pg_roles WHERE rolname = 'app_tenant'`);
   if (!roleCheck.rows.length) {
-    t.skip('apensum_app role missing (database not migrated with 164-rls-pilot)');
+    t.skip('app_tenant role missing (database not migrated with 164-rls-pilot)');
     return;
   }
 

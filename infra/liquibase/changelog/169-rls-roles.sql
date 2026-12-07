@@ -1,12 +1,15 @@
 --liquibase formatted sql
 
--- Phase 3 Git-template & org-isolation migration for roles:
+-- Roles become the organizations' own (step 1 of 2; docs/dev/ACCESS.md "Row-Level Security"):
 -- 1. Creates per-organization copies of all global roles (for every org lacking that role name),
 --    copying their default role_permissions and stamping `settings.knownDefaults`.
 -- 2. Stamps `settings.knownDefaults` on any pre-existing org overrides that lack it.
 -- 3. Re-points membership_roles, organization_invitations, and team_members from global role ids
 --    to each organization's own role id.
--- 4. Removes global NULL role rows, sets `roles.organization_id NOT NULL`, and enables RLS.
+-- 4. Enables RLS (`TO apensum_app` + `app.org_id`; renamed by 170).
+-- The global rows stay while the API version before this one may still make memberships and invitations with
+-- them during the deploy; the API hangs what it finds of them onto the copies at its start (role-templates.ts
+-- syncOrganizationRoles), and 171-drop-global-roles.sql removes them in the release after this one.
 
 --changeset worktime:169-rls-roles
 WITH created_roles AS (
@@ -71,9 +74,6 @@ SET team_role_id = nr.id
 FROM teams t, roles g, roles nr
 WHERE tm.team_id = t.id AND tm.team_role_id = g.id AND g.organization_id IS NULL
   AND nr.organization_id = t.organization_id AND nr.name = g.name;
-
-DELETE FROM roles WHERE organization_id IS NULL;
-ALTER TABLE roles ALTER COLUMN organization_id SET NOT NULL;
 
 ALTER TABLE roles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY roles_org_isolation ON roles

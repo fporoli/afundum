@@ -17,6 +17,14 @@
       "defaultEnabled": false,
       "objects": ["nav.__id__"]
     },
+    "grants": {
+      "admin": ["nav.__id__:edit:all"],
+      "manager": ["nav.__id__:edit:all"],
+      "hr": ["nav.__id__:see:all"],
+      "member": ["nav.__id__:see:all"],
+      "developer": ["nav.__id__:see:all"],
+      "billing_admin": ["nav.__id__:see:all"]
+    },
     "api": "dist/api/index.js",
     "web": "web/index.tsx"
   }

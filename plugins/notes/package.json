@@ -9,15 +9,44 @@
     "apensumApi": 4,
     "dbSchema": "notes",
     "permissions": [
-      { "id": "nav.notes", "kind": "nav", "scopes": ["own"], "caption": "nav.notes" }
+      {
+        "id": "nav.notes",
+        "kind": "nav",
+        "scopes": [
+          "own"
+        ],
+        "caption": "nav.notes"
+      }
     ],
     "module": {
       "id": "notes",
       "caption": "modules.notes",
       "defaultEnabled": true,
-      "objects": ["nav.notes"]
+      "objects": [
+        "nav.notes"
+      ]
     },
     "api": "dist/api/index.js",
-    "web": "web/index.tsx"
+    "web": "web/index.tsx",
+    "grants": {
+      "admin": [
+        "nav.notes:edit:own"
+      ],
+      "billing_admin": [
+        "nav.notes:edit:own"
+      ],
+      "developer": [
+        "nav.notes:edit:own"
+      ],
+      "hr": [
+        "nav.notes:edit:own"
+      ],
+      "manager": [
+        "nav.notes:edit:own"
+      ],
+      "member": [
+        "nav.notes:edit:own"
+      ]
+    }
   }
 }

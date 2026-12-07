@@ -22,14 +22,4 @@ INSERT INTO permissions (id, description)
 VALUES ('nav.__id__:see:all', 'nav.__id__ — see (all)'), ('nav.__id__:edit:all', 'nav.__id__ — edit (all)')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.id, 'nav.__id__:see:all'
-FROM roles r
-WHERE r.organization_id IS NULL AND r.name IN ('hr', 'member', 'developer', 'billing_admin')
-ON CONFLICT DO NOTHING;
-
-INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.id, 'nav.__id__:edit:all'
-FROM roles r
-WHERE r.organization_id IS NULL AND r.name IN ('admin', 'manager')
-ON CONFLICT DO NOTHING;
+-- Who holds them by default is the manifest's `grants` (every organization's copy of the role gets them).

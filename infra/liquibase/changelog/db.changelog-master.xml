@@ -185,6 +185,7 @@
     <include file="167-rls-exchange-rates-field-config.sql" relativeToChangelogFile="true"/>
     <include file="168-rls-static-data.sql" relativeToChangelogFile="true"/>
     <include file="169-rls-roles.sql" relativeToChangelogFile="true"/>
+    <include file="170-rls-tenant-role.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

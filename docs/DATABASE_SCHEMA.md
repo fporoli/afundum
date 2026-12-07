@@ -899,9 +899,11 @@ erDiagram
 
 ## Static Data (1 table)
 
-Admin-managed dropdown/enum values (e.g. a project type list), with global
-platform defaults (`organization_id IS NULL`, maintained by migrations and
-operators) and optional per-organization overrides (`organization_id` set).
+Admin-managed dropdown/enum values (e.g. a project type list), each organization's own
+(`organization_id NOT NULL`, Row-Level Security): the defaults are templates in Git
+(`apps/api/templates/static-data.json` and the plugins' `apensum.staticData`), copied into an
+organization when it is made and offered to it when they grow (168 moved the former global rows
+into every organization; the demo logins went to `instance_settings`).
 
 ```mermaid
 erDiagram

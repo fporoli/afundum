@@ -210,18 +210,21 @@ export class CustomersController {
       // Its own files go with it (the link rows by the foreign key, the documents and their files here).
       const files = (await tx.execute(sql`SELECT document_id FROM customer_documents WHERE customer_id = ${id}::uuid AND organization_id = ${orgId}::uuid`)).rows as { document_id: string }[];
       try {
-        const rows = await tx.execute(sql`DELETE FROM customers WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid RETURNING id`);
+        // In a savepoint: a failed statement would otherwise end the whole transaction.
+        const rows = await tx.transaction((sp) => sp.execute(sql`DELETE FROM customers WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid RETURNING id`));
         if (!rows.rows.length) return { ok: false as const, error: 'not-found' };
       } catch (e) {
         // A plugin's row still refers to it (a foreign key, e.g. billing's invoices).
         if ((e as { code?: string; cause?: { code?: string } }).code === '23503' || (e as { cause?: { code?: string } }).cause?.code === '23503') return { ok: false as const, error: 'customer-in-use' };
         throw e;
       }
-      for (const f of files) await this.documents.remove(tx, f.document_id).catch(() => {});
-      return { ok: true as const, userId };
+      return { ok: true as const, userId, files: files.map((f) => f.document_id) };
     });
     if (!result) return { ok: false, error: 'forbidden' };
     if (!result.ok) return result;
+    // The files once the customer is gone (after the commit: a failed removal must not undo the delete).
+    const db = this.dbService.getDb();
+    if (db) for (const documentId of result.files) void this.documents.remove(db, documentId).catch(() => {});
     void this.versions.record('customers', id, 'delete', result.userId, { id }).catch(() => {});
     return { ok: true };
   }

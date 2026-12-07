@@ -18,11 +18,13 @@ test('every changelog file is in the master, as an NNN-name.sql with changesets 
   for (const m of sql.matchAll(/^--changeset (\S+):/gm)) assert.equal(m[1], '__id__');
 });
 
-test('the changelog creates exactly the manifest permission ids and grants only those', () => {
+test('the changelog creates exactly the manifest permission ids; the manifest grants only those', () => {
   const expected = manifest.permissions.flatMap((o) => ['see', 'edit'].flatMap((a) => o.scopes.map((s) => `${o.id}:${a}:${s}`))).sort();
   const created = [...sql.matchAll(/\('((?:nav|section)\.[\w.]+:\w+:\w+)', '[^']*'\)/g)].map((m) => m[1]).sort();
   assert.deepEqual(created, expected);
-  const granted = [...sql.matchAll(/SELECT r\.id, '((?:nav|section)\.[\w.]+:\w+:\w+)'/g)].map((m) => m[1]);
+  // Default grants are the manifest's (`grants`), never a changelog's: organizations have their own roles.
+  assert.doesNotMatch(sql, /INSERT INTO role_permissions/);
+  const granted = Object.values(manifest.grants ?? {}).flat();
   assert.ok(granted.length > 0);
   for (const id of granted) assert.ok(expected.includes(id), `${id} is granted but not in the manifest`);
 });

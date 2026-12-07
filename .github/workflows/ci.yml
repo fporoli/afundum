@@ -52,6 +52,8 @@ jobs:
       # (a changelog added without npm run dev:introspect).
       - run: npm run db:checkschema
       - run: npm run db:seed
+      # The organizations' isolation (Row-Level Security, app_tenant's rights, the roles' grants) on the seeded database.
+      - run: npm run db:checkisolation
       # End to end on the seeded database: real HTTP and SQL (test/e2e).
       - name: End-to-end tests
         run: |
@@ -103,6 +105,7 @@ jobs:
       - run: npm test
       - run: npm run db:migrate
       - run: npm run db:seed
+      - run: npm run db:checkisolation
       - name: API without plugins
         # The smoke signs in as the seed's HR person, who always needs two-step login (docs/dev/ACCESS.md); off for
         # this API only, as on demo (the unit tests above keep it on).

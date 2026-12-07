@@ -37,7 +37,6 @@ layers, from least to most specific:
 | Layer | Stored in | Edited by | Applies to |
 | --- | --- | --- | --- |
 | Code defaults | `packages/shared/src/fields.ts` | developers of this repo | everyone, always present |
-| Global template | `field_config` rows with `organization_id IS NULL` | migrations only | every organization |
 | Org template | `field_config` rows with an `organization_id` | that org's developer | that organization only |
 
 Each property is taken from the most specific layer that sets it. A layer stores
@@ -64,12 +63,12 @@ column-bound field, but stored in JSON. Only fields added through a template are
 ## Roles
 
 **Developer**: a system role per organization, like `hr` and `billing_admin`
-(row in `roles` with `organization_id IS NULL`, granted through
+(each organization's own copy of the template role, granted through
 `membership_roles`). An org admin grants it. It allows editing that org's
 template only. New helper: `isOrgDeveloper(db, orgId, userId)` in `access.ts`.
 
-**The global template** is nobody's to edit in the app: a change is a migration, like the global roles.\
-Before adding a global custom field, check that no organization's template uses its key.
+There is no global template any more (167 removed its rows; `field_config.organization_id` is NOT NULL, with Row-Level Security): what every organization gets is the code defaults.\
+Before adding a field to them, check that no organization's template uses its key.
 
 The role does not grant access to data. Seeing a form in design mode still requires
 the normal read access to the record behind it.
@@ -144,9 +143,8 @@ Code defaults are i18n keys into `DICTIONARIES` in `dictionaries.ts`. The text s
 the first that exists:
 
 1. org template, user's language
-2. global template, user's language
-3. code default from the dictionary, user's language
-4. code default from the dictionary, English
+2. code default from the dictionary, user's language
+3. code default from the dictionary, English
 5. the key itself, so a missing text is visible rather than blank
 
 Maps may contain languages the app does not support yet; they are kept and
@@ -203,7 +201,6 @@ orgs. Custom values are therefore stored by the layer that defined the field:
 | Field defined in | Stored at |
 | --- | --- |
 | code (built-in) | `users.basicdata.<key>` (unchanged) |
-| global template | `users.basicdata.<key>` |
 | org template | `users.basicdata.orgs.<organization_id>.<key>` |
 
 This keeps one org's custom data out of other orgs' reads, and lets a global
@@ -236,7 +233,7 @@ Draft SQL (actual changelog `030-field-config.sql` uses `--changeset worktime:06
 --changeset worktime:030-field-config
 CREATE TABLE field_config (
     id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    organization_id  UUID REFERENCES organizations(id) ON DELETE CASCADE,  -- NULL = global template
+    organization_id  UUID REFERENCES organizations(id) ON DELETE CASCADE,  -- NOT NULL since 167 (no global template)
     form_id          VARCHAR(64)  NOT NULL,
     field_key        VARCHAR(64)  NOT NULL,
     is_custom        BOOLEAN      NOT NULL DEFAULT FALSE,  -- defined here, not in code

@@ -903,11 +903,10 @@ INSERT INTO departments (id, organization_id, name, leader_user_id, sort_order, 
 VALUES ('dddddddd-0000-0000-0000-000000000006', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Frontdesk', '11111111-1111-1111-1111-111111111111', 6, 'frontdesk')
 ON CONFLICT DO NOTHING;
 
+-- Acme's list holds only "material" here; the template's flow types join it after the seed (npm run db:templates).
 INSERT INTO static_data (organization_id, entity, enum_name, "values", translation)
-SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', g.entity, g.enum_name, g."values", g.translation
-FROM static_data g
-WHERE g.organization_id IS NULL AND g.entity = 'flows' AND g.enum_name = 'flow_type'
-  AND NOT EXISTS (SELECT 1 FROM static_data o WHERE o.organization_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' AND o.entity = 'flows' AND o.enum_name = 'flow_type');
+VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'flows', 'flow_type', '{}'::jsonb, '{}'::jsonb)
+ON CONFLICT DO NOTHING;
 UPDATE static_data SET
   "values" = "values" || '{"material": {"sort": 5}}'::jsonb,
   translation = jsonb_build_object(
@@ -1058,6 +1057,23 @@ UPDATE organizations SET settings = settings || '{
   "events": {"seeAll": true}
 }'::jsonb
 WHERE id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND NOT jsonb_exists(settings, 'kind');
+
+-- Social's own roles (made here, as the organization only exists from here on; their grants come from the templates
+-- after the seed, npm run db:templates), as for Acme and Globx above.
+INSERT INTO roles(organization_id, "name", description, is_system_role, settings, translations, admin_user_ids)
+SELECT '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', v.name, v.description, true, '{}'::jsonb, '{}'::jsonb, '{}'
+FROM (VALUES
+  ('owner', 'Full organization owner and legal contact'),
+  ('admin', 'Organization administrator'),
+  ('member', 'Standard collaborator with read/write access'),
+  ('guest', 'Restricted access to tbd'),
+  ('billing_admin', 'Can manage billing and subscription tiers only'),
+  ('manager', 'Manager with team, project, and subproject access'),
+  ('hr', 'Human resources'),
+  ('developer', 'Developer')
+) AS v(name, description)
+WHERE EXISTS (SELECT 1 FROM organizations WHERE id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c')
+ON CONFLICT (organization_id, name) DO NOTHING;
 
 INSERT INTO organization_memberships (id, organization_id, user_id, status, joined_at, start_date)
 VALUES

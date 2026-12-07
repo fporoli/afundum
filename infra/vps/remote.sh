@@ -355,6 +355,12 @@ ensure_operator() {
     node apps/api/dist/cli/operator.js operators ensure "${OPERATOR_EMAIL:-admin@admin.local}"
 }
 
+# The roles' grants, the static data lists and the exchange rates of the seed's organizations, from the templates
+# (apps/api/src/cli/sync-templates.ts; the API does the same at its start, so a failure here heals with the next one).
+sync_templates() {
+  docker exec "$PREFIX-api" node apps/api/dist/cli/sync-templates.js || echo "WARNING: syncing the templates failed (the API repeats it at its next start)" >&2
+}
+
 # Closes last year for the demo people (Time balances -> Year-end closing), with the API's balance logic,
 # which SQL alone can't repeat (apps/api/src/cli/close-demo-years.ts). Needs the API container running.
 # Best effort: the demo works without it.
@@ -367,6 +373,7 @@ seed() {
   install_files
   docker inspect "$PG" >/dev/null
   load_seed
+  sync_templates
   close_demo_years
   echo "Demo data present: $(docker exec "$PG" psql -U worktime -d worktime -Atqc "SELECT count(*) FROM public.users") users."
 }
@@ -455,6 +462,7 @@ reset_steps() {
   docker start "$PREFIX-api"
   mark_reset
   ensure_operator
+  sync_templates
   close_demo_years
 }
 
@@ -544,6 +552,7 @@ deploy_reset() {
   mark_reset
   caddy_reload
   ensure_operator
+  sync_templates
   close_demo_years
   demo_reset_timer
   prune_images

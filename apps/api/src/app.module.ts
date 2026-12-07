@@ -119,6 +119,7 @@ import { EsignService } from './esign.service';
 import { MonitorService } from './monitor.service';
 import { AiBudgetService } from './ai-budget.service';
 import { loadApiPlugins } from './plugins';
+import { TemplatesSyncService } from './templates-sync';
 import { HistoryController } from './history.controller';
 import { JobsController } from './jobs.controller';
 import { JobsService } from './jobs.service';
@@ -197,6 +198,7 @@ const plugins = loadApiPlugins();
     VaultGroupsService,
     IncapacityService,
     JobsService,
+    TemplatesSyncService,
     EsignService,
     FlowSteps,
     FlowComposeService,

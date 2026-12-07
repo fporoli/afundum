@@ -313,6 +313,8 @@ export interface ModuleRole {
   name: string;
   /** Who gives and takes it: `admin` only for a role that shows nothing about people; else `owner`. */
   appointedBy: 'owner' | 'admin';
+  /** What it is for, as the Roles page shows it. */
+  description?: string;
   /** Its default grants: its module's own objects, and of the core's only MODULE_ROLE_CORE_GRANTS. */
   grants: readonly string[];
   /** The module it belongs to (the plugin's `apensum.module.id`); none: always offered. */
@@ -344,13 +346,40 @@ export function registerModuleRoles(pluginId: string, module: string | undefined
         throw new Error(`Role ${r.name}: ${id} may reach people's data, so only an owner hands the role out (appointedBy: owner)`);
       }
     }
-    const role: ModuleRole = { name: r.name, appointedBy: r.appointedBy, grants: [...new Set(r.grants)].sort(), ...(module ? { module } : {}) };
+    if (r.description !== undefined && typeof r.description !== 'string') throw new Error(`Role ${r.name}: description is a text`);
+    const role: ModuleRole = { name: r.name, appointedBy: r.appointedBy, grants: [...new Set(r.grants)].sort(), ...(r.description ? { description: r.description } : {}), ...(module ? { module } : {}) };
     const existing = MODULE_ROLES.find((x) => x.name === r.name);
     if (existing) {
       if (JSON.stringify(existing) === JSON.stringify(role)) continue;
       throw new Error(`Role ${r.name} is already defined`);
     }
     MODULE_ROLES.push(role);
+  }
+}
+
+/**
+ * What the modules add to the core's roles by default (registerModuleGrants), by role name: an organization's copy of
+ * the role gets them with the role's template (apps/api/src/role-templates.ts).
+ */
+export const MODULE_GRANTS: Record<string, string[]> = {};
+
+/**
+ * Adds a plugin's default grants for the core's roles (its package.json `apensum.grants`: `{ "hr": ["nav.x:see:all"] }`),
+ * after its permission objects. Only on the plugin's own objects (`own`), never for `owner` (who holds OWNER_PERMISSIONS
+ * without rows); registering the same grants again is a no-op.
+ */
+export function registerModuleGrants(pluginId: string, own: readonly string[], grants: Readonly<Record<string, readonly string[]>>): void {
+  if (!grants || typeof grants !== 'object' || Array.isArray(grants)) throw new Error(`Plugin ${pluginId}: apensum.grants is { role: [permission ids] }`);
+  for (const [role, ids] of Object.entries(grants)) {
+    if (!CORE_ROLES.includes(role) || role === 'owner') throw new Error(`Plugin ${pluginId}: grants go to the core's roles other than owner, not ${role}`);
+    if (!Array.isArray(ids)) throw new Error(`Plugin ${pluginId}: grants of ${role} are a list`);
+    for (const id of ids) {
+      const p = typeof id === 'string' ? parsePermissionId(id) : null;
+      const object = p ? permissionObject(p.object) : undefined;
+      if (!p || !object || !object.scopes.includes(p.scope)) throw new Error(`Plugin ${pluginId}: ${String(id)} (for ${role}) is not in the catalogue`);
+      if (!own.includes(p.object)) throw new Error(`Plugin ${pluginId}: ${id} (for ${role}) is not one of the plugin's permission objects`);
+    }
+    MODULE_GRANTS[role] = [...new Set([...(MODULE_GRANTS[role] ?? []), ...ids])].sort();
   }
 }
 

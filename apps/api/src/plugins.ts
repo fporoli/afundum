@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { Logger, type Provider, type Type } from '@nestjs/common';
 import { registerModule, type ModuleDefinition } from '@apensum/shared/modules';
 import { registerForm } from '@apensum/shared/fields';
-import { registerModuleRoles, registerPermissionObjects, type ModuleRole, type PermissionObject } from '@apensum/shared/permissions';
+import { registerModuleGrants, registerModuleRoles, registerPermissionObjects, type ModuleRole, type PermissionObject } from '@apensum/shared/permissions';
 import { inPluginOrder, namespaceMismatch, pluginApiMismatch, type PluginName } from '@apensum/shared/pluginApi';
 import type { ApiPlugin } from './plugin';
 import { registerApiReport } from './report-sources';
@@ -20,6 +20,7 @@ import { registerTeamView } from './team-overview.controller';
 import { registerPayrollItem } from './import-export.service';
 import { registerAssistantHint, registerAssistantTool } from './assistant-tools';
 import { registerFlowAssignees } from './flow-steps';
+import { registerStaticDataTemplates } from './static-data-templates';
 
 /**
  * Finds the plugins under <repo>/plugins/<id> (a folder with a package.json that has an `apensum`
@@ -43,9 +44,20 @@ export interface PluginManifest {
   permissions?: PermissionObject[];
   /**
    * Roles the plugin brings for the people who work only in its module (packages/shared/src/permissions.ts,
-   * `ModuleRole`; `module` is taken from `module.id`). Its changelog creates them as global roles with these grants.
+   * `ModuleRole`; `module` is taken from `module.id`). Every organization gets its own copy with these grants (role-templates.ts).
    */
   roles?: Omit<ModuleRole, 'module'>[];
+  /**
+   * Default grants of the plugin's permission objects for the core's roles (`{ "hr": ["nav.x:see:all"] }`): every
+   * organization's copy of the role gets them with its template (role-templates.ts), never a changelog.
+   */
+  grants?: Record<string, string[]>;
+  /**
+   * The plugin's static data lists (a JSON file relative to the plugin folder, the shape of the core's
+   * apps/api/templates/static-data.json; their entity is the plugin's id or its module's): every organization gets them
+   * as its own copy (static-data-templates.ts), never a changelog.
+   */
+  staticData?: string;
   /** Tables the plugin owns in public (introspected into its api/db/schema.ts, apps/api/scripts/plugin-schemas.mjs). */
   tables?: string[];
   /**
@@ -134,6 +146,33 @@ export function loadedDemoModules(): readonly { module: string; demoCompany?: Ap
   return DEMO_MODULES;
 }
 
+/**
+ * What a plugin's package.json adds to the catalogues: its permission objects, its module, its roles, its grants for
+ * the core's roles and its static data lists. loadApiPlugins does it at the start; registerPluginManifests alone, for a
+ * script that needs the templates without the plugins' code (cli/sync-templates.ts).
+ */
+function registerManifestParts(pluginDir: string, manifest: PluginManifest): void {
+  if (manifest.permissions) registerPermissionObjects(manifest.permissions);
+  if (manifest.module) registerModule(manifest.module);
+  if (manifest.roles) registerModuleRoles(manifest.id, manifest.module?.id, (manifest.permissions ?? []).map((o) => o.id), manifest.roles);
+  if (manifest.grants) registerModuleGrants(manifest.id, (manifest.permissions ?? []).map((o) => o.id), manifest.grants);
+  if (manifest.staticData) {
+    const file = join(pluginDir, manifest.staticData);
+    if (!existsSync(file)) throw new Error(`Plugin ${manifest.id}: apensum.staticData ${manifest.staticData} is missing`);
+    registerStaticDataTemplates(manifest.id, [manifest.id, ...(manifest.module ? [manifest.module.id] : [])], JSON.parse(readFileSync(file, 'utf8')));
+  }
+}
+
+/** Registers the installed plugins' manifests (registerManifestParts) without loading their code. */
+export function registerPluginManifests(dir = pluginsDir()): string[] {
+  const ids: string[] = [];
+  for (const { dir: pluginDir, manifest } of readPluginManifests(dir)) {
+    registerManifestParts(pluginDir, manifest);
+    ids.push(manifest.id);
+  }
+  return ids;
+}
+
 export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
   const logger = new Logger('Plugins');
   const loaded: LoadedPlugins = { ids: [], plugins: [], controllers: [], providers: [] };
@@ -158,9 +197,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
     // Checked before anything of it is registered: a plugin with foreign names does not start.
     const names = namespaceMismatch(manifest.id, pluginNames(manifest, plugin), manifest.legacyNames);
     if (names) throw new Error(names);
-    if (manifest.permissions) registerPermissionObjects(manifest.permissions);
-    if (manifest.module) registerModule(manifest.module);
-    if (manifest.roles) registerModuleRoles(manifest.id, manifest.module?.id, (manifest.permissions ?? []).map((o) => o.id), manifest.roles);
+    registerManifestParts(pluginDir, manifest);
     if (plugin) {
       loaded.plugins.push(plugin);
       loaded.controllers.push(...(plugin.controllers ?? []));

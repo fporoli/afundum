@@ -6,8 +6,8 @@ import * as schema from './db/schema';
 
 export type Db = NodePgDatabase<typeof schema>;
 
-/** Non-owner Postgres role used inside `withOrg` so Row-Level Security applies. */
-export const APP_DB_ROLE = 'apensum_app';
+/** Non-owner Postgres role used inside `withOrg` so Row-Level Security applies (changelog 164, renamed by 170). */
+export const APP_DB_ROLE = 'app_tenant';
 
 @Injectable()
 export class DbService {
@@ -36,7 +36,7 @@ export class DbService {
   }
 
   /**
-   * Runs `fn` inside a transaction scoped to `orgId` under the unprivileged `apensum_app` role
+   * Runs `fn` inside a transaction scoped to `orgId` under the unprivileged `app_tenant` role
    * (`SET LOCAL ROLE` + `SET LOCAL app.org_id`), so PostgreSQL enforces Row-Level Security on
    * RLS-enabled tables without needing a second connection pool.
    */
@@ -45,7 +45,7 @@ export class DbService {
     if (!db) throw new Error('Database not configured');
     if (typeof (db as { transaction?: unknown }).transaction !== 'function') return fn(db);
     return db.transaction(async (tx) => {
-      await tx.execute(sql`SET LOCAL ROLE apensum_app`);
+      await tx.execute(sql`SET LOCAL ROLE app_tenant`);
       await tx.execute(sql`SELECT set_config('app.org_id', ${orgId}, true)`);
       return fn(tx as unknown as Db);
     });
