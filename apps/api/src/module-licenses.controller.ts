@@ -83,7 +83,8 @@ export class ModuleLicensesController {
     });
     if (!until) return { ok: false, error: 'trial-used' };
     void this.audit.record(orgId, me, 'license.trial', 'organization', orgId, { moduleId, until }).catch(() => {});
-    void this.tellOperators(db, orgId, moduleId, until).catch(() => {});
+    // The Admin organization's memberships and bell are outside this organization's sight (Row-Level Security).
+    void this.dbService.withSystem((sys) => this.tellOperators(sys, orgId, moduleId, until)).catch(() => {});
     return { ok: true, until };
   }
 

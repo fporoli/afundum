@@ -98,8 +98,8 @@ test('the Admin organization: its members hold the Super Admin permission and no
     execute: async (q: any) => {
       const text = sqlText(q);
       if (text.includes('is_operator')) {
-        const id = q.queryChunks.filter((c: any) => typeof c === 'string')[1];
-        return { rows: [{ is_operator: id === 'op' }] };
+        const ids = q.queryChunks.filter((c: any) => typeof c === 'string');
+        return { rows: [{ is_operator: ids.includes('op') }] };
       }
       // Any role rows (an admin role that somehow got there) must not count in the Admin organization.
       return { rows: [{ name: 'admin', permission_id: 'nav.users:edit:all' }] };

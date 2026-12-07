@@ -138,10 +138,9 @@ export async function invitationNeedsOwner(
  * 098). Licenses, product news, superusers and the AI limits; nothing inside any other organization.
  */
 export async function isOperator(db: Executor, userId: string): Promise<boolean> {
-  const rows = await db.execute(
-    sql`SELECT EXISTS (SELECT 1 FROM organization_memberships
-          WHERE organization_id = ${OPERATOR_ORG_ID} AND user_id = ${userId} AND status = 'active') AS is_operator`,
-  );
+  // Through is_operator() (172): inside another organization's scope Row-Level Security hides the Admin organization's
+  // memberships; the function looks as the owner and answers only yes or no.
+  const rows = await db.execute(sql`SELECT is_operator(${userId}::uuid) AS is_operator`);
   return rows.rows[0]?.is_operator === true;
 }
 

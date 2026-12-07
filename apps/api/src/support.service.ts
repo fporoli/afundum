@@ -205,8 +205,12 @@ export class SupportService implements OnModuleInit {
     this.jobs?.register({ name: 'core.supportCleanup', everyMs: CLEANUP_MS, firstAfterMs: 0, run: () => this.cleanup() });
   }
 
+  /**
+   * Outside the request's organization (DbService.systemDb): the inbox is the operators', across every organization and
+   * the website's conversations without one; who may see or write what, the controllers check.
+   */
   private db(): Db {
-    const db = this.dbService.getDb();
+    const db = typeof this.dbService.systemDb === 'function' ? this.dbService.systemDb() : this.dbService.getDb();
     if (!db) throw new Error('offline');
     return db;
   }
@@ -426,6 +430,11 @@ export class SupportService implements OnModuleInit {
     await this.db().update(support_conversations).set({ operator_read_at: this.now().toISOString() }).where(eq(support_conversations.id, conversationId));
   }
 
+  /** Runs `fn` outside the request's organization (DbService.withSystem); test doubles without it run it as it is. */
+  private asSystem<T>(fn: () => Promise<T>): Promise<T> {
+    return typeof this.dbService.withSystem === 'function' ? this.dbService.withSystem(fn) : fn();
+  }
+
   private async operators(): Promise<{ id: string; locale: string | null }[]> {
     return (
       await this.db().execute(sql`
@@ -443,7 +452,8 @@ export class SupportService implements OnModuleInit {
   private async tellOperators(conversationId: string, channel: SupportChannel, name: string, started: boolean): Promise<void> {
     const ops = await this.operators().catch(() => []);
     for (const o of ops) {
-      await this.notifications
+      // The Admin organization's bell, written outside the requester's organization (Row-Level Security).
+      await this.asSystem(() => this.notifications
         .notifyMany({
           organizationId: OPERATOR_ORG_ID,
           recipientUserIds: [o.id],
@@ -452,7 +462,7 @@ export class SupportService implements OnModuleInit {
           body: name,
           sourceTable: 'support_conversations',
           sourceTableUuid: conversationId,
-        })
+        }))
         .catch(() => {});
     }
     this.notifications.changed(ops.map((o) => o.id), 'support_conversations', conversationId);

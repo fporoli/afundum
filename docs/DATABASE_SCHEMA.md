@@ -4,6 +4,7 @@ Postgres · Liquibase · Drizzle ORM
 
 72 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
 Many tenant-owned tables carry `organization_id` directly; global tables and tables scoped through a parent relationship do not.\
+Every table with `organization_id` is under Row-Level Security (164-172 and each plugin's changeset, docs/dev/ACCESS.md "Row-Level Security"); where it may be NULL (product news, a template every organization starts from) such a row is shared, readable by every organization.\
 `project_times.organization_id` is required because every entry belongs to an organization whether or not it is tagged to a project.\
 Each section below is a self-contained entity-relationship diagram for one subsystem; tables that also appear elsewhere (mainly `organizations` and `users`) are shown with just their primary key for context — their full column list lives in the section where they're introduced.
 
@@ -104,8 +105,8 @@ The application owns the shape and status values in its `history` array (`basicd
 
 ## Access Control / RBAC (8 tables)
 
-Roles can be system-wide (`organization_id` null) or scoped to one org. A
-membership now holds **any number** of roles at once, through
+Every role belongs to one organization (`organization_id NOT NULL`: 169 copied the former system-wide roles into
+every organization, 171 removed them). A membership holds **any number** of roles at once, through
 `membership_roles` — permissions are additive across them.
 
 ```mermaid
@@ -128,7 +129,7 @@ erDiagram
 
     ROLES {
         uuid id PK
-        uuid organization_id FK "null = system role"
+        uuid organization_id FK
         varchar name
         text description "nullable"
         boolean is_system_role
@@ -911,7 +912,7 @@ erDiagram
 
     STATIC_DATA {
         uuid id PK
-        uuid organization_id FK "nullable — NULL = platform default"
+        uuid organization_id FK "the organization's own (168)"
         varchar entity "the table/resource this enum belongs to, e.g. 'projects'"
         uuid entity_uuid "nullable"
         varchar enum_name "e.g. 'project_type'"

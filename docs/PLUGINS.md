@@ -364,12 +364,15 @@ changeset. Use the plugin id as changeset author.
   of the checkout has (e.g. a plugin that was removed) is reported.
 - **Permissions:** insert the `permissions` rows of the manifest's objects, with `ON CONFLICT DO NOTHING`; see
   `plugins/notes/changelog/001-notes.sql` and its test. Who holds them by default is the manifest's `grants`
-  (older changelogs granted to the global roles, which 171 removes).
+  (older changelogs granted to the global roles, which 171 removed).
 - **Row-Level Security:** every request of an organization (a route with `:orgId`) runs in its scope: what the
   plugin reads and writes through `getDb()` there goes as the role `app_tenant` for that organization
   (docs/dev/ACCESS.md "Row-Level Security"). It may use the plugin's schema and tables (default privileges); a read
-  across organizations on purpose goes through `runAsSystem`. A plugin's table with
-  `organization_id` may get a policy of its own like the core's (`TO app_tenant`, `app.org_id`).
+  across organizations on purpose goes through `runAsSystem`. Every table of the plugin with `organization_id`
+  gets RLS: a changeset after the tables calls `SELECT org_isolation_schema('<schema>');` (the core's 172; tables
+  in `public` by name with `org_isolation('<table>')`), again after a changeset that adds such a table; CI fails
+  a table without it (`npm run db:checkisolation`). Where `organization_id` may be NULL, such a row is shared:
+  every organization reads it, none writes it.
 - **Tables** may live in `public`. List them in the manifest (`"tables": ["<id>", "<id>_items", ...]`):
   `npm run dev:introspect` then leaves them out of the core's `schema.ts` and writes them into the
   plugin's own `api/db/schema.ts` (generated, never edit; it imports the core's tables it refers to

@@ -2,8 +2,11 @@
  * The organizations' isolation on a migrated and seeded database (CI after `db:seed`; `npm run db:checkisolation`):
  * - the role Row-Level Security applies to (`app_tenant`, DbService.withOrg) may use every schema of the instance's
  *   tables and every table in them (a plugin's own schema too: handlers inside withOrg reach them through hooks);
- * - every table with RLS has a policy for that role, and as that role with one organization's context it sees that
- *   organization's rows and none of another's, and without a context none at all;
+ * - every table with an `organization_id` has RLS (the core's changeset 172: `org_isolation(table)`, a plugin's
+ *   `org_isolation_schema(schema)`) and a policy for that role that also checks what it writes;
+ * - as that role with one organization's context it sees that organization's rows and none of another's, and without a
+ *   context none at all; where `organization_id` may be empty (a shared row: product news, a starting template), it
+ *   sees those rows too, in every context;
  * - every organization's roles that come from a template (the core's, roles.json) hold grants: the seed's roles get
  *   them from the templates (`npm run db:templates`), a role without any lets nobody do anything.
  * Exits 1 with every problem listed.
@@ -44,28 +47,41 @@ async function main() {
          WHERE (nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user) OR nspname = 'public')
            AND nspname NOT LIKE 'pg\\_%' AND nspname NOT IN ('information_schema', 'auth')`, [ROLE])).rows;
       for (const s of schemas) if (!s.usable) problems.push(`${ROLE} may not use schema ${s.nspname}`);
-      const tables = (await client.query<{ name: string; rls: boolean; writable: boolean; org: boolean; policy: boolean }>(
+      const tables = (await client.query<{ name: string; rls: boolean; writable: boolean; org: boolean; shared: boolean; policy: boolean; checked: boolean }>(
         `SELECT format('%I.%I', n.nspname, c.relname) AS name, c.relrowsecurity AS rls,
                 has_table_privilege($1, c.oid, 'SELECT, INSERT, UPDATE, DELETE') AS writable,
-                EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'organization_id' AND NOT a.attisdropped) AS org,
-                EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND (SELECT oid FROM pg_roles WHERE rolname = $1) = ANY (p.polroles)) AS policy
+                a.attname IS NOT NULL AS org, a.attname IS NOT NULL AND NOT a.attnotnull AS shared,
+                EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND (SELECT oid FROM pg_roles WHERE rolname = $1) = ANY (p.polroles)) AS policy,
+                NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND (SELECT oid FROM pg_roles WHERE rolname = $1) = ANY (p.polroles)
+                            AND p.polcmd IN ('*', 'a', 'w') AND p.polwithcheck IS NULL AND p.polqual IS NULL) AS checked
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'organization_id' AND NOT a.attisdropped
          WHERE c.relkind = 'r' AND n.nspname = ANY ($2) ORDER BY 1`, [ROLE, schemas.map((s) => s.nspname)])).rows;
       for (const t of tables) if (!t.writable) problems.push(`${ROLE} may not read and write ${t.name}`);
+      for (const t of tables.filter((x) => x.org && !x.rls)) {
+        problems.push(`${t.name} has an organization_id but no Row-Level Security: a changeset with SELECT org_isolation('${t.name}'), a plugin's org_isolation_schema('<schema>')`);
+      }
       let checked = 0;
       for (const t of tables.filter((x) => x.rls)) {
         if (!t.policy) { problems.push(`${t.name} has RLS but no policy for ${ROLE}`); continue; }
         if (!t.org) { problems.push(`${t.name} has RLS but no organization_id`); continue; }
+        if (!t.checked) problems.push(`${t.name}: a policy for ${ROLE} lets it write without a check`);
+        const shared = t.shared
+          ? (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${t.name} WHERE organization_id IS NULL`)).rows[0].n
+          : 0;
         const orgs = (await client.query<{ organization_id: string; n: number }>(
           `SELECT organization_id, count(*)::int AS n FROM ${t.name} WHERE organization_id IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 2`)).rows;
         const none = await inTenant(client, null, async () => (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${t.name}`)).rows[0].n);
-        if (none !== 0) problems.push(`${t.name}: ${none} rows seen without an organization`);
+        if (none !== shared) problems.push(`${t.name}: ${none} rows seen without an organization (${shared} shared)`);
         for (const o of orgs) {
-          const seen = await inTenant(client, o.organization_id, async () => (await client.query<{ own: number; other: number }>(
-            `SELECT count(*) FILTER (WHERE organization_id = $1)::int AS own, count(*) FILTER (WHERE organization_id IS DISTINCT FROM $1)::int AS other FROM ${t.name}`,
+          const seen = await inTenant(client, o.organization_id, async () => (await client.query<{ own: number; other: number; shared: number }>(
+            `SELECT count(*) FILTER (WHERE organization_id = $1)::int AS own,
+                    count(*) FILTER (WHERE organization_id <> $1)::int AS other,
+                    count(*) FILTER (WHERE organization_id IS NULL)::int AS shared FROM ${t.name}`,
             [o.organization_id])).rows[0]);
           if (seen.other !== 0) problems.push(`${t.name}: organization ${o.organization_id} sees ${seen.other} rows of others`);
           if (seen.own !== o.n) problems.push(`${t.name}: organization ${o.organization_id} sees ${seen.own} of its ${o.n} rows`);
+          if (seen.shared !== shared) problems.push(`${t.name}: organization ${o.organization_id} sees ${seen.shared} of the ${shared} shared rows`);
         }
         checked++;
       }

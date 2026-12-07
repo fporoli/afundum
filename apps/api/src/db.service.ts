@@ -89,8 +89,11 @@ export class DbService {
     return scope.db;
   }
 
-  /** The connection owner's client, outside any organization's scope. */
-  private systemDb(): Db | null {
+  /**
+   * The connection owner's client, outside any organization's scope: for what deliberately looks across organizations
+   * (the instance's AI budget, a domain another organization holds). Everything else takes getDb().
+   */
+  systemDb(): Db | null {
     if (this.db) return this.db;
     const pool = this.getPool();
     if (!pool) return null;

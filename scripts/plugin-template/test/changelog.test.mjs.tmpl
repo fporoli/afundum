@@ -34,3 +34,9 @@ test("the module's objects are the plugin's own, and the table lives in the plug
   for (const o of manifest.module.objects) assert.ok(ids.has(o), o);
   for (const m of sql.matchAll(/CREATE TABLE (\w+)\./g)) assert.equal(m[1], manifest.dbSchema);
 });
+
+test('Row-Level Security comes after the last table: org_isolation_schema runs after every CREATE TABLE', () => {
+  const lastTable = sql.lastIndexOf('CREATE TABLE');
+  if (lastTable < 0) return;
+  assert.ok(sql.lastIndexOf(`org_isolation_schema('${manifest.dbSchema}')`) > lastTable, 'a table made after the last org_isolation_schema');
+});

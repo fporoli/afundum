@@ -1,8 +1,8 @@
 --liquibase formatted sql
 
--- NOT YET IN db.changelog-master.xml: step 2 of 169, for the release after the one that brought 169. A deploy
--- migrates while the API before it still runs (docs/dev/ENVIRONMENTS.md); that one made memberships and invitations
--- with the global roles, this one does not, so only once it runs everywhere may they go.
+-- Step 2 of 169, in the release after the one that brought 169. A deploy migrates while the API before it still runs
+-- (docs/dev/ENVIRONMENTS.md); the API before 169 made memberships and invitations with the global roles, the one that
+-- brought 169 does not, so they could go once that ran everywhere.
 -- Repeats 169's copies and re-pointing for what was made in between, then removes the global roles and makes every
 -- role an organization's.
 

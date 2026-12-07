@@ -688,6 +688,12 @@ export class OrgsController {
     if (!(await can(db, id, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
     const domain = (body.domain ?? '').trim().toLowerCase();
     if (!domain) return { ok: false, error: 'domain-required' };
+    // Another organization's row is out of this request's sight (Row-Level Security), so it is looked for as the system.
+    const [held] = await (this.db.systemDb() ?? db)
+      .select({ organization_id: organization_domains.organization_id })
+      .from(organization_domains)
+      .where(eq(organization_domains.domain, domain));
+    if (held && held.organization_id !== id) return { ok: false, error: 'domain-taken' };
     const [row] = await db
       .insert(organization_domains)
       .values({

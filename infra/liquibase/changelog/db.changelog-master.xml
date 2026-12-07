@@ -186,6 +186,8 @@
     <include file="168-rls-static-data.sql" relativeToChangelogFile="true"/>
     <include file="169-rls-roles.sql" relativeToChangelogFile="true"/>
     <include file="170-rls-tenant-role.sql" relativeToChangelogFile="true"/>
+    <include file="171-drop-global-roles.sql" relativeToChangelogFile="true"/>
+    <include file="172-rls-all-tables.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

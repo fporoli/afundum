@@ -210,8 +210,9 @@ export class AiBudgetService {
 
   constructor(private readonly dbService: DbService) {}
 
+  /** Outside the request's organization (DbService.systemDb): the budget is the whole instance's, its alerts go to the operators. */
   private get db(): Db {
-    const d = this.dbService.getDb();
+    const d = typeof this.dbService.systemDb === 'function' ? this.dbService.systemDb() : this.dbService.getDb();
     if (!d) throw new ServiceUnavailableException('db-unavailable');
     return d;
   }
