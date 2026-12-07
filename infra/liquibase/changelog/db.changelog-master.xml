@@ -180,6 +180,7 @@
     <include file="162-incapacity-settings.sql" relativeToChangelogFile="true"/>
     <include file="163-permit-note.sql" relativeToChangelogFile="true"/>
     <include file="164-rls-pilot.sql" relativeToChangelogFile="true"/>
+    <include file="165-rls-batch-1.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

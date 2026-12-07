@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { categoryKeys, categoryRules, personnelDocError, PERSONNEL_CATEGORY_LIST } from '@apensum/shared/personnelDocs';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { storeConfidentialUpload } from './confidential-upload';
 import { documentLocks } from './vault-groups.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -104,33 +104,33 @@ export class PersonnelDocumentsController {
 
   @Get()
   async list(@Param('orgId') orgId: string, @Param('userId') userId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, documents: [] };
-    const access = await this.access(db, orgId, userId, req, 'see');
-    if (!access) return { ok: false, error: 'forbidden', documents: [] };
-    const rows = await db.execute(sql`
-      SELECT p.id, p.title, p.category, to_char(p.document_date, 'YYYY-MM-DD') AS document_date,
-             to_char(p.effective_date, 'YYYY-MM-DD') AS effective_date,
-             ${access.self || access.manager ? sql`NULL` : sql`to_char(p.follow_up_date, 'YYYY-MM-DD')`} AS follow_up_date,
-             p.visible_to_employee, p.visible_to_manager, p.require_ack,
-             to_char(p.acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS acknowledged_at,
-             d.id AS document_id, d.file_name, d.mime_type, d.size_bytes, d.key_id LIKE 'e2e:%' AS confidential,
-             to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at,
-             coalesce(u.display_name, u.email) AS uploaded_by
-      FROM personnel_documents p
-      JOIN documents d ON d.id = p.document_id
-      LEFT JOIN users u ON u.id = p.uploaded_by_user_id
-      WHERE p.organization_id = ${orgId} AND p.user_id = ${userId} ${this.visibleTo(access)}
-      ORDER BY coalesce(p.effective_date, p.document_date, d.created_at::date) DESC, d.created_at DESC`);
-    const locks = await documentLocks(db, orgId, (rows.rows as { document_id: string }[]).map((r) => r.document_id), access.callerId);
-    return {
-      ok: true,
-      documents: (rows.rows as { document_id: string }[]).map((r) => ({ ...r, lock: locks[r.document_id] ?? null })),
-      canEdit: access.edit,
-      self: access.self,
-      manager: access.manager,
-      categories: await this.categoryRow(db, orgId),
-    };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const access = await this.access(tx, orgId, userId, req, 'see');
+      if (!access) return { ok: false, error: 'forbidden', documents: [] };
+      const rows = await tx.execute(sql`
+        SELECT p.id, p.title, p.category, to_char(p.document_date, 'YYYY-MM-DD') AS document_date,
+               to_char(p.effective_date, 'YYYY-MM-DD') AS effective_date,
+               ${access.self || access.manager ? sql`NULL` : sql`to_char(p.follow_up_date, 'YYYY-MM-DD')`} AS follow_up_date,
+               p.visible_to_employee, p.visible_to_manager, p.require_ack,
+               to_char(p.acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS acknowledged_at,
+               d.id AS document_id, d.file_name, d.mime_type, d.size_bytes, d.key_id LIKE 'e2e:%' AS confidential,
+               to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at,
+               coalesce(u.display_name, u.email) AS uploaded_by
+        FROM personnel_documents p
+        JOIN documents d ON d.id = p.document_id
+        LEFT JOIN users u ON u.id = p.uploaded_by_user_id
+        WHERE p.organization_id = ${orgId} AND p.user_id = ${userId} ${this.visibleTo(access)}
+        ORDER BY coalesce(p.effective_date, p.document_date, d.created_at::date) DESC, d.created_at DESC`);
+      const locks = await documentLocks(tx, orgId, (rows.rows as { document_id: string }[]).map((r) => r.document_id), access.callerId);
+      return {
+        ok: true,
+        documents: (rows.rows as { document_id: string }[]).map((r) => ({ ...r, lock: locks[r.document_id] ?? null })),
+        canEdit: access.edit,
+        self: access.self,
+        manager: access.manager,
+        categories: await this.categoryRow(tx, orgId),
+      };
+    })) ?? { ok: true, offline: true, documents: [] };
   }
 
   /**
@@ -146,91 +146,104 @@ export class PersonnelDocumentsController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const access = await this.access(db, orgId, userId, req, 'edit');
-    if (!access?.edit) return { ok: false, error: 'forbidden' };
-    if (!file) return { ok: false, error: 'file-required' };
-    const categories = await this.categoryRow(db, orgId);
-    const parsed = parsePersonnelFields(body ?? {}, false, categoryKeys(categories.values));
-    if (!parsed.ok) return parsed;
-    const v = parsed.values;
-    const stateError = personnelDocError(
-      { category: v.category as string, effectiveDate: v.effective_date ?? null, visibleToEmployee: !!v.visible_to_employee, requireAck: !!v.require_ack },
-      categoryRules(categories.values[v.category as string]),
-    );
-    if (stateError) return { ok: false, error: stateError };
-    const id = (await db.execute(sql`SELECT uuid_generate_v4() AS id`)).rows[0].id as string;
-    // Confidential (docs/VAULT.md): encrypted in the browser for the person when they see it, and for their department's
-    // key (leader, HR) when their manager sees it, else for HR's.
-    let documentId: string;
-    if (body?.vault !== undefined) {
-      const stored = await storeConfidentialUpload(db, this.documents, orgId, access.callerId, file, body, { table: 'personnel_documents', id }, userId,
-        { forPerson: !!v.visible_to_employee, group: v.visible_to_manager ? 'department' : 'org' });
-      if (typeof stored !== 'string') return stored;
-      documentId = stored;
-    } else {
-      documentId = await this.documents.upload(db, orgId, access.callerId, file, { table: 'personnel_documents', id }, userId);
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const access = await this.access(tx, orgId, userId, req, 'edit');
+      if (!access?.edit) return { ok: false as const, error: 'forbidden' };
+      if (!file) return { ok: false as const, error: 'file-required' };
+      const categories = await this.categoryRow(tx, orgId);
+      const parsed = parsePersonnelFields(body ?? {}, false, categoryKeys(categories.values));
+      if (!parsed.ok) return parsed;
+      const v = parsed.values;
+      const stateError = personnelDocError(
+        { category: v.category as string, effectiveDate: v.effective_date ?? null, visibleToEmployee: !!v.visible_to_employee, requireAck: !!v.require_ack },
+        categoryRules(categories.values[v.category as string]),
+      );
+      if (stateError) return { ok: false as const, error: stateError };
+      const id = (await tx.execute(sql`SELECT uuid_generate_v4() AS id`)).rows[0].id as string;
+      // Confidential (docs/VAULT.md): encrypted in the browser for the person when they see it, and for their department's
+      // key (leader, HR) when their manager sees it, else for HR's.
+      let documentId: string;
+      if (body?.vault !== undefined) {
+        const stored = await storeConfidentialUpload(tx, this.documents, orgId, access.callerId, file, body, { table: 'personnel_documents', id }, userId,
+          { forPerson: !!v.visible_to_employee, group: v.visible_to_manager ? 'department' : 'org' });
+        if (typeof stored !== 'string') return stored as { ok: false; error: string };
+        documentId = stored;
+      } else {
+        documentId = await this.documents.upload(tx, orgId, access.callerId, file, { table: 'personnel_documents', id }, userId);
+      }
+      await tx.execute(sql`
+        INSERT INTO personnel_documents (id, organization_id, user_id, document_id, title, category, document_date, effective_date, follow_up_date,
+                                         visible_to_employee, visible_to_manager, require_ack, uploaded_by_user_id)
+        VALUES (${id}, ${orgId}, ${userId}, ${documentId}, ${v.title}, ${v.category}, ${v.document_date ?? null}, ${v.effective_date ?? null}, ${v.follow_up_date ?? null},
+                ${v.visible_to_employee ?? false}, ${v.visible_to_manager ?? false}, ${v.require_ack ?? false}, ${access.callerId})`);
+      return { ok: true as const, id, documentId, callerId: access.callerId, v };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('personnel_documents', result.id, 'insert', result.callerId, { userId, documentId: result.documentId, ...result.v, fileName: file!.originalname }).catch(() => {});
+    void this.audit.record(orgId, result.callerId, 'personnel-document.upload', 'personnel_document', result.id, { userId }).catch(() => {});
+    if (result.v.visible_to_employee) await this.notifyPerson(orgId, userId, result.id, result.v.title as string, !!result.v.require_ack).catch(() => {});
+    if (result.v.visible_to_manager) {
+      const db = this.db.getDb();
+      if (db) await this.notifyManager(db, orgId, userId, result.id).catch(() => {});
     }
-    await db.execute(sql`
-      INSERT INTO personnel_documents (id, organization_id, user_id, document_id, title, category, document_date, effective_date, follow_up_date,
-                                       visible_to_employee, visible_to_manager, require_ack, uploaded_by_user_id)
-      VALUES (${id}, ${orgId}, ${userId}, ${documentId}, ${v.title}, ${v.category}, ${v.document_date ?? null}, ${v.effective_date ?? null}, ${v.follow_up_date ?? null},
-              ${v.visible_to_employee ?? false}, ${v.visible_to_manager ?? false}, ${v.require_ack ?? false}, ${access.callerId})`);
-    void this.versions.record('personnel_documents', id, 'insert', access.callerId, { userId, documentId, ...v, fileName: file.originalname }).catch(() => {});
-    void this.audit.record(orgId, access.callerId, 'personnel-document.upload', 'personnel_document', id, { userId }).catch(() => {});
-    if (v.visible_to_employee) await this.notifyPerson(orgId, userId, id, v.title as string, !!v.require_ack).catch(() => {});
-    if (v.visible_to_manager) await this.notifyManager(db, orgId, userId, id).catch(() => {});
-    return { ok: true, id };
+    return { ok: true, id: result.id };
   }
 
   /** Changes the fields, who sees it and whether the person confirms it. */
   @Patch(':id')
   async update(@Param('orgId') orgId: string, @Param('userId') userId: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const access = await this.access(db, orgId, userId, req, 'edit');
-    if (!access?.edit) return { ok: false, error: 'forbidden' };
-    const row = await this.load(db, orgId, userId, id);
-    if (!row) return { ok: false, error: 'not-found' };
-    const categories = await this.categoryRow(db, orgId);
-    // A category no longer in the list may stay on its document; a new one must be in the list.
-    const keys = [...new Set([...categoryKeys(categories.values), row.category])];
-    const parsed = parsePersonnelFields(body ?? {}, true, keys);
-    if (!parsed.ok) return parsed;
-    const v = parsed.values;
-    const next = {
-      category: v.category ?? row.category,
-      effectiveDate: v.effective_date === undefined ? row.effective_date : v.effective_date,
-      visibleToEmployee: v.visible_to_employee ?? row.visible_to_employee,
-      requireAck: v.require_ack ?? row.require_ack,
-    };
-    const stateError = personnelDocError(next, categoryRules(categories.values[next.category]));
-    if (stateError) return { ok: false, error: stateError };
-    // A confidential document's readers are fixed when it is encrypted: who sees it cannot change afterwards.
-    const changesSharing = (v.visible_to_employee !== undefined && v.visible_to_employee !== row.visible_to_employee)
-      || (v.visible_to_manager !== undefined && v.visible_to_manager !== row.visible_to_manager);
-    if (changesSharing && DocumentsService.isConfidential((await this.documents.get(db, row.document_id)) ?? { key_id: null })) return { ok: false, error: 'confidential-sharing-fixed' };
-    const keep = (column: string, value: unknown) => (value === undefined ? sql.identifier(column) : sql`${value}`);
-    await db.execute(sql`
-      UPDATE personnel_documents SET
-        title = ${keep('title', v.title)},
-        category = ${keep('category', v.category)},
-        document_date = ${v.document_date === undefined ? sql`document_date` : sql`${v.document_date}::date`},
-        effective_date = ${v.effective_date === undefined ? sql`effective_date` : sql`${v.effective_date}::date`},
-        follow_up_date = ${v.follow_up_date === undefined ? sql`follow_up_date` : sql`${v.follow_up_date}::date`},
-        visible_to_employee = ${keep('visible_to_employee', v.visible_to_employee)},
-        visible_to_manager = ${keep('visible_to_manager', v.visible_to_manager)},
-        require_ack = ${keep('require_ack', v.require_ack)}
-      WHERE id = ${id}`);
-    void this.versions.record('personnel_documents', id, 'update_delta', access.callerId, v).catch(() => {});
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const access = await this.access(tx, orgId, userId, req, 'edit');
+      if (!access?.edit) return { ok: false as const, error: 'forbidden' };
+      const row = await this.load(tx, orgId, userId, id);
+      if (!row) return { ok: false as const, error: 'not-found' };
+      const categories = await this.categoryRow(tx, orgId);
+      // A category no longer in the list may stay on its document; a new one must be in the list.
+      const keys = [...new Set([...categoryKeys(categories.values), row.category])];
+      const parsed = parsePersonnelFields(body ?? {}, true, keys);
+      if (!parsed.ok) return parsed;
+      const v = parsed.values;
+      const next = {
+        category: v.category ?? row.category,
+        effectiveDate: v.effective_date === undefined ? row.effective_date : v.effective_date,
+        visibleToEmployee: v.visible_to_employee ?? row.visible_to_employee,
+        requireAck: v.require_ack ?? row.require_ack,
+      };
+      const stateError = personnelDocError(next, categoryRules(categories.values[next.category]));
+      if (stateError) return { ok: false as const, error: stateError };
+      // A confidential document's readers are fixed when it is encrypted: who sees it cannot change afterwards.
+      const changesSharing = (v.visible_to_employee !== undefined && v.visible_to_employee !== row.visible_to_employee)
+        || (v.visible_to_manager !== undefined && v.visible_to_manager !== row.visible_to_manager);
+      if (changesSharing && DocumentsService.isConfidential((await this.documents.get(tx, row.document_id)) ?? { key_id: null })) return { ok: false as const, error: 'confidential-sharing-fixed' };
+      const keep = (column: string, value: unknown) => (value === undefined ? sql.identifier(column) : sql`${value}`);
+      await tx.execute(sql`
+        UPDATE personnel_documents SET
+          title = ${keep('title', v.title)},
+          category = ${keep('category', v.category)},
+          document_date = ${v.document_date === undefined ? sql`document_date` : sql`${v.document_date}::date`},
+          effective_date = ${v.effective_date === undefined ? sql`effective_date` : sql`${v.effective_date}::date`},
+          follow_up_date = ${v.follow_up_date === undefined ? sql`follow_up_date` : sql`${v.follow_up_date}::date`},
+          visible_to_employee = ${keep('visible_to_employee', v.visible_to_employee)},
+          visible_to_manager = ${keep('visible_to_manager', v.visible_to_manager)},
+          require_ack = ${keep('require_ack', v.require_ack)}
+        WHERE id = ${id}`);
+      return { ok: true as const, callerId: access.callerId, row, v, next };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    const { callerId, row, v, next } = result;
+    void this.versions.record('personnel_documents', id, 'update_delta', callerId, v).catch(() => {});
     const title = v.title ?? row.title;
     if (v.visible_to_employee !== undefined && v.visible_to_employee !== row.visible_to_employee) {
-      void this.audit.record(orgId, access.callerId, v.visible_to_employee ? 'personnel-document.share' : 'personnel-document.unshare', 'personnel_document', id, { userId }).catch(() => {});
+      void this.audit.record(orgId, callerId, v.visible_to_employee ? 'personnel-document.share' : 'personnel-document.unshare', 'personnel_document', id, { userId }).catch(() => {});
     }
     if (v.visible_to_manager !== undefined && v.visible_to_manager !== row.visible_to_manager) {
-      void this.audit.record(orgId, access.callerId, v.visible_to_manager ? 'personnel-document.share-manager' : 'personnel-document.unshare-manager', 'personnel_document', id, { userId }).catch(() => {});
-      if (v.visible_to_manager) await this.notifyManager(db, orgId, userId, id).catch(() => {});
+      void this.audit.record(orgId, callerId, v.visible_to_manager ? 'personnel-document.share-manager' : 'personnel-document.unshare-manager', 'personnel_document', id, { userId }).catch(() => {});
+      if (v.visible_to_manager) {
+        const db = this.db.getDb();
+        if (db) await this.notifyManager(db, orgId, userId, id).catch(() => {});
+      }
     }
     // Newly shared, or newly asked to confirm (and not confirmed yet): the person hears of it.
     const newlyShared = next.visibleToEmployee && !row.visible_to_employee;
@@ -242,18 +255,23 @@ export class PersonnelDocumentsController {
   /** The person confirms a document HR asked them to ("taken note"); once. */
   @Post(':id/acknowledge')
   async acknowledge(@Param('orgId') orgId: string, @Param('userId') userId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const access = await this.access(db, orgId, userId, req, 'see');
-    if (!access?.self) return { ok: false, error: 'forbidden' };
-    const row = await this.load(db, orgId, userId, id);
-    if (!row || !row.visible_to_employee) return { ok: false, error: 'not-found' };
-    if (!row.require_ack) return { ok: false, error: 'no-confirmation-asked' };
-    if (row.acknowledged_at) return { ok: true, acknowledgedAt: row.acknowledged_at };
-    const at = clock.now().toISOString();
-    await db.execute(sql`UPDATE personnel_documents SET acknowledged_at = ${at} WHERE id = ${id} AND acknowledged_at IS NULL`);
-    void this.versions.record('personnel_documents', id, 'update_delta', access.callerId, { acknowledged_at: at }).catch(() => {});
-    void this.audit.record(orgId, access.callerId, 'personnel-document.acknowledge', 'personnel_document', id, { userId }).catch(() => {});
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const access = await this.access(tx, orgId, userId, req, 'see');
+      if (!access?.self) return { ok: false as const, error: 'forbidden' };
+      const row = await this.load(tx, orgId, userId, id);
+      if (!row || !row.visible_to_employee) return { ok: false as const, error: 'not-found' };
+      if (!row.require_ack) return { ok: false as const, error: 'no-confirmation-asked' };
+      if (row.acknowledged_at) return { ok: true as const, already: true as const, acknowledgedAt: row.acknowledged_at };
+      const at = clock.now().toISOString();
+      await tx.execute(sql`UPDATE personnel_documents SET acknowledged_at = ${at} WHERE id = ${id} AND acknowledged_at IS NULL`);
+      return { ok: true as const, already: false as const, acknowledgedAt: at, callerId: access.callerId, row };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    if (result.already) return { ok: true, acknowledgedAt: result.acknowledgedAt };
+    const { callerId, row, acknowledgedAt: at } = result;
+    void this.versions.record('personnel_documents', id, 'update_delta', callerId, { acknowledged_at: at }).catch(() => {});
+    void this.audit.record(orgId, callerId, 'personnel-document.acknowledge', 'personnel_document', id, { userId }).catch(() => {});
     if (row.uploaded_by_user_id && row.uploaded_by_user_id !== userId) {
       await this.notifications
         .notifyMany({
@@ -273,25 +291,29 @@ export class PersonnelDocumentsController {
 
   @Delete(':id')
   async remove(@Param('orgId') orgId: string, @Param('userId') userId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true };
-    const access = await this.access(db, orgId, userId, req, 'edit');
-    if (!access?.edit) return { ok: false, error: 'forbidden' };
-    const row = await this.load(db, orgId, userId, id);
-    if (!row) return { ok: false, error: 'not-found' };
-    await this.documents.remove(db, row.document_id); // cascades to the personnel_documents row
-    void this.versions.record('personnel_documents', id, 'delete', access.callerId, { userId, title: row.title }).catch(() => {});
-    void this.audit.record(orgId, access.callerId, 'personnel-document.delete', 'personnel_document', id, { userId }).catch(() => {});
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const access = await this.access(tx, orgId, userId, req, 'edit');
+      if (!access?.edit) return { ok: false as const, error: 'forbidden' };
+      const row = await this.load(tx, orgId, userId, id);
+      if (!row) return { ok: false as const, error: 'not-found' };
+      await this.documents.remove(tx, row.document_id); // cascades to the personnel_documents row
+      return { ok: true as const, callerId: access.callerId, title: row.title };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('personnel_documents', id, 'delete', result.callerId, { userId, title: result.title }).catch(() => {});
+    void this.audit.record(orgId, result.callerId, 'personnel-document.delete', 'personnel_document', id, { userId }).catch(() => {});
     return { ok: true };
   }
 
   @Get(':id/download')
   async download(@Param('orgId') orgId: string, @Param('userId') userId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
-    const db = this.db.getDb();
-    const access = db ? await this.access(db, orgId, userId, req, 'see') : null;
-    const row = db && access ? await this.load(db, orgId, userId, id) : null;
-    const allowed = !!row && !!access && (access.self ? row.visible_to_employee : access.manager ? row.visible_to_manager : true);
-    const doc = db && row && allowed ? await this.documents.get(db, row.document_id) : undefined;
+    const doc = await runInOrg(this.db, orgId, async (tx) => {
+      const access = await this.access(tx, orgId, userId, req, 'see');
+      const row = access ? await this.load(tx, orgId, userId, id) : null;
+      const allowed = !!row && !!access && (access.self ? row.visible_to_employee : access.manager ? row.visible_to_manager : true);
+      return row && allowed ? this.documents.get(tx, row.document_id) : undefined;
+    });
     if (!doc) {
       res.status(404).json({ ok: false, error: 'not-found' });
       return;

@@ -8,7 +8,7 @@ import { callerUserId, can, forgetAccess } from './access';
 import { AuditService } from './audit.service';
 import { isValidEmail } from './auth.controller';
 import { clock, sqlNow, sqlToday } from './clock';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { Public, type AuthenticatedRequest } from './jwt.guard';
 import { publicApiRoot } from './news-newsletter';
 import {
@@ -43,57 +43,63 @@ export class ScimController {
 
   @Get('tokens')
   async listTokens(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.dbService.getDb();
-    if (!db) return { ok: true, offline: true, tokens: [] };
     if (!UUID.test(orgId)) return { ok: false, error: 'not-found' };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await can(db, orgId, callerId, 'nav.orgSettings', 'see'))) return { ok: false, error: 'forbidden' };
-    const rows = await db.execute(sql`SELECT id, name, token_prefix, created_at::text AS created_at,
-      last_used_at::text AS last_used_at, revoked_at::text AS revoked_at
-      FROM scim_tokens WHERE organization_id = ${orgId}::uuid ORDER BY created_at DESC LIMIT 50`);
-    const tokens = (rows.rows as { id: string; name: string; token_prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null }[]).map((r) => ({
-      id: r.id, name: r.name, prefix: r.token_prefix, createdAt: r.created_at, lastUsedAt: r.last_used_at, revokedAt: r.revoked_at,
-    }));
-    return {
-      ok: true,
-      baseUrl: `${publicApiRoot(req as unknown as Request)}/organizations/${orgId}/scim/v2`,
-      editable: await can(db, orgId, callerId, 'nav.orgSettings', 'edit'),
-      tokens,
-    };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'see'))) return { ok: false, error: 'forbidden' };
+      const rows = await tx.execute(sql`SELECT id, name, token_prefix, created_at::text AS created_at,
+        last_used_at::text AS last_used_at, revoked_at::text AS revoked_at
+        FROM scim_tokens WHERE organization_id = ${orgId}::uuid ORDER BY created_at DESC LIMIT 50`);
+      const tokens = (rows.rows as { id: string; name: string; token_prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null }[]).map((r) => ({
+        id: r.id, name: r.name, prefix: r.token_prefix, createdAt: r.created_at, lastUsedAt: r.last_used_at, revokedAt: r.revoked_at,
+      }));
+      return {
+        ok: true,
+        baseUrl: `${publicApiRoot(req as unknown as Request)}/organizations/${orgId}/scim/v2`,
+        editable: await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'),
+        tokens,
+      };
+    })) ?? { ok: true, offline: true, tokens: [] };
   }
 
   @Post('tokens')
   async createToken(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest, @Body() body: { name?: unknown }) {
-    const db = this.dbService.getDb();
-    if (!db) return { ok: true, offline: true };
     if (!UUID.test(orgId)) return { ok: false, error: 'not-found' };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await can(db, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
-    const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 100) : '';
-    if (!name) return { ok: false, error: 'scim-token-name-required' };
-    const { token, hash, prefix } = generateScimToken();
-    const row = (await db.execute(sql`INSERT INTO scim_tokens (organization_id, name, token_hash, token_prefix, created_by_user_id, created_at)
-      VALUES (${orgId}::uuid, ${name}, ${hash}, ${prefix}, ${callerId}::uuid, now()) -- real time: a token's life
-      RETURNING id, created_at::text AS created_at`)).rows[0] as { id: string; created_at: string };
-    void this.audit.record(orgId, callerId, 'scim.token.create', 'scim_tokens', row.id, { name }).catch(() => {});
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false as const, error: 'forbidden' };
+      const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 100) : '';
+      if (!name) return { ok: false as const, error: 'scim-token-name-required' };
+      const { token, hash, prefix } = generateScimToken();
+      const row = (await tx.execute(sql`INSERT INTO scim_tokens (organization_id, name, token_hash, token_prefix, created_by_user_id, created_at)
+        VALUES (${orgId}::uuid, ${name}, ${hash}, ${prefix}, ${callerId}::uuid, now()) -- real time: a token's life
+        RETURNING id, created_at::text AS created_at`)).rows[0] as { id: string; created_at: string };
+      return { ok: true as const, callerId, name, token, prefix, row };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.audit.record(orgId, result.callerId, 'scim.token.create', 'scim_tokens', result.row.id, { name: result.name }).catch(() => {});
     return {
       ok: true,
-      token,
-      record: { id: row.id, name, prefix, createdAt: row.created_at, lastUsedAt: null, revokedAt: null },
+      token: result.token,
+      record: { id: result.row.id, name: result.name, prefix: result.prefix, createdAt: result.row.created_at, lastUsedAt: null, revokedAt: null },
     };
   }
 
   @Delete('tokens/:tokenId')
   async revokeToken(@Param('orgId') orgId: string, @Param('tokenId') tokenId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.dbService.getDb();
-    if (!db) return { ok: true, offline: true };
     if (!UUID.test(orgId) || !UUID.test(tokenId)) return { ok: false, error: 'not-found' };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await can(db, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
-    const res = await db.execute(sql`UPDATE scim_tokens SET revoked_at = now() -- real time: a token's life
-      WHERE id = ${tokenId}::uuid AND organization_id = ${orgId}::uuid AND revoked_at IS NULL RETURNING id`);
-    if (!res.rows.length) return { ok: false, error: 'not-found' };
-    void this.audit.record(orgId, callerId, 'scim.token.revoke', 'scim_tokens', tokenId).catch(() => {});
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false as const, error: 'forbidden' };
+      const res = await tx.execute(sql`UPDATE scim_tokens SET revoked_at = now() -- real time: a token's life
+        WHERE id = ${tokenId}::uuid AND organization_id = ${orgId}::uuid AND revoked_at IS NULL RETURNING id`);
+      if (!res.rows.length) return { ok: false as const, error: 'not-found' };
+      return { ok: true as const, callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.audit.record(orgId, result.callerId, 'scim.token.revoke', 'scim_tokens', tokenId).catch(() => {});
     return { ok: true };
   }
 
@@ -112,15 +118,19 @@ export class ScimController {
       return null;
     }
     const hash = hashScimToken(raw);
-    const rows = (await db.execute(sql`SELECT id, token_hash FROM scim_tokens
-      WHERE organization_id = ${orgId}::uuid AND token_hash = ${hash} AND revoked_at IS NULL LIMIT 1`)).rows as { id: string; token_hash: string }[];
-    const match = rows[0];
+    const match = await runInOrg(this.dbService, orgId, async (tx) => {
+      const rows = (await tx.execute(sql`SELECT id, token_hash FROM scim_tokens
+        WHERE organization_id = ${orgId}::uuid AND token_hash = ${hash} AND revoked_at IS NULL LIMIT 1`)).rows as { id: string; token_hash: string }[];
+      return rows[0] ?? null;
+    });
     if (!match || Buffer.byteLength(match.token_hash) !== Buffer.byteLength(hash)
       || !timingSafeEqual(Buffer.from(match.token_hash), Buffer.from(hash))) {
       res.status(401).set('Content-Type', SCIM_CONTENT_TYPE).json(scimError(401, 'Invalid or revoked SCIM token'));
       return null;
     }
-    void db.execute(sql`UPDATE scim_tokens SET last_used_at = now() WHERE id = ${match.id}::uuid`).catch(() => {}); // real time: a token's use
+    void runInOrg(this.dbService, orgId, (tx) =>
+      tx.execute(sql`UPDATE scim_tokens SET last_used_at = now() WHERE id = ${match.id}::uuid`), // real time: a token's use
+    ).catch(() => {});
     return { db, tokenId: match.id };
   }
 

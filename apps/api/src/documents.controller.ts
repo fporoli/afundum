@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, type PersonalDocument } from './documents.service';
 import { TimesheetDocumentsService } from './timesheet-documents.service';
 import { callerUserId, can, canSeeUserData, isOrgMember } from './access';
@@ -33,25 +33,25 @@ export class DocumentsController {
 
   @Get()
   async list(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, documents: [] };
-    const callerId = await this.caller(db, orgId, req);
-    if (!callerId) return { ok: false, error: 'forbidden', documents: [] };
-    await this.timesheetDocs.issueMissing(db, orgId, callerId, clock.now().getFullYear());
-    return { ok: true, userId: callerId, documents: await withLocks(db, orgId, await this.own(db, orgId, callerId), callerId) };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.caller(tx, orgId, req);
+      if (!callerId) return { ok: false, error: 'forbidden', documents: [] };
+      await this.timesheetDocs.issueMissing(tx, orgId, callerId, clock.now().getFullYear());
+      return { ok: true, userId: callerId, documents: await withLocks(tx, orgId, await this.own(tx, orgId, callerId), callerId) };
+    })) ?? { ok: true, offline: true, documents: [] };
   }
 
   /** One of the caller's documents (any category). */
   @Get(':documentId/download')
   async download(@Param('orgId') orgId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
-    const db = this.db.getDb();
-    const callerId = db ? await this.caller(db, orgId, req) : null;
-    if (!db || !callerId || !/^[0-9a-f-]{36}$/i.test(documentId)) {
-      res.status(404).json({ ok: false, error: 'not-found' });
-      return;
-    }
-    const mine = (await this.own(db, orgId, callerId)).some((d) => d.documentId === documentId);
-    const doc = mine ? await this.documents.get(db, documentId) : undefined;
+    const doc = /^[0-9a-f-]{36}$/i.test(documentId)
+      ? await runInOrg(this.db, orgId, async (tx) => {
+          const callerId = await this.caller(tx, orgId, req);
+          if (!callerId) return undefined;
+          const mine = (await this.own(tx, orgId, callerId)).some((d) => d.documentId === documentId);
+          return mine ? this.documents.get(tx, documentId) : undefined;
+        })
+      : undefined;
     if (!doc) {
       res.status(404).json({ ok: false, error: 'not-found' });
       return;
@@ -170,27 +170,32 @@ export class PersonDocumentsController {
 
   @Get()
   async list(@Param('orgId') orgId: string, @Param('userId') userId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.db.getDb();
-    if (!db) return { ok: true, offline: true, documents: [] };
-    const access = await this.access(db, orgId, userId, req);
-    if (!access) return { ok: false, error: 'forbidden', documents: [] };
-    if (access.seen.has('timesheet') || access.seen.has('project_timesheet')) await this.timesheetDocs.issueMissing(db, orgId, userId, clock.now().getFullYear());
-    return { ok: true, userId, documents: await withLocks(db, orgId, documentsSeen(await personalDocumentsOf(db, this.documents, orgId, userId), access.seen), access.callerId) };
+    return (await runInOrg(this.db, orgId, async (tx) => {
+      const access = await this.access(tx, orgId, userId, req);
+      if (!access) return { ok: false, error: 'forbidden', documents: [] };
+      if (access.seen.has('timesheet') || access.seen.has('project_timesheet')) await this.timesheetDocs.issueMissing(tx, orgId, userId, clock.now().getFullYear());
+      return { ok: true, userId, documents: await withLocks(tx, orgId, documentsSeen(await personalDocumentsOf(tx, this.documents, orgId, userId), access.seen), access.callerId) };
+    })) ?? { ok: true, offline: true, documents: [] };
   }
 
   @Get(':documentId/download')
   async download(@Param('orgId') orgId: string, @Param('userId') userId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
-    const db = this.db.getDb();
-    const access = db && /^[0-9a-f-]{36}$/i.test(documentId) ? await this.access(db, orgId, userId, req) : null;
-    const listed = db && access ? documentsSeen(await personalDocumentsOf(db, this.documents, orgId, userId), access.seen).some((d) => d.documentId === documentId) : false;
-    const doc = db && listed ? await this.documents.get(db, documentId) : undefined;
-    if (!db || !access || !doc) {
+    const out = /^[0-9a-f-]{36}$/i.test(documentId)
+      ? await runInOrg(this.db, orgId, async (tx) => {
+          const access = await this.access(tx, orgId, userId, req);
+          if (!access) return null;
+          const listed = documentsSeen(await personalDocumentsOf(tx, this.documents, orgId, userId), access.seen).some((d) => d.documentId === documentId);
+          const doc = listed ? await this.documents.get(tx, documentId) : undefined;
+          return doc ? { callerId: access.callerId, doc } : null;
+        })
+      : null;
+    if (!out) {
       res.status(404).json({ ok: false, error: 'not-found' });
       return;
     }
     // That someone opened another person's document, never which one.
-    if (access.callerId !== userId) void this.audit.record(orgId, access.callerId, 'document.read-other', 'user', userId).catch(() => {});
-    await this.documents.send(res, doc);
+    if (out.callerId !== userId) void this.audit.record(orgId, out.callerId, 'document.read-other', 'user', userId).catch(() => {});
+    await this.documents.send(res, out.doc);
   }
 
   /** The caller and the categories they see of `userId` (all of one's own); null without any. */

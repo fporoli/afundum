@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Header, Param, Post, Put, Query, Req, Re
 import type { Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { callerUserId, can, isManagerOf, isOrgMember } from './access';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import type { EsignSourceTable } from './esign';
 import { CORE_ESIGN_SOURCE, esignSource, isEsignSourceKind } from './esign-sources';
@@ -31,18 +31,19 @@ export class EsignController {
   @Get('organizations/:orgId/esign/config')
   @Header('Cache-Control', 'private, no-store')
   async getConfig(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.dbService.getDb();
-    if (!db) return { ok: true, offline: true, configured: false, possible: false };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !UUID.test(orgId) || !(await can(db, orgId, callerId, 'nav.orgSettings', 'see'))) {
-      return { ok: false, error: 'forbidden' };
-    }
-    const config = await this.esign.getPublicConfig(db, orgId);
-    return {
-      ok: true,
-      ...config,
-      canEdit: await can(db, orgId, callerId, 'nav.orgSettings', 'edit'),
-    };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'see'))) {
+        return { ok: false, error: 'forbidden' };
+      }
+      const config = await this.esign.getPublicConfig(tx, orgId);
+      return {
+        ok: true,
+        ...config,
+        canEdit: await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'),
+      };
+    })) ?? { ok: true, offline: true, configured: false, possible: false };
   }
 
   @Put('organizations/:orgId/esign/config')
@@ -51,27 +52,29 @@ export class EsignController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { provider?: unknown; apiUser?: unknown; apiKey?: unknown; baseUrl?: unknown; signatureQuality?: unknown },
   ) {
-    const db = this.dbService.getDb();
-    if (!db) return { ok: false, error: 'offline' };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !UUID.test(orgId) || !(await can(db, orgId, callerId, 'nav.orgSettings', 'edit'))) {
-      return { ok: false, error: 'forbidden' };
-    }
-    const saved = await this.esign.saveConfig(db, orgId, callerId, body ?? {});
-    if (!saved.ok) return saved;
-    return { ok: true, ...(await this.esign.getPublicConfig(db, orgId)) };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'))) {
+        return { ok: false, error: 'forbidden' };
+      }
+      const saved = await this.esign.saveConfig(tx, orgId, callerId, body ?? {});
+      if (!saved.ok) return saved;
+      return { ok: true, ...(await this.esign.getPublicConfig(tx, orgId)) };
+    })) ?? { ok: false, error: 'offline' };
   }
 
   @Delete('organizations/:orgId/esign/config')
   async deleteConfig(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const db = this.dbService.getDb();
-    if (!db) return { ok: false, error: 'offline' };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !UUID.test(orgId) || !(await can(db, orgId, callerId, 'nav.orgSettings', 'edit'))) {
-      return { ok: false, error: 'forbidden' };
-    }
-    await this.esign.deleteConfig(db, orgId, callerId);
-    return { ok: true };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId || !(await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'))) {
+        return { ok: false, error: 'forbidden' };
+      }
+      await this.esign.deleteConfig(tx, orgId, callerId);
+      return { ok: true };
+    })) ?? { ok: false, error: 'offline' };
   }
 
   @Get('organizations/:orgId/esign/requests')
@@ -81,25 +84,26 @@ export class EsignController {
     @Query('sourceId') sourceId: string,
     @Req() req: AuthenticatedRequest,
   ) {
-    const db = this.dbService.getDb();
-    if (!db) return { ok: true, offline: true, configured: false, requests: [] };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !UUID.test(orgId) || !UUID.test(sourceId ?? '') || !isEsignSourceKind(sourceTable)) {
+    if (!UUID.test(orgId) || !UUID.test(sourceId ?? '') || !isEsignSourceKind(sourceTable)) {
       return { ok: false, error: 'forbidden' };
     }
-    const allowed = await this.canSeeSource(db, orgId, callerId, sourceTable as EsignSourceTable, sourceId);
-    if (!allowed) return { ok: false, error: 'forbidden' };
-    const [cfg, requests] = await Promise.all([
-      this.esign.getPublicConfig(db, orgId),
-      this.esign.listForSource(db, orgId, sourceTable as EsignSourceTable, sourceId),
-    ]);
-    return {
-      ok: true,
-      configured: cfg.configured,
-      provider: cfg.provider,
-      defaultQuality: cfg.signatureQuality,
-      requests,
-    };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false, error: 'forbidden' };
+      const allowed = await this.canSeeSource(tx, orgId, callerId, sourceTable as EsignSourceTable, sourceId);
+      if (!allowed) return { ok: false, error: 'forbidden' };
+      const [cfg, requests] = await Promise.all([
+        this.esign.getPublicConfig(tx, orgId),
+        this.esign.listForSource(tx, orgId, sourceTable as EsignSourceTable, sourceId),
+      ]);
+      return {
+        ok: true,
+        configured: cfg.configured,
+        provider: cfg.provider,
+        defaultQuality: cfg.signatureQuality,
+        requests,
+      };
+    })) ?? { ok: true, offline: true, configured: false, requests: [] };
   }
 
   @Post('organizations/:orgId/esign/personnel-documents/:docId')
@@ -111,44 +115,46 @@ export class EsignController {
   ) {
     const db = this.dbService.getDb();
     if (!db) return { ok: false, error: 'offline' };
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !UUID.test(orgId) || !UUID.test(docId)) return { ok: false, error: 'forbidden' };
-
-    const row = (await db.execute(sql`
-      SELECT p.id, p.user_id, p.title, p.document_id, coalesce(u.display_name, u.email) AS default_name, u.email AS default_email
-      FROM personnel_documents p JOIN users u ON u.id = p.user_id
-      WHERE p.id = ${docId}::uuid AND p.organization_id = ${orgId}::uuid`))
-      .rows[0] as {
-      id: string;
-      user_id: string;
-      title: string;
-      document_id: string;
-      default_name: string | null;
-      default_email: string;
-    } | undefined;
-    if (!row || !(await can(db, orgId, callerId, PERSONNEL_OBJECT, 'edit', row.user_id))) {
-      return { ok: false, error: 'forbidden' };
-    }
-
-    const doc = await this.documents.get(db, row.document_id);
-    if (!doc) return { ok: false, error: 'not-found' };
-    // A confidential document cannot be read by the server, so it cannot go to the signing provider either.
-    if (DocumentsService.isConfidential(doc)) return { ok: false, error: 'confidential-document' };
-    const pdfBuffer = await this.documents.read(doc);
+    if (!UUID.test(orgId) || !UUID.test(docId)) return { ok: false, error: 'forbidden' };
+    const loaded = await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const row = (await tx.execute(sql`
+        SELECT p.id, p.user_id, p.title, p.document_id, coalesce(u.display_name, u.email) AS default_name, u.email AS default_email
+        FROM personnel_documents p JOIN users u ON u.id = p.user_id
+        WHERE p.id = ${docId}::uuid AND p.organization_id = ${orgId}::uuid`))
+        .rows[0] as {
+        id: string;
+        user_id: string;
+        title: string;
+        document_id: string;
+        default_name: string | null;
+        default_email: string;
+      } | undefined;
+      if (!row || !(await can(tx, orgId, callerId, PERSONNEL_OBJECT, 'edit', row.user_id))) {
+        return { ok: false as const, error: 'forbidden' };
+      }
+      const doc = await this.documents.get(tx, row.document_id);
+      if (!doc) return { ok: false as const, error: 'not-found' };
+      if (DocumentsService.isConfidential(doc)) return { ok: false as const, error: 'confidential-document' };
+      return { ok: true as const, callerId, row, doc };
+    });
+    if (!loaded || !loaded.ok) return loaded ?? { ok: false, error: 'offline' };
+    const pdfBuffer = await this.documents.read(loaded.doc);
 
     const signerEmail = typeof body?.signerEmail === 'string' && body.signerEmail.trim()
       ? body.signerEmail.trim()
-      : row.default_email;
+      : loaded.row.default_email;
     const signerName = typeof body?.signerName === 'string' && body.signerName.trim()
       ? body.signerName.trim()
-      : (row.default_name || signerEmail);
+      : (loaded.row.default_name || signerEmail);
 
     return this.esign.initiateSigning(db, {
       orgId,
-      callerId,
+      callerId: loaded.callerId,
       sourceTable: 'personnel_documents',
-      sourceId: row.id,
-      title: row.title,
+      sourceId: loaded.row.id,
+      title: loaded.row.title,
       pdfBuffer,
       signerEmail,
       signerName,

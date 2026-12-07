@@ -5,7 +5,7 @@ import { AiBudgetService, azureAllowed, completionTokens, instanceBudgetChf, ins
 import { azureOpenAiClient } from './ai-client';
 import { currentMasterKey, sealSecret } from './document-crypto';
 import { callerUserId, can, isOperator } from './access';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
 
@@ -73,30 +73,45 @@ export class AiSettingsController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async get(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const callerId = await this.caller(req);
-    const operator = await isOperator(this.db, callerId);
-    if (!operator && !(await can(this.db, orgId, callerId, 'nav.orgSettings', 'see'))) throw new ForbiddenException('forbidden');
-    const rows = await this.db.execute(sql`SELECT settings->'ai' AS ai FROM organizations WHERE id = ${orgId}::uuid`);
-    const totals = await this.budget.totals(orgId);
+    const dbCheck = this.db;
+    void dbCheck;
+    const head = (await runInOrg(this.dbService, orgId, async (tx) => {
+      const callerId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!callerId) throw new UnauthorizedException('unauthenticated');
+      const operator = await isOperator(tx, callerId);
+      if (!operator && !(await can(tx, orgId, callerId, 'nav.orgSettings', 'see'))) throw new ForbiddenException('forbidden');
+      const [rows, keyRows, canOwn] = await Promise.all([
+        tx.execute(sql`SELECT settings->'ai' AS ai FROM organizations WHERE id = ${orgId}::uuid`),
+        tx.execute(sql`SELECT key_hint FROM organization_ai_keys WHERE organization_id = ${orgId}::uuid`),
+        can(tx, orgId, callerId, 'nav.orgSettings', 'edit'),
+      ]);
+      const keyRow = keyRows.rows[0] as { key_hint: string | null } | undefined;
+      return {
+        operator,
+        settings: parseAiSettings((rows.rows[0] as { ai?: unknown } | undefined)?.ai),
+        canOwn,
+        ownKeyStored: !!keyRow,
+        ownKeyHint: keyRow?.key_hint ?? null,
+      };
+    }))!;
+    const [totals, levels] = await Promise.all([this.budget.totals(orgId), this.budget.levels(orgId)]);
     return {
       ok: true,
-      settings: parseAiSettings((rows.rows[0] as { ai?: unknown } | undefined)?.ai),
+      settings: head.settings,
       azure: azureAllowed(),
-      canConfigure: operator,
+      canConfigure: head.operator,
       // The levels this organization can use now, and (for the operator's choice of maximum) the instance's.
-      levels: (await this.budget.levels(orgId)).levels,
+      levels: levels.levels,
       instanceLevels: instanceLevels(),
-      canOwn: await can(this.db, orgId, callerId, 'nav.orgSettings', 'edit'),
+      canOwn: head.canOwn,
       // Whether a key is stored, and its last four characters (key_hint, 126): never the key.
-      ...(await this.db.execute(sql`SELECT key_hint FROM organization_ai_keys WHERE organization_id = ${orgId}::uuid`).then((r) => {
-        const row = r.rows[0] as { key_hint: string | null } | undefined;
-        return { ownKeyStored: !!row, ownKeyHint: row?.key_hint ?? null };
-      })),
+      ownKeyStored: head.ownKeyStored,
+      ownKeyHint: head.ownKeyHint,
       ownPossible: currentMasterKey() !== null,
       usage: {
         orgSpentChf: totals.orgSpentChf,
         orgCalls: totals.orgCalls,
-        ...(operator ? { instanceSpentChf: totals.instanceSpentChf, instanceBudgetChf: instanceBudgetChf() } : {}),
+        ...(head.operator ? { instanceSpentChf: totals.instanceSpentChf, instanceBudgetChf: instanceBudgetChf() } : {}),
       },
     };
   }
@@ -123,8 +138,11 @@ export class AiSettingsController {
    */
   @Put('own')
   async putOwn(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest, @Body() body: { key?: unknown } & Record<string, unknown>) {
+    const dbCheck = this.db;
+    void dbCheck;
     const callerId = await this.caller(req);
-    if (!(await can(this.db, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
+    const allowed = await runInOrg(this.dbService, orgId, (tx) => can(tx, orgId, callerId, 'nav.orgSettings', 'edit'));
+    if (!allowed) return { ok: false, error: 'forbidden' };
     const master = currentMasterKey();
     if (!master) return { ok: false, error: 'ai-own-no-secret-store' };
     const checked = validateOwnAzure(body);
@@ -147,7 +165,7 @@ export class AiSettingsController {
       region = probe.region;
     }
     const own: AiOwnAzure = { endpoint, deployments, reasoning, region, checkedAt: new Date().toISOString() }; // real time: when the resource was checked
-    await this.db.transaction(async (tx) => {
+    await runInOrg(this.dbService, orgId, async (tx) => {
       if (newKey) {
         const sealed = sealSecret(newKey, master);
         await tx.execute(sql`
@@ -170,12 +188,16 @@ export class AiSettingsController {
   /** Removes the own Azure resource and its key: the organization's calls go to the instance's levels again. */
   @Delete('own')
   async deleteOwn(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const dbCheck = this.db;
+    void dbCheck;
     const callerId = await this.caller(req);
-    if (!(await can(this.db, orgId, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
-    await this.db.transaction(async (tx) => {
+    const allowed = await runInOrg(this.dbService, orgId, async (tx) => {
+      if (!(await can(tx, orgId, callerId, 'nav.orgSettings', 'edit'))) return false;
       await tx.execute(sql`DELETE FROM organization_ai_keys WHERE organization_id = ${orgId}::uuid`);
       await tx.execute(sql`UPDATE organizations SET settings = settings #- '{ai,own}' WHERE id = ${orgId}::uuid AND settings ? 'ai'`);
+      return true;
     });
+    if (!allowed) return { ok: false, error: 'forbidden' };
     void this.versions.record('organizations', orgId, 'update_delta', callerId, { settings: { ai: { own: null } } }).catch(() => {});
     return { ok: true };
   }

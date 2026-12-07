@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { asc, eq, getTableColumns, sql } from 'drizzle-orm';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { bookableProjectCondition, callerUserId, can, canManageItem, canSeeUserData, isOrgMember, reachesAll } from './access';
 import { VersionsService } from './versions.service';
 import type { AuthenticatedRequest } from './jwt.guard';
@@ -96,7 +96,7 @@ export class ProjectsController {
     }
     const teamIds = teamIdsFromBody(body.teamIds);
     if (teamIds === null || (teamIds && !(await this.teamsInOrg(db, orgId, teamIds)))) return { ok: false, error: 'unknown-team' };
-    const customer = await this.projectCustomer(db, orgId, body, null);
+    const customer = await this.projectCustomer(orgId, body, null);
     if (!customer.ok) return customer;
     const [project] = await db
       .insert(projects)
@@ -147,7 +147,7 @@ export class ProjectsController {
     if (body.ownerUserId !== undefined) patch.owner_user_id = body.ownerUserId || null;
     if (body.costItem !== undefined) patch.cost_item = body.costItem || null;
     if (body.type !== undefined) patch.type = body.type as (typeof projects.$inferInsert)['type'];
-    const customer = await this.projectCustomer(db, project.organization_id, body, project);
+    const customer = await this.projectCustomer(project.organization_id, body, project);
     if (!customer.ok) return customer;
     Object.assign(patch, customer.patch);
 
@@ -183,17 +183,17 @@ export class ProjectsController {
    * The customer fields of a project from a request (127): the customer is one of the organization's, the contact one of
    * that customer's (a contact of a former customer goes when the customer changes). `undefined` fields stay.
    */
-  private async projectCustomer(db: Db, orgId: string, body: CustomerBody, current: { customer_id: string | null; customer_contact_id: string | null } | null):
+  private async projectCustomer(orgId: string, body: CustomerBody, current: { customer_id: string | null; customer_contact_id: string | null } | null):
     Promise<{ ok: true; patch: Partial<typeof projects.$inferInsert> } | { ok: false; error: string }> {
     const patch: Partial<typeof projects.$inferInsert> = {};
     const customerId = body.customerId === undefined ? current?.customer_id ?? null : body.customerId || null;
     if (body.customerId !== undefined) {
-      if (customerId && !(UUID.test(customerId) && (await this.customerInOrg(db, orgId, customerId)))) return { ok: false, error: 'unknown-customer' };
+      if (customerId && !(UUID.test(customerId) && (await this.customerInOrg(orgId, customerId)))) return { ok: false, error: 'unknown-customer' };
       patch.customer_id = customerId;
     }
     if (body.customerReference !== undefined) patch.customer_reference = cleanReference(body.customerReference);
     const contactId = body.customerContactId === undefined ? current?.customer_contact_id ?? null : body.customerContactId || null;
-    if (contactId && !(await this.contactOf(db, orgId, contactId, customerId))) {
+    if (contactId && !(await this.contactOf(orgId, contactId, customerId))) {
       if (body.customerContactId !== undefined) return { ok: false, error: 'unknown-contact' };
       patch.customer_contact_id = null;
     } else if (body.customerContactId !== undefined) patch.customer_contact_id = contactId;
@@ -201,26 +201,30 @@ export class ProjectsController {
   }
 
   /** A subproject's own reference and contact (one of its project's customer's). */
-  private async subprojectCustomer(db: Db, orgId: string, body: CustomerBody, customerId: string | null):
+  private async subprojectCustomer(orgId: string, body: CustomerBody, customerId: string | null):
     Promise<{ ok: true; patch: Partial<typeof subprojects.$inferInsert> } | { ok: false; error: string }> {
     const patch: Partial<typeof subprojects.$inferInsert> = {};
     if (body.customerReference !== undefined) patch.customer_reference = cleanReference(body.customerReference);
     if (body.customerContactId !== undefined) {
       const contactId = body.customerContactId || null;
-      if (contactId && !(await this.contactOf(db, orgId, contactId, customerId))) return { ok: false, error: 'unknown-contact' };
+      if (contactId && !(await this.contactOf(orgId, contactId, customerId))) return { ok: false, error: 'unknown-contact' };
       patch.customer_contact_id = contactId;
     }
     return { ok: true, patch };
   }
 
-  private async customerInOrg(db: Db, orgId: string, customerId: string): Promise<boolean> {
-    return (await db.execute(sql`SELECT 1 FROM customers WHERE id = ${customerId}::uuid AND organization_id = ${orgId}::uuid`)).rows.length > 0;
+  private async customerInOrg(orgId: string, customerId: string): Promise<boolean> {
+    return (await runInOrg(this.db, orgId, async (tx) =>
+      (await tx.execute(sql`SELECT 1 FROM customers WHERE id = ${customerId}::uuid AND organization_id = ${orgId}::uuid`)).rows.length > 0,
+    )) ?? false;
   }
 
   /** Whether a contact is one of the customer's (of this organization). */
-  private async contactOf(db: Db, orgId: string, contactId: string, customerId: string | null): Promise<boolean> {
+  private async contactOf(orgId: string, contactId: string, customerId: string | null): Promise<boolean> {
     if (!customerId || !UUID.test(contactId)) return false;
-    return (await db.execute(sql`SELECT 1 FROM customer_contacts WHERE id = ${contactId}::uuid AND customer_id = ${customerId}::uuid AND organization_id = ${orgId}::uuid`)).rows.length > 0;
+    return (await runInOrg(this.db, orgId, async (tx) =>
+      (await tx.execute(sql`SELECT 1 FROM customer_contacts WHERE id = ${contactId}::uuid AND customer_id = ${customerId}::uuid AND organization_id = ${orgId}::uuid`)).rows.length > 0,
+    )) ?? false;
   }
 
   private async teamsInOrg(db: Db, orgId: string, teamIds: string[]): Promise<boolean> {
@@ -312,7 +316,7 @@ export class ProjectsController {
       if (!(await isOrgMember(db, orgId, ownerUserId))) return { ok: false, error: 'unknown-user' };
       if (!(await reachesAll(db, orgId, callerId, 'nav.management', 'edit'))) return { ok: false, error: 'forbidden-owner' };
     }
-    const customer = await this.subprojectCustomer(db, orgId, body, project.customer_id);
+    const customer = await this.subprojectCustomer(orgId, body, project.customer_id);
     if (!customer.ok) return customer;
 
     const [subproject] = await db
@@ -373,7 +377,7 @@ export class ProjectsController {
     if (body.ownerUserId !== undefined) patch.owner_user_id = body.ownerUserId || null;
     if (body.costItem !== undefined) patch.cost_item = body.costItem || null;
     if (body.type !== undefined) patch.type = body.type as (typeof subprojects.$inferInsert)['type'];
-    const customer = await this.subprojectCustomer(db, subproject.organization_id, body, subproject.project_customer_id);
+    const customer = await this.subprojectCustomer(subproject.organization_id, body, subproject.project_customer_id);
     if (!customer.ok) return customer;
     Object.assign(patch, customer.patch);
 

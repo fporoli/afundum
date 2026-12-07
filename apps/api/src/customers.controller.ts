@@ -64,15 +64,21 @@ export class CustomersController {
   ) {}
 
   /** The database and the caller when they may `see` (or pick) or `edit` customers; null otherwise. */
-  private async access(orgId: string, req: AuthenticatedRequest, action: 'see' | 'edit'): Promise<{ db: Db; userId: string } | null> {
-    const db = this.dbService.getDb();
-    if (!db || !UUID.test(orgId)) return null;
+  private async checkCustomerAccess(db: Db, orgId: string, req: AuthenticatedRequest, action: 'see' | 'edit'): Promise<string | null> {
+    if (!UUID.test(orgId)) return null;
     const userId = req.user ? await callerUserId(db, req.user) : null;
     if (!userId) return null;
     const allowed = action === 'edit'
       ? await can(db, orgId, userId, 'nav.customers', 'edit')
       : (await can(db, orgId, userId, 'nav.customers', 'see')) || (await can(db, orgId, userId, 'nav.management', 'edit'));
-    return allowed ? { db, userId } : null;
+    return allowed ? userId : null;
+  }
+
+  private async access(orgId: string, req: AuthenticatedRequest, action: 'see' | 'edit'): Promise<{ db: Db; userId: string } | null> {
+    const db = this.dbService.getDb();
+    if (!db) return null;
+    const userId = await this.checkCustomerAccess(db, orgId, req, action);
+    return userId ? { db, userId } : null;
   }
 
   private async contactsOf(db: Db, orgId: string, customerId?: string): Promise<ContactRow[]> {
@@ -102,35 +108,39 @@ export class CustomersController {
 
   @Get('customers')
   async list(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.access(orgId, req, 'see');
-    if (!a) return { ok: true, customers: [], term: 'customer', editable: false };
-    const [rows, contacts, term] = await Promise.all([
-      a.db.execute(sql`SELECT ${CUSTOMER_COLUMNS} FROM ${CUSTOMER_FROM} WHERE c.organization_id = ${orgId}::uuid ORDER BY c.active DESC, lower(c.name)`),
-      this.contactsOf(a.db, orgId),
-      customerTerm(a.db, orgId),
-    ]);
-    const editable = await can(a.db, orgId, a.userId, 'nav.customers', 'edit');
-    return {
-      ok: true, term, editable,
-      // Whom of the organization a customer may deal with (its active members), for whoever edits customers.
-      people: editable ? await this.people(a.db, orgId) : [],
-      // Whether a customer's overview opens (not for whoever only picks customers for projects).
-      overview: await can(a.db, orgId, a.userId, 'nav.customers', 'see'),
-      customers: (rows.rows as unknown as CustomerRow[]).map((c) => customerJson(c, contacts)),
-    };
+    if (!UUID.test(orgId)) return { ok: true, customers: [], term: 'customer', editable: false };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.checkCustomerAccess(tx, orgId, req, 'see');
+      if (!userId) return { ok: true, customers: [], term: 'customer', editable: false };
+      const [rows, contacts, term] = await Promise.all([
+        tx.execute(sql`SELECT ${CUSTOMER_COLUMNS} FROM ${CUSTOMER_FROM} WHERE c.organization_id = ${orgId}::uuid ORDER BY c.active DESC, lower(c.name)`),
+        this.contactsOf(tx, orgId),
+        customerTerm(tx, orgId),
+      ]);
+      const editable = await can(tx, orgId, userId, 'nav.customers', 'edit');
+      return {
+        ok: true, term, editable,
+        // Whom of the organization a customer may deal with (its active members), for whoever edits customers.
+        people: editable ? await this.people(tx, orgId) : [],
+        // Whether a customer's overview opens (not for whoever only picks customers for projects).
+        overview: await can(tx, orgId, userId, 'nav.customers', 'see'),
+        customers: (rows.rows as unknown as CustomerRow[]).map((c) => customerJson(c, contacts)),
+      };
+    })) ?? { ok: true, customers: [], term: 'customer', editable: false };
   }
 
   @Post('customers')
   async create(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const a = await this.access(orgId, req, 'edit');
-    if (!a) return { ok: false, error: 'forbidden' };
-    const c = cleanCustomer(body);
-    if (!c.ok) return c;
-    const contacts = cleanContacts((body as { contacts?: unknown } | null)?.contacts);
-    if (!contacts.ok) return contacts;
-    const v: CustomerInput = c.value;
-    if (v.ownerUserId && !(await isOrgMember(a.db, orgId, v.ownerUserId))) return { ok: false, error: 'unknown-user' };
-    const id = await a.db.transaction(async (tx) => {
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.checkCustomerAccess(tx, orgId, req, 'edit');
+      if (!userId) return { ok: false as const, error: 'forbidden' };
+      const c = cleanCustomer(body);
+      if (!c.ok) return c;
+      const contacts = cleanContacts((body as { contacts?: unknown } | null)?.contacts);
+      if (!contacts.ok) return contacts;
+      const v: CustomerInput = c.value;
+      if (v.ownerUserId && !(await isOrgMember(tx, orgId, v.ownerUserId))) return { ok: false as const, error: 'unknown-user' };
       // The next free number of the organization (one at a time).
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`customer-number:${orgId}`}))`);
       const rows = await tx.execute(sql`
@@ -140,29 +150,32 @@ export class CustomersController {
           (SELECT COALESCE(max(number), 0) + 1 FROM customers WHERE organization_id = ${orgId}::uuid),
           ${v.category}, ${v.website}, ${v.vatNumber}, ${v.registerNumber}, ${v.ownerUserId}, ${v.notes})
         RETURNING id`);
-      const created = (rows.rows[0] as { id: string }).id;
-      await this.saveContacts(tx as unknown as Db, orgId, created, contacts.value.map((k) => ({ ...k, id: null })));
-      return created;
+      const id = (rows.rows[0] as { id: string }).id;
+      await this.saveContacts(tx, orgId, id, contacts.value.map((k) => ({ ...k, id: null })));
+      const row = (await this.customerRow(tx, orgId, id))!;
+      return { ok: true as const, userId, row, savedContacts: await this.contactsOf(tx, orgId, row.id), contactCount: contacts.value.length };
     });
-    const row = (await this.customerRow(a.db, orgId, id))!;
-    void this.versions.record('customers', row.id, 'insert', a.userId, { ...row, contacts: contacts.value.length }).catch(() => {});
-    return { ok: true, customer: customerJson(row, await this.contactsOf(a.db, orgId, row.id)) };
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customers', result.row.id, 'insert', result.userId, { ...result.row, contacts: result.contactCount }).catch(() => {});
+    return { ok: true, customer: customerJson(result.row, result.savedContacts) };
   }
 
   @Put('customers/:id')
   async update(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const a = await this.access(orgId, req, 'edit');
-    if (!a) return { ok: false, error: 'forbidden' };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
     if (!UUID.test(id)) return { ok: false, error: 'not-found' };
-    const c = cleanCustomer(body);
-    if (!c.ok) return c;
-    // Contacts only when the request lists them (else they stay as they are).
-    const raw = (body as { contacts?: unknown } | null)?.contacts;
-    const contacts = raw === undefined ? null : cleanContacts(raw);
-    if (contacts && !contacts.ok) return contacts;
-    const v = c.value;
-    if (v.ownerUserId && !(await isOrgMember(a.db, orgId, v.ownerUserId))) return { ok: false, error: 'unknown-user' };
-    const result = await a.db.transaction(async (tx) => {
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.checkCustomerAccess(tx, orgId, req, 'edit');
+      if (!userId) return { ok: false as const, error: 'forbidden' };
+      const c = cleanCustomer(body);
+      if (!c.ok) return c;
+      // Contacts only when the request lists them (else they stay as they are).
+      const raw = (body as { contacts?: unknown } | null)?.contacts;
+      const contacts = raw === undefined ? null : cleanContacts(raw);
+      if (contacts && !contacts.ok) return contacts;
+      const v = c.value;
+      if (v.ownerUserId && !(await isOrgMember(tx, orgId, v.ownerUserId))) return { ok: false as const, error: 'unknown-user' };
       const rows = await tx.execute(sql`
         UPDATE customers SET name = ${v.name}, street = ${v.street}, house_number = ${v.houseNumber}, zip = ${v.zip}, city = ${v.city},
           country = ${v.country}, email = ${v.email}, phone = ${v.phone}, language = ${v.language}, active = ${v.active},
@@ -170,38 +183,46 @@ export class CustomersController {
           owner_user_id = ${v.ownerUserId}, notes = ${v.notes}
         WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid
         RETURNING id`);
-      if (!rows.rows.length) return { error: 'not-found' };
+      if (!rows.rows.length) return { ok: false as const, error: 'not-found' };
       if (contacts?.ok) {
-        const bad = await this.saveContacts(tx as unknown as Db, orgId, id, contacts.value);
+        const bad = await this.saveContacts(tx, orgId, id, contacts.value);
         if (bad) throw new ContactError(bad);
       }
-      return { row: (await this.customerRow(tx as unknown as Db, orgId, id))! };
-    }).catch((e) => { if (e instanceof ContactError) return { error: e.message }; throw e; });
-    if ('error' in result) return { ok: false, error: result.error };
-    void this.versions.record('customers', id, 'update', a.userId, { ...result.row, ...(contacts?.ok ? { contacts: contacts.value.length } : {}) }).catch(() => {});
-    return { ok: true, customer: customerJson(result.row, await this.contactsOf(a.db, orgId, id)) };
+      const row = (await this.customerRow(tx, orgId, id))!;
+      return { ok: true as const, userId, row, savedContacts: await this.contactsOf(tx, orgId, id), contactCount: contacts?.ok ? contacts.value.length : undefined };
+    }).catch((e) => { if (e instanceof ContactError) return { ok: false as const, error: e.message }; throw e; });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customers', id, 'update', result.userId, { ...result.row, ...(result.contactCount !== undefined ? { contacts: result.contactCount } : {}) }).catch(() => {});
+    return { ok: true, customer: customerJson(result.row, result.savedContacts) };
   }
 
   /** Deletes a customer no project names and nothing else keeps (a plugin's invoice); else `customer-in-use` (set it inactive). */
   @Delete('customers/:id')
   async remove(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.access(orgId, req, 'edit');
-    if (!a) return { ok: false, error: 'forbidden' };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
     if (!UUID.test(id)) return { ok: false, error: 'not-found' };
-    const used = await a.db.execute(sql`SELECT 1 FROM projects WHERE customer_id = ${id}::uuid LIMIT 1`);
-    if (used.rows.length) return { ok: false, error: 'customer-in-use' };
-    // Its own files go with it (the link rows by the foreign key, the documents and their files here).
-    const files = (await a.db.execute(sql`SELECT document_id FROM customer_documents WHERE customer_id = ${id}::uuid AND organization_id = ${orgId}::uuid`)).rows as { document_id: string }[];
-    try {
-      const rows = await a.db.execute(sql`DELETE FROM customers WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid RETURNING id`);
-      if (!rows.rows.length) return { ok: false, error: 'not-found' };
-    } catch (e) {
-      // A plugin's row still refers to it (a foreign key, e.g. billing's invoices).
-      if ((e as { code?: string; cause?: { code?: string } }).code === '23503' || (e as { cause?: { code?: string } }).cause?.code === '23503') return { ok: false, error: 'customer-in-use' };
-      throw e;
-    }
-    for (const f of files) await this.documents.remove(a.db, f.document_id).catch(() => {});
-    void this.versions.record('customers', id, 'delete', a.userId, { id }).catch(() => {});
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.checkCustomerAccess(tx, orgId, req, 'edit');
+      if (!userId) return { ok: false as const, error: 'forbidden' };
+      const used = await tx.execute(sql`SELECT 1 FROM projects WHERE customer_id = ${id}::uuid LIMIT 1`);
+      if (used.rows.length) return { ok: false as const, error: 'customer-in-use' };
+      // Its own files go with it (the link rows by the foreign key, the documents and their files here).
+      const files = (await tx.execute(sql`SELECT document_id FROM customer_documents WHERE customer_id = ${id}::uuid AND organization_id = ${orgId}::uuid`)).rows as { document_id: string }[];
+      try {
+        const rows = await tx.execute(sql`DELETE FROM customers WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid RETURNING id`);
+        if (!rows.rows.length) return { ok: false as const, error: 'not-found' };
+      } catch (e) {
+        // A plugin's row still refers to it (a foreign key, e.g. billing's invoices).
+        if ((e as { code?: string; cause?: { code?: string } }).code === '23503' || (e as { cause?: { code?: string } }).cause?.code === '23503') return { ok: false as const, error: 'customer-in-use' };
+        throw e;
+      }
+      for (const f of files) await this.documents.remove(tx, f.document_id).catch(() => {});
+      return { ok: true as const, userId };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customers', id, 'delete', result.userId, { id }).catch(() => {});
     return { ok: true };
   }
 
@@ -213,60 +234,61 @@ export class CustomersController {
    */
   @Get('customers/:id/overview')
   async overview(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const db = this.dbService.getDb();
-    if (!db || !UUID.test(orgId)) return { ok: true, customer: null };
-    const userId = req.user ? await callerUserId(db, req.user) : null;
-    if (!userId || !(await can(db, orgId, userId, 'nav.customers', 'see'))) return { ok: false, error: 'forbidden' };
-    if (!UUID.test(id)) return { ok: false, error: 'not-found' };
-    const row = await this.customerRow(db, orgId, id);
-    if (!row) return { ok: false, error: 'not-found' };
-    const [contacts, projectRows, term] = await Promise.all([
-      this.contactsOf(db, orgId, id),
-      db.execute(sql`SELECT p.id, p.name, p.type::text AS type, p.customer_reference AS reference, k.name AS contact_name, COALESCE(u.display_name, u.email) AS owner_name
-        FROM projects p LEFT JOIN customer_contacts k ON k.id = p.customer_contact_id LEFT JOIN users u ON u.id = p.owner_user_id
-        WHERE p.organization_id = ${orgId}::uuid AND p.customer_id = ${id}::uuid ORDER BY lower(p.name)`),
-      customerTerm(db, orgId),
-    ]);
-    const projects = projectRows.rows as { id: string; name: string; type: string; reference: string | null; contact_name: string | null; owner_name: string | null }[];
-    const ids = `{${projects.map((p) => p.id).join(',')}}`;
-    const [subRows, timeRows] = projects.length ? await Promise.all([
-      db.execute(sql`SELECT s.id, s.project_id, s.name, s.customer_reference AS reference, k.name AS contact_name
-        FROM subprojects s LEFT JOIN customer_contacts k ON k.id = s.customer_contact_id
-        WHERE s.organization_id = ${orgId}::uuid AND s.project_id = ANY(${ids}::uuid[]) ORDER BY lower(s.name)`),
-      // Each entry's day in its person's time zone, against today's (the business clock's).
-      db.execute(sql`
-        WITH t AS (
-          SELECT pt.project_id, pt.subproject_id, EXTRACT(EPOCH FROM (pt.end_time - pt.start_time)) / 60 AS minutes,
-            (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)}))::date AS day
-          FROM project_times pt JOIN users u ON u.id = pt.user_id
-          WHERE pt.organization_id = ${orgId}::uuid AND pt.project_id = ANY(${ids}::uuid[]))
-        SELECT project_id, subproject_id,
-          COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('month', ${sqlToday(orgId)})::date), 0) AS month,
-          COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('year', ${sqlToday(orgId)})::date), 0) AS year,
-          COALESCE(sum(minutes), 0) AS total
-        FROM t GROUP BY project_id, subproject_id`),
-    ]) : [{ rows: [] }, { rows: [] }];
-    const time = timeRows.rows as { project_id: string; subproject_id: string | null; month: string; year: string; total: string }[];
-    const minutesOf = (rows: typeof time) => ({
-      month: Math.round(rows.reduce((s, r) => s + Number(r.month), 0)),
-      year: Math.round(rows.reduce((s, r) => s + Number(r.year), 0)),
-      total: Math.round(rows.reduce((s, r) => s + Number(r.total), 0)),
-    });
-    const subs = subRows.rows as { id: string; project_id: string; name: string; reference: string | null; contact_name: string | null }[];
-    const editable = await can(db, orgId, userId, 'nav.customers', 'edit');
-    return {
-      ok: true, term, editable, people: editable ? await this.people(db, orgId) : [],
-      customer: customerJson(row, contacts),
-      projects: projects.map((p) => ({
-        id: p.id, name: p.name, type: p.type, reference: p.reference, contactName: p.contact_name, ownerName: p.owner_name,
-        minutes: minutesOf(time.filter((r) => r.project_id === p.id)),
-        subprojects: subs.filter((s) => s.project_id === p.id).map((s) => ({
-          id: s.id, name: s.name, reference: s.reference, contactName: s.contact_name,
-          minutes: minutesOf(time.filter((r) => r.subproject_id === s.id)),
+    if (!UUID.test(orgId)) return { ok: true, customer: null };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = req.user ? await callerUserId(tx, req.user) : null;
+      if (!userId || !(await can(tx, orgId, userId, 'nav.customers', 'see'))) return { ok: false, error: 'forbidden' };
+      if (!UUID.test(id)) return { ok: false, error: 'not-found' };
+      const row = await this.customerRow(tx, orgId, id);
+      if (!row) return { ok: false, error: 'not-found' };
+      const [contacts, projectRows, term] = await Promise.all([
+        this.contactsOf(tx, orgId, id),
+        tx.execute(sql`SELECT p.id, p.name, p.type::text AS type, p.customer_reference AS reference, k.name AS contact_name, COALESCE(u.display_name, u.email) AS owner_name
+          FROM projects p LEFT JOIN customer_contacts k ON k.id = p.customer_contact_id LEFT JOIN users u ON u.id = p.owner_user_id
+          WHERE p.organization_id = ${orgId}::uuid AND p.customer_id = ${id}::uuid ORDER BY lower(p.name)`),
+        customerTerm(tx, orgId),
+      ]);
+      const projects = projectRows.rows as { id: string; name: string; type: string; reference: string | null; contact_name: string | null; owner_name: string | null }[];
+      const ids = `{${projects.map((p) => p.id).join(',')}}`;
+      const [subRows, timeRows] = projects.length ? await Promise.all([
+        tx.execute(sql`SELECT s.id, s.project_id, s.name, s.customer_reference AS reference, k.name AS contact_name
+          FROM subprojects s LEFT JOIN customer_contacts k ON k.id = s.customer_contact_id
+          WHERE s.organization_id = ${orgId}::uuid AND s.project_id = ANY(${ids}::uuid[]) ORDER BY lower(s.name)`),
+        // Each entry's day in its person's time zone, against today's (the business clock's).
+        tx.execute(sql`
+          WITH t AS (
+            SELECT pt.project_id, pt.subproject_id, EXTRACT(EPOCH FROM (pt.end_time - pt.start_time)) / 60 AS minutes,
+              (pt.start_time AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), ${sqlOrgZone(orgId)}))::date AS day
+            FROM project_times pt JOIN users u ON u.id = pt.user_id
+            WHERE pt.organization_id = ${orgId}::uuid AND pt.project_id = ANY(${ids}::uuid[]))
+          SELECT project_id, subproject_id,
+            COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('month', ${sqlToday(orgId)})::date), 0) AS month,
+            COALESCE(sum(minutes) FILTER (WHERE day >= date_trunc('year', ${sqlToday(orgId)})::date), 0) AS year,
+            COALESCE(sum(minutes), 0) AS total
+          FROM t GROUP BY project_id, subproject_id`),
+      ]) : [{ rows: [] }, { rows: [] }];
+      const time = timeRows.rows as { project_id: string; subproject_id: string | null; month: string; year: string; total: string }[];
+      const minutesOf = (rows: typeof time) => ({
+        month: Math.round(rows.reduce((s, r) => s + Number(r.month), 0)),
+        year: Math.round(rows.reduce((s, r) => s + Number(r.year), 0)),
+        total: Math.round(rows.reduce((s, r) => s + Number(r.total), 0)),
+      });
+      const subs = subRows.rows as { id: string; project_id: string; name: string; reference: string | null; contact_name: string | null }[];
+      const editable = await can(tx, orgId, userId, 'nav.customers', 'edit');
+      return {
+        ok: true, term, editable, people: editable ? await this.people(tx, orgId) : [],
+        customer: customerJson(row, contacts),
+        projects: projects.map((p) => ({
+          id: p.id, name: p.name, type: p.type, reference: p.reference, contactName: p.contact_name, ownerName: p.owner_name,
+          minutes: minutesOf(time.filter((r) => r.project_id === p.id)),
+          subprojects: subs.filter((s) => s.project_id === p.id).map((s) => ({
+            id: s.id, name: s.name, reference: s.reference, contactName: s.contact_name,
+            minutes: minutesOf(time.filter((r) => r.subproject_id === s.id)),
+          })),
         })),
-      })),
-      minutes: minutesOf(time),
-    };
+        minutes: minutesOf(time),
+      };
+    })) ?? { ok: true, customer: null };
   }
 
   private async customerRow(db: Db, orgId: string, id: string): Promise<CustomerRow | null> {
@@ -327,49 +349,62 @@ export class CustomersController {
    */
   @Get('customers/:id/documents')
   async customerDocuments(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.noteAccess(orgId, req, id);
-    if (!a) return { ok: false, error: 'forbidden', documents: [] };
-    const rows = (await a.db.execute(sql`SELECT cd.id, cd.title, cd.uploaded_by_user_id, COALESCE(u.display_name, u.email::text) AS uploaded_by,
-        d.file_name, d.mime_type, d.size_bytes, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at
-      FROM customer_documents cd JOIN documents d ON d.id = cd.document_id LEFT JOIN users u ON u.id = cd.uploaded_by_user_id
-      WHERE cd.organization_id = ${orgId}::uuid AND cd.customer_id = ${id}::uuid
-      ORDER BY d.created_at DESC, d.file_name LIMIT 500`)).rows as {
-        id: string; title: string | null; uploaded_by_user_id: string | null; uploaded_by: string | null; file_name: string; mime_type: string; size_bytes: number; added_at: string;
-      }[];
-    return {
-      ok: true,
-      documents: rows.map((r) => ({
-        id: r.id, title: r.title, fileName: r.file_name, mimeType: r.mime_type, sizeBytes: Number(r.size_bytes), addedAt: r.added_at,
-        uploadedBy: r.uploaded_by, deletable: a.editsAll || r.uploaded_by_user_id === a.userId,
-      })),
-    };
+    if (!UUID.test(orgId) || !UUID.test(id)) return { ok: false, error: 'forbidden', documents: [] };
+    return (await runInOrg(this.dbService, orgId, async (tx) => {
+      const a = await this.checkNoteAccess(tx, orgId, req, id);
+      if (!a) return { ok: false, error: 'forbidden', documents: [] };
+      const rows = (await tx.execute(sql`SELECT cd.id, cd.title, cd.uploaded_by_user_id, COALESCE(u.display_name, u.email::text) AS uploaded_by,
+          d.file_name, d.mime_type, d.size_bytes, to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at
+        FROM customer_documents cd JOIN documents d ON d.id = cd.document_id LEFT JOIN users u ON u.id = cd.uploaded_by_user_id
+        WHERE cd.organization_id = ${orgId}::uuid AND cd.customer_id = ${id}::uuid
+        ORDER BY d.created_at DESC, d.file_name LIMIT 500`)).rows as {
+          id: string; title: string | null; uploaded_by_user_id: string | null; uploaded_by: string | null; file_name: string; mime_type: string; size_bytes: number; added_at: string;
+        }[];
+      return {
+        ok: true,
+        documents: rows.map((r) => ({
+          id: r.id, title: r.title, fileName: r.file_name, mimeType: r.mime_type, sizeBytes: Number(r.size_bytes), addedAt: r.added_at,
+          uploadedBy: r.uploaded_by, deletable: a.editsAll || r.uploaded_by_user_id === a.userId,
+        })),
+      };
+    })) ?? { ok: false, error: 'forbidden', documents: [] };
   }
 
   @Post('customers/:id/documents')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES } }))
   async addCustomerDocument(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: Record<string, unknown>,
     @UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthenticatedRequest) {
-    const a = await this.noteAccess(orgId, req, id);
-    if (!a) return { ok: false, error: 'forbidden' };
-    if (!file) return { ok: false, error: 'file-required' };
-    const raw = typeof body?.title === 'string' ? body.title.trim() : '';
-    if (raw.length > 200) return { ok: false, error: 'title-too-long' };
-    const rowId = (await a.db.execute(sql`SELECT uuid_generate_v4() AS id`)).rows[0].id as string;
-    const documentId = await this.documents.upload(a.db, orgId, a.userId, file, { table: 'customer_documents', id: rowId });
-    await a.db.execute(sql`INSERT INTO customer_documents (id, organization_id, customer_id, document_id, title, uploaded_by_user_id)
-      VALUES (${rowId}::uuid, ${orgId}::uuid, ${id}::uuid, ${documentId}::uuid, ${raw || null}, ${a.userId}::uuid)`);
-    void this.versions.record('customer_documents', rowId, 'insert', a.userId, { customerId: id, documentId, title: raw || null, fileName: file.originalname }).catch(() => {});
+    if (!UUID.test(orgId) || !UUID.test(id)) return { ok: false, error: 'forbidden' };
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const a = await this.checkNoteAccess(tx, orgId, req, id);
+      if (!a) return { ok: false as const, error: 'forbidden' };
+      if (!file) return { ok: false as const, error: 'file-required' };
+      const raw = typeof body?.title === 'string' ? body.title.trim() : '';
+      if (raw.length > 200) return { ok: false as const, error: 'title-too-long' };
+      const rowId = (await tx.execute(sql`SELECT uuid_generate_v4() AS id`)).rows[0].id as string;
+      const documentId = await this.documents.upload(tx, orgId, a.userId, file, { table: 'customer_documents', id: rowId });
+      await tx.execute(sql`INSERT INTO customer_documents (id, organization_id, customer_id, document_id, title, uploaded_by_user_id)
+        VALUES (${rowId}::uuid, ${orgId}::uuid, ${id}::uuid, ${documentId}::uuid, ${raw || null}, ${a.userId}::uuid)`);
+      return { ok: true as const, rowId, documentId, title: raw || null, userId: a.userId };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customer_documents', result.rowId, 'insert', result.userId, { customerId: id, documentId: result.documentId, title: result.title, fileName: file!.originalname }).catch(() => {});
     // The audit log says that a file was added, not which.
-    void this.audit.record(orgId, a.userId, 'customer-document.upload', 'customer', id).catch(() => {});
-    return { ok: true, id: rowId };
+    void this.audit.record(orgId, result.userId, 'customer-document.upload', 'customer', id).catch(() => {});
+    return { ok: true, id: result.rowId };
   }
 
   @Get('customers/:id/documents/:docId/download')
   async downloadCustomerDocument(@Param('orgId') orgId: string, @Param('id') id: string, @Param('docId') docId: string,
     @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
-    const a = await this.noteAccess(orgId, req, id);
-    const row = a && UUID.test(docId) ? await this.customerDocumentOf(a.db, orgId, id, docId) : null;
-    const doc = a && row ? await this.documents.get(a.db, row.document_id) : undefined;
+    const doc = UUID.test(orgId) && UUID.test(id) && UUID.test(docId)
+      ? await runInOrg(this.dbService, orgId, async (tx) => {
+          const a = await this.checkNoteAccess(tx, orgId, req, id);
+          const row = a ? await this.customerDocumentOf(tx, orgId, id, docId) : null;
+          return row ? this.documents.get(tx, row.document_id) : undefined;
+        })
+      : undefined;
     if (!doc) {
       res.status(404).json({ ok: false, error: 'not-found' });
       return;
@@ -379,15 +414,21 @@ export class CustomersController {
 
   @Delete('customers/:id/documents/:docId')
   async removeCustomerDocument(@Param('orgId') orgId: string, @Param('id') id: string, @Param('docId') docId: string, @Req() req: AuthenticatedRequest) {
-    const a = await this.noteAccess(orgId, req, id);
-    if (!a) return { ok: false, error: 'forbidden' };
-    const row = UUID.test(docId) ? await this.customerDocumentOf(a.db, orgId, id, docId) : null;
-    if (!row) return { ok: false, error: 'not-found' };
-    if (!a.editsAll && row.uploaded_by_user_id !== a.userId) return { ok: false, error: 'forbidden' };
-    // The document's removal deletes the link row too (its foreign key).
-    await this.documents.remove(a.db, row.document_id);
-    void this.versions.record('customer_documents', docId, 'delete', a.userId, { customerId: id }).catch(() => {});
-    void this.audit.record(orgId, a.userId, 'customer-document.delete', 'customer', id).catch(() => {});
+    if (!UUID.test(orgId) || !UUID.test(id)) return { ok: false, error: 'forbidden' };
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const a = await this.checkNoteAccess(tx, orgId, req, id);
+      if (!a) return { ok: false as const, error: 'forbidden' };
+      const row = UUID.test(docId) ? await this.customerDocumentOf(tx, orgId, id, docId) : null;
+      if (!row) return { ok: false as const, error: 'not-found' };
+      if (!a.editsAll && row.uploaded_by_user_id !== a.userId) return { ok: false as const, error: 'forbidden' };
+      // The document's removal deletes the link row too (its foreign key).
+      await this.documents.remove(tx, row.document_id);
+      return { ok: true as const, userId: a.userId };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok) return result;
+    void this.versions.record('customer_documents', docId, 'delete', result.userId, { customerId: id }).catch(() => {});
+    void this.audit.record(orgId, result.userId, 'customer-document.delete', 'customer', id).catch(() => {});
     return { ok: true };
   }
 

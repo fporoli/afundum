@@ -4,7 +4,7 @@ import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { AI_LEVELS, isAiReasoning, levelAllowed, parseAiSettings, type AiLevel, type AiReasoning, type AiSettings } from '@apensum/shared/ai';
 import { azureOpenAiClient, azureOpenAiConfig, type AzureOpenAiConfig } from './ai-client';
 import { masterKeys, openSecret } from './document-crypto';
-import { DbService, type Db } from './db.service';
+import { DbService, runInOrg, type Db } from './db.service';
 import { sendMail } from './mailer';
 import { PRODUCT } from '@apensum/shared/product';
 
@@ -233,8 +233,12 @@ export class AiBudgetService {
 
   /** The own Azure resource's key, opened; null when none is stored or it cannot be opened (its master key is gone). */
   async ownKey(orgId: string): Promise<string | null> {
-    const rows = await this.db.execute(sql`SELECT sealed_key, key_id FROM organization_ai_keys WHERE organization_id = ${orgId}::uuid`);
-    const row = rows.rows[0] as { sealed_key: string; key_id: string } | undefined;
+    const dbCheck = this.db;
+    void dbCheck;
+    const row = await runInOrg(this.dbService, orgId, async (tx) => {
+      const rows = await tx.execute(sql`SELECT sealed_key, key_id FROM organization_ai_keys WHERE organization_id = ${orgId}::uuid`);
+      return rows.rows[0] as { sealed_key: string; key_id: string } | undefined;
+    });
     if (!row) return null;
     try {
       return openSecret(row.sealed_key, row.key_id, masterKeys());
