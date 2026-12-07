@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, unique, pgPolicy, check, uuid, text, timestamp, boolean, integer, jsonb, uniqueIndex, varchar, date, time, numeric, inet, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, pgPolicy, check, uuid, text, boolean, integer, unique, jsonb, timestamp, uniqueIndex, varchar, date, time, numeric, inet, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -19,6 +19,102 @@ export const timesheet_status = pgEnum("timesheet_status", ['open', 'submitted',
 export const user_status = pgEnum("user_status", ['active', 'suspended', 'deactivated'])
 
 
+export const flow_triggers = pgTable("flow_triggers", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	event: text().notNull(),
+	enabled: boolean().default(true).notNull(),
+	lead_days: integer().default(14).notNull(),
+	flow_type: text(),
+	target: text().default('department').notNull(),
+	department_id: uuid(),
+	confidential: boolean().default(true).notNull(),
+	label: text(),
+}, (table) => [
+	index("idx_flow_triggers_org").using("btree", table.organization_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.department_id],
+			foreignColumns: [departments.id],
+			name: "flow_triggers_department_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "flow_triggers_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("flow_triggers_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_flow_triggers_label", sql`(label IS NULL) OR (char_length(label) <= 100)`),
+	check("chk_flow_triggers_lead", sql`(lead_days >= 0) AND (lead_days <= 365)`),
+	check("chk_flow_triggers_target", sql`target = ANY (ARRAY['department'::text, 'manager'::text, 'person'::text])`),
+]);
+
+export const support_conversations = pgTable("support_conversations", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	channel: text().notNull(),
+	token_hash: text(),
+	user_id: uuid(),
+	organization_id: uuid(),
+	name: text().notNull(),
+	email: text().notNull(),
+	phone: text(),
+	lang: text().notNull(),
+	transcript: jsonb().default([]).notNull(),
+	status: text().default('open').notNull(),
+	created_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	last_message_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	operator_read_at: timestamp({ withTimezone: true, mode: 'string' }),
+	requester_read_at: timestamp({ withTimezone: true, mode: 'string' }),
+	requester_seen_at: timestamp({ withTimezone: true, mode: 'string' }),
+}, (table) => [
+	index("idx_support_conversations_last").using("btree", table.last_message_at.asc().nullsLast()),
+	index("idx_support_conversations_user").using("btree", table.user_id.asc().nullsLast(), table.last_message_at.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "support_conversations_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "support_conversations_user_id_fkey"
+		}).onDelete("cascade"),
+	unique("support_conversations_token_hash_key").on(table.token_hash),
+	pgPolicy("support_conversations_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("support_conversations_channel_check", sql`channel = ANY (ARRAY['website'::text, 'assistant'::text, 'order'::text])`),
+	check("support_conversations_check", sql`(channel = 'website'::text) = (token_hash IS NOT NULL)`),
+	check("support_conversations_check1", sql`(channel = ANY (ARRAY['assistant'::text, 'order'::text])) = (user_id IS NOT NULL)`),
+	check("support_conversations_status_check", sql`status = ANY (ARRAY['open'::text, 'closed'::text])`),
+]);
+
+export const work_times = pgTable("work_times", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	user_id: uuid().notNull(),
+	organization_id: uuid().notNull(),
+	check_in: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	check_out: timestamp({ withTimezone: true, mode: 'string' }),
+	comment: text(),
+	home_office: boolean().default(false).notNull(),
+	client_ip: varchar({ length: 64 }),
+	late_reason: text(),
+}, (table) => [
+	index("idx_work_times_org_check_in").using("btree", table.organization_id.asc().nullsLast(), table.check_in.asc().nullsLast()),
+	index("idx_work_times_user_check_in").using("btree", table.user_id.asc().nullsLast(), table.check_in.asc().nullsLast()),
+	uniqueIndex("uq_work_times_one_open_session").using("btree", table.user_id.asc().nullsLast()).where(sql`(check_out IS NULL)`),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "work_times_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "work_times_user_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("work_times_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_work_time_order", sql`(check_out IS NULL) OR (check_out > check_in)`),
+	check("chk_work_times_late_reason", sql`(late_reason IS NULL) OR ((char_length(late_reason) >= 1) AND (char_length(late_reason) <= 500))`),
+]);
+
 export const demo_companies = pgTable("demo_companies", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	name: text().notNull(),
@@ -36,7 +132,7 @@ export const demo_companies = pgTable("demo_companies", {
 		}).onDelete("cascade"),
 	unique("demo_companies_name_key").on(table.name),
 	unique("demo_companies_organization_id_key").on(table.organization_id),
-	pgPolicy("demo_companies_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`((organization_id IS NULL) OR (organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid))`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	pgPolicy("demo_companies_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("demo_companies_name_check", sql`name ~ '^[A-Za-z]+[0-9]$'::text`),
 	check("demo_companies_status_check", sql`status = ANY (ARRAY['building'::text, 'free'::text, 'claimed'::text])`),
 ]);
@@ -100,102 +196,6 @@ export const flow_trigger_runs = pgTable("flow_trigger_runs", {
 	pgPolicy("flow_trigger_runs_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
-export const work_times = pgTable("work_times", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	user_id: uuid().notNull(),
-	organization_id: uuid().notNull(),
-	check_in: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	check_out: timestamp({ withTimezone: true, mode: 'string' }),
-	comment: text(),
-	home_office: boolean().default(false).notNull(),
-	client_ip: varchar({ length: 64 }),
-	late_reason: text(),
-}, (table) => [
-	index("idx_work_times_org_check_in").using("btree", table.organization_id.asc().nullsLast(), table.check_in.asc().nullsLast()),
-	index("idx_work_times_user_check_in").using("btree", table.user_id.asc().nullsLast(), table.check_in.asc().nullsLast()),
-	uniqueIndex("uq_work_times_one_open_session").using("btree", table.user_id.asc().nullsLast()).where(sql`(check_out IS NULL)`),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "work_times_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "work_times_user_id_fkey"
-		}).onDelete("cascade"),
-	pgPolicy("work_times_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("chk_work_time_order", sql`(check_out IS NULL) OR (check_out > check_in)`),
-	check("chk_work_times_late_reason", sql`(late_reason IS NULL) OR ((char_length(late_reason) >= 1) AND (char_length(late_reason) <= 500))`),
-]);
-
-export const flow_triggers = pgTable("flow_triggers", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid().notNull(),
-	event: text().notNull(),
-	enabled: boolean().default(true).notNull(),
-	lead_days: integer().default(14).notNull(),
-	flow_type: text(),
-	target: text().default('department').notNull(),
-	department_id: uuid(),
-	confidential: boolean().default(true).notNull(),
-	label: text(),
-}, (table) => [
-	index("idx_flow_triggers_org").using("btree", table.organization_id.asc().nullsLast()),
-	foreignKey({
-			columns: [table.department_id],
-			foreignColumns: [departments.id],
-			name: "flow_triggers_department_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "flow_triggers_organization_id_fkey"
-		}).onDelete("cascade"),
-	pgPolicy("flow_triggers_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("chk_flow_triggers_label", sql`(label IS NULL) OR (char_length(label) <= 100)`),
-	check("chk_flow_triggers_lead", sql`(lead_days >= 0) AND (lead_days <= 365)`),
-	check("chk_flow_triggers_target", sql`target = ANY (ARRAY['department'::text, 'manager'::text, 'person'::text])`),
-]);
-
-export const support_conversations = pgTable("support_conversations", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	channel: text().notNull(),
-	token_hash: text(),
-	user_id: uuid(),
-	organization_id: uuid(),
-	name: text().notNull(),
-	email: text().notNull(),
-	phone: text(),
-	lang: text().notNull(),
-	transcript: jsonb().default([]).notNull(),
-	status: text().default('open').notNull(),
-	created_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	last_message_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	operator_read_at: timestamp({ withTimezone: true, mode: 'string' }),
-	requester_read_at: timestamp({ withTimezone: true, mode: 'string' }),
-	requester_seen_at: timestamp({ withTimezone: true, mode: 'string' }),
-}, (table) => [
-	index("idx_support_conversations_last").using("btree", table.last_message_at.asc().nullsLast()),
-	index("idx_support_conversations_user").using("btree", table.user_id.asc().nullsLast(), table.last_message_at.asc().nullsLast()),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "support_conversations_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "support_conversations_user_id_fkey"
-		}).onDelete("cascade"),
-	unique("support_conversations_token_hash_key").on(table.token_hash),
-	pgPolicy("support_conversations_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`((organization_id IS NULL) OR (organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid))`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("support_conversations_channel_check", sql`channel = ANY (ARRAY['website'::text, 'assistant'::text, 'order'::text])`),
-	check("support_conversations_check", sql`(channel = 'website'::text) = (token_hash IS NOT NULL)`),
-	check("support_conversations_check1", sql`(channel = ANY (ARRAY['assistant'::text, 'order'::text])) = (user_id IS NOT NULL)`),
-	check("support_conversations_status_check", sql`status = ANY (ARRAY['open'::text, 'closed'::text])`),
-]);
-
 export const instance_settings = pgTable("instance_settings", {
 	key: text().primaryKey().notNull(),
 	values: jsonb().default({}).notNull(),
@@ -225,29 +225,6 @@ export const versions = pgTable("versions", {
 			name: "versions_lastmodified_by_user_id_fkey"
 		}).onDelete("set null"),
 	check("chk_versions_version_nr_positive", sql`version_nr >= 1`),
-]);
-
-export const flow_messages = pgTable("flow_messages", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	flow_id: uuid().notNull(),
-	author_user_id: uuid(),
-	kind: text().default('message').notNull(),
-	body: text(),
-	data: jsonb().default({}).notNull(),
-	posted_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-}, (table) => [
-	index("idx_flow_messages_flow").using("btree", table.flow_id.asc().nullsLast(), table.posted_at.asc().nullsLast()),
-	foreignKey({
-			columns: [table.author_user_id],
-			foreignColumns: [users.id],
-			name: "flow_messages_author_user_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.flow_id],
-			foreignColumns: [flows.id],
-			name: "flow_messages_flow_id_fkey"
-		}).onDelete("cascade"),
-	check("chk_flow_messages_kind", sql`kind = ANY (ARRAY['message'::text, 'event'::text])`),
 ]);
 
 export const audit_logs = pgTable("audit_logs", {
@@ -315,6 +292,34 @@ export const roles = pgTable("roles", {
 		}).onDelete("cascade"),
 	unique("uq_role_per_org").on(table.organization_id, table.name),
 	pgPolicy("roles_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+]);
+
+export const flow_messages = pgTable("flow_messages", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	flow_id: uuid().notNull(),
+	author_user_id: uuid(),
+	kind: text().default('message').notNull(),
+	body: text(),
+	data: jsonb().default({}).notNull(),
+	posted_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (table) => [
+	index("idx_flow_messages_flow").using("btree", table.flow_id.asc().nullsLast(), table.posted_at.asc().nullsLast()),
+	foreignKey({
+			columns: [table.author_user_id],
+			foreignColumns: [users.id],
+			name: "flow_messages_author_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.flow_id],
+			foreignColumns: [flows.id],
+			name: "flow_messages_flow_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("flow_messages_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM flows p
+  WHERE (p.id = flow_messages.flow_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM flows p
+  WHERE (p.id = flow_messages.flow_id)))`  }),
+	check("chk_flow_messages_kind", sql`kind = ANY (ARRAY['message'::text, 'event'::text])`),
 ]);
 
 export const customer_notes = pgTable("customer_notes", {
@@ -712,34 +717,6 @@ export const organization_domains = pgTable("organization_domains", {
 	pgPolicy("organization_domains_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
-export const teams = pgTable("teams", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid().notNull(),
-	name: varchar({ length: 100 }).notNull(),
-	description: varchar({ length: 255 }),
-	lead_user_id: uuid(),
-	code: text(),
-}, (table) => [
-	uniqueIndex("teams_org_code_key").using("btree", table.organization_id.asc().nullsLast(), table.code.asc().nullsLast()).where(sql`(code IS NOT NULL)`),
-	foreignKey({
-			columns: [table.lead_user_id],
-			foreignColumns: [users.id],
-			name: "teams_lead_user_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "teams_organization_id_fkey"
-		}).onDelete("cascade"),
-	unique("uq_org_team_name").on(table.organization_id, table.name),
-	pgPolicy("teams_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-]);
-
-export const permissions = pgTable("permissions", {
-	id: varchar({ length: 64 }).primaryKey().notNull(),
-	description: varchar({ length: 255 }).notNull(),
-});
-
 export const organization_memberships = pgTable("organization_memberships", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -777,6 +754,72 @@ export const organization_memberships = pgTable("organization_memberships", {
 	pgPolicy("organization_memberships_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_membership_deputy_not_self", sql`(deputy_user_id IS NULL) OR (deputy_user_id <> user_id)`),
 	check("chk_membership_exit_after_joined", sql`(exit_at IS NULL) OR (joined_at IS NULL) OR (exit_at > joined_at)`),
+]);
+
+export const teams = pgTable("teams", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	name: varchar({ length: 100 }).notNull(),
+	description: varchar({ length: 255 }),
+	lead_user_id: uuid(),
+	code: text(),
+}, (table) => [
+	uniqueIndex("teams_org_code_key").using("btree", table.organization_id.asc().nullsLast(), table.code.asc().nullsLast()).where(sql`(code IS NOT NULL)`),
+	foreignKey({
+			columns: [table.lead_user_id],
+			foreignColumns: [users.id],
+			name: "teams_lead_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "teams_organization_id_fkey"
+		}).onDelete("cascade"),
+	unique("uq_org_team_name").on(table.organization_id, table.name),
+	pgPolicy("teams_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+]);
+
+export const permissions = pgTable("permissions", {
+	id: varchar({ length: 64 }).primaryKey().notNull(),
+	description: varchar({ length: 255 }).notNull(),
+});
+
+export const project_times = pgTable("project_times", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	user_id: uuid().notNull(),
+	organization_id: uuid().notNull(),
+	project_id: uuid(),
+	subproject_id: uuid(),
+	start_time: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	end_time: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	comment: text(),
+	description: text(),
+}, (table) => [
+	index("idx_project_times_org_start").using("btree", table.organization_id.asc().nullsLast(), table.start_time.asc().nullsLast()),
+	index("idx_project_times_project").using("btree", table.project_id.asc().nullsLast()),
+	index("idx_project_times_user_start").using("btree", table.user_id.asc().nullsLast(), table.start_time.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "project_times_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.project_id],
+			foreignColumns: [projects.id],
+			name: "project_times_project_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.subproject_id],
+			foreignColumns: [subprojects.id],
+			name: "project_times_subproject_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "project_times_user_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("project_times_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_project_time_order", sql`end_time > start_time`),
 ]);
 
 export const subprojects = pgTable("subprojects", {
@@ -834,44 +877,6 @@ export const workflow_definitions = pgTable("workflow_definitions", {
 	pgPolicy("workflow_definitions_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
-export const project_times = pgTable("project_times", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	user_id: uuid().notNull(),
-	organization_id: uuid().notNull(),
-	project_id: uuid(),
-	subproject_id: uuid(),
-	start_time: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	end_time: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	comment: text(),
-	description: text(),
-}, (table) => [
-	index("idx_project_times_org_start").using("btree", table.organization_id.asc().nullsLast(), table.start_time.asc().nullsLast()),
-	index("idx_project_times_project").using("btree", table.project_id.asc().nullsLast()),
-	index("idx_project_times_user_start").using("btree", table.user_id.asc().nullsLast(), table.start_time.asc().nullsLast()),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "project_times_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.project_id],
-			foreignColumns: [projects.id],
-			name: "project_times_project_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.subproject_id],
-			foreignColumns: [subprojects.id],
-			name: "project_times_subproject_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "project_times_user_id_fkey"
-		}).onDelete("cascade"),
-	pgPolicy("project_times_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("chk_project_time_order", sql`end_time > start_time`),
-]);
-
 export const workflows = pgTable("workflows", {
 	workflow_id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	workflow_def_id: uuid().notNull(),
@@ -913,6 +918,34 @@ export const workflows = pgTable("workflows", {
 		}).onDelete("cascade"),
 	pgPolicy("workflows_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_workflows_assignee_required", sql`(assigned_to_user_id IS NOT NULL) OR (assigned_to_team_id IS NOT NULL)`),
+]);
+
+export const work_schedules = pgTable("work_schedules", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	user_id: uuid().notNull(),
+	valid_from: date().notNull(),
+	workload_percent: numeric({ precision: 5, scale:  2 }).default('100').notNull(),
+	day_minutes: integer().array().notNull(),
+	time_recording: text().default('full').notNull(),
+	exemption_reason: text(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "work_schedules_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "work_schedules_user_id_fkey"
+		}).onDelete("cascade"),
+	unique("uq_work_schedules").on(table.organization_id, table.user_id, table.valid_from),
+	pgPolicy("work_schedules_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_work_schedules_days", sql`array_length(day_minutes, 1) = 7`),
+	check("chk_work_schedules_exemption", sql`((time_recording = 'none'::text) AND (exemption_reason IS NOT NULL) AND (exemption_reason = ANY (ARRAY['senior_executive'::text, 'waiver'::text]))) OR ((time_recording <> 'none'::text) AND (exemption_reason IS NULL))`),
+	check("chk_work_schedules_recording", sql`time_recording = ANY (ARRAY['full'::text, 'daily'::text, 'none'::text])`),
+	check("chk_work_schedules_workload", sql`(workload_percent >= (0)::numeric) AND (workload_percent <= (100)::numeric)`),
 ]);
 
 export const org_holidays = pgTable("org_holidays", {
@@ -1026,34 +1059,6 @@ export const documents = pgTable("documents", {
 		}).onDelete("set null"),
 	pgPolicy("documents_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_documents_encryption", sql`(encrypted_key IS NULL) = (key_id IS NULL)`),
-]);
-
-export const work_schedules = pgTable("work_schedules", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid().notNull(),
-	user_id: uuid().notNull(),
-	valid_from: date().notNull(),
-	workload_percent: numeric({ precision: 5, scale:  2 }).default('100').notNull(),
-	day_minutes: integer().array().notNull(),
-	time_recording: text().default('full').notNull(),
-	exemption_reason: text(),
-}, (table) => [
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "work_schedules_organization_id_fkey"
-		}).onDelete("cascade"),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "work_schedules_user_id_fkey"
-		}).onDelete("cascade"),
-	unique("uq_work_schedules").on(table.organization_id, table.user_id, table.valid_from),
-	pgPolicy("work_schedules_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("chk_work_schedules_days", sql`array_length(day_minutes, 1) = 7`),
-	check("chk_work_schedules_exemption", sql`((time_recording = 'none'::text) AND (exemption_reason IS NOT NULL) AND (exemption_reason = ANY (ARRAY['senior_executive'::text, 'waiver'::text]))) OR ((time_recording <> 'none'::text) AND (exemption_reason IS NULL))`),
-	check("chk_work_schedules_recording", sql`time_recording = ANY (ARRAY['full'::text, 'daily'::text, 'none'::text])`),
-	check("chk_work_schedules_workload", sql`(workload_percent >= (0)::numeric) AND (workload_percent <= (100)::numeric)`),
 ]);
 
 export const employee_assignments = pgTable("employee_assignments", {
@@ -1368,6 +1373,26 @@ export const report_runs = pgTable("report_runs", {
 	pgPolicy("report_runs_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
+export const exchange_rates = pgTable("exchange_rates", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	currency: char({ length: 3 }).notNull(),
+	target_currency: char({ length: 3 }).notNull(),
+	valid_from: date().notNull(),
+	rate: numeric({ precision: 18, scale:  8 }).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "exchange_rates_organization_id_fkey"
+		}).onDelete("cascade"),
+	unique("uq_exchange_rates").on(table.organization_id, table.currency, table.target_currency, table.valid_from),
+	pgPolicy("exchange_rates_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_exchange_rates_currency", sql`currency ~ '^[A-Z]{3}$'::text`),
+	check("chk_exchange_rates_rate", sql`rate > (0)::numeric`),
+	check("chk_exchange_rates_target", sql`(target_currency ~ '^[A-Z]{3}$'::text) AND (target_currency <> currency)`),
+]);
+
 export const ai_usage = pgTable("ai_usage", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -1404,26 +1429,6 @@ export const ai_usage = pgTable("ai_usage", {
 	check("chk_ai_usage_kind", sql`kind ~ '^[a-z][a-z0-9_.-]*$'::text`),
 	check("chk_ai_usage_status", sql`status = ANY (ARRAY['pending'::text, 'ok'::text, 'failed'::text])`),
 	check("chk_ai_usage_subject", sql`(subject_table IS NULL) = (subject_id IS NULL)`),
-]);
-
-export const exchange_rates = pgTable("exchange_rates", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid().notNull(),
-	currency: char({ length: 3 }).notNull(),
-	target_currency: char({ length: 3 }).notNull(),
-	valid_from: date().notNull(),
-	rate: numeric({ precision: 18, scale:  8 }).notNull(),
-}, (table) => [
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "exchange_rates_organization_id_fkey"
-		}).onDelete("cascade"),
-	unique("uq_exchange_rates").on(table.organization_id, table.currency, table.target_currency, table.valid_from),
-	pgPolicy("exchange_rates_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("chk_exchange_rates_currency", sql`currency ~ '^[A-Z]{3}$'::text`),
-	check("chk_exchange_rates_rate", sql`rate > (0)::numeric`),
-	check("chk_exchange_rates_target", sql`(target_currency ~ '^[A-Z]{3}$'::text) AND (target_currency <> currency)`),
 ]);
 
 export const assistant_prompts = pgTable("assistant_prompts", {
@@ -1812,6 +1817,11 @@ export const support_messages = pgTable("support_messages", {
 			foreignColumns: [users.id],
 			name: "support_messages_operator_user_id_fkey"
 		}).onDelete("set null"),
+	pgPolicy("support_messages_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM support_conversations p
+  WHERE (p.id = support_messages.conversation_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM support_conversations p
+  WHERE (p.id = support_messages.conversation_id)))`  }),
 	check("support_messages_author_check", sql`author = ANY (ARRAY['requester'::text, 'operator'::text])`),
 ]);
 
@@ -1901,6 +1911,11 @@ export const event_teams = pgTable("event_teams", {
 			name: "event_teams_team_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.event_id, table.team_id], name: "event_teams_pkey"}),
+	pgPolicy("event_teams_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_teams.event_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_teams.event_id)))`  }),
 ]);
 
 export const role_permissions = pgTable("role_permissions", {
@@ -1918,6 +1933,11 @@ export const role_permissions = pgTable("role_permissions", {
 			name: "role_permissions_role_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.role_id, table.permission_id], name: "role_permissions_pkey"}),
+	pgPolicy("role_permissions_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM roles p
+  WHERE (p.id = role_permissions.role_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM roles p
+  WHERE (p.id = role_permissions.role_id)))`  }),
 ]);
 
 export const project_teams = pgTable("project_teams", {
@@ -1936,6 +1956,11 @@ export const project_teams = pgTable("project_teams", {
 			name: "project_teams_team_id_fkey"
 		}).onDelete("restrict"),
 	primaryKey({ columns: [table.project_id, table.team_id], name: "project_teams_pkey"}),
+	pgPolicy("project_teams_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM projects p
+  WHERE (p.id = project_teams.project_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM projects p
+  WHERE (p.id = project_teams.project_id)))`  }),
 ]);
 
 export const team_members = pgTable("team_members", {
@@ -1959,6 +1984,11 @@ export const team_members = pgTable("team_members", {
 			name: "team_members_team_role_id_fkey"
 		}).onDelete("set null"),
 	primaryKey({ columns: [table.team_id, table.membership_id], name: "team_members_pkey"}),
+	pgPolicy("team_members_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM teams p
+  WHERE (p.id = team_members.team_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM teams p
+  WHERE (p.id = team_members.team_id)))`  }),
 ]);
 
 export const newsletter_deliveries = pgTable("newsletter_deliveries", {
@@ -1977,6 +2007,11 @@ export const newsletter_deliveries = pgTable("newsletter_deliveries", {
 			name: "newsletter_deliveries_subscriber_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.post_id, table.subscriber_id], name: "newsletter_deliveries_pkey"}),
+	pgPolicy("newsletter_deliveries_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM news_posts p
+  WHERE ((p.id = newsletter_deliveries.post_id) AND (p.organization_id IS NOT NULL))))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM news_posts p
+  WHERE ((p.id = newsletter_deliveries.post_id) AND (p.organization_id IS NOT NULL))))`  }),
 ]);
 
 export const membership_roles = pgTable("membership_roles", {
@@ -2002,6 +2037,11 @@ export const membership_roles = pgTable("membership_roles", {
 			name: "membership_roles_role_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.membership_id, table.role_id], name: "membership_roles_pkey"}),
+	pgPolicy("membership_roles_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM organization_memberships p
+  WHERE (p.id = membership_roles.membership_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM organization_memberships p
+  WHERE (p.id = membership_roles.membership_id)))`  }),
 ]);
 
 export const news_post_reads = pgTable("news_post_reads", {
@@ -2022,6 +2062,15 @@ export const news_post_reads = pgTable("news_post_reads", {
 			name: "news_post_reads_user_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.post_id, table.user_id], name: "news_post_reads_pkey"}),
+	pgPolicy("news_post_reads_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`((EXISTS ( SELECT 1
+   FROM news_posts p
+  WHERE (p.id = news_post_reads.post_id))) AND (EXISTS ( SELECT 1
+   FROM organization_memberships m
+  WHERE (m.user_id = news_post_reads.user_id))))`, withCheck: sql`((EXISTS ( SELECT 1
+   FROM news_posts p
+  WHERE (p.id = news_post_reads.post_id))) AND (EXISTS ( SELECT 1
+   FROM organization_memberships m
+  WHERE (m.user_id = news_post_reads.user_id))))`  }),
 ]);
 
 export const organization_licenses = pgTable("organization_licenses", {
@@ -2062,6 +2111,11 @@ export const vault_group_members = pgTable("vault_group_members", {
 			name: "vault_group_members_user_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.group_id, table.user_id], name: "vault_group_members_pkey"}),
+	pgPolicy("vault_group_members_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM vault_groups p
+  WHERE (p.id = vault_group_members.group_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM vault_groups p
+  WHERE (p.id = vault_group_members.group_id)))`  }),
 ]);
 
 export const vault_object_escrow = pgTable("vault_object_escrow", {
@@ -2145,6 +2199,11 @@ export const event_responses = pgTable("event_responses", {
 			name: "event_responses_user_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.event_id, table.user_id], name: "event_responses_pkey"}),
+	pgPolicy("event_responses_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_responses.event_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_responses.event_id)))`  }),
 	check("event_responses_answer_check", sql`answer = ANY (ARRAY['yes'::text, 'no'::text, 'maybe'::text])`),
 ]);
 

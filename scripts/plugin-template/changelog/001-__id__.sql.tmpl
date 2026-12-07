@@ -4,7 +4,7 @@
 -- `nav.__id__` (scope all: the organization's items, nothing about people); who holds it by default is the manifest's
 -- `grants`. Row-Level Security on every table with an organization_id (the core's org_isolation_schema: an
 -- organization's request sees only its own rows; CI fails a table without it): call it again after a changeset that
--- adds such a table. No created_at/updated_at: the history is in the core's versions (VersionsService.record).
+-- adds such a table (a table below another: org_isolation_via). No created_at/updated_at: the history is in the core's versions (VersionsService.record).
 -- test/changelog.test.mjs checks the permission rows against the manifest.
 
 --changeset __id__:001-items

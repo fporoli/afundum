@@ -2,21 +2,23 @@
 
 -- Row-Level Security on every table that holds an `organization_id` (docs/dev/ACCESS.md "Row-Level Security").
 -- `org_isolation(table)` turns it on with the one policy all of them share: `app_tenant` (an organization's request,
--- withOrg) sees and writes only its organization's rows. Where `organization_id` may be empty, such a row belongs to
--- everyone (a product news post, a template every organization starts from): it is readable, never written from inside
--- an organization. `org_isolation_schema(schema)` does it for every such table of a plugin's schema, for the plugins'
--- changelogs. The connection's owner (jobs, logins, withSystem) is not bound by it; `is_operator(user)` answers the
+-- withOrg) sees and writes only its organization's rows. `org_isolation(table, true)` for a table whose rows without an
+-- organization belong to everyone (a product news post, a template every organization starts from): readable, never
+-- written from inside an organization; elsewhere such a row (a website visitor's support chat, a demo company nobody
+-- claimed) is nobody's. `org_isolation_schema(schema)` does the first for every such table of a plugin's schema, for
+-- the plugins' changelogs. The connection's owner (jobs, logins, withSystem) is not bound by it; `is_operator(user)` answers the
 -- one question a request asks about another organization's rows.
--- Tables without `organization_id` (rows below one that has it, `versions`) are not covered yet.
+-- Rows below one that has it (no organization_id of their own): 173.
 
 --changeset worktime:172-rls-functions splitStatements:false
-CREATE OR REPLACE FUNCTION org_isolation(tbl regclass) RETURNS void LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION org_isolation(tbl regclass, shared boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
   name text := (SELECT relname FROM pg_class WHERE oid = tbl) || '_org_isolation';
-  shared boolean := NOT (SELECT attnotnull FROM pg_attribute WHERE attrelid = tbl AND attname = 'organization_id' AND NOT attisdropped);
   own text := 'organization_id = NULLIF(current_setting(''app.org_id'', true), '''')::uuid';
 BEGIN
-  IF shared IS NULL THEN RAISE EXCEPTION 'org_isolation: % has no organization_id', tbl; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = tbl AND attname = 'organization_id' AND NOT attisdropped) THEN
+    RAISE EXCEPTION 'org_isolation: % has no organization_id', tbl;
+  END IF;
   EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', tbl);
   EXECUTE format('DROP POLICY IF EXISTS %I ON %s', name, tbl);
   EXECUTE format('CREATE POLICY %I ON %s AS PERMISSIVE FOR ALL TO app_tenant USING (%s) WITH CHECK (%s)',
@@ -35,9 +37,9 @@ BEGIN
   RETURN n;
 END $$;
 
-REVOKE ALL ON FUNCTION org_isolation(regclass) FROM PUBLIC;
+REVOKE ALL ON FUNCTION org_isolation(regclass, boolean) FROM PUBLIC;
 REVOKE ALL ON FUNCTION org_isolation_schema(text) FROM PUBLIC;
---rollback DROP FUNCTION IF EXISTS org_isolation_schema(text); DROP FUNCTION IF EXISTS org_isolation(regclass);
+--rollback DROP FUNCTION IF EXISTS org_isolation_schema(text); DROP FUNCTION IF EXISTS org_isolation(regclass, boolean);
 
 --changeset worktime:172-rls-operator-check splitStatements:false
 -- Whether a user is an operator (an active member of the Admin organization, 098), for access.ts isOperator: inside
@@ -72,7 +74,7 @@ SELECT org_isolation('flow_trigger_runs');
 SELECT org_isolation('flow_triggers');
 SELECT org_isolation('flows');
 SELECT org_isolation('locations');
-SELECT org_isolation('news_posts');
+SELECT org_isolation('news_posts', true);
 SELECT org_isolation('notifications');
 SELECT org_isolation('organization_domains');
 SELECT org_isolation('organization_invitations');

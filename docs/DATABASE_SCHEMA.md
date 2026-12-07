@@ -4,7 +4,7 @@ Postgres · Liquibase · Drizzle ORM
 
 72 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
 Many tenant-owned tables carry `organization_id` directly; global tables and tables scoped through a parent relationship do not.\
-Every table with `organization_id` is under Row-Level Security (164-172 and each plugin's changeset, docs/dev/ACCESS.md "Row-Level Security"); where it may be NULL (product news, a template every organization starts from) such a row is shared, readable by every organization.\
+Every table with `organization_id` is under Row-Level Security (164-172 and each plugin's changeset, docs/dev/ACCESS.md "Row-Level Security"), and so is every table whose rows belong to one through a parent row (173, `org_isolation_via`); rows without an organization are shared only in `news_posts` and `cases.assessment_templates`.\
 `project_times.organization_id` is required because every entry belongs to an organization whether or not it is tagged to a project.\
 Each section below is a self-contained entity-relationship diagram for one subsystem; tables that also appear elsewhere (mainly `organizations` and `users`) are shown with just their primary key for context — their full column list lives in the section where they're introduced.
 

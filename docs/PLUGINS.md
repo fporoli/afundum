@@ -370,9 +370,11 @@ changeset. Use the plugin id as changeset author.
   (docs/dev/ACCESS.md "Row-Level Security"). It may use the plugin's schema and tables (default privileges); a read
   across organizations on purpose goes through `runAsSystem`. Every table of the plugin with `organization_id`
   gets RLS: a changeset after the tables calls `SELECT org_isolation_schema('<schema>');` (the core's 172; tables
-  in `public` by name with `org_isolation('<table>')`), again after a changeset that adds such a table; CI fails
-  a table without it (`npm run db:checkisolation`). Where `organization_id` may be NULL, such a row is shared:
-  every organization reads it, none writes it.
+  in `public` by name with `org_isolation('<table>')`), again after a changeset that adds such a table. A table
+  whose rows belong to an organization through another's (a case's documents) gets
+  `SELECT org_isolation_via('<table>', '<column>', '<parent>')` (173): a row is seen while its parent is. Rows
+  without an organization are everyone's only with `org_isolation('<table>', true)` (readable, never written from
+  inside an organization). CI fails a table without RLS (`npm run db:checkisolation`).
 - **Tables** may live in `public`. List them in the manifest (`"tables": ["<id>", "<id>_items", ...]`):
   `npm run dev:introspect` then leaves them out of the core's `schema.ts` and writes them into the
   plugin's own `api/db/schema.ts` (generated, never edit; it imports the core's tables it refers to
