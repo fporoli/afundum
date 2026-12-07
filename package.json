@@ -28,6 +28,7 @@
     "db:introspect": "npm run db:introspect --workspace=@apensum/api",
     "db:checkschema": "npm run db:checkschema --workspace=@apensum/api",
     "stack": "node scripts/stack.mjs",
+    "instance:copy": "node scripts/instance-copy.mjs",
     "site:dev": "npm run dev --workspace=@apensum/site",
     "site:build": "npm run build --workspace=@apensum/site",
     "site:deploy": "node scripts/site-deploy.mjs",

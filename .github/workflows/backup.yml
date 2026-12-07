@@ -12,6 +12,9 @@
 #   verify    restores the newest backup (or `backup`) into a scratch database on the server and drops it
 #   restore   DESTRUCTIVE: replaces the instance's database and documents with the backup `backup` (a stamp
 #             like 20261123T013000Z, or empty = the newest). The database before stays as worktime_before_<time>.
+# verify and restore take `source`, another environment whose backups to use (empty = this one): a copy of prod on
+# another instance (docs/OPERATIONS.md "A copy of an instance"). It needs that environment's BACKUP_* settings
+# and DOCUMENTS_KEY; the confirmation is then RESTORE <environment> FROM <source>.
 name: backup
 run-name: 'backup: ${{ inputs.action || (github.event.schedule == ''30 4 1 * *'' && ''verify'' || ''backup'') }} on ${{ inputs.environment || ''prod'' }}'
 
@@ -30,13 +33,15 @@ on:
         options: [backup, verify, restore]
       environment: { description: 'GitHub Environment = instance', default: 'prod' }
       backup: { description: 'verify/restore: the stamp of the backup (empty = the newest)', default: '' }
-      confirmation: { description: 'restore: type RESTORE <environment name>' }
+      confirmation: { description: 'restore: type RESTORE <environment name> (with source: RESTORE <environment> FROM <source>)' }
+      source: { description: 'verify/restore: the environment whose backups to use (empty = this one)', default: '' }
   workflow_call:
     inputs:
       action: { type: string, default: '' }
       environment: { type: string, default: '' }
       backup: { type: string, default: '' }
       confirmation: { type: string, default: '' }
+      source: { type: string, default: '' }
       # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
       core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
       core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
@@ -56,6 +61,8 @@ jobs:
     env:
       ACTION: ${{ inputs.action || (github.event.schedule == '30 4 1 * *' && 'verify' || 'backup') }}
       ENVIRONMENT: ${{ inputs.environment || 'prod' }}
+      # Whose backups verify and restore read: another environment's for a copy of it, else this one's.
+      SOURCE: ${{ inputs.source || inputs.environment || 'prod' }}
       STAMP: ${{ inputs.backup }}
       RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
       ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
@@ -88,8 +95,12 @@ jobs:
           [[ -z "$BACKUP_PATH_SET" || "$BACKUP_PATH_SET" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "BACKUP_PATH has odd characters"; exit 1; }
           [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "BACKUP_S3_ACCESS_KEY / BACKUP_S3_SECRET_KEY are not set"; exit 1; }
           [[ -z "$STAMP" || "$STAMP" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { echo "backup must be a stamp like 20261123T013000Z"; exit 1; }
-          if [ "$ACTION" = restore ] && [ "$CONFIRMATION" != "RESTORE $ENVIRONMENT" ]; then
-            echo "Restore not run. Type RESTORE followed by the environment name."; exit 1
+          [[ "$SOURCE" =~ ^[a-z0-9-]+$ ]] || { echo "Bad source environment name"; exit 1; }
+          if [ "$SOURCE" != "$ENVIRONMENT" ] && [ "$ACTION" = backup ]; then echo "source is for verify and restore only."; exit 1; fi
+          expected="RESTORE $ENVIRONMENT"
+          [ "$SOURCE" = "$ENVIRONMENT" ] || expected="RESTORE $ENVIRONMENT FROM $SOURCE"
+          if [ "$ACTION" = restore ] && [ "$CONFIRMATION" != "$expected" ]; then
+            echo "Restore not run. Type: $expected"; exit 1
           fi
           if [ "$ACTION" = restore ] && [ "$GITHUB_REF_NAME" != main ]; then echo "Run this workflow from main."; exit 1; fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -179,7 +190,7 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$BACKUP_AGE_KEY" ] || { echo "BACKUP_AGE_KEY is not set"; exit 1; }
-          prefix="$BACKUP_PATH/$ENVIRONMENT"
+          prefix="$BACKUP_PATH/$SOURCE"
           stamp="$STAMP"
           if [ -z "$stamp" ]; then
             stamp=$(aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$BUCKET" --prefix "$prefix/" \
@@ -187,7 +198,7 @@ jobs:
               | sed -nE 's#.*/([0-9]{8}T[0-9]{6}Z)-documents\.tar\.age$#\1#p' | sort | tail -n 1)
           fi
           [ -n "$stamp" ] || { echo "No backup found"; exit 1; }
-          echo "Using backup $stamp"
+          echo "Using backup $stamp of $SOURCE"
           aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$stamp-db.dump.age" db.dump.age
           aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$stamp-documents.tar.age" documents.tar.age
           work="$PRODUCT_SLUG-restore-$ENVIRONMENT"
@@ -195,7 +206,7 @@ jobs:
           scp -q db.dump.age documents.tar.age "vps:$work/"
           printf '%s\n' "$BACKUP_AGE_KEY" | ssh vps "umask 077 && cat > ~/$work/key"
           ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT $ACTION \$HOME/$work" < infra/vps/backup.sh
-          echo "$ACTION of backup $stamp on $ENVIRONMENT: done." >> "$GITHUB_STEP_SUMMARY"
+          echo "$ACTION of backup $stamp of $SOURCE on $ENVIRONMENT: done." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up
         if: always() && steps.config.outputs.skip == 'false'

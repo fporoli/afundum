@@ -89,6 +89,7 @@ A backup of an older version is brought up to date by the next `deploy` (its mig
 The documents stay encrypted inside the backup: a restore needs `DOCUMENTS_KEY` and the instance's Key Vault too.\
 Sealed fields stay sealed in the backup: a restore needs the instance's Key Vault too (the keys are not in the backup; the vault keeps them).\
 `verify` and `restore` send the private key to the server for the run only.\
+Both take `source`, another environment whose backups they read (confirmation `RESTORE <environment> FROM <source>`): that fills a copy of an instance (see "A copy of an instance").\
 There is no restore of one organization (its rows hang together with everyone's): restore a backup into a scratch database, look up what is needed and enter it again.
 
 Setup, once per environment (keys made on your own computer, never pasted anywhere but GitHub and the storage).\
@@ -362,6 +363,26 @@ Within the TTL everyone reaches the new server; Caddy fetches the certificates b
 
 - The scheduled backups and `monitor.yml` follow by themselves (they use `VPS_HOST` and the public URLs).
 - If the old server comes back, stop its instance by hand (`docker compose -p <slug>-<env> -f /opt/<slug>-<env>/compose/docker-compose.vps.yml down`), so it sends no reminders or mails twice; the workflows reach only the new one now.
+
+### A copy of an instance
+
+A copy of an instance (e.g. prod, to try a release or look into a question on real data) is a VPS instance of its own, on its own server and hostnames, filled from the source's newest backup; the source keeps running and is not touched.\
+`scripts/instance-copy.mjs` sets it up and refreshes it:
+
+```sh
+npm run instance:copy -- setup prodcopy --host <server> --web appcopy --api apicopy [--auth authcopy] [--mail mailcopy]
+npm run instance:copy -- refresh prodcopy [--fresh] [--backup <stamp>]
+```
+
+`setup` makes the GitHub Environment: the server and hostnames, the source's backup settings (variables copied; `BACKUP_AGE_KEY` and the storage's keys asked for, GitHub shows no secret again), the source's `DOCUMENTS_KEY` (asked for), its own `POSTGRES_PASSWORD`, `API_JWT_SECRET` and deploy key (`~/.ssh/<slug>-<copy>-deploy`).\
+The source's Key Vault opens the copy's sealed fields and documents: the source's principal gets a second secret, the copy's (`az ad app credential reset --append`, two years; the source's stays valid), and the server's address goes into the vault's firewall.\
+The copy therefore has the source's rights on its keys, and its unwraps are logged with the source's.\
+Nothing of the source's mail, IMAP, ntfy or seat limit is copied: the copy's mail stays in its own Mailpit (`--mail` publishes it), and `refresh` refuses an environment that has any of them.\
+Then the server (docs/SERVER_SETUP.md, with the deploy key `setup` prints) and the DNS records.
+
+`refresh` deploys the tag the source runs (its newest successful `vps` deploy), so the backup fits without migrations, then restores the source's newest backup into the copy (`backup.yml` `restore` with `source`; `--fresh` makes a new backup of the source first, `--backup` takes an older one).\
+People sign in as on the source, with their passwords and two-step login.\
+The copy holds the source's personal data: give it to no one who may not see the source, and remove it when it is no longer needed (`vps` `destroy`, then `gh api -X DELETE repos/{owner}/{repo}/environments/<copy>`, the vault's firewall rule and the principal's secret named `<slug>-<copy>`).
 
 ### Website
 

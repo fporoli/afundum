@@ -85,8 +85,10 @@ case "$action" in
     docker run --rm -v "$DOCS_VOLUME:/d:ro" "$HELPER" tar c -C /d . > "$keep/documents-before-restore-$stamp.tar"
     log "Documents before the restore saved to $keep/documents-before-restore-$stamp.tar"
 
-    docker stop "$PREFIX-api" "$PREFIX-keycloak" >/dev/null
-    trap 'rm -rf "$arg"; docker start "$PREFIX-keycloak" "$PREFIX-api" >/dev/null || true' EXIT
+    # Keycloak runs only with SSO_PROVIDER=keycloak (remote.sh removes its container otherwise).
+    docker stop "$PREFIX-api" >/dev/null
+    docker stop "$PREFIX-keycloak" >/dev/null 2>&1 || true
+    trap 'rm -rf "$arg"; docker start "$PREFIX-keycloak" >/dev/null 2>&1 || true; docker start "$PREFIX-api" >/dev/null || true' EXIT
     # The previous database stays as worktime_before_<time> (older ones of those are dropped).
     for old in $(psql_admin -c "SELECT datname FROM pg_database WHERE datname LIKE 'worktime\_before\_%'"); do
       psql_admin -c "DROP DATABASE \"$old\" WITH (FORCE)"
