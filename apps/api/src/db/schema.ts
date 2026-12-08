@@ -712,7 +712,6 @@ export const users = pgTable("users", {
 	middle_name: varchar({ length: 100 }),
 	last_name: varchar({ length: 100 }),
 	settings: jsonb().default({}).notNull(),
-	is_active: boolean().default(true).notNull(),
 	basicdata: jsonb().default({}).notNull(),
 }, (table) => [
 	unique("users_email_key").on(table.email),

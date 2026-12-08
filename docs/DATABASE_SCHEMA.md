@@ -44,7 +44,6 @@ erDiagram
         varchar first_name "nullable"
         varchar middle_name "nullable"
         varchar last_name "nullable"
-        boolean is_active "unused, to be dropped: who left is derived from organization_memberships.exit_at"
         jsonb settings
         jsonb basicdata "personal data"
     }
