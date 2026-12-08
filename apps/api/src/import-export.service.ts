@@ -1,6 +1,6 @@
 import { seatState, seatsFit } from './seats';
 import { Injectable } from '@nestjs/common';
-import { and, eq, lte, ne } from 'drizzle-orm';
+import { and, eq, lte, ne, sql } from 'drizzle-orm';
 import { mergedBasicdata } from './basicdata.service';
 import { sendMail } from './mailer';
 import { buildInviteEmail } from './orgs.controller';
@@ -654,12 +654,22 @@ export class ImportExportService {
     orgId: string,
     callerId: string,
     rows: RawEmployeeImportRow[],
+    system?: Db,
   ): Promise<{ ok: boolean; created: number; updated: number; invited?: number; namesKept?: number; errors?: string[] }> {
     const preview = await this.previewEmployeeImport(db, orgId, rows);
     const validRows = preview.results.filter((r) => r.status !== 'error');
     if (validRows.length === 0) {
       return { ok: false, created: 0, updated: 0, errors: ['no-valid-rows'] };
     }
+    // Addresses that are someone's in another organization (`system`: the owner's client, outside this organization's
+    // Row-Level Security): they join by an invitation, never by a row the import makes.
+    const addresses = [...new Set(validRows.map((item) => item.row.email.trim().toLowerCase()))];
+    const elsewhere = new Set(
+      ((await (system ?? db).execute(sql`
+        SELECT DISTINCT lower(email::text) AS email FROM users
+        WHERE lower(email::text) IN (${sql.join(addresses.map((a) => sql`${a}`), sql`, `)})
+          AND organization_id IS DISTINCT FROM ${orgId}::uuid`)).rows as { email: string }[]).map((r) => r.email),
+    );
 
     const todayStr = clock.now().toISOString().slice(0, 10);
     let created = 0;
@@ -689,7 +699,7 @@ export class ImportExportService {
         // The person's row in this organization (users.organization_id); an address that is someone's elsewhere joins
         // by accepting an invitation, which makes it.
         let userId = (await tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), eq(users.organization_id, orgId))))[0]?.id;
-        if (!userId && (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)).length) {
+        if (!userId && elsewhere.has(email)) {
           const invitation = await inviteExistingAccount(tx, orgId, callerId, email);
           if (invitation) invitations.push(invitation);
           invited++;

@@ -20,7 +20,7 @@ tables. `organizations.settings` (jsonb) also holds `branding`: the organization
 header/page/sidebar colors and logo (see `packages/shared/src/branding.ts`), and
 `twoFactor` (`off` / `privileged` / `all`): who must use two-step login.
 A user row is one person in one organization (`organization_id`, 178; the same address may have a row in
-several, unique per organization); `login` holds how it signs in (password hash, SSO logins; docs/dev/ACCESS.md
+several, unique per organization; Row-Level Security by it, 179); `login` holds how it signs in (password hash, SSO logins; docs/dev/ACCESS.md
 "Logins"). `user_identities` is no longer read (178) and goes next.
 `user_two_factor` (099) holds a person's two-step login (one per address, on one of its rows): the authenticator secret
 (encrypted with a key derived from `API_JWT_SECRET`), whether a first code confirmed it,
@@ -76,7 +76,7 @@ erDiagram
         varchar name
         enum type "personal / team / enterprise"
         varchar avatar_url "nullable"
-        uuid created_by_user_id FK
+        uuid created_by_user_id FK "nullable (179)"
         boolean is_active
         varchar country
         text time_zone "154: business date, default Europe/Zurich"

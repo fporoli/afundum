@@ -188,6 +188,7 @@ export class ImportExportController {
     if (!auth.ok || !auth.callerId) return { ok: false, error: auth.error };
 
     const rawRows = Array.isArray(body?.rows) ? body.rows : [];
-    return this.importExport.commitEmployeeImport(db, orgId, auth.callerId, rawRows);
+    // Whether an address is someone's in another organization looks across them (Row-Level Security hides those rows).
+    return this.importExport.commitEmployeeImport(db, orgId, auth.callerId, rawRows, this.db.systemDb() ?? undefined);
   }
 }

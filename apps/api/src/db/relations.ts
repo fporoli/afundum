@@ -102,6 +102,7 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	ai_usages: many(ai_usage),
 	assistant_prompts: many(assistant_prompts),
 	news_posts: many(news_posts),
+	user_two_factors: many(user_two_factor),
 	flows_about_user_id: many(flows, {
 		relationName: "flows_about_user_id_users_id"
 	}),
@@ -111,7 +112,6 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	flows_requester_user_id: many(flows, {
 		relationName: "flows_requester_user_id_users_id"
 	}),
-	user_two_factors: many(user_two_factor),
 	personnel_documents_uploaded_by_user_id: many(personnel_documents, {
 		relationName: "personnel_documents_uploaded_by_user_id_users_id"
 	}),

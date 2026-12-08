@@ -139,7 +139,7 @@ async function importMember(otherOrgs: string[]) {
   };
   const service = new ImportExportService(dummyBalances, { record: async () => {} } as any);
   (service as any).previewEmployeeImport = async () => ({ results: [{ status: 'update', row: { email: 'u1@example.ch', displayName: 'New Name' } }] });
-  return { result: await service.commitEmployeeImport({ transaction: (run: any) => run(tx) } as any, 'org', 'hr', [] as any), writes };
+  return { result: await service.commitEmployeeImport({ transaction: (run: any) => run(tx), execute: async () => ({ rows: [] }) } as any, 'org', 'hr', [] as any), writes };
 }
 
 test('employee import: renames only who belongs to this organization alone', async () => {

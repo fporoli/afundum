@@ -719,6 +719,7 @@ export const users = pgTable("users", {
 	index("idx_users_email").using("btree", table.email.asc().nullsLast()),
 	index("idx_users_login_sso").using("gin", sql`((login -> 'sso'::text))`),
 	unique("users_organization_email_key").on(table.email, table.organization_id),
+	pgPolicy("users_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
 export const user_identities = pgTable("user_identities", {
@@ -737,6 +738,11 @@ export const user_identities = pgTable("user_identities", {
 			name: "user_identities_user_id_fkey"
 		}).onDelete("cascade"),
 	unique("uq_provider_user_id").on(table.provider, table.provider_user_id),
+	pgPolicy("user_identities_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM users p
+  WHERE (p.id = user_identities.user_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM users p
+  WHERE (p.id = user_identities.user_id)))`  }),
 ]);
 
 export const organizations = pgTable("organizations", {
@@ -746,7 +752,7 @@ export const organizations = pgTable("organizations", {
 	name: varchar({ length: 100 }).notNull(),
 	type: organization_type().default('personal').notNull(),
 	avatar_url: varchar({ length: 1024 }),
-	created_by_user_id: uuid().notNull(),
+	created_by_user_id: uuid(),
 	is_active: boolean().default(true).notNull(),
 	country: varchar({ length: 2 }).default('CH'),
 	settings: jsonb().default({}).notNull(),
@@ -1558,6 +1564,26 @@ export const newsletter_subscribers = pgTable("newsletter_subscribers", {
 	check("chk_newsletter_status", sql`status = ANY (ARRAY['pending'::text, 'confirmed'::text, 'unsubscribed'::text])`),
 ]);
 
+export const user_two_factor = pgTable("user_two_factor", {
+	user_id: uuid().primaryKey().notNull(),
+	secret_enc: text().notNull(),
+	enabled: boolean().default(false).notNull(),
+	recovery_hashes: text().array().default(sql`'{}'`).notNull(),
+	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
+	last_step: bigint({ mode: "number" }).default(0).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "user_two_factor_user_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("user_two_factor_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM users p
+  WHERE (p.id = user_two_factor.user_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM users p
+  WHERE (p.id = user_two_factor.user_id)))`  }),
+]);
+
 export const flows = pgTable("flows", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -1620,21 +1646,6 @@ export const flows = pgTable("flows", {
 	check("chk_flows_status", sql`status = ANY (ARRAY['open'::text, 'in_progress'::text, 'resolved'::text])`),
 	check("chk_flows_subject", sql`length(btrim(subject)) > 0`),
 	check("chk_flows_target", sql`((target_kind = 'manager'::text) AND (target_department_id IS NULL)) OR ((target_kind = 'department'::text) AND (target_department_id IS NOT NULL)) OR ((target_kind = 'workflow'::text) AND (target_department_id IS NULL)) OR ((target_kind = 'person'::text) AND (target_department_id IS NULL) AND (about_user_id IS NOT NULL))`),
-]);
-
-export const user_two_factor = pgTable("user_two_factor", {
-	user_id: uuid().primaryKey().notNull(),
-	secret_enc: text().notNull(),
-	enabled: boolean().default(false).notNull(),
-	recovery_hashes: text().array().default(sql`'{}'`).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
-	last_step: bigint({ mode: "number" }).default(0).notNull(),
-}, (table) => [
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "user_two_factor_user_id_fkey"
-		}).onDelete("cascade"),
 ]);
 
 export const personnel_documents = pgTable("personnel_documents", {
@@ -1706,6 +1717,11 @@ export const vault_user_keys = pgTable("vault_user_keys", {
 			foreignColumns: [users.id],
 			name: "vault_user_keys_user_id_fkey"
 		}).onDelete("cascade"),
+	pgPolicy("vault_user_keys_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM users p
+  WHERE (p.id = vault_user_keys.user_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM users p
+  WHERE (p.id = vault_user_keys.user_id)))`  }),
 	check("vault_user_keys_iterations_check", sql`iterations >= 100000`),
 ]);
 
