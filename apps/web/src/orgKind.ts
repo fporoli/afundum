@@ -1,7 +1,7 @@
 // The organization's kind (organizations.settings.kind: company or club, Organization settings -> Modules). App.tsx
-// loads it when the organization changes (GET organizations/:id/kind); the modules page sets it. A club calls its
-// people members: a text that names them has a variant `<key>.club` (e.g. nav.users.club "Mitglieder"), which
-// `kindKeyOf` picks for a club.
+// loads it when the organization changes (GET organizations/:id/kind); the modules page sets it. A club names some
+// things its own way: a text has a variant `<key>.club` (e.g. nav.users.club "Benutzer": the people who sign in, as a
+// club's members are kept in a member register and mostly never sign in), which `kindKeyOf` picks for a club.
 import { useSyncExternalStore } from 'react';
 import { parseKind, type OrganizationKind } from '@apensum/shared/modules';
 import { ADDRESS_FORMS, type AddressForm } from '@apensum/shared/addressForm';
