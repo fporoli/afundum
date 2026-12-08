@@ -8,7 +8,7 @@ import { answerOf, idOfUid, instanceTag, parseReply, slugOfMailbox } from './ica
 import { VersionsService } from './versions.service';
 import { NotificationsService } from './notifications.service';
 import { answerCalendarItem, moduleOfUid } from './calendar-items';
-import { clock } from './clock';
+import { clock, sqlNow } from './clock';
 import { PRODUCT } from '@apensum/shared/product';
 
 const TICK_MS = 60 * 1000;
@@ -214,7 +214,7 @@ export class EventInboxService implements OnModuleInit {
     const rows = (await db.execute(sql`
       SELECT o.id AS org_id, u.id AS user_id, lower(u.email::text) = ${email.toLowerCase()} AS exact FROM organizations o
       JOIN organization_memberships m ON m.organization_id = o.id AND m.status = 'active'
-      JOIN users u ON u.id = m.user_id AND u.is_active AND u.status = 'active'
+      JOIN users u ON u.id = m.user_id AND u.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
       WHERE o.slug = ${slug} AND regexp_replace(lower(u.email::text), '[+][^@]*@', '@') = ${withoutPlusTag(email)}`)).rows as { org_id: string; user_id: string; exact: boolean }[];
     const row = rows.find((r) => r.exact) ?? (rows.length === 1 ? rows[0] : undefined);
     return row ? { orgId: row.org_id, userId: row.user_id } : null;

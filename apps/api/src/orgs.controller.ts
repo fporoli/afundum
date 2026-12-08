@@ -1,6 +1,6 @@
 import { countryCurrency, countryOf, countryTimeZone, isCountryCode } from '@apensum/shared/country';
 import { isTimeZone } from '@apensum/shared/zones';
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { keepingFeed, withoutFeed } from './membership-settings';
 import { lapsedLicenses, validLicenses } from './licenses';
 import { CORE_LICENSE, seatLimit, seatRefusal, seatState } from './seats';
@@ -9,7 +9,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { DbService, runInOrg, type Db } from './db.service';
 import { seedDefaultExchangeRatesOnSetup } from './exchange-rates';
-import { callerUserId, can, canManageRole, isOrgMember, reachesAll, roleNeedsOwner } from './access';
+import { callerUserId, can, canManageRole, isOrgMember, notExited, reachesAll, roleNeedsOwner } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { sendMail } from './mailer';
 import { isValidEmail } from './auth.controller';
@@ -31,7 +31,7 @@ import {
 } from './db/schema';
 
 import { appBaseUrl } from './app-url';
-import { clock, sqlToday } from './clock';
+import { clock, sqlNow, sqlOrgZone, sqlToday } from './clock';
 import { PRODUCT } from '@apensum/shared/product';
 
 export { appBaseUrl };
@@ -357,8 +357,13 @@ export class OrgsController {
     return { ok: true };
   }
 
+  /**
+   * The organization's members, without those past their exit (no employment any more, `exit_at` reached on the
+   * business clock): pickers offer only the present. `all=1` (the Users page, which shows the others on request)
+   * brings everyone, each with `exited` and `exit_date` (the last day, in the person's time zone).
+   */
   @Get(':id/members')
-  async members(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+  async members(@Param('id') id: string, @Req() req: AuthenticatedRequest, @Query('all') all?: string) {
     const db = this.db.getDb();
     if (!db) return [];
     const callerId = req.user ? await callerUserId(db, req.user) : null;
@@ -372,6 +377,8 @@ export class OrgsController {
         display_name: users.display_name,
         start_date: organization_memberships.start_date,
         joined_at: organization_memberships.joined_at,
+        exit_date: sql<string | null>`((${organization_memberships.exit_at} AT TIME ZONE COALESCE(NULLIF(${users.timezone}, ''), ${sqlOrgZone(id)})) - interval '1 microsecond')::date::text`,
+        exited: sql<boolean>`(${organization_memberships.exit_at} IS NOT NULL AND ${organization_memberships.exit_at} <= ${sqlNow()})`,
         settings: organization_memberships.settings,
         role_id: roles.id,
         role_name: roles.name,
@@ -380,7 +387,7 @@ export class OrgsController {
       .innerJoin(users, eq(users.id, organization_memberships.user_id))
       .leftJoin(membership_roles, eq(membership_roles.membership_id, organization_memberships.id))
       .leftJoin(roles, eq(roles.id, membership_roles.role_id))
-      .where(eq(organization_memberships.organization_id, id));
+      .where(and(eq(organization_memberships.organization_id, id), all === '1' ? undefined : notExited(organization_memberships.exit_at)));
 
     // Department, function and manager come from each person's assignment in force today.
     const assigned = await db.execute(sql`
@@ -409,6 +416,8 @@ export class OrgsController {
         department_name: string | null;
         job_function: string | null;
         start_date: string | null;
+        exit_date: string | null;
+        exited: boolean;
         settings: unknown;
         role_ids: string[];
         role_names: string[];
@@ -429,6 +438,8 @@ export class OrgsController {
           department_name: current.get(row.user_id)?.department_name ?? null,
           job_function: current.get(row.user_id)?.job_function ?? null,
           start_date: row.start_date ?? row.joined_at?.slice(0, 10) ?? null,
+          exit_date: row.exit_date ?? null,
+          exited: row.exited === true,
           settings: withoutFeed(row.settings),
           role_ids: [],
           role_names: [],

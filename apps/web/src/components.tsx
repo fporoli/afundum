@@ -21,6 +21,7 @@ import {
 import { Button } from './Button';
 import { useT } from './i18n';
 import { ExpandLessIcon, ExpandMoreIcon } from './icons';
+import { exitedCount, withoutExited } from './exited';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -165,6 +166,9 @@ export function TableEmptyRow({
   );
 }
 
+/** The picker's last entry, which shows or hides who left instead of choosing a person. */
+const EXITED_TOGGLE = '__exited';
+
 /**
  * Whose time records a page shows: the caller, or someone whose records they may see (everyone
  * below them in the reporting line; everyone for HR), from `time-record-people`. Each person comes
@@ -194,7 +198,8 @@ export function PersonPicker({
 }) {
   const t = useT();
   const theme = useTheme();
-  const [people, setPeople] = useState<{ id: string; name: string; email: string; editable?: boolean }[] | null>(null);
+  const [people, setPeople] = useState<{ id: string; name: string; email: string; editable?: boolean; exited?: boolean }[] | null>(null);
+  const [showExited, setShowExited] = useState(false);
 
   useEffect(() => {
     if (!onEditableChange) return;
@@ -221,13 +226,19 @@ export function PersonPicker({
   }, [orgId, kind]);
 
   if (!people || !people.some((p) => p.id !== selfId)) return null;
+  // Who left is offered on request (their last months may still need a correction); the person shown always stays.
+  const shown = withoutExited(people, showExited, (p) => p.id === value || p.id === selfId);
+  const exited = exitedCount(people);
   return (
     <TextField
       select
       size="small"
       label={t('people.person')}
       value={value}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => {
+        if (e.target.value === EXITED_TOGGLE) setShowExited((v) => !v);
+        else onChange(e.target.value);
+      }}
       sx={{
         minWidth: 220,
         ...(highlight && {
@@ -239,11 +250,16 @@ export function PersonPicker({
         }),
       }}
     >
-      {people.map((p) => (
-        <MenuItem key={p.id} value={p.id}>
+      {shown.map((p) => (
+        <MenuItem key={p.id} value={p.id} sx={p.exited ? { color: 'text.secondary' } : undefined}>
           {p.id === selfId ? t('people.me', { name: p.name }) : p.name}
         </MenuItem>
       ))}
+      {exited > 0 && (
+        <MenuItem value={EXITED_TOGGLE} sx={{ fontStyle: 'italic', color: 'text.secondary', borderTop: 1, borderColor: 'divider' }}>
+          {showExited ? t('people.hideExited') : t('people.showExited', { count: exited })}
+        </MenuItem>
+      )}
     </TextField>
   );
 }

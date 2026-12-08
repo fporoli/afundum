@@ -9,6 +9,7 @@ import { WorkTimeModelService } from './work-time-model.service';
 import { ReportSchedulesService } from './report-schedules.service';
 import { nextRunAt, parseScheduleRule } from './report-schedule';
 import { reportById, sanitizeSavedSettings } from '@apensum/shared/reports';
+import { sqlNow } from './clock';
 
 type Db = NonNullable<ReturnType<DbService['getDb']>>;
 
@@ -288,7 +289,7 @@ export class SavedReportsController {
     const all = await can(db, orgId, callerId, 'nav.reports', 'edit');
     const result = await db.execute(sql`
       SELECT u.id, coalesce(nullif(u.display_name, ''), u.email::text) AS name FROM organization_memberships m JOIN users u ON u.id = m.user_id
-      WHERE m.organization_id = ${orgId} AND m.status = 'active' AND u.is_active ${all ? sql`` : sql`AND u.id = ${callerId}`}
+      WHERE m.organization_id = ${orgId} AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()}) ${all ? sql`` : sql`AND u.id = ${callerId}`}
       ORDER BY 2`);
     return result.rows as { id: string; name: string }[];
   }

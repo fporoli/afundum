@@ -1,14 +1,14 @@
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { DbService, type Db } from './db.service';
-import { callerUserId, directReportUserIds, isAboveInReportingLine, isOrgMember, listableUserIds, reachesAll } from './access';
+import { callerUserId, directReportUserIds, isAboveInReportingLine, isOrgMember, listableUserIds, notExited, reachesAll } from './access';
 import { absenceNeedsApproval, resolveAbsenceTypes } from './absence-types';
 import { blocksWithPeople } from './absence-blocks';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { WorkTimeModelService, localDate } from './work-time-model.service';
 import { organization_memberships, timesheet_periods, users } from './db/schema';
 import { addDays, creditedAttendance, type Holiday } from '@apensum/shared/worktime';
-import { clock } from './clock';
+import { clock, sqlNow } from './clock';
 
 /** Which permission object decides whose records each of the core's team tables lists. */
 export const TEAM_OBJECTS: Record<string, string> = {
@@ -83,11 +83,12 @@ export class TeamOverviewController {
     const object = TEAM_OBJECTS[kind ?? ''] ?? plugin?.object;
     if (!object) return { ok: false, error: 'invalid-kind', people: [] };
     // `peopleOnly` answers "is there a team to show?" without computing the month.
-    if (peopleOnly) return { ok: true, people: await this.team(db, orgId, callerId, object) };
+    if (peopleOnly) return { ok: true, people: await this.team(db, orgId, callerId, object, sqlNow()) };
     const range = monthRange(month);
     if (!range) return { ok: false, error: 'invalid-month', people: [] };
 
-    const team = await this.team(db, orgId, callerId, object);
+    // Whoever was still there when the month began: a past month shows those who left since.
+    const team = await this.team(db, orgId, callerId, object, sql`${range.from}::date`);
     // Every team table shows the caller too, first: one's own month next to the team's (one always sees one's own).
     const people = team.length > 0 ? [...(await this.self(db, callerId)), ...team] : team;
     const ids = people.map((p) => p.id);
@@ -115,10 +116,11 @@ export class TeamOverviewController {
     return db.select({ id: users.id, name: users.display_name, email: users.email }).from(users).where(eq(users.id, callerId)).limit(1);
   }
 
-  private async team(db: Db, orgId: string, callerId: string, object: string): Promise<Person[]> {
+  /** The people the caller may see in the team view, without those who had left by `present` (their exit reached). */
+  private async team(db: Db, orgId: string, callerId: string, object: string, present: SQL): Promise<Person[]> {
     const ids = await listableUserIds(db, orgId, callerId, object);
     if (ids !== 'all' && ids.filter((id) => id !== callerId).length === 0) return [];
-    const conditions = [eq(organization_memberships.organization_id, orgId), eq(organization_memberships.status, 'active')];
+    const conditions = [eq(organization_memberships.organization_id, orgId), eq(organization_memberships.status, 'active'), notExited(organization_memberships.exit_at, present)];
     if (ids !== 'all') conditions.push(inArray(organization_memberships.user_id, ids));
     const rows = await db
       .select({ id: users.id, name: users.display_name, email: users.email })

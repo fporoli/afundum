@@ -5,7 +5,7 @@ import { WorkTimeService } from './work-time.service';
 import { VersionsService } from './versions.service';
 import { addDays, isIsoDate, isLongSession } from '@apensum/shared/worktime';
 import { changeInPeriod, sessionChanges, type SessionVersionEntry } from './work-time-history';
-import { callerUserId, canEditUserData, canSeeUserData, editableUserIds, isOrgMember, isPeriodLocked, listableUserIds, periodLockedSql, reachesAll } from './access';
+import { callerUserId, canEditUserData, canSeeUserData, editableUserIds, isOrgMember, isPeriodLocked, listableUserIds, notExited, periodLockedSql, reachesAll } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { isTimeNotRecorded } from './time-recording';
 import { absences, organization_memberships, users, work_times } from './db/schema';
@@ -222,12 +222,14 @@ export class WorkTimeController {
       const conditions = [eq(organization_memberships.organization_id, orgId), eq(organization_memberships.status, 'active')];
       if (visible !== 'all' && editable !== 'all') conditions.push(inArray(organization_memberships.user_id, [...new Set([...visible, ...editable])]));
       const rows = await tx
-        .select({ id: users.id, name: users.display_name, email: users.email })
+        .select({ id: users.id, name: users.display_name, email: users.email, active: notExited(organization_memberships.exit_at).mapWith(Boolean) })
         .from(organization_memberships)
         .innerJoin(users, eq(users.id, organization_memberships.user_id))
         .where(and(...conditions))
         .orderBy(asc(users.display_name));
-      return { ok: true, people: rows.map((r) => ({ ...r, editable: editable === 'all' || editable.has(r.id) })) };
+      // Who left stays in the list (their last months may still need a correction), flagged `exited`: the picker
+      // offers them on request.
+      return { ok: true, people: rows.map(({ active, ...r }) => ({ ...r, exited: !active, editable: editable === 'all' || editable.has(r.id) })) };
     })) ?? { ok: true, offline: true, people: [] };
   }
 

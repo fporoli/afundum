@@ -190,6 +190,15 @@ export async function membershipManagerId(db: Executor, organizationId: string, 
 /** How far up a reporting line a manager who left is passed over (a loop in the assignments ends here too). */
 const ACTING_DEPTH = 10;
 
+/**
+ * SQL: a membership whose `exit_at` column (`organization_memberships.exit_at`) is not reached at `at` (default now, on the
+ * business clock): the person still has their employment. Lists and pickers show only these by default; who left
+ * comes back on request (Users) or where a period they belonged to is shown (reports, the month of a team view).
+ */
+export function notExited(exitAt: AnyColumn, at: SQL = sqlNow()): SQL {
+  return sql`(${exitAt} IS NULL OR ${exitAt} > ${at})`;
+}
+
 /** SQL: `userId` (a column or value) is in the organization today: an active member, not past their exit. */
 export function presentMember(organizationId: string, userId: SQL): SQL {
   return sql`EXISTS (SELECT 1 FROM organization_memberships pm WHERE pm.organization_id = ${organizationId}::uuid AND pm.user_id = ${userId}

@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import type { Db } from './db.service';
 import { buildCalendar, eventsMailbox, type IcalEvent } from './ical';
 import { sendMail } from './mailer';
-import { clock } from './clock';
+import { clock, sqlNow } from './clock';
 
 /** An entry of a module's calendar mail; its `uid` is the module's own (the core prefixes the module's id). */
 export type CalendarMailEvent = Omit<IcalEvent, 'repeatUntil' | 'recurrenceId' | 'exdates'>;
@@ -41,7 +41,7 @@ export class CalendarMailService {
     if (!org || !mailbox) return false;
     const [who] = (await db.execute(sql`
       SELECT u.email::text AS email, COALESCE(NULLIF(u.display_name, ''), u.email::text) AS name
-      FROM organization_memberships m JOIN users u ON u.id = m.user_id AND u.is_active AND u.status = 'active'
+      FROM organization_memberships m JOIN users u ON u.id = m.user_id AND u.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
       WHERE m.organization_id = ${m.orgId}::uuid AND m.user_id = ${m.userId}::uuid AND m.status = 'active'`)).rows as { email: string | null; name: string }[];
     if (!who?.email) return false;
     const organizerName = org.name.replace(/[\r\n"]+/g, ' ');

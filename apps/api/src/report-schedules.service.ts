@@ -18,6 +18,7 @@ import { buildReportTable, labelFor, periodText, presetRange, sortRows, staticDa
 import { buildXlsx } from '@apensum/shared/xlsx';
 import { regionalLocale } from '@apensum/shared/country';
 import { orgCountry } from './country';
+import { sqlNow } from './clock';
 
 type Schedule = typeof report_schedules.$inferSelect;
 
@@ -116,7 +117,7 @@ export class ReportSchedulesService implements OnModuleInit {
     const recipients = schedule.recipient_user_ids.length
       ? await db.execute(sql`
           SELECT u.id, u.email, u.locale FROM organization_memberships m JOIN users u ON u.id = m.user_id
-          WHERE m.organization_id = ${orgId} AND m.status = 'active' AND u.is_active
+          WHERE m.organization_id = ${orgId} AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
             AND u.id IN (${sql.join(schedule.recipient_user_ids.map((id) => sql`${id}::uuid`), sql`, `)})`)
       : { rows: [] };
     const labels = await this.staticLabels(db, orgId, def);

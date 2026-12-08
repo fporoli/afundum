@@ -7,7 +7,7 @@ import { DbService, type Db } from './db.service';
 import { callerUserId, can, isOrgMember, permissionIdsOf } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
-import { clock, todayIn } from './clock';
+import { clock, sqlNow, todayIn } from './clock';
 import { EventMailService, type Invitee } from './event-mail.service';
 import { eventsMailbox } from './ical';
 import { answerCalendarItem, calendarItemsOf, calendarPeopleOf, moduleOfItem } from './calendar-items';
@@ -175,7 +175,7 @@ export class EventsController {
         SELECT e.id AS event_id, m.user_id, r.answer
         FROM events e
         JOIN organization_memberships m ON m.organization_id = e.organization_id AND m.status = 'active'
-        JOIN users u ON u.id = m.user_id AND u.is_active
+        JOIN users u ON u.id = m.user_id AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
         LEFT JOIN event_responses r ON r.event_id = e.id AND r.user_id = m.user_id
         WHERE e.organization_id = ${orgId}::uuid AND e.id = ANY(${`{${editableIds.join(',')}}`}::uuid[]) AND (
           NOT EXISTS (SELECT 1 FROM event_teams et WHERE et.event_id = e.id)
@@ -193,7 +193,7 @@ export class EventsController {
     const moduleIds = byModules === 'all' ? [] : byModules.filter((id) => UUID.test(id));
     const members: { id: string; name: string }[] = canCreate || byModules === 'all' || moduleIds.length ? (await a.db.execute(sql`
       SELECT DISTINCT u.id, COALESCE(NULLIF(u.display_name, ''), u.email::text) AS name
-      FROM organization_memberships m JOIN users u ON u.id = m.user_id AND u.is_active
+      FROM organization_memberships m JOIN users u ON u.id = m.user_id AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
       WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (${byModules === 'all'} OR m.user_id = ANY(${`{${moduleIds.join(',')}}`}::uuid[])
         OR (${canCreate} AND (${a.r.all} OR EXISTS (
           SELECT 1 FROM teams t WHERE t.id = ANY(${`{${own.join(',')}}`}::uuid[]) AND (t.lead_user_id = m.user_id
@@ -376,13 +376,13 @@ export class EventsController {
     const rows = (await a.db.execute(sql`
       WITH invited AS (
         SELECT DISTINCT m.user_id FROM organization_memberships m
-        WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (
+        WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()}) AND (
           NOT EXISTS (SELECT 1 FROM event_teams et WHERE et.event_id = ${id}::uuid)
           OR EXISTS (SELECT 1 FROM event_teams et JOIN team_members tm ON tm.team_id = et.team_id WHERE et.event_id = ${id}::uuid AND tm.membership_id = m.id)
           OR EXISTS (SELECT 1 FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = ${id}::uuid AND t.lead_user_id = m.user_id))
       )
       SELECT u.id AS user_id, COALESCE(NULLIF(u.display_name, ''), u.email) AS name, r.answer, r.reason, r.answered_at
-      FROM invited i JOIN users u ON u.id = i.user_id AND u.is_active
+      FROM invited i JOIN users u ON u.id = i.user_id
       LEFT JOIN event_responses r ON r.event_id = ${id}::uuid AND r.user_id = u.id
       ORDER BY name`)).rows as { user_id: string; name: string; answer: EventAnswer | null; reason: string | null; answered_at: string | null }[];
     return { ok: true, people: rows.map((r) => ({ userId: r.user_id, name: r.name, answer: r.answer, reason: editable ? r.reason ?? '' : '', answeredAt: r.answered_at ? new Date(r.answered_at).toISOString() : null })) };

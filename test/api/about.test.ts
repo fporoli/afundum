@@ -39,7 +39,7 @@ test('the server\'s name, versions and last migration only for operators', async
       const text = JSON.stringify(q);
       if (text.includes('is_operator')) return { rows: [{ is_operator: operator }] };
       if (text.includes('databasechangelog')) return { rows: [{ filename: '116-x.sql' }] };
-      return { rows: [{ id: 'u1', is_active: true, status: 'active' }] };
+      return { rows: [{ id: 'u1', status: 'active' }] };
     },
   });
   const req = { user: { kind: 'local', sub: 'u1' } } as never;

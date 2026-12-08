@@ -72,7 +72,7 @@ export async function demoPeopleOf(db: Db, organizationId: string, now = Date.no
     ) a ON a.user_id = u.id
     LEFT JOIN departments d ON d.id = a.department_id
     LEFT JOIN users mu ON mu.id = a.manager_user_id
-    WHERE m.organization_id = ${organizationId}::uuid AND m.status = 'active' AND u.is_active AND u.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
+    WHERE m.organization_id = ${organizationId}::uuid AND m.status = 'active' AND u.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
     ORDER BY lower(coalesce(nullif(u.display_name, ''), u.email))`);
   const people: DemoPerson[] = [];
   for (const r of result.rows as Record<string, unknown>[]) {

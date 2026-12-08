@@ -6,7 +6,7 @@ import { appBaseUrl } from './app-url';
 import type { Db } from './db.service';
 import { buildCalendar, eventsMailbox, type IcalEvent } from './ical';
 import { sendMail } from './mailer';
-import { clock } from './clock';
+import { clock, sqlNow } from './clock';
 import { PRODUCT } from '@apensum/shared/product';
 import { DEFAULT_COUNTRY, countryTimeZone, regionalLocale } from '@apensum/shared/country';
 
@@ -138,7 +138,7 @@ export class EventMailService {
       SELECT e.id AS event_id, u.id AS user_id, u.email::text AS email, COALESCE(NULLIF(u.display_name, ''), u.email::text) AS name, u.locale
       FROM events e
       JOIN organization_memberships m ON m.organization_id = e.organization_id AND m.status = 'active'
-      JOIN users u ON u.id = m.user_id AND u.is_active AND u.status = 'active'
+      JOIN users u ON u.id = m.user_id AND u.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
       WHERE e.organization_id = ${orgId}::uuid AND e.id = ANY(${`{${ids.join(',')}}`}::uuid[]) AND (
         NOT EXISTS (SELECT 1 FROM event_teams et WHERE et.event_id = e.id)
         OR EXISTS (SELECT 1 FROM event_teams et JOIN team_members tm ON tm.team_id = et.team_id WHERE et.event_id = e.id AND tm.membership_id = m.id)

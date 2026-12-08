@@ -7,11 +7,13 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   IconButton,
   InputAdornment,
   LinearProgress,
   MenuItem,
   Paper,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -39,6 +41,8 @@ import { AccountBalanceWalletIcon, BusinessIcon, CloseIcon, DescriptionIcon, Mai
 import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
 import { errorText } from './errorText';
 import { kindKeyOf } from './orgKind';
+import { formatLocaleDate } from './localeFormat';
+import { exitedCount, withoutExited } from './exited';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -54,6 +58,9 @@ interface Member {
   manager_display_name: string | null;
   department_name: string | null;
   job_function: string | null;
+  /** The last day of employment, if one is set; `exited` once it has passed. */
+  exit_date: string | null;
+  exited: boolean;
   role_ids: string[];
   role_names: string[];
 }
@@ -87,6 +94,7 @@ const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error'> 
 export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSchedules = false, canSeeEmployment = false, canSeePersonnelDocs = false, canViewBalances, canInvite, canEditDepartments, authHeaders }: UsersProps) {
   const { t, locale } = useI18n();
   const [members, setMembers] = useState<Member[]>([]);
+  const [showExited, setShowExited] = useState(false);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [addRoleFor, setAddRoleFor] = useState<Record<string, string>>({});
   const [ownerRoleId, setOwnerRoleId] = useState<string | null>(null);
@@ -106,7 +114,7 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
   async function reloadMembers() {
     setLoading(true);
     try {
-      const res = await fetch(`${API}/organizations/${orgId}/members`, { headers: await authHeaders() });
+      const res = await fetch(`${API}/organizations/${orgId}/members?all=1`, { headers: await authHeaders() });
       const data = await res.json();
       if (Array.isArray(data)) setMembers(data);
     } catch { /* offline demo */ } finally {
@@ -226,12 +234,14 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
   const columns: TableColumn<Member>[] = [
     { key: 'name', value: (m) => m.display_name },
     { key: 'email', value: (m) => m.email },
-    { key: 'status', value: (m) => statusLabel(m.status) },
+    { key: 'status', value: (m) => (m.exited ? t('users.exited', { date: m.exit_date ?? '' }) : statusLabel(m.status)) },
     { key: 'department', value: (m) => m.department_name },
     { key: 'manager', value: (m) => m.manager_display_name },
     { key: 'roles', value: (m) => m.role_names.join(', ') },
   ];
-  const view = useTableView('core.users', members, columns);
+  const exited = exitedCount(members);
+  const shown = useMemo(() => withoutExited(members, showExited), [members, showExited]);
+  const view = useTableView('core.users', shown, columns);
   const filteredMembers = view.rows;
 
   return (
@@ -277,6 +287,12 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
       <Paper sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
           <TableSearch view={view} placeholder={t('users.searchPlaceholder')} sx={{ minWidth: { xs: '100%', sm: 300 } }} />
+          {exited > 0 && (
+            <FormControlLabel
+              control={<Switch size="small" checked={showExited} onChange={(e) => setShowExited(e.target.checked)} />}
+              label={t('users.showExited', { count: exited })}
+            />
+          )}
         </Box>
 
         {loading && <LinearProgress sx={{ mb: 2 }} />}
@@ -303,7 +319,14 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                     <TableCell sx={{ fontWeight: 600 }}>{m.display_name}</TableCell>
                     <TableCell>{m.email}</TableCell>
                     <TableCell>
-                      <Chip label={statusLabel(m.status)} size="small" color={STATUS_COLOR[m.status] ?? 'default'} />
+                      {m.exited ? (
+                        <Chip label={t('users.exited', { date: formatLocaleDate(m.exit_date ?? '', locale) })} size="small" variant="outlined" />
+                      ) : (
+                        <Chip label={statusLabel(m.status)} size="small" color={STATUS_COLOR[m.status] ?? 'default'} />
+                      )}
+                      {!m.exited && m.exit_date && (
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('users.exitOn', { date: formatLocaleDate(m.exit_date, locale) })}</Typography>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2">{m.department_name ?? '—'}</Typography>

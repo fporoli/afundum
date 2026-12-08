@@ -5,6 +5,7 @@ import { AuditService } from './audit.service';
 import { sendMail } from './mailer';
 import { appBaseUrl } from './orgs.controller';
 import { PRODUCT } from '@apensum/shared/product';
+import { sqlNow } from './clock';
 
 /** At most this many people per forward: it is a reminder to colleagues, not a mailing list. */
 export const MAX_FORWARD_RECIPIENTS = 20;
@@ -66,7 +67,7 @@ export class ForwardMailService {
     const recipients = (
       await db.execute(sql`
         SELECT u.id, u.email, u.locale FROM organization_memberships m JOIN users u ON u.id = m.user_id
-        WHERE m.organization_id = ${orgId} AND m.status = 'active' AND u.is_active
+        WHERE m.organization_id = ${orgId} AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
           AND u.id IN (${sql.join(input.userIds.map((x) => sql`${x}`), sql`, `)})`)
     ).rows as { id: string; email: string; locale: string | null }[];
     if (recipients.length !== input.userIds.length) return { ok: false, error: 'unknown-recipient' };

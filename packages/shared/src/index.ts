@@ -80,7 +80,6 @@ export interface User {
   status: UserStatus;
   locale: string;
   timezone: string;
-  isActive: boolean;
   createdAt: string;
 }
 

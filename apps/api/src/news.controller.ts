@@ -205,7 +205,7 @@ export class NewsController {
       await db.execute(
         sql`SELECT u.id, coalesce(nullif(u.display_name, ''), u.email) AS name, u.email, u.locale
             FROM organization_memberships m JOIN users u ON u.id = m.user_id, news_posts p
-            WHERE m.organization_id = ${orgId} AND m.status = 'active' AND u.is_active AND p.id = ${postId}
+            WHERE m.organization_id = ${orgId} AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()}) AND p.id = ${postId}
               AND (cardinality(p.department_ids) = 0
                 OR EXISTS (SELECT 1 FROM departments d
                            LEFT JOIN (${currentAssignments(orgId)}) a ON a.user_id = u.id
@@ -227,7 +227,7 @@ export class NewsController {
       await db.execute(
         sql`SELECT m.organization_id AS org_id, o.name AS org_name, u.id, coalesce(nullif(u.display_name, ''), u.email) AS name, u.email, u.locale
             FROM organization_memberships m JOIN users u ON u.id = m.user_id JOIN organizations o ON o.id = m.organization_id
-            WHERE m.status = 'active' AND u.is_active
+            WHERE m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
             ORDER BY name, o.name`,
       )
     ).rows as { org_id: string; org_name: string; id: string; name: string; email: string; locale: string | null }[];

@@ -84,7 +84,7 @@ export class DirectoryController {
         WHERE organization_id = ${orgId} AND user_id = m.user_id AND valid_from <= ${sqlToday(orgId)}
         ORDER BY valid_from DESC LIMIT 1
       ) rec ON TRUE
-      WHERE m.organization_id = ${orgId} AND m.status = 'active' AND u.is_active
+      WHERE m.organization_id = ${orgId} AND m.status = 'active'
         AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
       ORDER BY lower(coalesce(u.last_name, u.display_name, u.email)), lower(coalesce(u.first_name, ''))`);
     const apiRoot = publicApiRoot(req);
