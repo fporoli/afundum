@@ -1057,8 +1057,8 @@ WHERE u.email = (SELECT email FROM users WHERE id = v.id::uuid) AND NOT u.login 
 -- real time: an account's proof is a technical fact
 UPDATE users SET email_verified_at = now() WHERE email LIKE '%@social.com' AND email_verified_at IS NULL;
 
--- A club: what it keeps on (packages/shared/src/modules.ts CLUB_KEEPS: news, Termine) plus project time and expenses;
--- working time, absences, customers, flows and reports off; everyone sees every date (Termine's setting). Set only
+-- A club: what it keeps on (packages/shared/src/modules.ts CLUB_KEEPS: news, Termine, notes, the member register);
+-- working time, absences, project time, customers, flows and reports off (project time's hours stay in the data); everyone sees every date (Termine's setting). Set only
 -- while the organization has no kind yet.
 INSERT INTO organizations (id, slug, name, type, country, created_by_user_id, is_active)
 VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Social', 'team', 'CH', '33333333-3333-3333-3333-333333333301', TRUE)
@@ -1066,7 +1066,7 @@ ON CONFLICT (slug) DO NOTHING;
 UPDATE organizations SET settings = settings || '{
   "kind": "club",
   "holidayRegion": "ZH",
-  "modules": {"workTime": false, "absences": false, "projectTime": true, "customers": false, "flows": false, "reports": false,
+  "modules": {"workTime": false, "absences": false, "projectTime": false, "customers": false, "flows": false, "reports": false,
               "news": true, "events": true},
   "events": {"seeAll": true}
 }'::jsonb
@@ -1229,6 +1229,12 @@ ON CONFLICT (event_id, user_id) DO NOTHING;
 -- The club on the login screen's demo-account dropdown.
 UPDATE instance_settings SET "values" = "values" || jsonb_build_object('08', '{"name":"Verein (Social, owner)","user":"admin@social.com","password":"admin"}')
 WHERE key = 'login.demo_accounts' AND NOT ("values" ? '08');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('09', '{"name":"Verein (Social, HR)","user":"uma@social.com","password":"uma"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '09');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('10', '{"name":"Verein (Social, member)","user":"ueli@social.com","password":"ueli"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '10');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('11', '{"name":"Verein (Social, member)","user":"urs@social.com","password":"urs"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '11');
 
 -- Whoever leads a department or is someone's manager holds the manager role (the approvals and their people's data
 -- go by reporting line, which the role's permissions open): Ulla (HR), Fido (Finance) and Admin (Frontdesk) at Acme,

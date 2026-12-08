@@ -187,9 +187,16 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (s: Session) => void
     let cancelled = false;
     void loadDemoAccounts().then(({ accounts, people }) => {
       if (cancelled) return;
-      setDemoAccounts(people.length > 0
-        ? people.map((p) => ({ user: p.user, password: p.password, primary: p.name, secondary: demoLabel(p, t) }))
-        : accounts.map((a) => ({ user: a.user, password: a.password, primary: a.name, secondary: a.user })));
+      // The demo organization's people first, then the listed accounts of other organizations (e.g. the club's),
+      // told apart by the address's domain.
+      const domain = (user: string) => user.toLowerCase().split('@')[1] ?? '';
+      const covered = new Set(people.map((p) => domain(p.user)));
+      setDemoAccounts([
+        ...people.map((p) => ({ user: p.user, password: p.password, primary: p.name, secondary: demoLabel(p, t) })),
+        ...accounts
+          .filter((a) => !covered.has(domain(a.user)))
+          .map((a) => ({ user: a.user, password: a.password, primary: a.name, secondary: a.user })),
+      ]);
     });
     return () => {
       cancelled = true;

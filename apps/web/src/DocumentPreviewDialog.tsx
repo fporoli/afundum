@@ -21,6 +21,7 @@ export function previewKind(mime: string | null | undefined, name?: string | nul
  * A document's preview, in the app: a PDF page by page (PdfView), an image, a text file. `load` gives the file's
  * plain bytes (an end-to-end encrypted file is decrypted by the caller, in the browser). With `quote` the passage is
  * marked: in a PDF or a text file; when it is not in the file (a scan, a quote from elsewhere), a note says so.
+ * Without `mime` and `fileName` the file is loaded and its own type (the answer's Content-Type) decides.
  */
 export function DocumentPreviewDialog({ open, title, fileName, mime, load, quote, onClose, onDownload }: {
   open: boolean;
@@ -38,22 +39,28 @@ export function DocumentPreviewDialog({ open, title, fileName, mime, load, quote
   const [imageUrl, setImageUrl] = useState('');
   const [failed, setFailed] = useState(false);
   const [quoteFound, setQuoteFound] = useState<boolean | null>(null);
-  const kind = previewKind(mime, fileName);
+  // Nothing said about the file: its type is known once it is loaded (null until then, 'none' = not shown).
+  const unknown = !mime && !fileName;
+  const [detected, setDetected] = useState<ReturnType<typeof previewKind> | 'none' | undefined>(undefined);
+  const kind = unknown ? (detected === 'none' ? null : detected ?? null) : previewKind(mime, fileName);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     let url = '';
-    setBlob(null); setText(null); setImageUrl(''); setFailed(false); setQuoteFound(null);
-    if (!kind) return;
+    setBlob(null); setText(null); setImageUrl(''); setFailed(false); setQuoteFound(null); setDetected(undefined);
+    if (!kind && !unknown) return;
     load().then(async (b) => {
       if (cancelled) return;
-      if (kind === 'image') { url = URL.createObjectURL(b); setImageUrl(url); }
-      else if (kind === 'text') setText(await b.text());
+      const shown = unknown ? previewKind(b.type) : kind;
+      if (unknown) setDetected(shown ?? 'none');
+      if (!shown) return;
+      if (shown === 'image') { url = URL.createObjectURL(b); setImageUrl(url); }
+      else if (shown === 'text') setText(await b.text());
       else setBlob(b);
     }).catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
-  }, [open, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, unknown ? '' : kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
@@ -65,9 +72,9 @@ export function DocumentPreviewDialog({ open, title, fileName, mime, load, quote
             {quoteFound === false && <Typography variant="caption">{t('preview.quoteNotFound')}</Typography>}
           </Alert>
         )}
-        {!kind && <Alert severity="info">{t('preview.unsupported')}</Alert>}
+        {!kind && !(unknown && detected === undefined) && <Alert severity="info">{t('preview.unsupported')}</Alert>}
         {failed && <Alert severity="error">{t('preview.loadFailed')}</Alert>}
-        {kind && !failed && !blob && text === null && !imageUrl && <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress size={28} /></Box>}
+        {(kind || (unknown && detected === undefined)) && !failed && !blob && text === null && !imageUrl && <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress size={28} /></Box>}
         {blob && (
           <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress size={28} /></Box>}>
             <PdfView data={blob} quote={quote} onQuoteFound={setQuoteFound} />

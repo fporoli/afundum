@@ -14,7 +14,7 @@ async function bootstrap() {
   // and killed it. In a container this needs `init: true` (compose), as Node as PID 1 ignores SIGTERM.
   app.enableShutdownHooks();
   // Only the web app and the website (cors.ts); without APP_BASE_URL every origin, as before.
-  app.enableCors({ origin: corsOrigins(), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id'] });
+  app.enableCors({ origin: corsOrigins(), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id', 'Content-Disposition'] });
   app.setGlobalPrefix('api/v1');
   // Notifications' WebSocket gateway (path '/ws/notifications') shares this same HTTP
   // server/port — only upgrade requests on that path are intercepted, every REST route

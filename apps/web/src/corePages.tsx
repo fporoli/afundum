@@ -95,7 +95,10 @@ export interface CorePageContext extends PluginPageContext {
   homeActions: { section: string; label: string; icon: ReactNode; after?: string }[];
 }
 
-export type AppPage = PluginPage<CorePageContext>;
+export type AppPage = PluginPage<CorePageContext> & {
+  /** A second object the caller must hold too, e.g. the Flow-Designer only while Flows is there (its module on). */
+  alsoNeeds?: string;
+};
 
 /** The core's navbar groups, in order; plugins add theirs behind one of them. */
 export const CORE_NAV_GROUPS: NavGroupDef[] = [
@@ -404,11 +407,13 @@ export const CORE_PAGES: AppPage[] = [
       : { group: 'administration', parent: 'admin', label: 'roles.title', icon: <GroupIcon fontSize="small" /> },
     render: (c) => <AdminSettings orgId={c.orgId} authHeaders={c.authHeaders} tab={section === 'adminRoles' ? 'roles' : 'staticData'} />,
   })),
-  // Admin settings -> Workflows: the configurable workflows' steps (read by admins, changed by owners).
+  // Admin settings -> Workflows: the configurable workflows' steps (read by admins, changed by owners), only while
+  // Flows is there (the module flows on).
   {
     section: 'adminWorkflows',
     hash: '#/admin/workflows',
     object: 'nav.admin',
+    alsoNeeds: 'nav.flows',
     allowedByRole: (r) => r.isAdmin,
     nav: { group: 'administration', parent: 'admin', label: 'workflowConfig.title', icon: <AccountTreeIcon fontSize="small" /> },
     render: (c) => <WorkflowSettings orgId={c.orgId} authHeaders={c.authHeaders} />,

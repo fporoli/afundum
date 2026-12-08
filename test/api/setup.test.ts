@@ -63,3 +63,14 @@ test('details: an invitation counts as people; a department without a leader kee
   assert.equal(done({ ...fresh, orgName: 'Anna’s workspace' }).name, false);
   assert.equal(done({ ...fresh, settings: { branding: {} } }).look, true);
 });
+
+test('a club asks only for what its modules use', () => {
+  const club: SetupFacts = {
+    ...fresh,
+    settings: { modules: { workTime: false, absences: false, projectTime: false, customers: false, flows: false, reports: false } },
+  };
+  assert.deepEqual(setupSteps(club).map((s) => s.id), ['name', 'holidays', 'people', 'look']);
+  // Project time alone: its projects, and the managers who approve its timesheets.
+  const hours = { ...club, settings: { modules: { ...(club.settings.modules as object), projectTime: true } } };
+  assert.deepEqual(setupSteps(hours).map((s) => s.id), ['name', 'holidays', 'people', 'employment', 'projects', 'look']);
+});

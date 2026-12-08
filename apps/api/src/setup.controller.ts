@@ -6,6 +6,7 @@ import type { AuthenticatedRequest } from './jwt.guard';
 import { organizations } from './db/schema';
 import { VersionsService } from './versions.service';
 import { countryPack, isRegionOf } from '@apensum/shared/country';
+import { resolveModules } from '@apensum/shared/modules';
 import { sqlToday } from './clock';
 
 /**
@@ -50,11 +51,22 @@ const WORK_TIME_KEYS = ['fullTimeWeeklyMinutes', 'vacationDaysPerYear', 'legalMa
  * The checklist for an organization's facts. "Employment" is done when everyone has an assignment
  * in force and at most one person has no manager (the top of the chain): anyone else without one
  * has their timesheets, absences and expense reports approved automatically on submit.
+ * A step shows only while a module it serves is on (`settings.modules`): a club without work time,
+ * absences, project time and flows is asked for none of their rules, departments, managers or schedules.
  */
 export function setupSteps(f: SetupFacts): SetupStep[] {
   const withoutAssignment = f.members.filter((m) => !m.hasAssignment);
   const withoutManager = f.members.filter((m) => m.hasAssignment && !m.managerId);
-  return [
+  const on = resolveModules(f.settings.modules);
+  const time = on.workTime || on.absences;
+  const serves: Partial<Record<SetupStepId, boolean>> = {
+    workTime: time,
+    schedules: time,
+    departments: time || on.flows,
+    employment: time || on.flows || on.projectTime,
+    projects: on.projectTime,
+  };
+  return ([
     { id: 'name', done: !/['’]s workspace$/i.test(f.orgName.trim()), optional: false, section: 'orgSettings' },
     // A region chosen; nothing to choose where the country has no pack (only the organization's own days).
     { id: 'holidays', done: !countryPack(f.country) || isRegionOf(f.country, f.settings.holidayRegion), optional: false, section: 'orgSettings' },
@@ -77,7 +89,7 @@ export function setupSteps(f: SetupFacts): SetupStep[] {
     { id: 'schedules', done: f.schedules > 0, optional: true, section: 'users' },
     { id: 'projects', done: f.projects > 0, optional: true, section: 'managementProjects' },
     { id: 'look', done: f.settings.branding !== undefined || f.settings.modules !== undefined, optional: true, section: 'orgSettings' },
-  ];
+  ] as SetupStep[]).filter((step) => serves[step.id] !== false);
 }
 
 @Controller('organizations/:orgId/setup')
