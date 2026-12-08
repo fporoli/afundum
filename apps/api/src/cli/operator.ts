@@ -59,13 +59,13 @@ async function twoFactor(action: string | undefined, email: string | undefined, 
   try {
     const address = email.trim().toLowerCase();
     const { rows } = await pool.query<{ id: string; enabled: boolean | null; left: number | null }>(
-      `SELECT u.id, t.enabled, cardinality(t.recovery_hashes) AS left FROM users u LEFT JOIN user_two_factor t ON t.user_id = u.id WHERE u.email = $1
-       ORDER BY t.user_id IS NULL, u.id`,
+      `SELECT u.id, (u.login->'twoFactor'->>'enabled')::boolean AS enabled, jsonb_array_length(u.login->'twoFactor'->'recovery') AS left
+       FROM users u WHERE u.email = $1 ORDER BY NOT (u.login ? 'twoFactor'), u.id`,
       [address],
     );
     if (!rows.length) throw new Error(`no account ${address}`);
     if (action === 'reset') {
-      const { rowCount } = await pool.query('DELETE FROM user_two_factor t USING users u WHERE u.email = $1 AND t.user_id = u.id', [address]);
+      const { rowCount } = await pool.query(`UPDATE users SET login = login - 'twoFactor' WHERE email = $1 AND login ? 'twoFactor'`, [address]);
       console.log(rowCount ? `${address}: two-step login removed` : `${address}: had no two-step login`);
       return;
     }

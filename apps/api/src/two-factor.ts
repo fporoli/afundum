@@ -28,10 +28,13 @@ export interface TwoFactorRow {
 /** The person's second step: the one of the row's address (whichever of its rows holds it; the enabled one first). */
 export async function twoFactorRow(db: Executor, userId: string): Promise<TwoFactorRow | null> {
   const rows = await db.execute(
-    sql`SELECT t.user_id AS owner, t.secret_enc, t.enabled, t.recovery_hashes, t.last_step::float AS last_step
-        FROM users u JOIN users s ON s.email = u.email JOIN user_two_factor t ON t.user_id = s.id
-        WHERE u.id = ${userId}::uuid
-        ORDER BY t.enabled DESC, (s.id = u.id) DESC, s.id LIMIT 1`,
+    sql`SELECT s.id AS owner, s.login->'twoFactor'->>'secret' AS secret_enc,
+          COALESCE((s.login->'twoFactor'->>'enabled')::boolean, false) AS enabled,
+          ARRAY(SELECT jsonb_array_elements_text(COALESCE(s.login->'twoFactor'->'recovery', '[]'::jsonb))) AS recovery_hashes,
+          COALESCE((s.login->'twoFactor'->>'lastStep')::float, 0) AS last_step
+        FROM users u JOIN users s ON s.email = u.email
+        WHERE u.id = ${userId}::uuid AND s.login ? 'twoFactor'
+        ORDER BY 3 DESC, (s.id = u.id) DESC, s.id LIMIT 1`,
   );
   return (rows.rows[0] as unknown as TwoFactorRow) ?? null;
 }
@@ -85,8 +88,8 @@ export async function useSecondFactor(db: Executor, userId: string, code: unknow
   if (isRecoveryCodeShape(code)) {
     const hash = recoveryHash(owner, code);
     const used = await db.execute(
-      sql`UPDATE user_two_factor SET recovery_hashes = array_remove(recovery_hashes, ${hash})
-          WHERE user_id = ${owner} AND ${hash} = ANY(recovery_hashes) RETURNING user_id`,
+      sql`UPDATE users SET login = jsonb_set(login, '{twoFactor,recovery}', (login->'twoFactor'->'recovery') - ${hash}::text)
+          WHERE id = ${owner}::uuid AND login->'twoFactor'->'recovery' ? ${hash}::text RETURNING id`,
     );
     return used.rows.length ? 'recovery' : null;
   }
@@ -100,7 +103,8 @@ export async function useSecondFactor(db: Executor, userId: string, code: unknow
   if (step === null) return null;
   // Two requests with the same code at once: only one moves the step on.
   const moved = await db.execute(
-    sql`UPDATE user_two_factor SET last_step = ${step} WHERE user_id = ${owner} AND last_step < ${step} RETURNING user_id`,
+    sql`UPDATE users SET login = jsonb_set(login, '{twoFactor,lastStep}', to_jsonb(${step}::bigint))
+        WHERE id = ${owner}::uuid AND COALESCE((login->'twoFactor'->>'lastStep')::bigint, 0) < ${step}::bigint RETURNING id`,
   );
   return moved.rows.length ? 'app' : null;
 }

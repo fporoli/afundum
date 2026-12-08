@@ -722,29 +722,6 @@ export const users = pgTable("users", {
 	pgPolicy("users_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
-export const user_identities = pgTable("user_identities", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	user_id: uuid().notNull(),
-	provider: auth_provider_type().notNull(),
-	provider_user_id: varchar({ length: 255 }).notNull(),
-	password_hash: varchar({ length: 255 }),
-	metadata: jsonb().default({}).notNull(),
-	last_sign_in_at: timestamp({ withTimezone: true, mode: 'string' }),
-}, (table) => [
-	index("idx_user_identities_user_id").using("btree", table.user_id.asc().nullsLast()),
-	foreignKey({
-			columns: [table.user_id],
-			foreignColumns: [users.id],
-			name: "user_identities_user_id_fkey"
-		}).onDelete("cascade"),
-	unique("uq_provider_user_id").on(table.provider, table.provider_user_id),
-	pgPolicy("user_identities_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
-   FROM users p
-  WHERE (p.id = user_identities.user_id)))`, withCheck: sql`(EXISTS ( SELECT 1
-   FROM users p
-  WHERE (p.id = user_identities.user_id)))`  }),
-]);
-
 export const organizations = pgTable("organizations", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	parent_organization_id: uuid(),

@@ -190,7 +190,7 @@ class Sim {
     this.org = session.memberships[0].organizationId;
     // SQL: the admin's short demo password (the service asks for 8 characters), as the demo seed does.
     const bcrypt = require(require.resolve('bcryptjs', { paths: [path.join(ROOT, 'apps/api')] }));
-    await this.q(`UPDATE user_identities SET password_hash = $1 WHERE user_id = $2 AND provider = 'password'`, [await bcrypt.hash(this.co.adminPassword, 10), this.admin.userId]);
+    await this.q(`UPDATE users SET login = login || jsonb_build_object('password', jsonb_build_object('hash', $1::text)) WHERE email = (SELECT email FROM users WHERE id = $2)`, [await bcrypt.hash(this.co.adminPassword, 10), this.admin.userId]);
     await must('org.update', () => orgs.update(this.org, { name: this.co.name, defaultCurrency: 'CHF' }, as(this.admin.userId)));
     // The founder is owner and admin; registering also gave HR, which the founder does until the first HR person comes.
     const [m] = await this.q(`SELECT id FROM organization_memberships WHERE organization_id = $1 AND user_id = $2`, [this.org, this.admin.userId]);
@@ -889,7 +889,7 @@ class Sim {
     await call('auth.requestReset', () => auth.requestReset({ email: p.email }, { headers: {}, socket: {} }));
     const { mintResetToken } = dist('password-reset');
     const { purposeKey } = dist('jwt');
-    const [row] = await this.q(`SELECT password_hash FROM user_identities WHERE user_id = $1 AND provider = 'password'`, [p.userId]);
+    const [row] = await this.q(`SELECT login->'password'->>'hash' AS password_hash FROM users WHERE id = $1`, [p.userId]);
     const token = mintResetToken(purposeKey('password-reset'), p.userId, row?.password_hash ?? null, Math.floor(Date.now() / 1000));
     p.password = `${this.co.slug}-new-${Math.floor(random() * 1e9)}`;
     await must('auth.confirmReset', () => auth.confirmReset({ token, newPassword: p.password }));

@@ -194,6 +194,7 @@
     <include file="177-drop-users-is-active.sql" relativeToChangelogFile="true"/>
     <include file="178-users-per-organization.sql" relativeToChangelogFile="true"/>
     <include file="179-users-rls.sql" relativeToChangelogFile="true"/>
+    <include file="180-login-two-factor.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

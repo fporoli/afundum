@@ -21,10 +21,10 @@ header/page/sidebar colors and logo (see `packages/shared/src/branding.ts`), and
 `twoFactor` (`off` / `privileged` / `all`): who must use two-step login.
 A user row is one person in one organization (`organization_id`, 178; the same address may have a row in
 several, unique per organization; Row-Level Security by it, 179); `login` holds how it signs in (password hash, SSO logins; docs/dev/ACCESS.md
-"Logins"). `user_identities` is no longer read (178) and goes next.
-`user_two_factor` (099) holds a person's two-step login (one per address, on one of its rows): the authenticator secret
-(encrypted with a key derived from `API_JWT_SECRET`), whether a first code confirmed it,
-the one-time recovery codes as hashes and the last time step used (each code works once).
+"Logins"), and the person's two-step login (`login.twoFactor`, 180; one per address, on one of its rows): the
+authenticator secret (encrypted with a key derived from `API_JWT_SECRET`), whether a first code confirmed it, the
+one-time recovery codes as hashes and the last time step used (each code works once).
+`user_identities` went in 180; `user_two_factor` (099) is no longer read (180 copied it into `login.twoFactor`) and goes next.
 `organizations.enforce_mfa` is not read.
 
 ```mermaid

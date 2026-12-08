@@ -76,9 +76,9 @@ export class TwoFactorController {
     const secret = newTotpSecret();
     // One for the person: on the row of the address that has one begun, else this one.
     await db.execute(
-      sql`INSERT INTO user_two_factor (user_id, secret_enc, enabled, recovery_hashes, last_step)
-          VALUES (${had?.owner ?? me.id}, ${sealSecret(secret, twoFactorKey())}, false, '{}', 0)
-          ON CONFLICT (user_id) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, enabled = false, recovery_hashes = '{}', last_step = 0`,
+      sql`UPDATE users SET login = login || jsonb_build_object('twoFactor',
+            jsonb_build_object('secret', ${sealSecret(secret, twoFactorKey())}::text, 'enabled', false, 'recovery', '[]'::jsonb, 'lastStep', 0))
+          WHERE id = ${had?.owner ?? me.id}::uuid`,
     );
     return { ok: true, secret, uri: otpauthUri(`${PRODUCT.name}`, me.email, secret) };
   }
@@ -99,9 +99,9 @@ export class TwoFactorController {
     if (step === null) return { ok: false, error: 'two-factor-invalid' };
     const codes = newRecoveryCodes();
     await db.execute(
-      sql`UPDATE user_two_factor SET enabled = true, last_step = ${step},
-            recovery_hashes = ARRAY[${sql.join(codes.map((c) => sql`${recoveryHash(row.owner, c)}`), sql`, `)}]::text[]
-          WHERE user_id = ${row.owner} AND NOT enabled`,
+      sql`UPDATE users SET login = login || jsonb_build_object('twoFactor', (login->'twoFactor') || jsonb_build_object(
+            'enabled', true, 'lastStep', ${step}::bigint, 'recovery', ${JSON.stringify(codes.map((c) => recoveryHash(row.owner, c)))}::jsonb))
+          WHERE id = ${row.owner}::uuid AND NOT COALESCE((login->'twoFactor'->>'enabled')::boolean, false)`,
     );
     void this.versions.record('users', me.id, 'update_delta', me.id, { twoFactor: 'enabled' }).catch(() => {});
     return { ok: true, recoveryCodes: codes, session: await issueSession(db, me) };
@@ -117,7 +117,7 @@ export class TwoFactorController {
     if (await twoFactorRequiredAnywhere(db, me.id)) return { ok: false, error: 'two-factor-required' };
     if (!this.attempts.allow(me.id, Date.now())) return { ok: false, error: 'too-many-attempts' }; // real time: rate limit and TOTP codes
     if (!(await useSecondFactor(db, me.id, body?.code))) return { ok: false, error: 'two-factor-invalid' };
-    await db.execute(sql`DELETE FROM user_two_factor t USING users u, users s WHERE u.id = ${me.id}::uuid AND s.email = u.email AND t.user_id = s.id`);
+    await db.execute(sql`UPDATE users s SET login = s.login - 'twoFactor' FROM users u WHERE u.id = ${me.id}::uuid AND s.email = u.email AND s.login ? 'twoFactor'`);
     void this.versions.record('users', me.id, 'update_delta', me.id, { twoFactor: 'disabled' }).catch(() => {});
     return { ok: true };
   }
@@ -134,8 +134,8 @@ export class TwoFactorController {
     const owner = (await twoFactorRow(db, me.id))?.owner ?? me.id;
     const codes = newRecoveryCodes();
     await db.execute(
-      sql`UPDATE user_two_factor SET recovery_hashes = ARRAY[${sql.join(codes.map((c) => sql`${recoveryHash(owner, c)}`), sql`, `)}]::text[]
-          WHERE user_id = ${owner} AND enabled`,
+      sql`UPDATE users SET login = jsonb_set(login, '{twoFactor,recovery}', ${JSON.stringify(codes.map((c) => recoveryHash(owner, c)))}::jsonb)
+          WHERE id = ${owner}::uuid AND COALESCE((login->'twoFactor'->>'enabled')::boolean, false)`,
     );
     return { ok: true, recoveryCodes: codes };
   }

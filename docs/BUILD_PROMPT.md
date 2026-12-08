@@ -38,8 +38,8 @@ several organizations and switch between them.
   containerize everything, fronted by Caddy.
 
 ## Data model
-- `users`, `user_identities` (provider + provider_user_id, so one user can
-  have a password identity and an SSO identity)
+- `users`: one person in one organization; how they sign in (password, SSO
+  logins, the second step) in its `login` jsonb, never returned
 - `organizations`, `organization_memberships` (user × org × role), so a
   user's role is **per-organization**, never a single global value
 - System roles (`owner`/`admin`/`manager`/`member`/`guest`) with a

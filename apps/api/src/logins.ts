@@ -28,6 +28,12 @@ export interface Login {
   /** Present when the row has a password login; `hash` null while none is set. */
   password?: { hash: string | null; lastSignInAt?: string };
   sso?: SsoLogin[];
+  /**
+   * The second step (two-factor.ts reads and writes it in SQL, never through parseLogin): on one row of the
+   * address, `secret` sealed with twoFactorKey, `recovery` the codes' hashes (bound to this row's id), `lastStep`
+   * the last TOTP step used.
+   */
+  twoFactor?: { secret: string; enabled: boolean; recovery: string[]; lastStep: number };
 }
 
 /** The login of a row, read defensively (an old or hand-written value never breaks a sign-in). */
