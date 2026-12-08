@@ -429,8 +429,8 @@ drop_schemas() {
 # logins exist, and Keycloak's auth schema was left untouched.
 verify_reset() {
   local counts n_users n_orgs n_logins n_changesets n_auth
-  counts="$(docker exec "$PG" psql -U worktime -d worktime -Atqc "SELECT (SELECT count(*) FROM public.users), (SELECT count(*) FROM public.organizations), (SELECT count(*) FROM public.user_identities WHERE provider = 'password'), (SELECT count(*) FROM public.databasechangelog), (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'auth')")"
-  echo "users|organizations|password identities|changesets|auth tables: $counts"
+  counts="$(docker exec "$PG" psql -U worktime -d worktime -Atqc "SELECT (SELECT count(*) FROM public.users), (SELECT count(*) FROM public.organizations), (SELECT count(*) FROM public.users WHERE login ? 'password'), (SELECT count(*) FROM public.databasechangelog), (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'auth')")"
+  echo "users|organizations|password logins|changesets|auth tables: $counts"
   IFS='|' read -r n_users n_orgs n_logins n_changesets n_auth <<<"$counts"
   if [ "$n_users" -eq 0 ] || [ "$n_orgs" -eq 0 ] || [ "$n_logins" -eq 0 ] || [ "$n_changesets" -eq 0 ] || [ "$n_auth" != "$AUTH_TABLES_BEFORE" ]; then
     echo "reset verification failed" >&2
