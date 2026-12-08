@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { eq, sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { clock } from '../../apps/api/src/clock';
 import { DbService, runAsSystem, runInOrg } from '../../apps/api/src/db.service';
 import {
   audit_logs,
@@ -109,7 +110,8 @@ test('WorkTimeController routes cross-org lookups to withSystem and writes to wi
     { timeZone: async () => 'Europe/Zurich', settings: async () => ({ homeOffice: false }) } as unknown as WorkTimeModelService,
   );
   const req = { user: { kind: 'local', sub: 'u-1' }, headers: {} } as unknown as AuthenticatedRequest;
-  const out = await controller.checkOut({}, req);
+  // The same day as the check-in (the business clock): checking out of another day's session is refused.
+  const out = await clock.at(new Date('2026-12-07T16:00:00.000Z'), () => controller.checkOut({}, req));
   assert.equal(out.ok, true);
   assert.deepEqual(calls, ['system', 'org:org-a']);
 });
