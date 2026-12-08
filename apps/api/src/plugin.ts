@@ -329,6 +329,9 @@ export {
   type EsignProvider, type EsignQuality, type EsignStatus, type EsignSourceTable,
 } from './esign';
 export { extractPdfText, isPdf, tidyExtractedText } from './case-document-text';
+// Receipt reading (a photo or PDF to date, amount, currency, merchant, text, category), through AiBudgetService.
+export { ReceiptReaderService } from './receipt-reader.service';
+export { buildReceiptMessages, isHeic, parseReceiptAnswer, receiptImageMime, type ReceiptSuggestion } from './receipt-reader';
 
 // The Swiss QR bill's payment part on a PDFKit page (the rules: `@apensum/shared/qrBill`, the CH country pack).
 export { drawQrBill, qrAddressLines, QR_BILL_TEXTS, type QrBillLanguage, type QrBillTexts } from './qr-bill-pdf';

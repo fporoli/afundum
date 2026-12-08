@@ -29,3 +29,6 @@ Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere 
   Saving tries every deployment once (`probeOwnDeployment`, a tiny call Azure bills to the organization) and keeps it only when Azure answers from Switzerland (`x-ms-region`, `SWISS_REGION`); without `DOCUMENTS_KEY` there is nowhere to keep a key and it is refused.\
   With it, every chat call of the organization goes there (its levels are the ones deployed there, no maximum), as provider `azure-openai-own`: neither the instance's budget nor the organization's limit counts those rows (CHF 0), only the per-user limits apply.\
   Transcription stays on the instance's resource.
+- Receipts (`receipt-reader.ts`, `ReceiptReaderService`, in the plugin contract): a photo (JPEG, PNG, WebP, GIF; never HEIC, the browser sends JPEG) or a PDF's text to the standard level, kind `receipt`, as a suggestion: date, amount, currency, merchant, a short text and, when the module gives its list, a category; nothing is stored.\
+  Callers authorize first; `userId` is null for one nobody signed in sent (a club member's outlay through their personal link), and the module limits those itself.\
+  The expenses module reads the expense form's receipts and those mailed in with it, the club module its members' outlays.
