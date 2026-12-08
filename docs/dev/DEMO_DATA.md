@@ -48,6 +48,6 @@ A database seeded before keeps the Geneva region it had then; the US has no regi
 ## Social (a club)
 
 Social (`social.com`, the end of `seed.sql`) is a small club (organization kind `club`) with four members who all joined this year: Admin S owns it (and is admin and member), Ueli S, Uma S and Urs S are members; passwords as in Acme (the address's local part, `admin@social.com` / `admin`).\
-It keeps only what a club keeps (news, Termine, notes, the member register; `CLUB_KEEPS`), with working time, absences, project time, customers, flows and reports off, and the expenses and roster modules licensed but off.\
+It keeps only what a club keeps (news, Termine, the library, notes, the member register; `CLUB_KEEPS`), with working time, absences, project time, customers, flows and reports off, and the expenses and roster modules licensed but off.\
 Switched on again, project time has its members' hours on three club projects (Training & Betreuung, Anlässe with Sommerfest and Weihnachtsessen, Vereinsadministration), on weekday evenings and Saturday mornings, with every month's project timesheet approved by Admin S (Urs's last month still open).\
 Its Termine (everyone sees every date, `settings.events.seeAll`): a weekly training this month and next, the general assembly and the Christmas dinner, with a few answers.

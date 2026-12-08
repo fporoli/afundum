@@ -13,6 +13,7 @@ import type { ApiReport } from './report-sources';
 import type { ApiTeamView } from './team-overview.controller';
 import type { ApiPayrollItem } from './import-export.service';
 import type { FormDef } from '@apensum/shared/fields';
+import type { LibraryFolderDefault } from '@apensum/shared/library';
 import type { Db } from './db.service';
 import type { AuditService } from './audit.service';
 import type { TriggerRunner } from './trigger-runner';
@@ -122,6 +123,11 @@ export interface ApiPlugin {
    */
   documentsSeenWith?: Record<string, string>;
   /**
+   * The folders a new library starts with while the plugin's module is on (the core's library, `library.ts`), named in
+   * the four languages, e.g. a club's Public / Members / Board folders; made once, the first time the library is opened.
+   */
+  libraryFolders?: LibraryFolderDefault[];
+  /**
    * Tools for the AI assistant (names start with the plugin's id). Each calls the plugin's own
    * controller method as the caller (`ctx.get(Controller)`, `ctx.req`), so it runs the endpoint's checks.
    */
@@ -218,6 +224,7 @@ export { CalendarMailService, type CalendarMailEvent } from './calendar-mail.ser
 // Reports
 export type { ApiReport, ReportRowsContext } from './report-sources';
 export type { ReportDefinition, ReportRow } from '@apensum/shared/reports';
+export type { LibraryFolderDefault, LibraryLevel } from '@apensum/shared/library';
 
 // The business clock (clock.ts): "now" and "today" for what a company does, instead of new Date(), SQL now() and
 // CURRENT_DATE; technical time (rate limits, expiring links) stays real and says so (`// real time: <why>`).

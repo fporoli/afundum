@@ -195,6 +195,11 @@ export interface PluginDocumentCategory {
   after?: string;
   /** Static data the description needs (its labels come as `staticLabel`). */
   staticData?: { entity: string; enum: string };
+  /**
+   * The permission object that brings these documents (e.g. `nav.expenses`): the Documents page shows while one of the
+   * sources is there (corePages.tsx); without it the category counts as always there.
+   */
+  seenWith?: string;
   /** What the document is about, in one line. */
   describe: (doc: PluginPersonalDocument, ctx: { t: TFunction; locale: Locale; staticLabel: (key: string) => string }) => string;
 }

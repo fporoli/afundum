@@ -195,6 +195,8 @@
     <include file="178-users-per-organization.sql" relativeToChangelogFile="true"/>
     <include file="179-users-rls.sql" relativeToChangelogFile="true"/>
     <include file="180-login-two-factor.sql" relativeToChangelogFile="true"/>
+    <include file="181-library.sql" relativeToChangelogFile="true"/>
+    <include file="182-permission-library.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

@@ -109,7 +109,10 @@ function isSectionAllowed(sec: Section, flags: RoleFlags, permissions: Set<strin
   const page = pageOf(sec);
   if (!page) return false;
   if (!page.object) return true;
-  if (permissions) return holdsAny(permissions, page.object) && (!page.alsoNeeds || holdsAny(permissions, page.alsoNeeds));
+  if (permissions) {
+    const also = typeof page.alsoNeeds === 'function' ? page.alsoNeeds() : page.alsoNeeds ? [page.alsoNeeds] : null;
+    return holdsAny(permissions, page.object) && (!also || also.some((o) => holdsAny(permissions, o)));
+  }
   return page.allowedByRole ? page.allowedByRole(flags) : true;
 }
 

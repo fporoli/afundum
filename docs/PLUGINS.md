@@ -197,8 +197,16 @@ A plugin's files that belong to a person (e.g. receipts) appear on that person's
 - Others: `documentsSeenWith: { '<category>': '<permission object>' }` shows a category on another person's
   Documents (the HR dashboard, `GET people/:userId/documents`) to whoever has `see` on that person for the object
   (or is above them in the reporting line); a category without one stays its owner's.
-- Web: `documentCategories: [{ category, color, after, staticData?, describe }]`; `describe` turns the
+- Web: `documentCategories: [{ category, color, after, seenWith?, staticData?, describe }]`; `describe` turns the
   context into the line under the file name; its name is the text `documents.category.<category>`.
+  `seenWith` (the permission object that brings the category, e.g. `nav.expenses`) lets the Documents page go away
+  where nothing fills it (a club); a category without it keeps the page always there.
+
+## Library folders
+
+`libraryFolders: [{ level: 'public' | 'members' | 'board', names: { en, de, fr, it } }]` in `defineApiPlugin`: the
+folders the core's library starts with while the plugin's module is on (made once, the first time the library is
+opened, in the opener's language; docs/dev/FEATURES.md "Library"), e.g. the club's.
 
 ## Static data properties
 

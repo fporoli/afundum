@@ -1067,10 +1067,13 @@ UPDATE organizations SET settings = settings || '{
   "kind": "club",
   "holidayRegion": "ZH",
   "modules": {"workTime": false, "absences": false, "projectTime": false, "customers": false, "flows": false, "reports": false,
-              "news": true, "events": true},
+              "news": true, "events": true, "library": true},
   "events": {"seeAll": true}
 }'::jsonb
 WHERE id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND NOT jsonb_exists(settings, 'kind');
+-- The library (181), which a club keeps, for a Social seeded before it came.
+UPDATE organizations SET settings = jsonb_set(settings, '{modules,library}', 'true'::jsonb)
+WHERE id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND jsonb_typeof(settings -> 'modules') = 'object' AND NOT jsonb_exists(settings -> 'modules', 'library');
 
 -- Social's own roles (made here, as the organization only exists from here on; their grants come from the templates
 -- after the seed, npm run db:templates), as for Acme and Globx above.

@@ -22,6 +22,7 @@ import type { OrgBranding } from '@apensum/shared/branding';
 import { DatePickerLocalization } from './ConfigField';
 import { parseResetHash, parseVerifyHash } from './resetHash';
 import { PLUGIN_PUBLIC_ROUTES } from './plugins';
+import { parseLibraryHash } from './libraryHash';
 
 // A plugin's page opened without signing in (e.g. the expenses plugin's phone upload for a QR code).
 const publicRoute = PLUGIN_PUBLIC_ROUTES.map((r) => ({ route: r, match: r.match(window.location.hash) })).find((r) => r.match);
@@ -31,6 +32,9 @@ const passwordReset = parseResetHash(window.location.hash);
 // The link in a registration e-mail proves the address and signs in.
 const emailVerify = parseVerifyHash(window.location.hash);
 const VerifyEmail = lazy(() => import('./VerifyEmail'));
+// An organization's public library folders (`#/library/<slug>`), without signing in.
+const publicLibrary = parseLibraryHash(window.location.hash);
+const PublicLibrary = lazy(() => import('./PublicLibrary'));
 
 const THEME_STORAGE_KEY = 'worktime.themeMode';
 
@@ -77,6 +81,10 @@ function Root() {
               <ErrorBoundary whole>
               {publicRoute ? (
                 <Suspense fallback={null}>{publicRoute.route.render(publicRoute.match)}</Suspense>
+              ) : publicLibrary ? (
+                <Suspense fallback={null}>
+                  <PublicLibrary slug={publicLibrary.slug} />
+                </Suspense>
               ) : emailVerify ? (
                 <Suspense fallback={null}>
                   <VerifyEmail token={emailVerify.token} lang={emailVerify.lang} />

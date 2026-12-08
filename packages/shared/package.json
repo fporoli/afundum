@@ -196,6 +196,11 @@
       "source": "./src/incapacity.ts",
       "types": "./dist/incapacity.d.ts",
       "default": "./dist/incapacity.js"
+    },
+    "./library": {
+      "source": "./src/library.ts",
+      "types": "./dist/library.d.ts",
+      "default": "./dist/library.js"
     }
   }
 }

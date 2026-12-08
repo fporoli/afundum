@@ -67,6 +67,9 @@ export const NAV_OBJECTS: PermissionObject[] = [
   { id: 'nav.news', kind: 'nav', scopes: ['all'], caption: 'nav.news' },
   // Termine (module "events", events.controller.ts): see the dates one is invited to; edit own = for the teams one leads.
   { id: 'nav.events', kind: 'nav', scopes: ['own', 'all'], caption: 'nav.events' },
+  // Library (module "library", library.controller.ts, library.ts): `see:all` reads the public and the members' folders,
+  // `edit:all` makes folders and adds, renames and removes files; the board's folders need section.library.board too.
+  { id: 'nav.library', kind: 'nav', scopes: ['all'], caption: 'nav.library' },
   { id: 'nav.documents', kind: 'nav', scopes: ['own'], caption: 'nav.documents' },
   { id: 'nav.directory', kind: 'nav', scopes: ['all'], caption: 'nav.directory' },
   // Reports module (modules.ts, reports.ts): the Reports page. Whose rows a report shows is not this
@@ -109,6 +112,8 @@ export const WORK_SECTION_OBJECTS: readonly PermissionObject[] = [
 /** Organization-wide sections of a page; both parents are that page. */
 export const ADMIN_SECTION_OBJECTS: readonly PermissionObject[] = [
   // Roles & permissions in Admin settings: create/edit roles and what they grant.
+  // The library's board folders (library.ts "board"): read them; with nav.library edit, also change them.
+  { id: 'section.library.board', kind: 'section', scopes: ['all'], caption: 'library.level.board', parent: { own: 'nav.library', others: 'nav.library' } },
   { id: 'section.admin.roles', kind: 'section', scopes: ORG_SCOPES, caption: 'roles.title', parent: { own: 'nav.admin', others: 'nav.admin' } },
   // The Flow-Designer: changing who does a step of whose flows (absences, expenses, the flow types). Only the owner by
   // default (113), who may give it to a role (admins, developers): whoever has it routes other people's flows.
@@ -133,6 +138,8 @@ export const OWNER_PERMISSIONS: readonly string[] = [
   'section.admin.workflows:edit:all',
   'nav.audit:see:all',
   'nav.events:edit:all',
+  'nav.library:edit:all',
+  'section.library.board:see:all',
 ];
 
 /** Objects no role but `owner` holds, whatever its rows say: whoever edits the roles gets any right. */

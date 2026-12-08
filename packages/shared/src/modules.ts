@@ -45,6 +45,9 @@ export const MODULES: ModuleDefinition[] = [
   // Termine: dates for everyone or some teams (trainings, matches, meetings), with yes/no/maybe. Off by default (a
   // club switches it on, Organization settings -> Modules).
   { id: 'events', caption: 'modules.events', defaultEnabled: false, objects: ['nav.events'] },
+  // Library: folders of files for anyone (a public link), the members or the board, e.g. a club's statutes, minutes
+  // and bills. Off by default (a club keeps it).
+  { id: 'library', caption: 'modules.library', defaultEnabled: false, objects: ['nav.library', 'section.library.board'] },
 ];
 
 /**
@@ -110,11 +113,15 @@ export function switchKind(
     const before = from.kind === 'club' ? from.before : { ...from.modules };
     return { modules: allowed({ ...from.modules, ...modulesForKind('club', catalogue) }), before };
   }
-  return { modules: allowed({ ...from.modules, ...(from.before ?? {}), ...modulesForKind('company', catalogue) }), before: null };
+  const back: ModuleSettings = { ...from.modules, ...(from.before ?? {}), ...modulesForKind('company', catalogue) };
+  // What the club kept but the company never chose (a module that came since, e.g. the library) takes its default again.
+  const company = modulesForKind('company', catalogue);
+  if (from.before) for (const id of CLUB_KEEPS) if (!(id in from.before) && !(id in company)) delete back[id];
+  return { modules: allowed(back), before: null };
 }
 
 /** What a club keeps (everything else off); a licensed one (the member register, `club`) only with its license. */
-export const CLUB_KEEPS: readonly string[] = ['news', 'events', 'notes', 'roster', 'club'];
+export const CLUB_KEEPS: readonly string[] = ['news', 'events', 'library', 'notes', 'roster', 'club'];
 
 export type ModuleSettings = Record<string, boolean>;
 

@@ -82,6 +82,8 @@ interface UsersProps {
   canInvite: boolean;
   /** Departments and reporting lines are HR's (section.people.employment edit on everyone). */
   canEditDepartments: boolean;
+  /** Vacation, probation and sick pay belong to absences: without that module (e.g. a club) they are not asked. */
+  usesAbsences?: boolean;
   authHeaders: () => Promise<Record<string, string>>;
 }
 
@@ -91,7 +93,7 @@ const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error'> 
   suspended: 'error',
 };
 
-export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSchedules = false, canSeeEmployment = false, canSeePersonnelDocs = false, canViewBalances, canInvite, canEditDepartments, authHeaders }: UsersProps) {
+export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSchedules = false, canSeeEmployment = false, canSeePersonnelDocs = false, canViewBalances, canInvite, canEditDepartments, usesAbsences = true, authHeaders }: UsersProps) {
   const { t, locale } = useI18n();
   const [members, setMembers] = useState<Member[]>([]);
   const [showExited, setShowExited] = useState(false);
@@ -273,12 +275,12 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
           <DepartmentSettings orgId={orgId} authHeaders={authHeaders} />
         </SettingsSection>
       )}
-      {canEditDepartments && (
+      {canEditDepartments && usesAbsences && (
         <SettingsSection id="users.vacation" title={t('vacation.title')} subtitle={t('vacation.subtitle')}>
           <VacationSettings orgId={orgId} authHeaders={authHeaders} />
         </SettingsSection>
       )}
-      {canEditDepartments && (
+      {canEditDepartments && usesAbsences && (
         <SettingsSection id="users.incapacity" title={t('incapacity.title')} subtitle={t('incapacity.subtitle')}>
           <IncapacitySettings orgId={orgId} authHeaders={authHeaders} />
         </SettingsSection>

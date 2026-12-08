@@ -31,11 +31,14 @@ import {
   WorkspacesIcon,
   BusinessIcon,
   ForumIcon,
+  FolderSharedIcon,
 } from './icons';
+import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 
 const Home = lazy(() => import('./Home'));
 const Events = lazy(() => import('./Events'));
+const Library = lazy(() => import('./Library'));
 const MyData = lazy(() => import('./MyData'));
 const ProjectTime = lazy(() => import('./ProjectTime'));
 const Management = lazy(() => import('./Management'));
@@ -96,9 +99,23 @@ export interface CorePageContext extends PluginPageContext {
 }
 
 export type AppPage = PluginPage<CorePageContext> & {
-  /** A second object the caller must hold too, e.g. the Flow-Designer only while Flows is there (its module on). */
-  alsoNeeds?: string;
+  /**
+   * A second object the caller must hold too, e.g. the Flow-Designer only while Flows is there (its module on); or a
+   * function giving objects of which one is enough (null: none needed), asked when the navbar is built.
+   */
+  alsoNeeds?: string | (() => readonly string[] | null);
 };
+
+/**
+ * What fills one's Documents page: the core's sources (timesheets, project reports, absence evidence, flow attachments)
+ * and the plugins' categories by the object that brings them; one without (`seenWith`) always counts. Read when asked,
+ * not when this file loads: the plugins are still loading then (Documents.tsx).
+ */
+function documentSources(): readonly string[] | null {
+  const plugins = PLUGIN_DOCUMENT_CATEGORIES.map((c) => c.seenWith);
+  if (plugins.some((o) => !o)) return null;
+  return ['nav.timesheet', 'nav.projectTimesheet', 'nav.absences', 'nav.flows', ...(plugins as string[])];
+}
 
 /** The core's navbar groups, in order; plugins add theirs behind one of them. */
 export const CORE_NAV_GROUPS: NavGroupDef[] = [
@@ -253,6 +270,13 @@ export const CORE_PAGES: AppPage[] = [
     render: (c) => <News orgId={c.orgId} userId={c.userId} authHeaders={c.authHeaders} refreshKey={c.liveNotification} onChanged={c.onBadgesChanged} />,
   },
   {
+    section: 'library',
+    hash: '#/library',
+    object: 'nav.library',
+    nav: { group: 'organization', after: 'news', label: 'nav.library', icon: <FolderSharedIcon fontSize="small" /> },
+    render: (c) => <Library orgId={c.orgId} authHeaders={c.authHeaders} />,
+  },
+  {
     section: 'directory',
     hash: '#/directory',
     object: 'nav.directory',
@@ -318,6 +342,7 @@ export const CORE_PAGES: AppPage[] = [
           canViewBalances={p ? holdsBeyondOwn(p, 'nav.balances', 'see') : r.isHr}
           canInvite={p ? holdsBeyondOwn(p, 'nav.invitations', 'edit') : r.isAdmin}
           canEditDepartments={p ? grantedScopes(p, 'section.people.employment', 'edit').has('all') : r.isHr}
+          usesAbsences={p ? holdsAny(p, 'nav.absences') : true}
           authHeaders={c.authHeaders}
         />
       );
@@ -425,6 +450,8 @@ export const CORE_PAGES: AppPage[] = [
     section: 'documents',
     hash: '#/documents',
     object: 'nav.documents',
+    // Only while something fills it: a club without time, absences or flows has nothing there.
+    alsoNeeds: documentSources,
     // Under My Data: one's own documents belong with one's own details.
     nav: { group: 'personal', parent: 'myData', label: 'nav.documents', icon: <DescriptionIcon fontSize="small" /> },
     render: (c) => <Documents orgId={c.orgId} authHeaders={c.authHeaders} />,

@@ -2,7 +2,7 @@
 
 Postgres · Liquibase · Drizzle ORM
 
-72 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
+80 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
 Many tenant-owned tables carry `organization_id` directly; global tables and tables scoped through a parent relationship do not.\
 Every table with `organization_id` is under Row-Level Security (164-172 and each plugin's changeset, docs/dev/ACCESS.md "Row-Level Security"), and so is every table whose rows belong to one through a parent row (173, `org_isolation_via`); rows without an organization are shared only in `news_posts` and `cases.assessment_templates`.\
 `project_times.organization_id` is required because every entry belongs to an organization whether or not it is tagged to a project.\
@@ -858,6 +858,37 @@ or deleted one at a time or from one on). `event_responses` is each invited pers
 `mail_invite` (147) sends it as a calendar invitation; `original_start` names an occurrence in the calendars after it
 moved, `ical_sequence` counts the changes sent (`event-mail.service.ts`). `answers_public` (148) lets those it is for
 see who comes (names and answers, not the reasons).
+
+## Library (2 tables)
+
+```mermaid
+erDiagram
+    organizations ||--o{ library_folders : "has"
+    library_folders ||--o{ library_files : "holds"
+    documents ||--|| library_files : "is"
+    users ||--o{ library_files : "added"
+
+    library_folders {
+        uuid id PK
+        uuid organization_id FK
+        text level "public | members | board"
+        text name
+        integer sort_order
+    }
+    library_files {
+        uuid id PK
+        uuid organization_id FK
+        uuid folder_id FK
+        uuid document_id FK
+        text name "as the library shows it"
+        uuid added_by FK
+        timestamptz added_at
+    }
+```
+
+The library (181, module `library`, `library.controller.ts`): folders at a level (anyone with the public link, the
+members, the board) and their files, each a core document (encrypted at rest). A folder with files cannot be removed
+(`ON DELETE RESTRICT`); removing a file removes its document.
 
 ## Versioning (1 table)
 
