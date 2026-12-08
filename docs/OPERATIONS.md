@@ -401,6 +401,14 @@ A contact form later needs an instance's `public/contact` as `contact_url` and t
 Its Demo link goes to `https://appdemo.afundum.com` (`site.config.mjs` `demoUrl`; `SITE_DEMO_URL=''` builds without it).\
 Each deploy is a new release in `www/releases/`, switched atomically via `www/current`; `remove` takes it down.
 
+### Organizations' websites
+
+An organization's website (module "website", docs/dev/FEATURES.md "Website") lives at `<name>.<SITES_DOMAIN>`: the GitHub Environment variable `SITES_DOMAIN` (e.g. `apensum.ch` for prod, `demo.apensum.ch` for the demo; empty = no websites on the instance) and a wildcard DNS record to the instance's server (`A *.<SITES_DOMAIN>` -> the server's address; existing records such as `app` keep theirs).\
+`infra/vps/remote.sh` appends `infra/caddy/edge/sites/worktime3-sites.caddy.tpl` to the instance's site file (every `*.<SITES_DOMAIN>` to its API, rewritten to `public/site/...`) and writes `sites/<prefix>.ask` from `worktime3-sites.ask.tpl`.\
+Certificates come on demand (Let's Encrypt, HTTP challenge), the first time a host is asked for, and only for a host the edge's ask server confirms (`infra/caddy/edge/Caddyfile`, `localhost:9123`): each `.ask` file sends the hosts one label below its instance's `SITES_DOMAIN` to that API's `public/site-ask`, which answers 200 only for a published website of an organization with the module on; any other host gets a 404 and no certificate.\
+The names `app`, `api`, `www` and the like (`RESERVED_SITE_NAMES`) and the instance's own app and API hosts are never a website's.\
+In development `SITES_DOMAIN` defaults to `localhost`: `http://<name>.localhost:8001/api/v1/public/site/` (browsers send `*.localhost` to this machine).
+
 ### Azure environment
 
 The `azure` GitHub Environment uses the same names as `azure.yml` lists (`AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID`, `POSTGRES_PASSWORD`, …).\

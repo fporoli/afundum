@@ -13,6 +13,7 @@ import { eventsMailbox } from './ical';
 import { answerCalendarItem, calendarItemsOf, calendarPeopleOf, moduleOfItem } from './calendar-items';
 import { NotificationsService } from './notifications.service';
 import { orgTimeZone } from './country';
+import { modulesOf } from './modules-of';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -32,6 +33,8 @@ export interface EventRow {
   mailInvite: boolean;
   /** Those it is for see who else comes. */
   answersPublic: boolean;
+  /** Shown on the organization's website (website.controller.ts). */
+  onWebsite: boolean;
   cancelled: boolean;
   teams: { id: string; name: string }[];
   myAnswer: EventAnswer | null;
@@ -138,7 +141,7 @@ export class EventsController {
     const first = from && DATE.test(from) ? from : today;
     const last = to && DATE.test(to) ? to : new Date(Date.parse(`${first}T12:00:00Z`) + 92 * 86_400_000).toISOString().slice(0, 10);
     const rows = (await a.db.execute(sql`
-      SELECT e.id, e.series_id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.all_day, e.ask_response, e.mail_invite, e.answers_public, e.cancelled_at IS NOT NULL AS cancelled,
+      SELECT e.id, e.series_id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.all_day, e.ask_response, e.mail_invite, e.answers_public, e.on_website, e.cancelled_at IS NOT NULL AS cancelled,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) ORDER BY t.name) FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = e.id), '[]'::jsonb) AS teams,
         r.answer AS my_answer, r.reason AS my_reason,
         (SELECT count(*) FILTER (WHERE x.answer = 'yes') FROM event_responses x WHERE x.event_id = e.id)::int AS yes,
@@ -159,7 +162,7 @@ export class EventsController {
       events.push({
         id: e.id, seriesId: e.series_id, title: e.title, description: e.description, location: e.location,
         startsAt: new Date(e.starts_at).toISOString(), endsAt: e.ends_at ? new Date(e.ends_at).toISOString() : null,
-        allDay: e.all_day, askResponse: e.ask_response, mailInvite: e.mail_invite, answersPublic: e.answers_public, cancelled: e.cancelled, teams, invited,
+        allDay: e.all_day, askResponse: e.ask_response, mailInvite: e.mail_invite, answersPublic: e.answers_public, onWebsite: e.on_website, cancelled: e.cancelled, teams, invited,
         myAnswer: e.my_answer ?? null, myReason: e.my_reason ?? '', counts: { yes: e.yes, no: e.no, maybe: e.maybe }, editable,
       });
     }
@@ -213,6 +216,8 @@ export class EventsController {
     const picked = (people ?? '').split(',').filter((id) => UUID.test(id)).slice(0, 50);
     const items = await calendarItemsOf(a.db, { orgId, callerId: a.callerId, userIds: picked.length ? picked : [a.callerId], from: first, to: last });
     return { ok: true, events, items, teams: teams.filter((t) => a.r.all || a.r.ownTeams.has(t.id)), canCreate, members, mailbox: org ? eventsMailbox(org.slug) : null,
+      // The website module on: a date may be shown there (`on_website`).
+      website: (await modulesOf(a.db, orgId)).website === true,
       seeAll: a.seeAll, canConfigure: await can(a.db, orgId, a.callerId, 'nav.orgSettings', 'edit') };
   }
 
@@ -235,9 +240,9 @@ export class EventsController {
         const id = randomUUID();
         ids.push(id);
         await tx.execute(sql`
-          INSERT INTO events (id, organization_id, series_id, title, description, location, starts_at, original_start, ends_at, all_day, ask_response, mail_invite, answers_public, created_by)
+          INSERT INTO events (id, organization_id, series_id, title, description, location, starts_at, original_start, ends_at, all_day, ask_response, mail_invite, answers_public, on_website, created_by)
           VALUES (${id}::uuid, ${orgId}::uuid, ${seriesId}::uuid, ${e.title}, ${e.description}, ${e.location}, ${o.startsAt}::timestamptz, ${o.startsAt}::timestamptz,
-                  ${o.endsAt}::timestamptz, ${e.allDay}, ${e.askResponse}, ${e.mailInvite}, ${e.answersPublic}, ${a.callerId}::uuid)`);
+                  ${o.endsAt}::timestamptz, ${e.allDay}, ${e.askResponse}, ${e.mailInvite}, ${e.answersPublic}, ${e.onWebsite}, ${a.callerId}::uuid)`);
         for (const t of e.teamIds) await tx.execute(sql`INSERT INTO event_teams (event_id, team_id) VALUES (${id}::uuid, ${t}::uuid)`);
       }
     });
@@ -264,7 +269,7 @@ export class EventsController {
     const [wasMailed] = await this.mail.load(a.db, orgId, [id]);
     await a.db.transaction(async (tx) => {
       await tx.execute(sql`UPDATE events SET title = ${e.title}, description = ${e.description}, location = ${e.location}, starts_at = ${o.startsAt}::timestamptz,
-        ends_at = ${o.endsAt}::timestamptz, all_day = ${e.allDay}, ask_response = ${e.askResponse}, mail_invite = ${e.mailInvite}, answers_public = ${e.answersPublic},
+        ends_at = ${o.endsAt}::timestamptz, all_day = ${e.allDay}, ask_response = ${e.askResponse}, mail_invite = ${e.mailInvite}, answers_public = ${e.answersPublic}, on_website = ${e.onWebsite},
         ical_sequence = ical_sequence + 1 WHERE id = ${id}::uuid`);
       await tx.execute(sql`DELETE FROM event_teams WHERE event_id = ${id}::uuid`);
       for (const t of e.teamIds) await tx.execute(sql`INSERT INTO event_teams (event_id, team_id) VALUES (${id}::uuid, ${t}::uuid)`);

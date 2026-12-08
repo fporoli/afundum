@@ -8,6 +8,7 @@ import { registerEventHandlers } from './core-events';
 import { registerPlannedMinutes } from './work-time-model.service';
 import { registerCalendarAnswers, registerCalendarPeople, registerCalendarItems } from './calendar-items';
 import { registerLibraryFolders } from './library';
+import { registerWebsiteBlocks } from './website';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Logger, type Provider, type Type } from '@nestjs/common';
@@ -137,6 +138,7 @@ export function pluginNames(manifest: PluginManifest, plugin: ApiPlugin | undefi
   for (const v of plugin?.vaultObjects ?? []) names.push({ kind: 'vault object kind', name: v.kind });
   for (const e of plugin?.esignSources ?? []) names.push({ kind: 'e-signature source', name: e.kind });
   for (const h of plugin?.historySources ?? []) names.push({ kind: 'history table', name: h.table });
+  for (const b of plugin?.websiteBlocks ?? []) names.push({ kind: 'website block', name: b.id });
   return names;
 }
 
@@ -208,6 +210,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       for (const item of plugin.payroll ?? []) registerPayrollItem(item);
       if (plugin.plannedMinutes) registerPlannedMinutes(plugin.plannedMinutes);
       if (plugin.libraryFolders) registerLibraryFolders(manifest.module?.id ?? manifest.id, plugin.libraryFolders);
+      if (plugin.websiteBlocks) registerWebsiteBlocks(manifest.module?.id ?? manifest.id, plugin.websiteBlocks);
       if (plugin.calendarItems) registerCalendarItems(manifest.module?.id ?? manifest.id, plugin.calendarItems);
       if (plugin.calendarAnswers) registerCalendarAnswers(manifest.module?.id ?? manifest.id, plugin.calendarAnswers);
       if (plugin.calendarPeople) registerCalendarPeople(manifest.module?.id ?? manifest.id, plugin.calendarPeople);

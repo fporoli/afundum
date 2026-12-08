@@ -48,6 +48,8 @@ export const MODULES: ModuleDefinition[] = [
   // Library: folders of files for anyone (a public link), the members or the board, e.g. a club's statutes, minutes
   // and bills. Off by default (a club keeps it).
   { id: 'library', caption: 'modules.library', defaultEnabled: false, objects: ['nav.library', 'section.library.board'] },
+  // Website: pages with blocks (dates, documents, a module's), served at <name>.<SITES_DOMAIN>. Off by default (a club keeps it).
+  { id: 'website', caption: 'modules.website', defaultEnabled: false, objects: ['nav.website'] },
 ];
 
 /**
@@ -121,7 +123,7 @@ export function switchKind(
 }
 
 /** What a club keeps (everything else off); a licensed one (the member register, `club`) only with its license. */
-export const CLUB_KEEPS: readonly string[] = ['news', 'events', 'library', 'notes', 'roster', 'club'];
+export const CLUB_KEEPS: readonly string[] = ['news', 'events', 'library', 'website', 'notes', 'roster', 'club'];
 
 export type ModuleSettings = Record<string, boolean>;
 

@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, pgPolicy, check, uuid, text, integer, timestamp, varchar, unique, boolean, jsonb, date, type AnyPgColumn, uniqueIndex, numeric, char, inet, bigint, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, pgPolicy, check, uuid, text, integer, timestamp, unique, boolean, varchar, jsonb, date, type AnyPgColumn, uniqueIndex, numeric, char, inet, bigint, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -68,6 +68,41 @@ export const library_files = pgTable("library_files", {
 			name: "library_files_organization_id_fkey"
 		}).onDelete("cascade"),
 	pgPolicy("library_files_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+]);
+
+export const websites = pgTable("websites", {
+	organization_id: uuid().primaryKey().notNull(),
+	name: text().notNull(),
+	title: text().default('').notNull(),
+	published: boolean().default(false).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "websites_organization_id_fkey"
+		}).onDelete("cascade"),
+	unique("websites_name_key").on(table.name),
+	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
+]);
+
+export const website_pages = pgTable("website_pages", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	path: text().notNull(),
+	title: text().notNull(),
+	body: text().default('').notNull(),
+	in_menu: boolean().default(true).notNull(),
+	sort_order: integer().default(0).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "website_pages_organization_id_fkey"
+		}).onDelete("cascade"),
+	unique("uq_website_pages_path").on(table.organization_id, table.path),
+	pgPolicy("website_pages_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("website_pages_path_check", sql`(path = ''::text) OR (path ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)`),
 ]);
 
 export const permissions = pgTable("permissions", {
@@ -1784,6 +1819,41 @@ export const user_two_factor = pgTable("user_two_factor", {
   WHERE (p.id = user_two_factor.user_id)))`  }),
 ]);
 
+export const events = pgTable("events", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	series_id: uuid(),
+	title: text().notNull(),
+	description: text().default('').notNull(),
+	location: text().default('').notNull(),
+	starts_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	ends_at: timestamp({ withTimezone: true, mode: 'string' }),
+	all_day: boolean().default(false).notNull(),
+	ask_response: boolean().default(true).notNull(),
+	created_by: uuid(),
+	cancelled_at: timestamp({ withTimezone: true, mode: 'string' }),
+	mail_invite: boolean().default(true).notNull(),
+	original_start: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	ical_sequence: integer().default(0).notNull(),
+	answers_public: boolean().default(false).notNull(),
+	on_website: boolean().default(false).notNull(),
+}, (table) => [
+	index("idx_events_org_start").using("btree", table.organization_id.asc().nullsLast(), table.starts_at.asc().nullsLast()),
+	index("idx_events_series").using("btree", table.series_id.asc().nullsLast()).where(sql`(series_id IS NOT NULL)`),
+	foreignKey({
+			columns: [table.created_by],
+			foreignColumns: [users.id],
+			name: "events_created_by_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "events_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("events_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_events_end", sql`(ends_at IS NULL) OR (ends_at >= starts_at)`),
+]);
+
 export const core_events = pgTable("core_events", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -1868,40 +1938,6 @@ export const customers = pgTable("customers", {
 	check("customers_vat_number_check", sql`(vat_number IS NULL) OR (char_length(vat_number) <= 40)`),
 	check("customers_website_check", sql`(website IS NULL) OR (char_length(website) <= 200)`),
 	check("customers_zip_check", sql`(zip IS NULL) OR (char_length(zip) <= 16)`),
-]);
-
-export const events = pgTable("events", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid().notNull(),
-	series_id: uuid(),
-	title: text().notNull(),
-	description: text().default('').notNull(),
-	location: text().default('').notNull(),
-	starts_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	ends_at: timestamp({ withTimezone: true, mode: 'string' }),
-	all_day: boolean().default(false).notNull(),
-	ask_response: boolean().default(true).notNull(),
-	created_by: uuid(),
-	cancelled_at: timestamp({ withTimezone: true, mode: 'string' }),
-	mail_invite: boolean().default(true).notNull(),
-	original_start: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-	ical_sequence: integer().default(0).notNull(),
-	answers_public: boolean().default(false).notNull(),
-}, (table) => [
-	index("idx_events_org_start").using("btree", table.organization_id.asc().nullsLast(), table.starts_at.asc().nullsLast()),
-	index("idx_events_series").using("btree", table.series_id.asc().nullsLast()).where(sql`(series_id IS NOT NULL)`),
-	foreignKey({
-			columns: [table.created_by],
-			foreignColumns: [users.id],
-			name: "events_created_by_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "events_organization_id_fkey"
-		}).onDelete("cascade"),
-	pgPolicy("events_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("chk_events_end", sql`(ends_at IS NULL) OR (ends_at >= starts_at)`),
 ]);
 
 export const customer_notes = pgTable("customer_notes", {

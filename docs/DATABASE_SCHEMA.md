@@ -2,7 +2,7 @@
 
 Postgres · Liquibase · Drizzle ORM
 
-80 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
+82 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
 Many tenant-owned tables carry `organization_id` directly; global tables and tables scoped through a parent relationship do not.\
 Every table with `organization_id` is under Row-Level Security (164-172 and each plugin's changeset, docs/dev/ACCESS.md "Row-Level Security"), and so is every table whose rows belong to one through a parent row (173, `org_isolation_via`); rows without an organization are shared only in `news_posts` and `cases.assessment_templates`.\
 `project_times.organization_id` is required because every entry belongs to an organization whether or not it is tagged to a project.\
@@ -889,6 +889,34 @@ erDiagram
 The library (181, module `library`, `library.controller.ts`): folders at a level (anyone with the public link, the
 members, the board) and their files, each a core document (encrypted at rest). A folder with files cannot be removed
 (`ON DELETE RESTRICT`); removing a file removes its document.
+
+## Website (2 tables)
+
+```mermaid
+erDiagram
+    organizations ||--o| websites : "has"
+    organizations ||--o{ website_pages : "has"
+
+    websites {
+        uuid organization_id PK
+        text name UK "the subdomain"
+        text title
+        boolean published
+    }
+    website_pages {
+        uuid id PK
+        uuid organization_id FK
+        text path "'' = home; unique per organization"
+        text title
+        text body "Markdown, pictures doc:<id>, blocks [[id]]"
+        boolean in_menu
+        integer sort_order
+    }
+```
+
+The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
+unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures are core documents. `events.on_website` (183) marks
+the dates the site's `events` block shows.
 
 ## Versioning (1 table)
 

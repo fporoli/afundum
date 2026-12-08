@@ -202,6 +202,14 @@ A plugin's files that belong to a person (e.g. receipts) appear on that person's
   `seenWith` (the permission object that brings the category, e.g. `nav.expenses`) lets the Documents page go away
   where nothing fills it (a club); a category without it keeps the page always there.
 
+## Website blocks
+
+`websiteBlocks: [{ id, names: { en, de, fr, it }, render(ctx) }]` in `defineApiPlugin` (ids start with the plugin's id):
+blocks a page of the core's website may hold while the plugin's module is on (`[[id]]` on a line of its own;
+docs/dev/FEATURES.md "Website"). `render` gets the organization, its slug, the visitor's language, the app's address,
+the site's base path, the time zone and today, and returns HTML with everything from data escaped (`escapeHtml`) and
+nothing that runs ('' shows nothing), e.g. the club's sign-up button.
+
 ## Library folders
 
 `libraryFolders: [{ level: 'public' | 'members' | 'board', names: { en, de, fr, it } }]` in `defineApiPlugin`: the

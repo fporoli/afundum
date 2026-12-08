@@ -31,6 +31,7 @@ export interface EventRow {
   mailInvite: boolean;
   /** Those it is for see who else comes. */
   answersPublic: boolean;
+  onWebsite?: boolean;
   cancelled: boolean;
   teams: { id: string; name: string }[];
   myAnswer: EventAnswer | null;
@@ -54,7 +55,7 @@ export interface CalendarItem {
 interface EventsAnswer {
   events: EventRow[];
   /** The modules' entries (e.g. one's shifts): the caller's, or (in the calendar) those of the people picked. */
-  items?: CalendarItem[]; teams: { id: string; name: string }[]; canCreate: boolean; mailbox?: string | null;
+  items?: CalendarItem[]; teams: { id: string; name: string }[]; canCreate: boolean; mailbox?: string | null; website?: boolean;
   /** The people whoever sets dates may filter the calendar by. */
   members?: { id: string; name: string }[];
   /** Everyone sees every date and who comes (the organization's setting), and whether the caller may change it. */
@@ -306,7 +307,7 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
       )}
 
       {editing && (
-        <EventDialog orgId={orgId} authHeaders={authHeaders} event={editing === 'new' ? null : editing} initialDay={editing === 'new' ? newDay : null} teams={api.data?.teams ?? []} mailbox={api.data?.mailbox ?? null} seeAll={!!api.data?.seeAll}
+        <EventDialog orgId={orgId} authHeaders={authHeaders} event={editing === 'new' ? null : editing} initialDay={editing === 'new' ? newDay : null} teams={api.data?.teams ?? []} mailbox={api.data?.mailbox ?? null} seeAll={!!api.data?.seeAll} websiteOn={!!api.data?.website}
           onClose={() => { setEditing(null); setNewDay(null); }} onSaved={() => { setEditing(null); setNewDay(null); api.reload(); }} />
       )}
       {answering && (
@@ -383,12 +384,14 @@ function ResponsesDialog({ orgId, authHeaders, event, onClose }: { orgId: string
 }
 
 /** A new date (once or weekly) or a change to one occurrence. */
-function EventDialog({ orgId, authHeaders, event, initialDay, teams, mailbox, seeAll, onClose, onSaved }: {
+function EventDialog({ orgId, authHeaders, event, initialDay, teams, mailbox, seeAll, websiteOn, onClose, onSaved }: {
   orgId: string; authHeaders: () => Promise<Record<string, string>>; event: EventRow | null; teams: { id: string; name: string }[];
   /** A new date on this day (picked in the calendar). */
   initialDay?: string | null;
   /** Where invitations come from and answers go (null: no mails on this instance). */
   mailbox: string | null;
+  /** The website module is on: the date may be shown there. */
+  websiteOn: boolean;
   /** The organization lets everyone see every date: a new one shows who comes by default. */
   seeAll: boolean;
   onClose: () => void; onSaved: () => void;
@@ -401,6 +404,7 @@ function EventDialog({ orgId, authHeaders, event, initialDay, teams, mailbox, se
     allDay: event?.allDay ?? false, teamIds: event?.teams.map((x) => x.id) ?? [], askResponse: event?.askResponse ?? true,
     weekly: false, repeatUntil: '', mailInvite: event ? event.mailInvite : !!mailbox,
     answersPublic: event ? event.answersPublic : seeAll,
+    onWebsite: event?.onWebsite ?? false,
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -444,6 +448,12 @@ function EventDialog({ orgId, authHeaders, event, initialDay, teams, mailbox, se
           <Box>
             <FormControlLabel control={<Switch checked={form.answersPublic} onChange={(e) => set({ answersPublic: e.target.checked })} />} label={t('events.field.answersPublic')} />
             <Typography variant="body2" color="text.secondary" sx={{ ml: 6 }}>{t(form.answersPublic ? 'events.field.answersPublicHint' : 'events.field.answersPrivateHint')}</Typography>
+          </Box>
+        )}
+        {websiteOn && (
+          <Box>
+            <FormControlLabel control={<Switch checked={form.onWebsite} onChange={(e) => set({ onWebsite: e.target.checked })} />} label={t('events.field.onWebsite')} />
+            <Typography variant="body2" color="text.secondary" sx={{ ml: 6 }}>{t('events.field.onWebsiteHint')}</Typography>
           </Box>
         )}
         {mailbox && (

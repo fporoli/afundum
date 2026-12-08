@@ -14,6 +14,7 @@ import type { ApiTeamView } from './team-overview.controller';
 import type { ApiPayrollItem } from './import-export.service';
 import type { FormDef } from '@apensum/shared/fields';
 import type { LibraryFolderDefault } from '@apensum/shared/library';
+import type { WebsiteBlock } from './website';
 import type { Db } from './db.service';
 import type { AuditService } from './audit.service';
 import type { TriggerRunner } from './trigger-runner';
@@ -128,6 +129,11 @@ export interface ApiPlugin {
    */
   libraryFolders?: LibraryFolderDefault[];
   /**
+   * Blocks a website page may hold while the plugin's module is on (`[[id]]` on its own line; ids start with the
+   * plugin's id), e.g. the club's sign-up button; `render` gives escaped HTML, nothing that runs (website.ts).
+   */
+  websiteBlocks?: WebsiteBlock[];
+  /**
    * Tools for the AI assistant (names start with the plugin's id). Each calls the plugin's own
    * controller method as the caller (`ctx.get(Controller)`, `ctx.req`), so it runs the endpoint's checks.
    */
@@ -225,6 +231,7 @@ export { CalendarMailService, type CalendarMailEvent } from './calendar-mail.ser
 export type { ApiReport, ReportRowsContext } from './report-sources';
 export type { ReportDefinition, ReportRow } from '@apensum/shared/reports';
 export type { LibraryFolderDefault, LibraryLevel } from '@apensum/shared/library';
+export type { BlockNames, WebsiteBlock, WebsiteBlockContext } from './website';
 
 // The business clock (clock.ts): "now" and "today" for what a company does, instead of new Date(), SQL now() and
 // CURRENT_DATE; technical time (rate limits, expiring links) stays real and says so (`// real time: <why>`).

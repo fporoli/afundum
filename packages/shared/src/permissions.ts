@@ -70,6 +70,8 @@ export const NAV_OBJECTS: PermissionObject[] = [
   // Library (module "library", library.controller.ts, library.ts): `see:all` reads the public and the members' folders,
   // `edit:all` makes folders and adds, renames and removes files; the board's folders need section.library.board too.
   { id: 'nav.library', kind: 'nav', scopes: ['all'], caption: 'nav.library' },
+  // Website (module "website", website.controller.ts, website.ts): `edit:all` makes and publishes the organization's website.
+  { id: 'nav.website', kind: 'nav', scopes: ['all'], caption: 'nav.website' },
   { id: 'nav.documents', kind: 'nav', scopes: ['own'], caption: 'nav.documents' },
   { id: 'nav.directory', kind: 'nav', scopes: ['all'], caption: 'nav.directory' },
   // Reports module (modules.ts, reports.ts): the Reports page. Whose rows a report shows is not this
@@ -140,6 +142,7 @@ export const OWNER_PERMISSIONS: readonly string[] = [
   'nav.events:edit:all',
   'nav.library:edit:all',
   'section.library.board:see:all',
+  'nav.website:edit:all',
 ];
 
 /** Objects no role but `owner` holds, whatever its rows say: whoever edits the roles gets any right. */

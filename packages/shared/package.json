@@ -201,6 +201,11 @@
       "source": "./src/library.ts",
       "types": "./dist/library.d.ts",
       "default": "./dist/library.js"
+    },
+    "./website": {
+      "source": "./src/website.ts",
+      "types": "./dist/website.d.ts",
+      "default": "./dist/website.js"
     }
   }
 }

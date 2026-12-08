@@ -1067,13 +1067,15 @@ UPDATE organizations SET settings = settings || '{
   "kind": "club",
   "holidayRegion": "ZH",
   "modules": {"workTime": false, "absences": false, "projectTime": false, "customers": false, "flows": false, "reports": false,
-              "news": true, "events": true, "library": true},
+              "news": true, "events": true, "library": true, "website": true},
   "events": {"seeAll": true}
 }'::jsonb
 WHERE id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND NOT jsonb_exists(settings, 'kind');
--- The library (181), which a club keeps, for a Social seeded before it came.
+-- The library (181) and the website (183), which a club keeps, for a Social seeded before they came.
 UPDATE organizations SET settings = jsonb_set(settings, '{modules,library}', 'true'::jsonb)
 WHERE id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND jsonb_typeof(settings -> 'modules') = 'object' AND NOT jsonb_exists(settings -> 'modules', 'library');
+UPDATE organizations SET settings = jsonb_set(settings, '{modules,website}', 'true'::jsonb)
+WHERE id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND jsonb_typeof(settings -> 'modules') = 'object' AND NOT jsonb_exists(settings -> 'modules', 'website');
 
 -- Social's own roles (made here, as the organization only exists from here on; their grants come from the templates
 -- after the seed, npm run db:templates), as for Acme and Globx above.
@@ -1228,6 +1230,24 @@ JOIN (VALUES ('Training', '33333333-3333-3333-3333-333333333302', 'yes', ''),
   ON e.title = v.title
 WHERE e.organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c'
 ON CONFLICT (event_id, user_id) DO NOTHING;
+
+-- Social's website (183, module "website"), at social.<SITES_DOMAIN> (dev: http://social.localhost:8001/api/v1/public/site/):
+-- a home page with the dates for the website, the sign-up button and the public documents, and a page about the club.
+-- Its dates go on the website once, with the site (a database seeded before keeps what its people chose since).
+UPDATE events SET on_website = true
+WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND title IN ('Training', 'Vereinsversammlung', 'Weihnachtsessen')
+  AND NOT EXISTS (SELECT 1 FROM websites WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c');
+INSERT INTO websites (organization_id, name, title, published)
+VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Verein Social', true)
+ON CONFLICT DO NOTHING;
+INSERT INTO website_pages (id, organization_id, path, title, body, in_menu, sort_order)
+VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '', 'Willkommen',
+        E'Wir sind **Social**, ein kleiner Verein mit Training jeden Dienstag auf dem Sportplatz Allmend. Neue Gesichter sind immer willkommen.\n\n## Nächste Termine\n\n[[events]]\n\n## Mitmachen\n\nKomm unverbindlich an ein Training oder melde dich gleich an.\n\n[[club_join]]\n\n[[library]]',
+        true, 0),
+       (pg_temp.seed_id('social:site:about'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'ueber-uns', 'Über uns',
+        E'## Vorstand\n\n- Präsidium: Admin S\n- Finanzen und Mitglieder: Uma S\n\n## Kontakt\n\nSchreib uns an [info@social.com](mailto:info@social.com).',
+        true, 1)
+ON CONFLICT DO NOTHING;
 
 -- The club on the login screen's demo-account dropdown.
 UPDATE instance_settings SET "values" = "values" || jsonb_build_object('08', '{"name":"Verein (Social, owner)","user":"admin@social.com","password":"admin"}')

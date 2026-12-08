@@ -142,6 +142,8 @@ services:
       APP_BASE_URL: https://${WEB_HOST:?required}
       # Links the API puts into mails and feeds (newsletter pictures and unsubscribe, calendar feeds).
       PUBLIC_API_URL: https://${API_HOST:?required}/api/v1
+      # The organizations' websites at <name>.<SITES_DOMAIN> (module "website", public-site.controller.ts). Empty = none.
+      SITES_DOMAIN: ${SITES_DOMAIN:-}
       # A demo instance reset on a schedule (GitHub Environment variable; health.controller.ts). Empty = never.
       DEMO_RESET_EVERY_HOURS: ${DEMO_RESET_EVERY_HOURS:-}
       # Demo companies of their own (docs/dev/DEMO_DATA.md): how many the pool keeps ready; their mailbox reads this Mailpit.

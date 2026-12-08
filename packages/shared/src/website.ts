@@ -1,0 +1,92 @@
+// The organization's website (module "website", docs/dev/FEATURES.md "Website"): pages in Markdown with blocks, served
+// as HTML at <name>.<SITES_DOMAIN> (website.controller.ts, public-site.controller.ts) and edited on the Website page
+// (Website.tsx). The API and the web apply the same rules from here.
+
+/** Names a website may not take: the instances' own hosts and what could pass for them. */
+export const RESERVED_SITE_NAMES: readonly string[] = [
+  'app', 'api', 'www', 'auth', 'mail', 'smtp', 'imap', 'admin', 'portainer', 'demo', 'test', 'prod', 'preprod', 'staging',
+  'apppp', 'apipp', 'appdemo', 'apidemo', 'apptest', 'apitest', 'wwwpp', 'status', 'support', 'help', 'docs', 'login', 'sso',
+  'authpp', 'authdemo', 'authtest', 'sites', 'web', 'ftp', 'cdn', 'assets', 'static', 'ns1', 'ns2', 'mx', 'webmail', 'autodiscover',
+];
+
+const NAME = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+
+/** A website's name (its subdomain): 3 to 40 of a-z, 0-9 and inner hyphens, none of the reserved ones; else null. */
+export function cleanSiteName(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase();
+  return NAME.test(s) && !s.includes('--') && !RESERVED_SITE_NAMES.includes(s) ? s : null;
+}
+
+/** The website's name of a request's host (`fc-muster.apensum.ch:443` -> `fc-muster`), when it is one label below `domain`. */
+export function siteNameOfHost(host: string | null | undefined, domain: string | null | undefined): string | null {
+  if (!host || !domain) return null;
+  const h = host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  const d = domain.trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  if (!d || !h.endsWith(`.${d}`)) return null;
+  const label = h.slice(0, -(d.length + 1));
+  return NAME.test(label) ? label : null;
+}
+
+/** A website's address. */
+export function siteUrl(name: string, domain: string, secure = true): string {
+  return `${secure ? 'https' : 'http'}://${name}.${domain}/`;
+}
+
+const PATH = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A page's path: '' for the home page, else 1 to 60 of a-z, 0-9 and single hyphens; null when invalid. */
+export function cleanPagePath(v: unknown): string | null {
+  if (v === '' ) return '';
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase();
+  return s === '' ? '' : s.length <= 60 && PATH.test(s) ? s : null;
+}
+
+/** A path made from a title (`Über uns` -> `ueber-uns`). */
+export function pathFromTitle(title: string): string {
+  const map: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss', é: 'e', è: 'e', ê: 'e', à: 'a', â: 'a', ç: 'c', ô: 'o', î: 'i', ï: 'i', ù: 'u', û: 'u' };
+  return title
+    .toLowerCase()
+    .replace(/[äöüßéèêàâçôîïùû]/g, (c) => map[c] ?? c)
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/, '');
+}
+
+/** The longest a page's text may be, and how many pages a website has at most. */
+export const MAX_PAGE_BODY = 20_000;
+export const MAX_PAGE_TITLE = 120;
+export const MAX_PAGES = 40;
+
+/** A block on its own line, `[[events]]`: the next dates, the public documents, a module's (e.g. `club_join`). */
+const BLOCK = /^\[\[([a-z][a-z0-9_]{1,40})\]\]$/;
+
+export type PagePart = { kind: 'text'; markdown: string } | { kind: 'block'; id: string };
+
+/** A page's text cut at its blocks (lines that hold only `[[id]]`), in order; empty text between them left out. */
+export function pageParts(body: string): PagePart[] {
+  const out: PagePart[] = [];
+  let text: string[] = [];
+  const flush = () => {
+    const markdown = text.join('\n').trim();
+    if (markdown) out.push({ kind: 'text', markdown });
+    text = [];
+  };
+  for (const line of body.replace(/\r\n?/g, '\n').split('\n')) {
+    const m = BLOCK.exec(line.trim());
+    if (m) {
+      flush();
+      out.push({ kind: 'block', id: m[1] });
+    } else {
+      text.push(line);
+    }
+  }
+  flush();
+  return out;
+}
+
+/** The core's blocks: the dates marked for the website, the library's public documents. */
+export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'library'];

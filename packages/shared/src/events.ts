@@ -36,6 +36,8 @@ export interface EventInput {
   mailInvite: boolean;
   /** Those it is for see who else comes (names and answers, not the reasons). */
   answersPublic: boolean;
+  /** Shown on the organization's website (module "website"): title, time, place and text, never who comes. */
+  onWebsite: boolean;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -65,7 +67,7 @@ export function cleanEvent(raw: unknown): { ok: true; value: EventInput } | { ok
     ok: true,
     value: {
       title, description: text(r.description, EVENT_TEXT_CHARS), location: text(r.location, EVENT_LOCATION_CHARS),
-      date, start, end, allDay, teamIds, askResponse: r.askResponse !== false, repeatUntil, mailInvite: r.mailInvite !== false, answersPublic: r.answersPublic === true,
+      date, start, end, allDay, teamIds, askResponse: r.askResponse !== false, repeatUntil, mailInvite: r.mailInvite !== false, answersPublic: r.answersPublic === true, onWebsite: r.onWebsite === true,
     },
   };
 }

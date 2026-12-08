@@ -139,7 +139,7 @@ write_app_env() {
       SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_PASSWORD SMTP_SECURE SHOW_DEMO_ACCOUNTS DEMO_RESET_EVERY_HOURS DEMO_AUTO_LOGIN WORKFLOW_RECALL_DAYS TWO_FACTOR ORG_SCOPE EMAIL_VERIFY DEMO_POOL HOSTED_SEAT_LIMIT \
       CONTACT_SITE_ORIGINS CONTACT_EMAIL NTFY_TOPIC_URL INSTANCE DEPLOYED_AT \
       EVENTS_MAILBOX EVENTS_INBOX IMAP_HOST IMAP_PORT IMAP_SECURE IMAP_USER IMAP_PASSWORD IMAP_FOLDER IMAP_DONE_FOLDER \
-      REALM_FILE DEX_CONFIG CONTAINER_PREFIX PG_PORT WEB_HOST API_HOST AUTH_HOST SSO_PROVIDER SSO_ISSUER SSO_JWKS_URL COMPOSE_PROFILES; do
+      REALM_FILE DEX_CONFIG CONTAINER_PREFIX PG_PORT WEB_HOST API_HOST AUTH_HOST SITES_DOMAIN SSO_PROVIDER SSO_ISSUER SSO_JWKS_URL COMPOSE_PROFILES; do
       printf "%s='%s'\n" "$name" "$(printenv "$name" || true)"
     done > "$ROOT/compose/.env"
   )
@@ -165,6 +165,18 @@ edge_up() {
     dex) printf '%s {\n  reverse_proxy %s-dex:5556\n}\n' "$AUTH_HOST" "$PREFIX" >> "$EDGE/sites/$PREFIX.caddy" ;;
     keycloak) printf '%s {\n  reverse_proxy %s-keycloak:8080\n}\n' "$AUTH_HOST" "$PREFIX" >> "$EDGE/sites/$PREFIX.caddy" ;;
   esac
+  # The organizations' websites (module "website") at <name>.SITES_DOMAIN (a wildcard DNS record to this server):
+  # certificates on demand, for the hosts this instance's API knows (the .ask file, read by the edge's ask server).
+  rm -f "$EDGE/sites/$PREFIX.ask"
+  if [ -n "${SITES_DOMAIN:-}" ]; then
+    local sites_re
+    # The domain as a pattern without backslashes (dots as [.]), so the two sed passes leave it as it is.
+    sites_re="$(printf '%s' "$SITES_DOMAIN" | sed 's/[.]/[.]/g')"
+    sed -e "s/__SITES_DOMAIN__/$SITES_DOMAIN/g" -e "s/__PREFIX__/$PREFIX/g" \
+      "$ROOT/infra/caddy/edge/sites/worktime3-sites.caddy.tpl" >> "$EDGE/sites/$PREFIX.caddy"
+    sed -e "s/__SITES_RE__/$sites_re/g" -e "s/__PREFIX__/$PREFIX/g" -e "s/__PREFIX_ID__/$(printf '%s' "$PREFIX" | tr -c 'a-zA-Z0-9\n' '_')/g" \
+      "$ROOT/infra/caddy/edge/sites/worktime3-sites.ask.tpl" > "$EDGE/sites/$PREFIX.ask"
+  fi
   # Optional inbox UI of this instance's Mailpit, at MAIL_SUB.DOMAIN (needs a DNS record).
   if [ -n "${MAIL_SUB:-}" ]; then
     local mail_pw="${MAILPIT_ADMIN_PASSWORD:-${ADMIN_PASSWORD:-admin}}"
@@ -579,7 +591,7 @@ destroy() {
   fi
 
   # The site goes first, so whatever fails below leaves no route to a removed instance.
-  rm -f "$EDGE/sites/$PREFIX.caddy"
+  rm -f "$EDGE/sites/$PREFIX.caddy" "$EDGE/sites/$PREFIX.ask"
   if docker inspect edge-caddy >/dev/null 2>&1; then caddy_reload; fi
 
   # By the Compose project's label (an exact match), not `compose down`: that needs the compose file and

@@ -32,6 +32,7 @@ import {
   BusinessIcon,
   ForumIcon,
   FolderSharedIcon,
+  WebIcon,
 } from './icons';
 import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
@@ -39,6 +40,7 @@ import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 const Home = lazy(() => import('./Home'));
 const Events = lazy(() => import('./Events'));
 const Library = lazy(() => import('./Library'));
+const Website = lazy(() => import('./Website'));
 const MyData = lazy(() => import('./MyData'));
 const ProjectTime = lazy(() => import('./ProjectTime'));
 const Management = lazy(() => import('./Management'));
@@ -275,6 +277,13 @@ export const CORE_PAGES: AppPage[] = [
     object: 'nav.library',
     nav: { group: 'organization', after: 'news', label: 'nav.library', icon: <FolderSharedIcon fontSize="small" /> },
     render: (c) => <Library orgId={c.orgId} authHeaders={c.authHeaders} />,
+  },
+  {
+    section: 'website',
+    hash: '#/website',
+    object: 'nav.website',
+    nav: { group: 'organization', after: 'library', label: 'nav.website', icon: <WebIcon fontSize="small" /> },
+    render: (c) => <Website orgId={c.orgId} authHeaders={c.authHeaders} />,
   },
   {
     section: 'directory',
