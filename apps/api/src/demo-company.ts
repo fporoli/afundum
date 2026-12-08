@@ -409,10 +409,10 @@ class DemoCompany {
     // operator, and the address is a demo one): the same rows as `auth.register`, with the address proven.
     const hashOf = (pw: string) => bcrypt.hash(pw, 10);
     const now = clock.now().toISOString();
-    const [u] = await this.q(`INSERT INTO users (email, display_name, first_name, last_name, locale, email_verified_at, avatar_url) VALUES ($1, $2, $3, $4, 'de', $5, $6) RETURNING id`, [email, alice.display, alice.first, alice.last, now, DEMO_AVATARS[alice.key] ?? null]);
-    await this.q(`INSERT INTO user_identities (user_id, provider, provider_user_id, password_hash) VALUES ($1, 'password', $2, $3)`, [u.id, email, await hashOf(alice.key)]);
+    const [u] = await this.q(`INSERT INTO users (email, display_name, first_name, last_name, locale, email_verified_at, avatar_url, login) VALUES ($1, $2, $3, $4, 'de', $5, $6, jsonb_build_object('password', jsonb_build_object('hash', $7::text))) RETURNING id`, [email, alice.display, alice.first, alice.last, now, DEMO_AVATARS[alice.key] ?? null, await hashOf(alice.key)]);
     const [org] = await this.q(`INSERT INTO organizations (slug, name, type, created_by_user_id) VALUES ($1, $2, 'enterprise', $3) RETURNING id`, [this.options.name.toLowerCase(), this.options.name, u.id]);
     this.org = org.id;
+    await this.q(`UPDATE users SET organization_id = $2 WHERE id = $1`, [u.id, this.org]);
     const [m] = await this.q(`INSERT INTO organization_memberships (organization_id, user_id, status, joined_at) VALUES ($1, $2, 'active', $3) RETURNING id`, [this.org, u.id, now]);
     const seededDb = this.c(DbService).getDb()!;
     const roleIds = await seedDefaultRoles(seededDb, this.org);
@@ -515,12 +515,12 @@ class DemoCompany {
     const [{ token }] = await this.q(`SELECT token FROM organization_invitations WHERE id = $1`, [inv.id]);
     await this.must('auth.acceptInvitation', () => auth.acceptInvitation({ token, displayName: spec.display, password: `${spec.key}-${this.options.name}-demo` }));
     // The new account proves its address: the person opens the link mailed to it (the token as the mail carries it).
-    const [account] = await this.q(`SELECT u.id, i.password_hash FROM users u JOIN user_identities i ON i.user_id = u.id AND i.provider = 'password' WHERE u.email = $1`, [email]);
+    const [account] = await this.q(`SELECT id, login->'password'->>'hash' AS password_hash FROM users WHERE email = $1 AND organization_id = $2`, [email, this.org]);
     const link = mintResetToken(purposeKey('email-verify'), account.id, account.password_hash, Math.floor(Date.now() / 1000)); // real time: the link's own expiry
     await this.must('auth.verify', () => auth.verifyEmail({ token: link }));
     const userId = account.id as string;
     // SQL: the demo password is the name before the @ (shorter than the service allows), as the demo seed's.
-    await this.q(`UPDATE user_identities SET password_hash = $1 WHERE user_id = $2 AND provider = 'password'`, [await bcrypt.hash(spec.key, 10), userId]);
+    await this.q(`UPDATE users SET login = login || jsonb_build_object('password', jsonb_build_object('hash', $1::text)) WHERE id = $2`, [await bcrypt.hash(spec.key, 10), userId]);
     // SQL: the fantasy portrait, as Acme's in the seed (an upload through users/me/avatar takes only PNG, JPEG or WebP).
     await this.q(`UPDATE users SET first_name = $2, last_name = $3, locale = 'de', avatar_url = COALESCE(avatar_url, $4) WHERE id = $1`, [userId, spec.first, spec.last, DEMO_AVATARS[spec.key] ?? null]);
     const [m] = await this.q(`SELECT id FROM organization_memberships WHERE organization_id = $1 AND user_id = $2`, [this.org, userId]);

@@ -66,23 +66,31 @@ test('the hourly limiter counts per key and forgets after an hour', () => {
   assert.equal(limit.allow('a', 3600_001), true);
 });
 
-/** Minimal drizzle stand-in: select(...).from().innerJoin().where() resolves to `rows`; update records calls. */
+/**
+ * Minimal drizzle stand-in: select(...).from().where() resolves to the account (its `users.login`); update and the
+ * password's guarded UPDATE (execute, logins.ts setPassword) record calls.
+ */
 function mockDb(identity: { id: string; hash: string | null; email: string } | undefined, updateMatches = true) {
   const updates: unknown[] = [];
+  const account = identity ? { id: 'user-1', email: identity.email, login: { password: { hash: identity.hash } } } : undefined;
   const chain = (result: unknown) => {
     const c: Record<string, unknown> = {};
-    for (const m of ['from', 'innerJoin', 'where', 'set']) c[m] = () => c;
+    for (const m of ['from', 'innerJoin', 'where', 'set', 'orderBy', 'limit']) c[m] = () => c;
     c.then = (resolve: (v: unknown) => void) => resolve(result);
-    c.returning = () => Promise.resolve(updateMatches ? [{ id: identity?.id }] : []);
+    c.returning = () => Promise.resolve(updateMatches ? [{ id: account?.id }] : []);
     return c;
   };
   return {
     updates,
     db: {
-      select: () => chain(identity ? [identity] : []),
+      select: () => chain(account ? [account] : []),
       update: () => {
         updates.push(true);
         return chain([]);
+      },
+      execute: async () => {
+        updates.push(true);
+        return { rows: updateMatches ? [{ id: account?.id }] : [] };
       },
     },
   };

@@ -5,12 +5,12 @@ import { clientIp } from './client-ip';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { DbService, type Db } from './db.service';
 import { forgetSessions, mintSessionToken } from './session-state';
-import { Public } from './jwt.guard';
+import { Public, type AuthenticatedRequest } from './jwt.guard';
 import { purposeKey, ssoPublicConfig, TWO_FACTOR_SETUP_TOKEN_SEC, verifySsoIdToken } from './jwt';
 import { sendMail } from './mailer';
 import * as bcrypt from 'bcryptjs';
-import { users, user_identities, organizations, organization_memberships, organization_invitations, roles, membership_roles, static_data } from './db/schema';
-import { invitationNeedsOwner, isOrgOwner, pickPrimaryRole } from './access';
+import { users, organizations, organization_memberships, organization_invitations, roles, membership_roles, static_data } from './db/schema';
+import { callerUserId, invitationNeedsOwner, isOrgOwner, pickPrimaryRole } from './access';
 import { VersionsService } from './versions.service';
 import { NotificationsService } from './notifications.service';
 import { noticeRegistration } from './registration-notice';
@@ -25,6 +25,7 @@ import {
   verifyMail,
 } from './password-reset';
 import { dexConnectorOf, linkedLoginsAllowed } from './linked-logins';
+import { addSso, dropPassword, notePasswordSignIn, noteSsoSignIn, parseLogin, reachableRows, setPassword, ssoMatch } from './logins';
 import { TWO_FACTOR_CHALLENGE_SEC, twoFactorChallengeKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
 import { clock, sqlNow } from './clock';
 import { seedDefaultExchangeRates } from './exchange-rates';
@@ -122,6 +123,8 @@ export interface SessionMembership {
   /** The organization's country (its pack) and time zone: the web writes numbers and dates and counts days by them. */
   country: string;
   timeZone: string;
+  /** The person's row in this organization: another than the session's is reached through `auth/switch`. */
+  userId: string;
 }
 
 export interface Session {
@@ -139,21 +142,26 @@ export interface Session {
  * The session after a login (password and, when on, the second step): a full one, or a setup-only one
  * (30 minutes) when an organization requires a second step the person has not set up yet.
  */
-export async function issueSession(db: Db, user: { id: string; email: string; display_name: string }): Promise<Session> {
+export async function issueSession(db: Db, user: { id: string; email: string; display_name: string }, lk?: string): Promise<Session> {
   const setup = (await twoFactorRequired(db, user.id)) && !(await twoFactorRow(db, user.id))?.enabled;
   return {
     userId: user.id,
     email: user.email,
     displayName: user.display_name,
-    token: setup ? await mintSessionToken(db, user.id, user.email, TWO_FACTOR_SETUP_TOKEN_SEC, 'two-factor-setup') : await mintSessionToken(db, user.id, user.email),
-    memberships: await membershipsOf(db, user.id),
+    token: setup ? await mintSessionToken(db, user.id, user.email, TWO_FACTOR_SETUP_TOKEN_SEC, 'two-factor-setup') : await mintSessionToken(db, user.id, user.email, undefined, undefined, lk),
+    memberships: await membershipsOf(db, user.id, lk),
     ...(setup ? { twoFactorSetupRequired: true as const } : {}),
   };
 }
 
-export async function membershipsOf(db: Db, userId: string): Promise<SessionMembership[]> {
+/**
+ * The organizations of a session: its row's and those of the person's other rows it may switch to (logins.ts
+ * `reachableRows`), each with its row's id. Active rows only; the session's own row first.
+ */
+export async function membershipsOf(db: Db, userId: string, lk?: string): Promise<SessionMembership[]> {
   const rows = await db
     .select({
+      userId: organization_memberships.user_id,
       organizationId: organization_memberships.organization_id,
       slug: organizations.slug,
       name: organizations.name,
@@ -166,17 +174,18 @@ export async function membershipsOf(db: Db, userId: string): Promise<SessionMemb
     .innerJoin(organizations, eq(organizations.id, organization_memberships.organization_id))
     .leftJoin(membership_roles, eq(membership_roles.membership_id, organization_memberships.id))
     .leftJoin(roles, eq(roles.id, membership_roles.role_id))
-    .where(eq(organization_memberships.user_id, userId))
-    .orderBy(asc(organizations.slug));
+    .innerJoin(users, eq(users.id, organization_memberships.user_id))
+    .where(and(sql`${organization_memberships.user_id} IN ${reachableRows(userId, lk)}`, sql`(${organization_memberships.user_id} = ${userId}::uuid OR ${users.status} = 'active')`))
+    .orderBy(sql`${organization_memberships.user_id} <> ${userId}::uuid`, asc(organizations.slug));
 
   const byOrg = new Map<string, SessionMembership>();
   for (const row of rows) {
     let entry = byOrg.get(row.organizationId);
     if (!entry) {
-      entry = { organizationId: row.organizationId, slug: row.slug, name: row.name, role: '', roles: [], status: row.status, country: countryOf(row.country), timeZone: row.timeZone };
+      entry = { organizationId: row.organizationId, slug: row.slug, name: row.name, role: '', roles: [], status: row.status, country: countryOf(row.country), timeZone: row.timeZone, userId: row.userId };
       byOrg.set(row.organizationId, entry);
     }
-    if (row.roleName) entry.roles.push(row.roleName);
+    if (row.roleName && entry.userId === row.userId) entry.roles.push(row.roleName);
   }
   for (const entry of byOrg.values()) {
     entry.role = pickPrimaryRole(entry.roles) ?? 'member';
@@ -216,18 +225,16 @@ export class AuthController {
     if (!isValidEmail(email)) return { ok: false, error: 'invalid-email' };
     if (!body.displayName?.trim()) return { ok: false, error: 'display-name-required' };
     if (!isValidPassword(body.password)) return { ok: false, error: 'password-too-short' };
-    const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+    // An address that has a person already signs in (and is invited to further organizations), it does not register.
+    const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing) return { ok: false, error: 'email-taken' };
     const passwordHash = await bcrypt.hash(body.password, 10);
     const { u: user, orgId, membershipId, slug } = await db.transaction(async (tx) => {
       const [u] = await tx
         .insert(users)
-        .values({ email, display_name: body.displayName.trim(), ...(emailVerifyOff() ? { email_verified_at: clock.now().toISOString() } : {}) })
+        .values({ email, display_name: body.displayName.trim(), login: { password: { hash: passwordHash } }, ...(emailVerifyOff() ? { email_verified_at: clock.now().toISOString() } : {}) })
         .returning({ id: users.id, email: users.email, display_name: users.display_name });
       const uid = u.id;
-      await tx
-        .insert(user_identities)
-        .values({ user_id: uid, provider: 'password', provider_user_id: email, password_hash: passwordHash });
       const base = slugBase(email) || 'workspace';
       let workspaceSlug = base;
       for (let attempt = 0; attempt < 25; attempt++) {
@@ -239,6 +246,7 @@ export class AuthController {
         .insert(organizations)
         .values({ slug: workspaceSlug, name: `${body.displayName.trim()}'s workspace`, type: 'personal', created_by_user_id: uid })
         .returning({ id: organizations.id });
+      await tx.update(users).set({ organization_id: org.id }).where(eq(users.id, uid));
       const [membership] = await tx
         .insert(organization_memberships)
         .values({ organization_id: org.id, user_id: uid, status: 'active', joined_at: clock.now().toISOString() })
@@ -271,12 +279,12 @@ export class AuthController {
   /** Mails the address-proving link of an account not proven yet (registration, a new invited account, resend). */
   private async sendVerifyLink(db: Db, userId: string, nowMs: number): Promise<void> {
     const [row] = await db
-      .select({ email: users.email, name: users.display_name, locale: users.locale, verified: users.email_verified_at, hash: user_identities.password_hash })
+      .select({ email: users.email, name: users.display_name, locale: users.locale, verified: users.email_verified_at, login: users.login })
       .from(users)
-      .innerJoin(user_identities, and(eq(user_identities.user_id, users.id), eq(user_identities.provider, 'password')))
       .where(eq(users.id, userId));
-    if (!row || row.verified) return;
-    const token = mintResetToken(purposeKey('email-verify'), userId, row.hash, Math.floor(nowMs / 1000), VERIFY_TTL_SEC);
+    const password = row ? parseLogin(row.login).password : undefined;
+    if (!row || row.verified || !password) return;
+    const token = mintResetToken(purposeKey('email-verify'), userId, password.hash, Math.floor(nowMs / 1000), VERIFY_TTL_SEC);
     const link = verifyLink(process.env.APP_BASE_URL ?? 'http://localhost:3001', token, row.locale ?? 'de');
     await sendMail({ to: row.email, ...verifyMail(row.locale ?? 'de', row.name ?? row.email, link) }, 10_000);
   }
@@ -289,11 +297,12 @@ export class AuthController {
     if (!db) return { ok: true, offline: true };
     const claim = readResetToken(purposeKey('email-verify'), body?.token, Math.floor(Date.now() / 1000)); // real time: rate limits, tokens, invitation expiry
     if (!claim) return { ok: false, error: 'verify-link-invalid' };
-    const [row] = await db
-      .select({ id: users.id, email: users.email, display_name: users.display_name, status: users.status, verified: users.email_verified_at, hash: user_identities.password_hash })
+    const [found] = await db
+      .select({ id: users.id, email: users.email, display_name: users.display_name, status: users.status, verified: users.email_verified_at, login: users.login })
       .from(users)
-      .innerJoin(user_identities, and(eq(user_identities.user_id, users.id), eq(user_identities.provider, 'password')))
       .where(eq(users.id, claim.userId));
+    const password = found ? parseLogin(found.login).password : undefined;
+    const row = found && password ? { ...found, hash: password.hash } : null;
     if (!row || passwordStamp(row.hash) !== claim.stamp) return { ok: false, error: 'verify-link-invalid' };
     if (row.status !== 'active') return { ok: false, error: 'account-inactive' };
     // The link signs in once: proven already (opened before), it only says so and the person signs in with the password.
@@ -317,7 +326,7 @@ export class AuthController {
     if (!isValidEmail(email)) return { ok: true };
     const now = Date.now(); // real time: rate limits, tokens, invitation expiry
     if (!this.resetPerIp.allow(clientIp(req), now) || !this.resetPerEmail.allow(email, now)) return { ok: true };
-    const [row] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+    const [row] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), isNull(users.email_verified_at))).limit(1);
     if (row) void this.sendVerifyLink(db, row.id, now).catch(() => {});
     return { ok: true };
   }
@@ -355,19 +364,16 @@ export class AuthController {
       this.loginFailsPerAccount.allow(email, now);
       return { ok: false as const, error: 'invalid-credentials' };
     };
-    const [row] = await db
-      .select({
-        id: users.id,
-        email: users.email,
-        display_name: users.display_name,
-        status: users.status,
-        verified: users.email_verified_at,
-        password_hash: user_identities.password_hash,
-      })
+    // Every row of the address with a password (one per organization; the password is the address's, logins.ts):
+    // the session starts on an active one, and the person switches to the others (membershipsOf).
+    const rows = (await db
+      .select({ id: users.id, email: users.email, display_name: users.display_name, status: users.status, verified: users.email_verified_at, login: users.login })
       .from(users)
-      .innerJoin(user_identities, and(eq(user_identities.user_id, users.id), eq(user_identities.provider, 'password')))
-      .where(eq(users.email, email));
-    if (!row) return failed();
+      .where(and(eq(users.email, email), sql`${users.login} ? 'password'`))
+      .orderBy(sql`${users.status} <> 'active'`, sql`${users.login}->'password'->>'lastSignInAt' DESC NULLS LAST`, asc(users.id)))
+      .map((r) => ({ ...r, password_hash: parseLogin(r.login).password?.hash ?? null }));
+    if (!rows.length) return failed();
+    const row = rows[0];
     if (row.status !== 'active') return { ok: false, error: 'account-inactive' };
     const match = row.password_hash ? await bcrypt.compare(body.password, row.password_hash) : false;
     if (!match) return failed();
@@ -391,11 +397,11 @@ export class AuthController {
     const read = readResetToken(twoFactorChallengeKey(), body?.challenge, Math.floor(Date.now() / 1000)); // real time: rate limits, tokens, invitation expiry
     if (!read) return { ok: false, error: 'two-factor-expired' };
     if (!this.secondStepPerUser.allow(read.userId, Date.now())) return { ok: false, error: 'too-many-attempts' }; // real time: rate limits, tokens, invitation expiry
-    const [row] = await db
-      .select({ id: users.id, email: users.email, display_name: users.display_name, status: users.status, password_hash: user_identities.password_hash })
+    const [found] = await db
+      .select({ id: users.id, email: users.email, display_name: users.display_name, status: users.status, login: users.login })
       .from(users)
-      .innerJoin(user_identities, and(eq(user_identities.user_id, users.id), eq(user_identities.provider, 'password')))
       .where(eq(users.id, read.userId));
+    const row = found ? { ...found, password_hash: parseLogin(found.login).password?.hash ?? null } : null;
     // The password changed since step 1 (or the account went): start over.
     if (!row || row.status !== 'active' || passwordStamp(row.password_hash) !== read.stamp) return { ok: false, error: 'two-factor-expired' };
     const passed = await useSecondFactor(db, row.id, body?.code);
@@ -407,10 +413,7 @@ export class AuthController {
   private readonly secondStepPerUser = new HourlyLimiter(TWO_FACTOR_ATTEMPTS_PER_HOUR);
 
   private async signedIn(db: Db, userId: string) {
-    await db
-      .update(user_identities)
-      .set({ last_sign_in_at: new Date().toISOString() }) // real time: the last sign-in
-      .where(and(eq(user_identities.provider, 'password'), eq(user_identities.user_id, userId)));
+    await notePasswordSignIn(db, userId);
   }
 
   /**
@@ -431,12 +434,15 @@ export class AuthController {
   }
 
   private async sendResetLink(db: Db, email: string, nowMs: number): Promise<void> {
-    const [row] = await db
-      .select({ id: users.id, name: users.display_name, locale: users.locale, hash: user_identities.password_hash })
-      .from(user_identities)
-      .innerJoin(users, eq(users.id, user_identities.user_id))
-      .where(and(eq(user_identities.provider, 'password'), eq(user_identities.provider_user_id, email)));
-    if (!row) return;
+    // One link for the address: the password is set on every row of it (logins.ts).
+    const [found] = await db
+      .select({ id: users.id, name: users.display_name, locale: users.locale, login: users.login })
+      .from(users)
+      .where(and(eq(users.email, email), sql`${users.login} ? 'password'`))
+      .orderBy(sql`${users.status} <> 'active'`, asc(users.id))
+      .limit(1);
+    if (!found) return;
+    const row = { ...found, hash: parseLogin(found.login).password?.hash ?? null };
     const token = mintResetToken(purposeKey('password-reset'), row.id, row.hash, Math.floor(nowMs / 1000));
     const link = resetLink(process.env.APP_BASE_URL ?? 'http://localhost:3001', token, row.locale);
     await sendMail({ to: email, ...resetMail(row.locale, row.name ?? email, link) }, 10_000);
@@ -451,23 +457,18 @@ export class AuthController {
     const claim = readResetToken(purposeKey('password-reset'), body?.token, Math.floor(Date.now() / 1000)); // real time: rate limits, tokens, invitation expiry
     if (!claim) return { ok: false, error: 'reset-link-invalid' };
     if (!isValidPassword(body.newPassword)) return { ok: false, error: 'password-too-short' };
-    const [identity] = await db
-      .select({ id: user_identities.id, hash: user_identities.password_hash, email: user_identities.provider_user_id })
-      .from(user_identities)
-      .where(and(eq(user_identities.user_id, claim.userId), eq(user_identities.provider, 'password')));
-    if (!identity || passwordStamp(identity.hash) !== claim.stamp) return { ok: false, error: 'reset-link-invalid' };
+    const [account] = await db.select({ email: users.email, login: users.login }).from(users).where(eq(users.id, claim.userId));
+    const password = account ? parseLogin(account.login).password : undefined;
+    if (!account || !password || passwordStamp(password.hash) !== claim.stamp) return { ok: false, error: 'reset-link-invalid' };
+    const identity = { email: account.email };
     const passwordHash = await bcrypt.hash(body.newPassword as string, 10);
-    // Only if the hash is still the one the link was issued for: two clicks cannot both succeed.
-    const updated = await db
-      .update(user_identities)
-      .set({ password_hash: passwordHash })
-      .where(and(eq(user_identities.id, identity.id), identity.hash === null ? isNull(user_identities.password_hash) : eq(user_identities.password_hash, identity.hash)))
-      .returning({ id: user_identities.id });
-    if (updated.length === 0) return { ok: false, error: 'reset-link-invalid' };
+    // Only if the hash is still the one the link was issued for: two clicks cannot both succeed. Every row of the address.
+    if (!(await setPassword(db, claim.userId, passwordHash, password.hash))) return { ok: false, error: 'reset-link-invalid' };
     // The link came by e-mail: the address is proven too.
+    const rowsOfAddress = (await db.select({ id: users.id }).from(users).where(eq(users.email, account.email))).map((r) => r.id);
     await db.update(users).set({ email_verified_at: clock.now().toISOString() }).where(and(eq(users.id, claim.userId), isNull(users.email_verified_at)));
     // Every session of the old password ends now (session-state.ts), here at once, in other processes within seconds.
-    forgetSessions(claim.userId);
+    for (const id of rowsOfAddress) forgetSessions(id);
     void this.versions.record('users', claim.userId, 'update_delta', claim.userId, { password: 'reset by e-mail link' }).catch(() => {});
     return { ok: true, email: identity.email };
   }
@@ -506,67 +507,73 @@ export class AuthController {
       return { ok: false, error: 'invitation-expired' };
     }
     const email = invitation.email.toLowerCase();
-    const [existingUser] = await db
-      .select({ id: users.id, status: users.status, display_name: users.display_name })
+    // The address's rows: the person in the inviting organization (e.g. made by its import, without a login) and in
+    // others. Joining makes or takes the row of the inviting organization; the password stays the address's.
+    const rowsOfAddress = (await db
+      .select({ id: users.id, status: users.status, display_name: users.display_name, organization_id: users.organization_id, verified: users.email_verified_at, login: users.login })
       .from(users)
-      .where(eq(users.email, email));
+      .where(eq(users.email, email))
+      .orderBy(asc(users.id)))
+      .map((r) => ({ ...r, parsed: parseLogin(r.login) }));
+    const inOrg = rowsOfAddress.find((r) => r.organization_id === invitation.organization_id) ?? null;
+    const withPassword = rowsOfAddress.find((r) => r.parsed.password);
+    const existingUser = inOrg ?? withPassword ?? rowsOfAddress[0] ?? null;
     let setsPassword = true;
     if (existingUser) {
-      if (existingUser.status !== 'active') return { ok: false, error: 'account-inactive' };
-      const identities = await db
-        .select({ provider: user_identities.provider, password_hash: user_identities.password_hash })
-        .from(user_identities)
-        .where(eq(user_identities.user_id, existingUser.id));
-      const own = identities.find((i) => i.provider === 'password');
-      if (own) {
-        if (!own.password_hash || !(await bcrypt.compare(body.password, own.password_hash))) return { ok: false, error: 'invitation-password-mismatch' };
+      if (inOrg && inOrg.status !== 'active') return { ok: false, error: 'account-inactive' };
+      if (withPassword) {
+        const hash = withPassword.parsed.password?.hash;
+        if (!hash || !(await bcrypt.compare(body.password, hash))) return { ok: false, error: 'invitation-password-mismatch' };
         setsPassword = false;
-      } else {
-        const orgs = await db
-          .select({ organization_id: organization_memberships.organization_id })
-          .from(organization_memberships)
-          .where(eq(organization_memberships.user_id, existingUser.id));
-        const onlyInvitingOrg = orgs.length > 0 && orgs.every((m) => m.organization_id === invitation.organization_id);
-        if (identities.length > 0 || !onlyInvitingOrg) return { ok: false, error: 'invitation-account-exists' };
+      } else if (rowsOfAddress.some((r) => r.parsed.sso?.length || r.organization_id !== invitation.organization_id)) {
+        // The inviter knows the token: no password from it for an address that signs in by SSO only, nor for one that
+        // is someone's in another organization (made by its import, without a login yet): the address's password would
+        // open that row too.
+        return { ok: false, error: 'invitation-account-exists' };
       }
-    } else if (!body.displayName?.trim()) {
+    }
+    if (!inOrg && !existingUser?.display_name && !body.displayName?.trim()) {
       return { ok: false, error: 'display-name-required' };
     }
     if (setsPassword && !isValidPassword(body.password)) return { ok: false, error: 'password-too-short' };
     // The inviter knows the token. Checked now, not when it was sent: they may be no owner any more.
     if (
-      (await invitationNeedsOwner(db, invitation.organization_id, invitation.role_id, existingUser ? { id: existingUser.id, setsPassword } : null)) &&
+      (await invitationNeedsOwner(db, invitation.organization_id, invitation.role_id, inOrg ? { id: inOrg.id, setsPassword } : null)) &&
       !(await isOrgOwner(db, invitation.organization_id, invitation.invited_by_user_id))
     ) {
       return { ok: false, error: 'invitation-needs-owner' };
     }
     // A hosted instance's free test is full (seats.ts): the organization orders more first (its owner is told how).
-    const alreadyIn = existingUser
+    const alreadyIn = inOrg
       ? (await db.select({ status: organization_memberships.status }).from(organization_memberships)
-          .where(and(eq(organization_memberships.organization_id, invitation.organization_id), eq(organization_memberships.user_id, existingUser.id))))[0]?.status === 'active'
+          .where(and(eq(organization_memberships.organization_id, invitation.organization_id), eq(organization_memberships.user_id, inOrg.id))))[0]?.status === 'active'
       : false;
     if (!alreadyIn) {
       const seats = await seatRefusal(db, invitation.organization_id, 1);
       if (seats) return seats;
     }
     const passwordHash = setsPassword ? await bcrypt.hash(body.password, 10) : null;
-    const displayName = existingUser?.display_name ?? body.displayName.trim();
+    const displayName = existingUser?.display_name || body.displayName.trim();
 
     const { userId, membershipId, wasNewUser } = await db.transaction(async (tx) => {
       let uid: string;
-      if (!existingUser) {
+      if (!inOrg) {
+        // The person's row in this organization: a new one, with the address's password (and proof) when it has one.
         const [created] = await tx
           .insert(users)
-          .values({ email, display_name: displayName })
+          .values({
+            organization_id: invitation.organization_id,
+            email,
+            display_name: displayName,
+            ...(withPassword ? { login: { password: { hash: withPassword.parsed.password?.hash ?? null } }, email_verified_at: withPassword.verified } : {}),
+          })
           .returning({ id: users.id });
         uid = created.id;
       } else {
-        uid = existingUser.id;
+        uid = inOrg.id;
       }
-      // A plain insert on purpose: an existing password is never overwritten, a conflict fails.
-      if (passwordHash) {
-        await tx.insert(user_identities).values({ user_id: uid, provider: 'password', provider_user_id: email, password_hash: passwordHash });
-      }
+      // Only where the address has no password yet: an existing one is never overwritten here.
+      if (passwordHash) await setPassword(tx as unknown as Db, uid, passwordHash, null);
       const [membership] = await tx
         .insert(organization_memberships)
         .values({ organization_id: invitation.organization_id, user_id: uid, status: 'active', joined_at: clock.now().toISOString() })
@@ -591,7 +598,7 @@ export class AuthController {
         ON CONFLICT DO NOTHING`);
       await tx.update(organization_invitations).set({ status: 'accepted' }).where(eq(organization_invitations.token, token));
       await this.events?.emit(tx as unknown as Db, { type: 'member.joined', organizationId: invitation.organization_id, recordId: membership.id, userId: uid, actorUserId: uid });
-      return { userId: uid, membershipId: membership.id, wasNewUser: !existingUser };
+      return { userId: uid, membershipId: membership.id, wasNewUser: !inOrg };
     });
 
     if (wasNewUser) {
@@ -611,8 +618,8 @@ export class AuthController {
         return { ok: true, verify: true, email };
       }
     }
-    // An existing account with two-step login: joined, but it signs in itself (password and code).
-    if (!wasNewUser && !twoFactorOff() && (await twoFactorRow(db, userId))?.enabled) return { ok: true, signInRequired: true };
+    // A person with two-step login: joined, but they sign in themselves (password and code).
+    if (existingUser && !twoFactorOff() && (await twoFactorRow(db, userId))?.enabled) return { ok: true, signInRequired: true };
     return { ok: true, ...(await issueSession(db, { id: userId, email, display_name: displayName })) };
   }
 
@@ -640,9 +647,8 @@ export class AuthController {
     if (!principal) return { ok: false, error: 'sso-invalid' };
     const resolved = await this.resolveSsoUserId(db, principal);
     if (!resolved) return { ok: false, error: 'email-not-verified' };
-    const { userId, linkedId } = resolved;
-    // A linked login (another address, linked in Security) opens the account only while its organizations allow it.
-    if (linkedId && !(await linkedLoginsAllowed(db, userId))) return { ok: false, error: 'linked-logins-off' };
+    if (!resolved.length) return { ok: false, error: 'linked-logins-off' };
+    const { userId, linkedId } = resolved[0];
     const [user] = await db
       .select({ id: users.id, email: users.email, display_name: users.display_name })
       .from(users)
@@ -654,8 +660,43 @@ export class AuthController {
       email: user.email,
       displayName: user.display_name,
       token: await mintSessionToken(db, user.id, user.email, undefined, undefined, linkedId ?? undefined),
-      memberships: await membershipsOf(db, user.id),
+      memberships: await membershipsOf(db, user.id, linkedId ?? undefined),
     };
+  }
+
+  /**
+   * Switches the session to the person's row in another organization (`membershipsOf` lists them): a session of that
+   * row, as a login there would give (its organization may require a second step that is not set up yet).
+   */
+  @Post('switch')
+  async switchOrganization(@Body() body: { organizationId?: unknown }, @Req() req: AuthenticatedRequest) {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true };
+    const principal = req.user;
+    const callerId = principal ? await callerUserId(db, principal) : null;
+    if (!principal || !callerId || principal.scope) return { ok: false, error: 'forbidden' };
+    const orgId = typeof body?.organizationId === 'string' && /^[0-9a-f-]{36}$/i.test(body.organizationId) ? body.organizationId : null;
+    if (!orgId) return { ok: false, error: 'forbidden' };
+    const target = (await membershipsOf(db, callerId, principal.lk)).find((m) => m.organizationId === orgId);
+    if (!target) return { ok: false, error: 'forbidden' };
+    const [user] = await db
+      .select({ id: users.id, email: users.email, display_name: users.display_name, status: users.status, login: users.login })
+      .from(users)
+      .where(eq(users.id, target.userId));
+    if (!user || user.status !== 'active') return { ok: false, error: 'account-inactive' };
+    // Through a linked login: that row's entry of the same login, while its organization allows linked logins.
+    let lk: string | undefined;
+    if (principal.lk) {
+      const [from] = (await db.execute(sql`
+        SELECT e->>'sub' AS sub FROM users u, jsonb_array_elements(u.login->'sso') e WHERE u.id = ${callerId}::uuid AND e->>'id' = ${principal.lk}`)).rows as { sub: string }[];
+      const entry = from ? parseLogin(user.login).sso?.find((e) => e.sub === from.sub) : undefined;
+      if (!entry) return { ok: false, error: 'forbidden' };
+      if (entry.linked) {
+        if (!(await linkedLoginsAllowed(db, user.id))) return { ok: false, error: 'linked-logins-off' };
+        lk = entry.id;
+      }
+    }
+    return { ok: true, ...(await issueSession(db, user, lk)) };
   }
 
   /**
@@ -666,37 +707,43 @@ export class AuthController {
   private async resolveSsoUserId(
     db: Db,
     principal: { sub: string; email?: string; emailVerified?: boolean; name?: string },
-  ): Promise<{ userId: string; linkedId: string | null } | null> {
-    const [found] = await db
-      .select({ id: user_identities.id, user_id: user_identities.user_id, metadata: user_identities.metadata })
-      .from(user_identities)
-      .where(and(eq(user_identities.provider, 'oidc'), eq(user_identities.provider_user_id, principal.sub)))
-      .limit(1);
-    if (found) {
-      await db.update(user_identities).set({ last_sign_in_at: new Date().toISOString() }).where(eq(user_identities.id, found.id)); // real time: the last sign-in
-      return { userId: found.user_id, linkedId: (found.metadata as { linked?: unknown } | null)?.linked === true ? found.id : null };
+  ): Promise<{ userId: string; linkedId: string | null }[] | null> {
+    // The rows that have this login (logins.ts); a linked one only where its organization allows it.
+    const found = (await db
+      .select({ id: users.id, login: users.login })
+      .from(users)
+      .where(and(ssoMatch(principal.sub), eq(users.status, 'active')))
+      .orderBy(asc(users.id)))
+      .map((r) => ({ id: r.id, entry: parseLogin(r.login).sso?.find((e) => e.sub === principal.sub) }));
+    if (found.length) {
+      const open: { userId: string; linkedId: string | null }[] = [];
+      for (const r of found) {
+        if (!r.entry) continue;
+        if (r.entry.linked && !(await linkedLoginsAllowed(db, r.id))) continue;
+        await noteSsoSignIn(db, r.id, principal.sub);
+        open.push({ userId: r.id, linkedId: r.entry.linked ? r.entry.id : null });
+      }
+      return open;
     }
     if (principal.emailVerified !== true || !isValidEmail(principal.email)) return null;
     const email = (principal.email as string).toLowerCase();
-    const [created] = await db
-      .insert(users)
-      .values({ email, display_name: principal.name?.trim().slice(0, 100) || email })
-      .onConflictDoUpdate({ target: users.email, set: { email } })
-      .returning({ id: users.id, verified: users.email_verified_at });
-    const userId = created.id;
-    // The identity provider proved the address. An account of it that was never proven (registered by someone who
-    // could not open its mail) loses that password: only the address's owner signs in from now on.
-    if (!created.verified) {
-      await db.delete(user_identities).where(and(eq(user_identities.user_id, userId), eq(user_identities.provider, 'password')));
-      await db.update(users).set({ email_verified_at: clock.now().toISOString() }).where(eq(users.id, userId));
-      forgetSessions(userId);
+    let rows = await db.select({ id: users.id, verified: users.email_verified_at }).from(users).where(eq(users.email, email)).orderBy(asc(users.id));
+    if (!rows.length) {
+      // Nobody of this address yet: a person without an organization (an invitation or a registration adds one).
+      rows = await db.insert(users).values({ email, display_name: principal.name?.trim().slice(0, 100) || email })
+        .returning({ id: users.id, verified: users.email_verified_at });
+      void this.versions.record('users', rows[0].id, 'insert', rows[0].id, { id: rows[0].id, email }).catch(() => {});
     }
-    await db
-      .insert(user_identities)
-      .values({ user_id: userId, provider: 'oidc', provider_user_id: principal.sub, metadata: { email, connector: dexConnectorOf(principal.sub) }, last_sign_in_at: new Date().toISOString() }) // real time: the last sign-in
-      .onConflictDoNothing();
-    void this.versions.record('users', userId, 'insert', userId, { id: userId, email }).catch(() => {});
-    return { userId, linkedId: null };
+    // The identity provider proved the address. Rows of it that were never proven (registered by someone who could not
+    // open its mail) lose that password: only the address's owner signs in from now on.
+    if (rows.some((r) => !r.verified)) {
+      for (const id of await dropPassword(db, rows[0].id)) forgetSessions(id);
+      await db.update(users).set({ email_verified_at: clock.now().toISOString() }).where(and(eq(users.email, email), isNull(users.email_verified_at)));
+    }
+    for (const r of rows) {
+      await addSso(db, r.id, { sub: principal.sub, email, connector: dexConnectorOf(principal.sub), lastSignInAt: new Date().toISOString() }); // real time: the last sign-in
+    }
+    return rows.map((r) => ({ userId: r.id, linkedId: null }));
   }
 
   @Public()

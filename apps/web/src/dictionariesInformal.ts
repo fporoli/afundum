@@ -152,6 +152,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "branding.logoTooLarge": "Dieses Bild ist auch verkleinert zu gross. Versuch ein kleineres oder einfacheres.",
     "scim.tokenCreated": "Speichere dieses Bearer-Token jetzt — es wird nur einmal angezeigt:",
     "login.sessionEnded": "Deine Sitzung ist abgelaufen (Zeit abgelaufen oder Passwort geändert). Bitte melde dich neu an.",
+    "login.chooseOrganization": "Welche Organisation möchtest du öffnen?",
     "login.twoFactorHint": "Anmeldung in zwei Schritten: Gib den 6-stelligen Code aus deiner Authenticator-App ein, oder einen deiner Wiederherstellungscodes.",
     "login.inviteSignIn": "Einladung angenommen. Melde dich mit Passwort und Code an.",
     "twoFactor.offText": "Nach dem Passwort zusätzlich ein Code aus einer Authenticator-App auf deinem Handy (z. B. Google Authenticator, Microsoft Authenticator, 1Password). Ein gestohlenes Passwort allein reicht dann niemandem.",

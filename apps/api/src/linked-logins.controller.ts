@@ -11,6 +11,7 @@ import { purposeKey, ssoPublicConfig, verifySsoIdToken } from './jwt';
 import { dexConnectorOf, linkedLoginsAllowed, linkedLoginsOf, linkedMail } from './linked-logins';
 import { sendMail } from './mailer';
 import { HourlyLimiter, mintResetToken, passwordStamp, readResetToken } from './password-reset';
+import { addSso, loginOf, passwordHashOf, removeSso, ssoMatch } from './logins';
 import { forgetSessions } from './session-state';
 import { twoFactorOff, twoFactorRow, useSecondFactor } from './two-factor';
 import { VersionsService } from './versions.service';
@@ -50,8 +51,7 @@ export class LinkedLoginsController {
   }
 
   private async passwordHash(db: Db, userId: string): Promise<string | null> {
-    const rows = await db.execute(sql`SELECT password_hash FROM user_identities WHERE user_id = ${userId}::uuid AND provider = 'password' LIMIT 1`);
-    return (rows.rows[0] as { password_hash: string | null } | undefined)?.password_hash ?? null;
+    return (await passwordHashOf(db, userId)) ?? null;
   }
 
   /** One's SSO logins: the own address's and the linked ones, whether linking is on offer, and why not. */
@@ -61,15 +61,14 @@ export class LinkedLoginsController {
     if (!db) return { ok: true, offline: true, logins: [] };
     const me = await this.me(db, req);
     if (!me) return { ok: false, error: 'forbidden', logins: [] };
-    const rows = (await db.execute(sql`
-      SELECT id, metadata, last_sign_in_at FROM user_identities WHERE user_id = ${me}::uuid AND provider = 'oidc'
-      ORDER BY last_sign_in_at DESC NULLS LAST, id`)).rows as { id: string; metadata: Record<string, unknown> | null; last_sign_in_at: string | null }[];
-    const logins: LoginRow[] = rows.map((r) => ({
+    const sso = [...((await loginOf(db, me))?.sso ?? [])]
+      .sort((a, b) => (b.lastSignInAt ?? '').localeCompare(a.lastSignInAt ?? '') || a.id.localeCompare(b.id));
+    const logins: LoginRow[] = sso.map((r) => ({
       id: r.id,
-      connector: typeof r.metadata?.connector === 'string' ? r.metadata.connector : null,
-      email: typeof r.metadata?.email === 'string' ? r.metadata.email : null,
-      linked: r.metadata?.linked === true,
-      lastSignInAt: r.last_sign_in_at ? new Date(r.last_sign_in_at).toISOString() : null,
+      connector: r.connector ?? null,
+      email: r.email ?? null,
+      linked: r.linked === true,
+      lastSignInAt: r.lastSignInAt ? new Date(r.lastSignInAt).toISOString() : null,
     }));
     return {
       ok: true,
@@ -116,15 +115,14 @@ export class LinkedLoginsController {
     if (!principal) return { ok: false, error: 'sso-invalid' };
     if (principal.emailVerified !== true || typeof principal.email !== 'string') return { ok: false, error: 'email-not-verified' };
     const email = principal.email.trim().toLowerCase();
-    const taken = (await db.execute(sql`SELECT user_id FROM user_identities WHERE provider = 'oidc' AND provider_user_id = ${principal.sub}`)).rows[0] as { user_id: string } | undefined;
-    if (taken) return taken.user_id === me ? { ok: true, already: true } : { ok: false, error: 'login-taken' };
     const own = (await db.execute(sql`SELECT lower(email::text) AS email FROM users WHERE id = ${me}::uuid`)).rows[0] as { email: string } | undefined;
+    // One login opens one person: rows of another address that have it already keep it (the person's own rows may).
+    const holders = (await db.execute(sql`SELECT id, lower(email::text) AS email FROM users WHERE ${ssoMatch(principal.sub)}`)).rows as { id: string; email: string }[];
+    if (holders.some((h) => h.id === me)) return { ok: true, already: true };
+    if (holders.some((h) => h.email !== own?.email)) return { ok: false, error: 'login-taken' };
     // Whoever signed in there holds that address; an account of it (if any) keeps its password, not this login.
     const linked = own?.email !== email;
-    await db.execute(sql`
-      INSERT INTO user_identities (user_id, provider, provider_user_id, metadata)
-      VALUES (${me}::uuid, 'oidc', ${principal.sub}, ${JSON.stringify({ email, connector: dexConnectorOf(principal.sub), ...(linked ? { linked: true } : {}) })}::jsonb)
-      ON CONFLICT (provider, provider_user_id) DO NOTHING`);
+    await addSso(db, me, { sub: principal.sub, email, connector: dexConnectorOf(principal.sub), ...(linked ? { linked: true } : {}) });
     void this.versions.record('users', me, 'update_delta', me, { login: 'linked' }).catch(() => {});
     // The account's own address hears of it (best effort): a link it did not make is seen at once.
     const [acct] = (await db.execute(sql`SELECT email::text AS email, display_name, locale FROM users WHERE id = ${me}::uuid`)).rows as { email: string; display_name: string | null; locale: string | null }[];
@@ -140,11 +138,11 @@ export class LinkedLoginsController {
     const me = await this.me(db, req);
     if (!me) return { ok: false, error: 'forbidden' };
     if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: 'unknown-login' };
-    const ways = (await db.execute(sql`SELECT id, provider FROM user_identities WHERE user_id = ${me}::uuid`)).rows as { id: string; provider: string }[];
-    const login = ways.find((w) => w.id === id && w.provider === 'oidc');
-    if (!login) return { ok: false, error: 'unknown-login' };
-    if (ways.length <= 1) return { ok: false, error: 'last-login' };
-    await db.execute(sql`DELETE FROM user_identities WHERE id = ${id}::uuid AND user_id = ${me}::uuid`);
+    const mine = await loginOf(db, me);
+    const sso = mine?.sso ?? [];
+    if (!sso.some((w) => w.id === id)) return { ok: false, error: 'unknown-login' };
+    if (sso.length + (mine?.password ? 1 : 0) <= 1) return { ok: false, error: 'last-login' };
+    await removeSso(db, me, (w) => w.id !== id);
     forgetSessions(me);
     void this.versions.record('users', me, 'update_delta', me, { login: 'removed' }).catch(() => {});
     return { ok: true };
@@ -180,13 +178,13 @@ export class LinkedLoginsController {
       UPDATE organizations SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{linkedLogins}', to_jsonb(${policy}::text)) WHERE id = ${orgId}::uuid`);
     let removed = 0;
     if (policy === 'off') {
-      const gone = (await db.execute(sql`
-        DELETE FROM user_identities i USING organization_memberships m
-        WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND i.user_id = m.user_id
-          AND i.provider = 'oidc' AND i.metadata->>'linked' = 'true'
-        RETURNING i.user_id`)).rows as { user_id: string }[];
-      removed = gone.length;
-      for (const u of new Set(gone.map((g) => g.user_id))) forgetSessions(u);
+      const holders = (await db.execute(sql`
+        SELECT u.id FROM users u JOIN organization_memberships m ON m.user_id = u.id
+        WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (u.login->'sso') @> '[{"linked": true}]'::jsonb`)).rows as { id: string }[];
+      for (const h of holders) {
+        removed += await removeSso(db, h.id, (w) => !w.linked);
+        forgetSessions(h.id);
+      }
     }
     void this.versions.record('organizations', orgId, 'update_delta', callerId, { settings: { linkedLogins: policy } }).catch(() => {});
     void this.audit.record(orgId, callerId, 'linked-logins.policy', 'organization', orgId, { policy, removed }).catch(() => {});

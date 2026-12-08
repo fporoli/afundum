@@ -17,17 +17,30 @@ export const twoFactorChallengeKey = () => purposeKey('two-factor-challenge');
 export const TWO_FACTOR_CHALLENGE_SEC = 5 * 60;
 
 export interface TwoFactorRow {
+  /** The row of the address that holds it (logins.ts: a person in several organizations has one second step). */
+  owner: string;
   secret_enc: string;
   enabled: boolean;
   recovery_hashes: string[];
   last_step: number;
 }
 
+/** The person's second step: the one of the row's address (whichever of its rows holds it; the enabled one first). */
 export async function twoFactorRow(db: Executor, userId: string): Promise<TwoFactorRow | null> {
   const rows = await db.execute(
-    sql`SELECT secret_enc, enabled, recovery_hashes, last_step::float AS last_step FROM user_two_factor WHERE user_id = ${userId}`,
+    sql`SELECT t.user_id AS owner, t.secret_enc, t.enabled, t.recovery_hashes, t.last_step::float AS last_step
+        FROM users u JOIN users s ON s.email = u.email JOIN user_two_factor t ON t.user_id = s.id
+        WHERE u.id = ${userId}::uuid
+        ORDER BY t.enabled DESC, (s.id = u.id) DESC, s.id LIMIT 1`,
   );
   return (rows.rows[0] as unknown as TwoFactorRow) ?? null;
+}
+
+/** Whether any organization of the person (any row of the address) requires a second step of them. */
+export async function twoFactorRequiredAnywhere(db: Executor, userId: string): Promise<boolean> {
+  const rows = (await db.execute(sql`SELECT s.id FROM users u JOIN users s ON s.email = u.email WHERE u.id = ${userId}::uuid`)).rows as { id: string }[];
+  for (const r of rows) if (await twoFactorRequired(db, r.id)) return true;
+  return false;
 }
 
 /**
@@ -68,11 +81,12 @@ export async function useSecondFactor(db: Executor, userId: string, code: unknow
   if (typeof code !== 'string' || code.length > 40) return null;
   const row = await twoFactorRow(db, userId);
   if (!row?.enabled) return null;
+  const owner = row.owner;
   if (isRecoveryCodeShape(code)) {
-    const hash = recoveryHash(userId, code);
+    const hash = recoveryHash(owner, code);
     const used = await db.execute(
       sql`UPDATE user_two_factor SET recovery_hashes = array_remove(recovery_hashes, ${hash})
-          WHERE user_id = ${userId} AND ${hash} = ANY(recovery_hashes) RETURNING user_id`,
+          WHERE user_id = ${owner} AND ${hash} = ANY(recovery_hashes) RETURNING user_id`,
     );
     return used.rows.length ? 'recovery' : null;
   }
@@ -86,7 +100,7 @@ export async function useSecondFactor(db: Executor, userId: string, code: unknow
   if (step === null) return null;
   // Two requests with the same code at once: only one moves the step on.
   const moved = await db.execute(
-    sql`UPDATE user_two_factor SET last_step = ${step} WHERE user_id = ${userId} AND last_step < ${step} RETURNING user_id`,
+    sql`UPDATE user_two_factor SET last_step = ${step} WHERE user_id = ${owner} AND last_step < ${step} RETURNING user_id`,
   );
   return moved.rows.length ? 'app' : null;
 }

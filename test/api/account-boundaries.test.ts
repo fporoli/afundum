@@ -23,7 +23,7 @@ function ownerDb(tables: Record<string, unknown[]> = {}) {
     select: () => ({
       from: (table: any) => {
         const rows = tables[getTableName(table)] ?? [];
-        const query: any = Object.assign(Promise.resolve(rows), { where: () => query, limit: () => query, innerJoin: () => query });
+        const query: any = Object.assign(Promise.resolve(rows), { where: () => query, limit: () => query, innerJoin: () => query, orderBy: () => query });
         return query;
       },
     }),
@@ -97,27 +97,27 @@ test('auth: SSO takes no account from the body, only from a verified e-mail in t
 });
 
 const invitation = { id: 'i', organization_id: ORG, email: 'other@example.ch', role_id: 'r', status: 'pending', expires_at: '2999-01-01T00:00:00Z' };
-const account = { id: OTHER, status: 'active', display_name: 'Other', is_operator: false };
+const account = { id: OTHER, status: 'active', display_name: 'Other', is_operator: false, organization_id: OTHER, verified: null, login: {} };
 const accept = { token: 't', displayName: 'X', password: 'chosen-by-inviter' };
 
 test("auth: accepting an invitation never replaces an existing account's password", async () => {
   const { service, writes } = ownerDb({
     organization_invitations: [invitation],
-    users: [account],
-    user_identities: [{ provider: 'password', password_hash: await bcrypt.hash('the-real-password', 4) }],
+    users: [{ ...account, login: { password: { hash: await bcrypt.hash('the-real-password', 4) } } }],
   });
   assert.deepEqual(await new AuthController(service, quiet as any).acceptInvitation(accept), { ok: false, error: 'invitation-password-mismatch' });
   assert.deepEqual(writes, []);
 });
 
 test('auth: an invitation sets no password on an SSO account, nor on one of another organization', async () => {
+  // The address's rows (users.login, logins.ts): SSO only in this organization, someone's in another one, in none.
   const cases = [
-    { user_identities: [{ provider: 'oidc', password_hash: null }], organization_memberships: [{ organization_id: ORG }] },
-    { user_identities: [], organization_memberships: [{ organization_id: ORG }, { organization_id: OTHER }] },
-    { user_identities: [], organization_memberships: [] },
+    [{ ...account, organization_id: ORG, login: { sso: [{ id: 'x', sub: 's1' }] } }],
+    [{ ...account, organization_id: ORG }, { ...account, id: ME, organization_id: OTHER }],
+    [{ ...account, organization_id: null }],
   ];
   for (const rows of cases) {
-    const { service, writes } = ownerDb({ organization_invitations: [invitation], users: [account], ...rows });
+    const { service, writes } = ownerDb({ organization_invitations: [invitation], users: rows });
     assert.deepEqual(await new AuthController(service, quiet as any).acceptInvitation(accept), { ok: false, error: 'invitation-account-exists' });
     assert.deepEqual(writes, []);
   }

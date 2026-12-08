@@ -21,7 +21,7 @@ VALUES
   -- Super A: a test account holding owner, admin, hr, manager (and, from the expenses plugin's seed, finance),
   -- so one login acts on every step of a flow.
   ('22222222-2222-2222-2222-22222222222a', 'super@acme.com', 'Super A',         'Super',  'Admin',   'de', 'Europe/Zurich', 'active')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (id) DO NOTHING;
 
 -- Directory: the demo users' internal phone (basic data phone1) and a fantasy portrait. Avatars are
 -- URL-encoded copies of infra/postgres/seeds/avatars/*.svg (users.avatar_url holds at most 1024
@@ -50,6 +50,13 @@ VALUES
   -- Second org so the web app's organization switcher has something to switch between in the demo.
   ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'globx', 'Globx Inc', 'team', 'US', 'America/New_York', '11111111-1111-1111-1111-111111111111', TRUE)
 ON CONFLICT (slug) DO NOTHING;
+
+-- Admin and Alice in Globx: their own rows (ids md5(Acme row's id || Globx's id), as changeset 178 splits an account).
+INSERT INTO users (id, organization_id, email, display_name, first_name, last_name, locale, timezone, status)
+VALUES
+  ('111326f2-c7dd-8c9d-3277-ab9f8a9f6ee1', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'admin@acme.com', 'Admin AG', 'Adam',  'Admin', 'en', 'America/New_York', 'active'),
+  ('1bb346ff-4f95-d565-51b5-ec3d7b20908b', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'alice@acme.com', 'Alice A',  'Alice', 'Admin', 'en', 'America/New_York', 'active')
+ON CONFLICT DO NOTHING;
 
 -- Look and feel (organizations.settings.branding, edited in Organization settings). Logos are
 -- base64 copies of infra/postgres/seeds/branding/*.svg (test/api/branding.test.ts checks they
@@ -111,10 +118,15 @@ VALUES
   ('aaaaaaaa-aaaa-aaaa-aaaa-444444444445', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222229', 'active', to_date('2024-06-01', 'YYYY-MM-DD')),
   ('aaaaaaaa-aaaa-aaaa-aaaa-555555555555', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-22222222222a', 'active', to_date('2023-01-01', 'YYYY-MM-DD')),
 
-  -- admin is also admin of Globex; manager is only a plain member there — same person, different role per org.
-  ('eeeeeeee-eeee-eeee-eeee-111111111111', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '11111111-1111-1111-1111-111111111111', 'active', to_date('2023-01-01', 'YYYY-MM-DD')),
-  ('eeeeeeee-eeee-eeee-eeee-222222222222', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '22222222-2222-2222-2222-222222222222', 'active', to_date('2023-01-01', 'YYYY-MM-DD'))
+  -- Admin and Alice are in Globx too, each as a person of its own (same address, another row; the login offers both).
+  ('eeeeeeee-eeee-eeee-eeee-111111111111', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '111326f2-c7dd-8c9d-3277-ab9f8a9f6ee1', 'active', to_date('2023-01-01', 'YYYY-MM-DD')),
+  ('eeeeeeee-eeee-eeee-eeee-222222222222', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '1bb346ff-4f95-d565-51b5-ec3d7b20908b', 'active', to_date('2023-01-01', 'YYYY-MM-DD'))
 ON CONFLICT (organization_id, user_id) DO NOTHING;
+
+-- Every person belongs to the organization of their membership (users.organization_id, changeset 178); again at the end.
+UPDATE users u SET organization_id = m.organization_id
+FROM organization_memberships m
+WHERE m.user_id = u.id AND u.organization_id IS NULL;
 
 -- Employment start: the seeded joined_at date (only where none is set yet).
 UPDATE organization_memberships SET start_date = joined_at::date
@@ -346,7 +358,7 @@ VALUES
 ON CONFLICT DO NOTHING;
 UPDATE customers c SET
   website = COALESCE(c.website, v.website), vat_number = COALESCE(c.vat_number, v.vat), register_number = COALESCE(c.register_number, v.register),
-  owner_user_id = COALESCE(c.owner_user_id, (SELECT id FROM users WHERE email = v.owner))
+  owner_user_id = COALESCE(c.owner_user_id, (SELECT id FROM users WHERE email = v.owner AND organization_id = c.organization_id))
 FROM (VALUES
   ('b1000000-0000-0000-0000-000000000001', 'https://fussballverband.example', 'CHE-100.200.300 MWST', 'CHE-100.200.300', 'marco@acme.com'),
   ('b1000000-0000-0000-0000-000000000002', 'https://banque.example', 'CHE-400.500.600 TVA', 'CHE-400.500.600', 'alice@acme.com'),
@@ -362,7 +374,7 @@ FROM (
 WHERE n.id = c.id;
 INSERT INTO customer_notes (id, organization_id, customer_id, project_id, kind, happened_on, subject, body, author_user_id)
 SELECT v.id::uuid, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', v.customer_id::uuid, v.project_id::uuid, v.kind, v.day::date, v.subject, v.body,
-  (SELECT id FROM users WHERE email = v.author)
+  (SELECT id FROM users WHERE email = v.author AND organization_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 FROM (VALUES
   ('b3000000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000001', 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'meeting', '2026-09-15',
    'Kick-off Relaunch', 'Ziele, Termine und Ansprechpersonen geklärt. Nächster Termin: Review der Entwürfe Ende Oktober.', 'marco@acme.com'),
@@ -399,22 +411,23 @@ UPDATE roles SET translations = '{"de":"Manager"}'::jsonb || translations WHERE 
 UPDATE roles SET translations = '{"de":"Benutzer"}'::jsonb || translations WHERE name = 'member';
 
 
--- Local password identities for the demo users: the password is the email's local part
+-- Local passwords of the demo users (users.login; every row of the address): the password is the email's local part
 -- (admin@acme.com / admin, adam@acme.com / adam, ...). Lets the web login screen sign in
 -- without Keycloak. A password someone changed since is kept (reset-seed restores them all).
-INSERT INTO user_identities (user_id, provider, provider_user_id, password_hash)
-VALUES
-  ('11111111-1111-1111-1111-111111111111', 'password', 'admin@acme.com', '$2a$10$gcYrx7XI8py9JpaAsobCFOmJ/o0OmzqFES7pwVIi11v/PUIPoktda'),
-  ('22222222-2222-2222-2222-222222222222', 'password', 'alice@acme.com', '$2a$10$sDt5nGnyeuRLaPxScZLTOu5Ymo5bEi5bjXcICFLrxugvZQlGiA41C'),
-  ('22222222-2222-2222-2222-222222222223', 'password', 'adam@acme.com',  '$2a$10$lMAjV/YzxNt39F5nvuD70OrVgQN7wnmj1D4uBTjb8gC5JHMWAtxAu'),
-  ('22222222-2222-2222-2222-222222222224', 'password', 'marta@acme.com', '$2a$10$5eHdX767Cv5FlZRrxcfoW.e0ev4Hrv5/bt9h3oizMn0Xar22Zs7cm'),
-  ('22222222-2222-2222-2222-222222222225', 'password', 'marco@acme.com', '$2a$10$PaOV5WVXSdHULNumYa/5Aulw.M542lTPczfZxSPPFRJl3dSAawTPC'),
-  ('22222222-2222-2222-2222-222222222226', 'password', 'ulla@acme.com',  '$2a$10$2PPuwC7fbSihPj1JprqLteAABeVc4JbtI7FsugBNEdmoLbGYC5Him'),
-  ('22222222-2222-2222-2222-222222222227', 'password', 'ueli@acme.com',  '$2a$10$JJiF5sk1UDoMJ.V4rRWDzOil.oagGttPZh9WKuSob4QsedJ7xWnyq'),
-  ('22222222-2222-2222-2222-222222222228', 'password', 'uma@acme.com',   '$2a$10$O3mA43NN4tORWX04scyVVuXR.eH1SF3KkUac5oyyBNHtUsPL537wO'),
-  ('22222222-2222-2222-2222-222222222229', 'password', 'fido@acme.com',  '$2a$10$S5aqyeKXfmuO2f3.dXAq4eTJ/kUDNrrTzo8aaylhKmmr58Zbb8ox6'),
-  ('22222222-2222-2222-2222-22222222222a', 'password', 'super@acme.com', '$2a$10$L5y6XsIJ0kJxmf.Q0dM6n.ItdmYxhWoqMEReNvwkjofC9H6kpnXlu')
-ON CONFLICT (provider, provider_user_id) DO NOTHING;
+UPDATE users u SET login = u.login || jsonb_build_object('password', jsonb_build_object('hash', v.hash))
+FROM (VALUES
+  ('11111111-1111-1111-1111-111111111111', '$2a$10$gcYrx7XI8py9JpaAsobCFOmJ/o0OmzqFES7pwVIi11v/PUIPoktda'),
+  ('22222222-2222-2222-2222-222222222222', '$2a$10$sDt5nGnyeuRLaPxScZLTOu5Ymo5bEi5bjXcICFLrxugvZQlGiA41C'),
+  ('22222222-2222-2222-2222-222222222223', '$2a$10$lMAjV/YzxNt39F5nvuD70OrVgQN7wnmj1D4uBTjb8gC5JHMWAtxAu'),
+  ('22222222-2222-2222-2222-222222222224', '$2a$10$5eHdX767Cv5FlZRrxcfoW.e0ev4Hrv5/bt9h3oizMn0Xar22Zs7cm'),
+  ('22222222-2222-2222-2222-222222222225', '$2a$10$PaOV5WVXSdHULNumYa/5Aulw.M542lTPczfZxSPPFRJl3dSAawTPC'),
+  ('22222222-2222-2222-2222-222222222226', '$2a$10$2PPuwC7fbSihPj1JprqLteAABeVc4JbtI7FsugBNEdmoLbGYC5Him'),
+  ('22222222-2222-2222-2222-222222222227', '$2a$10$JJiF5sk1UDoMJ.V4rRWDzOil.oagGttPZh9WKuSob4QsedJ7xWnyq'),
+  ('22222222-2222-2222-2222-222222222228', '$2a$10$O3mA43NN4tORWX04scyVVuXR.eH1SF3KkUac5oyyBNHtUsPL537wO'),
+  ('22222222-2222-2222-2222-222222222229', '$2a$10$S5aqyeKXfmuO2f3.dXAq4eTJ/kUDNrrTzo8aaylhKmmr58Zbb8ox6'),
+  ('22222222-2222-2222-2222-22222222222a', '$2a$10$L5y6XsIJ0kJxmf.Q0dM6n.ItdmYxhWoqMEReNvwkjofC9H6kpnXlu')
+) AS v(id, hash)
+WHERE u.email = (SELECT email FROM users WHERE id = v.id::uuid) AND NOT u.login ? 'password';
 -- In case you need to force.... DO UPDATE SET password_hash = EXCLUDED.password_hash;
 -- The demo accounts' addresses count as proven (a password login needs it, 132). Only while unset.
 -- real time: an account's proof is a technical fact
@@ -1031,15 +1044,16 @@ VALUES
   ('33333333-3333-3333-3333-333333333302', 'ueli@social.com',  'Ueli S',  'Ueli',  'S', 'de', 'Europe/Zurich', 'active'),
   ('33333333-3333-3333-3333-333333333303', 'uma@social.com',   'Uma S',   'Uma',   'S', 'de', 'Europe/Zurich', 'active'),
   ('33333333-3333-3333-3333-333333333304', 'urs@social.com',   'Urs S',   'Urs',   'S', 'de', 'Europe/Zurich', 'active')
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO user_identities (user_id, provider, provider_user_id, password_hash)
-VALUES
-  ('33333333-3333-3333-3333-333333333301', 'password', 'admin@social.com', '$2a$10$gcYrx7XI8py9JpaAsobCFOmJ/o0OmzqFES7pwVIi11v/PUIPoktda'),
-  ('33333333-3333-3333-3333-333333333302', 'password', 'ueli@social.com',  '$2a$10$JJiF5sk1UDoMJ.V4rRWDzOil.oagGttPZh9WKuSob4QsedJ7xWnyq'),
-  ('33333333-3333-3333-3333-333333333303', 'password', 'uma@social.com',   '$2a$10$O3mA43NN4tORWX04scyVVuXR.eH1SF3KkUac5oyyBNHtUsPL537wO'),
-  ('33333333-3333-3333-3333-333333333304', 'password', 'urs@social.com',   '$2a$10$AXTLI9wmxgLFf03LP4y3oeEZ5k6rsTDTG4BI4zWZySRW0SX95oQyq')
-ON CONFLICT (provider, provider_user_id) DO NOTHING;
+UPDATE users u SET login = u.login || jsonb_build_object('password', jsonb_build_object('hash', v.hash))
+FROM (VALUES
+  ('33333333-3333-3333-3333-333333333301', '$2a$10$gcYrx7XI8py9JpaAsobCFOmJ/o0OmzqFES7pwVIi11v/PUIPoktda'),
+  ('33333333-3333-3333-3333-333333333302', '$2a$10$JJiF5sk1UDoMJ.V4rRWDzOil.oagGttPZh9WKuSob4QsedJ7xWnyq'),
+  ('33333333-3333-3333-3333-333333333303', '$2a$10$O3mA43NN4tORWX04scyVVuXR.eH1SF3KkUac5oyyBNHtUsPL537wO'),
+  ('33333333-3333-3333-3333-333333333304', '$2a$10$AXTLI9wmxgLFf03LP4y3oeEZ5k6rsTDTG4BI4zWZySRW0SX95oQyq')
+) AS v(id, hash)
+WHERE u.email = (SELECT email FROM users WHERE id = v.id::uuid) AND NOT u.login ? 'password';
 -- real time: an account's proof is a technical fact
 UPDATE users SET email_verified_at = now() WHERE email LIKE '%@social.com' AND email_verified_at IS NULL;
 
@@ -1227,3 +1241,8 @@ WHERE m.organization_id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-ee
   AND (EXISTS (SELECT 1 FROM departments d WHERE d.organization_id = m.organization_id AND d.leader_user_id = m.user_id)
     OR EXISTS (SELECT 1 FROM employee_assignments a WHERE a.organization_id = m.organization_id AND a.manager_user_id = m.user_id))
 ON CONFLICT (membership_id, role_id) DO NOTHING;
+
+-- Every person belongs to the organization of their membership (users.organization_id, changeset 178).
+UPDATE users u SET organization_id = m.organization_id
+FROM organization_memberships m
+WHERE m.user_id = u.id AND u.organization_id IS NULL;

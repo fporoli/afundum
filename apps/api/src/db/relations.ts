@@ -12,7 +12,7 @@ export const flow_trigger_runsRelations = relations(flow_trigger_runs, ({one}) =
 	}),
 }));
 
-export const usersRelations = relations(users, ({many}) => ({
+export const usersRelations = relations(users, ({one, many}) => ({
 	flow_trigger_runs: many(flow_trigger_runs),
 	support_conversations: many(support_conversations),
 	events: many(events),
@@ -45,8 +45,15 @@ export const usersRelations = relations(users, ({many}) => ({
 		relationName: "timesheet_periods_user_id_users_id"
 	}),
 	absence_blocks: many(absence_blocks),
+	organization: one(organizations, {
+		fields: [users.organization_id],
+		references: [organizations.id],
+		relationName: "users_organization_id_organizations_id"
+	}),
 	user_identities: many(user_identities),
-	organizations: many(organizations),
+	organizations: many(organizations, {
+		relationName: "organizations_created_by_user_id_users_id"
+	}),
 	organization_memberships_deputy_user_id: many(organization_memberships, {
 		relationName: "organization_memberships_deputy_user_id_users_id"
 	}),
@@ -164,9 +171,13 @@ export const organizationsRelations = relations(organizations, ({one, many}) => 
 	timesheet_periods: many(timesheet_periods),
 	absence_blocks: many(absence_blocks),
 	organization_domains: many(organization_domains),
+	users: many(users, {
+		relationName: "users_organization_id_organizations_id"
+	}),
 	user: one(users, {
 		fields: [organizations.created_by_user_id],
-		references: [users.id]
+		references: [users.id],
+		relationName: "organizations_created_by_user_id_users_id"
 	}),
 	organization: one(organizations, {
 		fields: [organizations.parent_organization_id],

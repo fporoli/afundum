@@ -5,7 +5,8 @@ import { DbService } from './db.service';
 import { VersionsService } from './versions.service';
 import { callerUserId, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
-import { users, user_identities } from './db/schema';
+import { users } from './db/schema';
+import { ssoMatch } from './logins';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const USER_COLUMNS = { id: users.id, email: users.email, display_name: users.display_name, status: users.status, locale: users.locale, settings: users.settings };
@@ -27,12 +28,7 @@ export class UsersController {
     const rows =
       principal.kind === 'local'
         ? await db.select(USER_COLUMNS).from(users).where(eq(users.id, principal.sub))
-        : await db
-            .select(USER_COLUMNS)
-            .from(users)
-            .innerJoin(user_identities, eq(user_identities.user_id, users.id))
-            .where(eq(user_identities.provider_user_id, principal.sub))
-            .limit(1);
+        : await db.select(USER_COLUMNS).from(users).where(ssoMatch(principal.sub)).limit(1);
     if (rows.length === 0) return { ok: false, error: 'unknown-user' };
     return { ok: true, ...rows[0] };
   }

@@ -178,6 +178,38 @@ export default function App() {
     window.addEventListener(ORG_PLACE_EVENT, changed);
     return () => window.removeEventListener(ORG_PLACE_EVENT, changed);
   }, []);
+  // A person belongs to an organization through a row of their own (docs/dev/ACCESS.md "Logins"): in another
+  // organization than the session's row's, the session of that row comes first (auth/switch), and nothing of the
+  // organization loads before it is there. Refused, the session's own organization stays.
+  const switching = !!session && !!currentMembership?.userId && currentMembership.userId !== session.userId;
+  useEffect(() => {
+    if (!switching || !session?.token || !currentOrgId) return;
+    let cancelled = false;
+    void (async () => {
+      const answer = await fetch(`${API}/auth/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ organizationId: currentOrgId }),
+      }).then((r) => r.json()).catch(() => null) as (Session & { ok?: boolean }) | null;
+      if (cancelled) return;
+      if (!answer?.ok || !answer.token) {
+        setCurrentOrgId(session.memberships.find((m) => m.userId === session.userId)?.organizationId ?? null);
+        return;
+      }
+      // The vault's keys are the row's: the other row unlocks its own.
+      lockKeyring();
+      const { ok: _ok, ...next } = answer;
+      const switched: Session = { ...next, sso: session.sso, locale: session.locale };
+      saveSession(switched);
+      setSession(switched);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switching, currentOrgId, session?.token]);
+  // Several organizations after a login: the person picks one (Login's `onLoggedIn`).
+  const [choosingOrg, setChoosingOrg] = useState(false);
   // The caller's permission ids in the current org; null until loaded (or offline). Re-fetched per org.
   const [loadedPermissions, setPermissions] = useState<{ orgId: string; ids: Set<string> } | null>(null);
   const permissions = loadedPermissions && loadedPermissions.orgId === orgId ? loadedPermissions.ids : null;
@@ -613,11 +645,35 @@ export default function App() {
           saveSession(s);
           const firstOrg = s.memberships[0]?.organizationId ?? null;
           setCurrentOrgId(firstOrg);
+          setChoosingOrg(s.memberships.length > 1);
           navigate('home');
         }}
       />
     );
   }
+
+  if (choosingOrg && session.memberships.length > 1) {
+    return (
+      <Container maxWidth="xs" sx={{ mt: 10 }}>
+        <Typography variant="h6" sx={{ mb: 2 }}>{t('login.chooseOrganization')}</Typography>
+        <List>
+          {session.memberships.map((m) => (
+            <ListItemButton
+              key={m.organizationId}
+              onClick={() => {
+                setCurrentOrgId(m.organizationId);
+                setChoosingOrg(false);
+              }}
+            >
+              <ListItemText primary={m.name} secondary={m.slug} />
+            </ListItemButton>
+          ))}
+        </List>
+      </Container>
+    );
+  }
+
+  if (switching) return <LinearProgress />;
 
   interface NavSubItem {
     id: string;

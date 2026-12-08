@@ -59,12 +59,13 @@ async function twoFactor(action: string | undefined, email: string | undefined, 
   try {
     const address = email.trim().toLowerCase();
     const { rows } = await pool.query<{ id: string; enabled: boolean | null; left: number | null }>(
-      `SELECT u.id, t.enabled, cardinality(t.recovery_hashes) AS left FROM users u LEFT JOIN user_two_factor t ON t.user_id = u.id WHERE u.email = $1`,
+      `SELECT u.id, t.enabled, cardinality(t.recovery_hashes) AS left FROM users u LEFT JOIN user_two_factor t ON t.user_id = u.id WHERE u.email = $1
+       ORDER BY t.user_id IS NULL, u.id`,
       [address],
     );
     if (!rows.length) throw new Error(`no account ${address}`);
     if (action === 'reset') {
-      const { rowCount } = await pool.query('DELETE FROM user_two_factor WHERE user_id = $1', [rows[0].id]);
+      const { rowCount } = await pool.query('DELETE FROM user_two_factor t USING users u WHERE u.email = $1 AND t.user_id = u.id', [address]);
       console.log(rowCount ? `${address}: two-step login removed` : `${address}: had no two-step login`);
       return;
     }
@@ -83,7 +84,8 @@ async function ensureOperator(pool: Pool, email: string, password: string): Prom
   try {
     await client.query('BEGIN');
     let created = false;
-    let { rows } = await client.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [email]);
+    // The person's row in the Admin organization if there is one, else any of the address (operator_grant makes it).
+    let { rows } = await client.query<{ id: string }>('SELECT id FROM users WHERE email = $1 ORDER BY organization_id IS NOT DISTINCT FROM $2 DESC, id LIMIT 1', [email, OPERATOR_ORG_ID]);
     if (!rows.length) {
       ({ rows } = await client.query<{ id: string }>(`INSERT INTO users (email, display_name) VALUES ($1, 'Operator') RETURNING id`, [email]));
       created = true;
@@ -91,16 +93,8 @@ async function ensureOperator(pool: Pool, email: string, password: string): Prom
     const userId = rows[0].id;
     // The operator's address is the deploy's own: taken as proven (a password login needs it, auth.controller).
     await client.query('UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1', [userId]); // real time: an account's proof is a technical fact
-    const updated = await client.query(
-      `UPDATE user_identities SET password_hash = $2 WHERE user_id = $1 AND provider = 'password'`,
-      [userId, hash],
-    );
-    if (!updated.rowCount) {
-      await client.query(
-        `INSERT INTO user_identities (user_id, provider, provider_user_id, password_hash) VALUES ($1, 'password', $2, $3)`,
-        [userId, email, hash],
-      );
-    }
+    // The address's password, on every row of it (logins.ts).
+    await client.query(`UPDATE users SET login = login || jsonb_build_object('password', jsonb_build_object('hash', $2::text)) WHERE email = $1`, [email, hash]);
     const granted = await client.query<{ added: boolean }>('SELECT operator_grant($1::uuid) AS added', [userId]);
     if (granted.rows[0]?.added) {
       await client.query(
@@ -130,7 +124,7 @@ async function listOperators(pool: Pool): Promise<string[]> {
 
 /** False when nothing changed (already one, or none). The change and its audit entry in one transaction. */
 async function setOperator(pool: Pool, email: string, operator: boolean): Promise<boolean> {
-  const { rows } = await pool.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [email]);
+  const { rows } = await pool.query<{ id: string }>('SELECT id FROM users WHERE email = $1 ORDER BY organization_id IS NOT DISTINCT FROM $2 DESC, id LIMIT 1', [email, OPERATOR_ORG_ID]);
   if (!rows.length) throw new Error(`no account ${email}`);
   const client = await pool.connect();
   try {

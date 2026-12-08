@@ -24,6 +24,8 @@ export interface Membership {
   /** The organization's country (ISO) and time zone: numbers and dates as it writes them, its days (localeFormat.ts). */
   country?: string;
   timeZone?: string;
+  /** The person's row in this organization: another than the session's is reached through `auth/switch` (App.tsx). */
+  userId?: string;
 }
 
 export interface Session {
@@ -59,8 +61,8 @@ export function loadSession(): Session | null {
     if (!raw) return null;
     const session: unknown = JSON.parse(raw);
     const memberships = (session as { memberships?: unknown } | null)?.memberships;
-    // Sessions saved before memberships carried `roles` are stale; force a fresh login.
-    if (!Array.isArray(memberships) || memberships.some((m) => !Array.isArray(m?.roles))) {
+    // Sessions saved before memberships carried `roles` and their row (`userId`) are stale; force a fresh login.
+    if (!Array.isArray(memberships) || memberships.some((m) => !Array.isArray(m?.roles) || typeof m?.userId !== 'string')) {
       clearSession();
       return null;
     }

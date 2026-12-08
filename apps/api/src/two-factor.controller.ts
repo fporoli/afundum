@@ -9,7 +9,7 @@ import { DbService, type Db } from './db.service';
 import { TwoFactorSetup, type AuthenticatedRequest } from './jwt.guard';
 import { HourlyLimiter } from './password-reset';
 import { newRecoveryCodes, newTotpSecret, openSecret, otpauthUri, recoveryHash, sealSecret, verifyTotp } from './totp';
-import { twoFactorKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
+import { twoFactorKey, twoFactorOff, twoFactorRequiredAnywhere, twoFactorRow, useSecondFactor } from './two-factor';
 import { VersionsService } from './versions.service';
 import { PRODUCT } from '@apensum/shared/product';
 
@@ -39,7 +39,7 @@ export class TwoFactorController {
     const rows = await db.execute(
       sql`SELECT u.id, u.email::text AS email, u.display_name FROM users u
           WHERE u.id = ${id} AND u.status = 'active'
-            AND EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id AND i.provider = 'password')`,
+            AND u.login ? 'password'`,
     );
     return (rows.rows[0] as { id: string; email: string; display_name: string } | undefined) ?? null;
   }
@@ -57,7 +57,7 @@ export class TwoFactorController {
       ok: true,
       available: true,
       enabled: row?.enabled === true,
-      required: await twoFactorRequired(db, me.id),
+      required: await twoFactorRequiredAnywhere(db, me.id),
       recoveryCodesLeft: row?.enabled ? row.recovery_hashes.length : 0,
     };
   }
@@ -71,11 +71,13 @@ export class TwoFactorController {
     if (twoFactorOff()) return { ok: false, error: 'two-factor-off' };
     const me = await this.me(db, req);
     if (!me) return { ok: false, error: 'two-factor-unavailable' };
-    if ((await twoFactorRow(db, me.id))?.enabled) return { ok: false, error: 'two-factor-enabled' };
+    const had = await twoFactorRow(db, me.id);
+    if (had?.enabled) return { ok: false, error: 'two-factor-enabled' };
     const secret = newTotpSecret();
+    // One for the person: on the row of the address that has one begun, else this one.
     await db.execute(
       sql`INSERT INTO user_two_factor (user_id, secret_enc, enabled, recovery_hashes, last_step)
-          VALUES (${me.id}, ${sealSecret(secret, twoFactorKey())}, false, '{}', 0)
+          VALUES (${had?.owner ?? me.id}, ${sealSecret(secret, twoFactorKey())}, false, '{}', 0)
           ON CONFLICT (user_id) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, enabled = false, recovery_hashes = '{}', last_step = 0`,
     );
     return { ok: true, secret, uri: otpauthUri(`${PRODUCT.name}`, me.email, secret) };
@@ -98,8 +100,8 @@ export class TwoFactorController {
     const codes = newRecoveryCodes();
     await db.execute(
       sql`UPDATE user_two_factor SET enabled = true, last_step = ${step},
-            recovery_hashes = ARRAY[${sql.join(codes.map((c) => sql`${recoveryHash(me.id, c)}`), sql`, `)}]::text[]
-          WHERE user_id = ${me.id} AND NOT enabled`,
+            recovery_hashes = ARRAY[${sql.join(codes.map((c) => sql`${recoveryHash(row.owner, c)}`), sql`, `)}]::text[]
+          WHERE user_id = ${row.owner} AND NOT enabled`,
     );
     void this.versions.record('users', me.id, 'update_delta', me.id, { twoFactor: 'enabled' }).catch(() => {});
     return { ok: true, recoveryCodes: codes, session: await issueSession(db, me) };
@@ -112,10 +114,10 @@ export class TwoFactorController {
     if (!db) return { ok: true, offline: true };
     const me = await this.me(db, req);
     if (!me) return { ok: false, error: 'two-factor-unavailable' };
-    if (await twoFactorRequired(db, me.id)) return { ok: false, error: 'two-factor-required' };
+    if (await twoFactorRequiredAnywhere(db, me.id)) return { ok: false, error: 'two-factor-required' };
     if (!this.attempts.allow(me.id, Date.now())) return { ok: false, error: 'too-many-attempts' }; // real time: rate limit and TOTP codes
     if (!(await useSecondFactor(db, me.id, body?.code))) return { ok: false, error: 'two-factor-invalid' };
-    await db.execute(sql`DELETE FROM user_two_factor WHERE user_id = ${me.id}`);
+    await db.execute(sql`DELETE FROM user_two_factor t USING users u, users s WHERE u.id = ${me.id}::uuid AND s.email = u.email AND t.user_id = s.id`);
     void this.versions.record('users', me.id, 'update_delta', me.id, { twoFactor: 'disabled' }).catch(() => {});
     return { ok: true };
   }
@@ -129,10 +131,11 @@ export class TwoFactorController {
     if (!me) return { ok: false, error: 'two-factor-unavailable' };
     if (!this.attempts.allow(me.id, Date.now())) return { ok: false, error: 'too-many-attempts' }; // real time: rate limit and TOTP codes
     if (!(await useSecondFactor(db, me.id, body?.code))) return { ok: false, error: 'two-factor-invalid' };
+    const owner = (await twoFactorRow(db, me.id))?.owner ?? me.id;
     const codes = newRecoveryCodes();
     await db.execute(
-      sql`UPDATE user_two_factor SET recovery_hashes = ARRAY[${sql.join(codes.map((c) => sql`${recoveryHash(me.id, c)}`), sql`, `)}]::text[]
-          WHERE user_id = ${me.id} AND enabled`,
+      sql`UPDATE user_two_factor SET recovery_hashes = ARRAY[${sql.join(codes.map((c) => sql`${recoveryHash(owner, c)}`), sql`, `)}]::text[]
+          WHERE user_id = ${owner} AND enabled`,
     );
     return { ok: true, recoveryCodes: codes };
   }

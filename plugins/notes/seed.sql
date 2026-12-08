@@ -6,7 +6,7 @@
 -- core's seed: fixed ids, ON CONFLICT DO NOTHING (a note changed or deleted in the demo stays as it is).
 INSERT INTO notes.notes (id, organization_id, user_id, text, created_at, shared_with)
 SELECT n.id::uuid, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', u.id, n.text, now() - n.age::interval,
-       COALESCE((SELECT array_agg(s.id) FROM users s WHERE s.email = ANY(n.shared)), '{}')
+       COALESCE((SELECT array_agg(s.id) FROM users s WHERE s.email = ANY(n.shared) AND s.organization_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), '{}')
 FROM (VALUES
   ('ae000000-0000-0000-0000-000000000001', 'ueli@acme.com', '3 days', '{}'::text[],
    E'## Diese Woche\n- [x] Monatsrapport Oktober prüfen\n- [ ] Ferienantrag Dezember stellen\n- [ ] Laptop-Update installieren\n\nParkplatzkarte bis **Ende Monat** erneuern.'),
@@ -25,5 +25,5 @@ FROM (VALUES
   ('ae000000-0000-0000-0000-000000000008', 'ulla@acme.com', '9 days', '{}'::text[],
    E'## Jahresend-Checkliste HR\n- [ ] Ferienguthaben prüfen, Übertrag bis 31.03.\n- [ ] Lohnausweise vorbereiten\n- [ ] Dienstjubiläen 2027 planen\n- [x] Weihnachtsessen reserviert (12.12.)')
 ) AS n(id, email, age, shared, text)
-JOIN users u ON u.email = n.email
+JOIN users u ON u.email = n.email AND u.organization_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 ON CONFLICT (id) DO NOTHING;

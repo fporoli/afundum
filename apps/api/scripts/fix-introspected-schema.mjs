@@ -15,6 +15,9 @@
 //  - drizzle-kit reads an empty array default (`DEFAULT '{}'`, static_data.operator_keys) as `[""]`, an array
 //    holding one empty string, which drizzle would then insert; it becomes the SQL `'{}'`.
 //  - drizzle-kit writes an empty text default (`DEFAULT ''`) as `.default(')`, which does not compile; it becomes `''`.
+//  - users.organization_id references organizations, whose created_by_user_id references users: the two foreign keys
+//    make each table's type depend on the other's, which TypeScript cannot infer. The users side is left out (Liquibase
+//    owns the key; queries do not need it).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -49,7 +52,11 @@ const afterArrays = src;
 src = src.replace(/\.default\('\)/g, ".default('')");
 const patchedEmptyText = src !== afterArrays;
 
-if (!patchedCitext && !patchedCoalesce && !patchedOps && !patchedArrays && !patchedEmptyText) {
+const afterEmptyText = src;
+src = src.replace(/\tforeignKey\(\{\n\t+columns: \[table\.organization_id\],\n\t+foreignColumns: \[organizations\.id\],\n\t+name: "users_organization_id_fkey"\n\t+\}\)(?:\.on\w+\("[^"]*"\))*,\n/, '');
+const patchedCycle = src !== afterEmptyText;
+
+if (!patchedCitext && !patchedCoalesce && !patchedOps && !patchedArrays && !patchedEmptyText && !patchedCycle) {
   console.log('fix-introspected-schema: nothing to patch.');
   process.exit(0);
 }

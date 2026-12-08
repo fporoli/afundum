@@ -141,7 +141,7 @@ export class DemoController {
 
   private async signIn(company: { name: string; organizationId: string; email: string }) {
     const db = this.db.getDb()!;
-    const [user] = (await db.execute(sql`SELECT id, email, display_name FROM users WHERE email = ${company.email} AND status = 'active'`)).rows as { id: string; email: string; display_name: string }[];
+    const [user] = (await db.execute(sql`SELECT id, email, display_name FROM users WHERE email = ${company.email} AND organization_id = ${company.organizationId}::uuid AND status = 'active'`)).rows as { id: string; email: string; display_name: string }[];
     if (!user) return { ok: false, error: 'demo-unknown' };
     return { ok: true, demoName: company.name, ...(await issueSession(db, user)) };
   }

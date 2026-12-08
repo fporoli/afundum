@@ -19,14 +19,18 @@ settings and SSO federation live directly on the organization row, not in side
 tables. `organizations.settings` (jsonb) also holds `branding`: the organization's
 header/page/sidebar colors and logo (see `packages/shared/src/branding.ts`), and
 `twoFactor` (`off` / `privileged` / `all`): who must use two-step login.
-`user_two_factor` (099) holds an account's two-step login: the authenticator secret
+A user row is one person in one organization (`organization_id`, 178; the same address may have a row in
+several, unique per organization); `login` holds how it signs in (password hash, SSO logins; docs/dev/ACCESS.md
+"Logins"). `user_identities` is no longer read (178) and goes next.
+`user_two_factor` (099) holds a person's two-step login (one per address, on one of its rows): the authenticator secret
 (encrypted with a key derived from `API_JWT_SECRET`), whether a first code confirmed it,
 the one-time recovery codes as hashes and the last time step used (each code works once).
 `organizations.enforce_mfa` is not read.
 
 ```mermaid
 erDiagram
-    USERS ||--o{ USER_IDENTITIES : "authenticates via"
+    ORGANIZATIONS ||--o{ USERS : "organization_id"
+    USERS ||--o{ USER_IDENTITIES : "no longer read (178)"
     USERS ||--o| USER_TWO_FACTOR : "second step"
     USERS ||--o{ ORGANIZATIONS : "created_by_user_id"
     ORGANIZATIONS ||--o{ ORGANIZATION_DOMAINS : "claims"
@@ -34,7 +38,9 @@ erDiagram
 
     USERS {
         uuid id PK
-        citext email UK
+        uuid organization_id FK "nullable; UK with email"
+        citext email
+        jsonb login "password hash, SSO logins"
         timestamptz email_verified_at "nullable"
         varchar display_name
         varchar avatar_url "nullable"

@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, pgPolicy, uuid, timestamp, integer, jsonb, check, text, boolean, unique, uniqueIndex, varchar, date, time, numeric, inet, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, pgPolicy, uuid, timestamp, integer, jsonb, check, text, boolean, unique, uniqueIndex, varchar, date, time, numeric, type AnyPgColumn, inet, char, bigint, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -713,8 +713,12 @@ export const users = pgTable("users", {
 	last_name: varchar({ length: 100 }),
 	settings: jsonb().default({}).notNull(),
 	basicdata: jsonb().default({}).notNull(),
+	organization_id: uuid(),
+	login: jsonb().default({}).notNull(),
 }, (table) => [
-	unique("users_email_key").on(table.email),
+	index("idx_users_email").using("btree", table.email.asc().nullsLast()),
+	index("idx_users_login_sso").using("gin", sql`((login -> 'sso'::text))`),
+	unique("users_organization_email_key").on(table.email, table.organization_id),
 ]);
 
 export const user_identities = pgTable("user_identities", {

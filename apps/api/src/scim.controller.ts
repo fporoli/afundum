@@ -335,21 +335,20 @@ export class ScimController {
       return;
     }
     const createdId = await auth.db.transaction(async (tx) => {
-      let [user] = (await tx.execute(sql`SELECT id FROM users WHERE lower(email) = ${email} LIMIT 1`)).rows as { id: string }[];
+      // The person's row in this organization (users.organization_id): theirs to provision, whatever other rows the
+      // address has (logins.ts).
+      let [user] = (await tx.execute(sql`SELECT id FROM users WHERE email = ${email} AND organization_id = ${orgId}::uuid LIMIT 1`)).rows as { id: string }[];
       if (!user) {
         const ins = await tx.execute(sql`
-          INSERT INTO users (email, display_name, first_name, last_name, email_verified_at)
-          VALUES (${email}, ${displayName}, ${input.firstName ?? null}, ${input.lastName ?? null}, ${sqlNow()})
+          INSERT INTO users (organization_id, email, display_name, first_name, last_name, email_verified_at)
+          VALUES (${orgId}::uuid, ${email}, ${displayName}, ${input.firstName ?? null}, ${input.lastName ?? null}, ${sqlNow()})
           RETURNING id`);
         user = ins.rows[0] as { id: string };
       } else {
-        const otherOrgs = await tx.execute(sql`SELECT 1 FROM organization_memberships WHERE user_id = ${user.id}::uuid AND organization_id <> ${orgId}::uuid AND status = 'active' LIMIT 1`);
-        if (!otherOrgs.rows.length) {
-          await tx.execute(sql`UPDATE users SET display_name = ${displayName},
-            first_name = COALESCE(${input.firstName ?? null}, first_name),
-            last_name = COALESCE(${input.lastName ?? null}, last_name)
-            WHERE id = ${user.id}::uuid`);
-        }
+        await tx.execute(sql`UPDATE users SET display_name = ${displayName},
+          first_name = COALESCE(${input.firstName ?? null}, first_name),
+          last_name = COALESCE(${input.lastName ?? null}, last_name)
+          WHERE id = ${user.id}::uuid`);
       }
 
       const [existingMem] = (await tx.execute(sql`SELECT id FROM organization_memberships WHERE organization_id = ${orgId}::uuid AND user_id = ${user.id}::uuid`)).rows as { id: string }[];

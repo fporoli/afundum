@@ -686,7 +686,15 @@ export class ImportExportService {
         const workload = Number(r.workloadPercent) > 0 && Number(r.workloadPercent) <= 100 ? Number(r.workloadPercent) : 100;
 
         // Resolve or create user
-        let userId = (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)))[0]?.id;
+        // The person's row in this organization (users.organization_id); an address that is someone's elsewhere joins
+        // by accepting an invitation, which makes it.
+        let userId = (await tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), eq(users.organization_id, orgId))))[0]?.id;
+        if (!userId && (await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)).length) {
+          const invitation = await inviteExistingAccount(tx, orgId, callerId, email);
+          if (invitation) invitations.push(invitation);
+          invited++;
+          continue;
+        }
 
         const personalien = Object.fromEntries(
           Object.entries({
@@ -702,6 +710,7 @@ export class ImportExportService {
           const [newUser] = await tx
             .insert(users)
             .values({
+              organization_id: orgId,
               email,
               display_name: displayName,
               basicdata: hasPersonalien ? { orgs: { [orgId]: { personalien } } } : {},

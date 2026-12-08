@@ -6,12 +6,12 @@ import { PRODUCT } from '@apensum/shared/product';
 /**
  * Linked logins (Security, docs/dev/ACCESS.md "Linked logins"): a Google or Microsoft login of another address that
  * opens an account, e.g. a private fporoli@gmail.com for ueli@acme.com. Linked by the account's own person, signed in
- * and with their password (and second step) again; one login opens one account. A row of `user_identities`
- * (provider `oidc`) with `metadata.linked` true; a login of the account's own address is no linked login.
+ * and with their password (and second step) again; one login opens one person. An SSO login of the row's
+ * `users.login` (logins.ts) with `linked` true; a login of the account's own address is no linked login.
  *
  * An organization decides whether its members may use them (`organizations.settings.linkedLogins` `on` / `off`, unset =
- * on for a club, off for a company; the Admin organization never): the strictest of the person's organizations holds,
- * since an account is one for all of them. Switching it off removes its members' linked logins, which ends their
+ * on for a club, off for a company; the Admin organization never): the row's organization decides, a row being one
+ * organization's (users.organization_id). Switching it off removes its members' linked logins, which ends their
  * sessions through them (session token `lk`).
  */
 

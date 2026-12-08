@@ -71,16 +71,18 @@ test('linking takes a full session; a setup-only token or an SSO token is refuse
 test('a ticket that is no ticket of the caller links nothing', async () => {
   const { c, seen } = controller((text) => (text.includes('FROM users') ? [{ id: ME }] : []));
   assert.deepEqual(await c.link({ ticket: 'forged.ticket', idToken: 'y' }, req()), { ok: false, error: 'link-expired' });
-  assert.ok(!seen.some((s) => s.includes('INSERT INTO user_identities')));
+  assert.ok(!seen.some((s) => s.includes('SET login')));
 });
 
 test('one\'s only way in is never removed, and nobody else\'s login at all', async () => {
   const login = '00000000-0000-0000-0000-0000000000cc';
-  const only = controller((text) => (text.includes('FROM users') ? [{ id: ME }] : text.includes('SELECT id, provider') ? [{ id: login, provider: 'oidc' }] : []));
+  // The logins are the row's users.login (logins.ts).
+  const rowsOf = (value: unknown) => (text: string) => (text.includes('SELECT login FROM users') ? [{ login: value }] : text.includes('FROM users') ? [{ id: ME }] : []);
+  const only = controller(rowsOf({ sso: [{ id: login, sub: 'google-1' }] }));
   assert.deepEqual(await only.c.unlink(login, req()), { ok: false, error: 'last-login' });
-  const others = controller((text) => (text.includes('FROM users') ? [{ id: ME }] : text.includes('SELECT id, provider') ? [{ id: 'mine', provider: 'password' }] : []));
+  const others = controller(rowsOf({ password: { hash: 'h' }, sso: [{ id: 'mine', sub: 'google-2' }] }));
   assert.deepEqual(await others.c.unlink(login, req()), { ok: false, error: 'unknown-login' });
-  assert.ok(!others.seen.some((s) => s.includes('DELETE')));
+  assert.ok(!others.seen.some((s) => s.includes('SET login')));
 });
 
 test('the Admin organization\'s rule cannot be changed', async () => {

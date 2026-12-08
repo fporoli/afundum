@@ -20,8 +20,8 @@ export const CACHE_MS = 30_000;
 async function accountState(db: Db, userId: string, lk?: string): Promise<{ active: boolean; pv: string; linked: boolean } | null> {
   const link = lk && /^[0-9a-f-]{36}$/i.test(lk) ? lk : null;
   const rows = await db.execute(sql`
-    SELECT u.status, (SELECT i.password_hash FROM user_identities i WHERE i.user_id = u.id AND i.provider = 'password' LIMIT 1) AS hash,
-      ${link ? sql`EXISTS (SELECT 1 FROM user_identities i WHERE i.id = ${link}::uuid AND i.user_id = u.id)` : sql`true`} AS linked
+    SELECT u.status, u.login->'password'->>'hash' AS hash,
+      ${link ? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(u.login->'sso', '[]'::jsonb)) e WHERE e->>'id' = ${link})` : sql`true`} AS linked
     FROM users u WHERE u.id = ${userId}::uuid`);
   const row = rows.rows[0] as { status: string; hash: string | null; linked: boolean } | undefined;
   return row ? { active: row.status === 'active', pv: passwordStamp(row.hash), linked: lk === undefined || (!!link && row.linked === true) } : null;

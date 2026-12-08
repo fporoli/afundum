@@ -159,7 +159,7 @@ export class OperatorController {
     if (!me) return { ok: false, error: 'forbidden' };
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (!email) return { ok: false, error: 'invalid-email' };
-    const [user] = (await db.execute(sql`SELECT id FROM users WHERE email = ${email} AND status = 'active'`)).rows as { id: string }[];
+    const [user] = (await db.execute(sql`SELECT id FROM users WHERE email = ${email} AND status = 'active' ORDER BY organization_id IS NOT DISTINCT FROM ${OPERATOR_ORG_ID}::uuid DESC, id LIMIT 1`)).rows as { id: string }[];
     if (!user) return { ok: false, error: 'unknown-account' };
     const [granted] = (await db.execute(sql`SELECT operator_grant(${user.id}::uuid) AS added`)).rows as { added: boolean }[];
     if (!granted?.added) return { ok: false, error: 'already-operator' };

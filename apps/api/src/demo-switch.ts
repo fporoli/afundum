@@ -58,13 +58,12 @@ export async function demoPeopleOf(db: Db, organizationId: string, now = Date.no
   const hit = cache.get(organizationId);
   if (hit && now - hit.at < CACHE_MS) return hit.people;
   const result = await db.execute(sql`
-    SELECT u.email, coalesce(nullif(u.display_name, ''), u.email) AS name, i.password_hash, d.name AS department, u.avatar_url,
+    SELECT u.email, coalesce(nullif(u.display_name, ''), u.email) AS name, u.login->'password'->>'hash' AS password_hash, d.name AS department, u.avatar_url,
            coalesce(nullif(mu.display_name, ''), mu.email) AS manager,
            coalesce((SELECT array_agg(r.name ORDER BY r.name) FROM membership_roles mr JOIN roles r ON r.id = mr.role_id
                      WHERE mr.membership_id = m.id), '{}') AS roles
     FROM organization_memberships m
     JOIN users u ON u.id = m.user_id
-    JOIN user_identities i ON i.user_id = u.id AND i.provider = 'password'
     LEFT JOIN (
       SELECT DISTINCT ON (a.user_id) a.user_id, a.department_id, a.manager_user_id FROM employee_assignments a
       WHERE a.organization_id = ${organizationId}::uuid AND a.valid_from <= ${sqlToday(organizationId)}
