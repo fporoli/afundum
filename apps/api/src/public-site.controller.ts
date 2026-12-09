@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
@@ -41,7 +42,7 @@ export function siteContactMail(form: Record<string, unknown>, to: string, siteT
   };
 }
 
-interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; language: SiteLanguage; orgName: string; branding: unknown }
+interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; orgName: string; branding: unknown }
 
 /**
  * The websites (module "website", website.controller.ts): `<name>.<SITES_DOMAIN>` reaches the API through the edge
@@ -62,7 +63,7 @@ export class PublicSiteController {
     const name = siteNameOfHost(host, sitesDomain());
     if (!name) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, w.language, o.name AS "orgName", o.settings -> 'branding' AS branding
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", o.name AS "orgName", o.settings -> 'branding' AS branding
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE w.name = ${name} AND w.published`)).rows as unknown as Site[];
     return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language) } : null;
@@ -70,6 +71,11 @@ export class PublicSiteController {
 
   private host(req: Request): string | undefined {
     return String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim() || undefined;
+  }
+
+  /** The stylesheet's version: its design and a hash of the own CSS. */
+  private styleVersion(site: Site): string {
+    return site.customCss.trim() ? `${site.template}-${createHash('sha256').update(site.customCss).digest('hex').slice(0, 10)}` : site.template;
   }
 
   /** '' behind the proxy (paths from the site's root); the API's own path in development. */
@@ -95,7 +101,7 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
-    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template));
+    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template, site.customCss));
   }
 
   /** A picture of one of the site's pages. */
@@ -222,7 +228,7 @@ export class PublicSiteController {
     const base = this.base(req);
     const siteTitle = site.title || site.orgName;
     if (!page) {
-      res.status(404).type('text/html').send(siteHtml({ lang, siteTitle, pageTitle: '404', path: wanted, menu: [], base, logo: null, bodyHtml: '', template: site.template }));
+      res.status(404).type('text/html').send(siteHtml({ lang, siteTitle, pageTitle: '404', path: wanted, menu: [], base, logo: null, bodyHtml: '', template: site.template, styleVersion: this.styleVersion(site) }));
       return;
     }
     const home = pages.find((p) => p.path === '') ?? pages[0];
@@ -237,6 +243,6 @@ export class PublicSiteController {
     const menu = pages.filter((p) => p.in_menu || p === home).map((p) => ({ path: p === home ? '' : p.path, title: p.title }));
     res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60' })
       .send(siteHtml({ lang, siteTitle, pageTitle: page.title, path: page === home ? '' : page.path, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null, bodyHtml,
-        template: site.template, hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
+        template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
   }
 }

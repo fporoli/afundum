@@ -907,6 +907,8 @@ erDiagram
         text template "classic | modern | friendly"
         text language "de | fr | it | en"
         text contact_email "the contact form's; none: no form"
+        text custom_css "after the design's"
+        text custom_html "own frame; '' = the design's"
     }
     website_pages {
         uuid id PK
@@ -930,7 +932,7 @@ erDiagram
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
 unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
-its language, the contact address and the albums with 186; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+its language, the contact address and the albums with 186, its own CSS and frame with 187; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
 posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)

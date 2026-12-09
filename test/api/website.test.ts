@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { siteContactMail } from '../../apps/api/src/public-site.controller';
+import { DEFAULT_FRAME, fillFrame, frameProblem } from '@apensum/shared/website';
 import { contactFormHtml, contactToken, contactTokenAge, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
@@ -52,11 +53,11 @@ test('the page around it: titles escaped, the menu marks the current page, no sc
     menu: [{ path: '', title: 'Start' }, { path: 'ueber-uns', title: 'Über uns' }] });
   assert.ok(html.includes('<title>Über uns – FC &lt;Muster&gt;</title>'));
   assert.ok(html.includes('<a href="/ueber-uns" aria-current="page">'));
-  assert.ok(html.includes('<link rel="stylesheet" href="/style.css?t=classic">'));
+  assert.ok(html.includes('<link rel="stylesheet" href="/style.css?v=classic">'));
   assert.ok(html.includes('<h1>Über uns</h1>'));
   assert.ok(!/<script/i.test(html));
   // In development the paths start at the API's.
-  assert.ok(siteHtml({ lang: 'de', siteTitle: 's', pageTitle: 'p', path: '', base: '/api/v1/public/site', logo: null, bodyHtml: '', menu: [] }).includes('href="/api/v1/public/site/style.css?t=classic"'));
+  assert.ok(siteHtml({ lang: 'de', siteTitle: 's', pageTitle: 'p', path: '', base: '/api/v1/public/site', logo: null, bodyHtml: '', menu: [] }).includes('href="/api/v1/public/site/style.css?v=classic"'));
 });
 
 test('a title picture carries the page\'s title and its line, escaped', () => {
@@ -65,7 +66,7 @@ test('a title picture carries the page\'s title and its line, escaped', () => {
   assert.ok(html.includes('<section class="hero"><img src="/images/11111111-2222-3333-4444-555555555555" alt="">'));
   assert.ok(html.includes('<h1>Über &lt;uns&gt;</h1><p>Seit 1920 &lt;b&gt;</p>'));
   assert.equal(html.match(/<h1>/g)?.length, 1);
-  assert.ok(html.includes('style.css?t=modern'));
+  assert.ok(html.includes('style.css?v=modern'));
 });
 
 test('the stylesheet takes the organization\'s color', () => {
@@ -128,4 +129,35 @@ test('a contact message goes to the site\'s address with the visitor as Reply-To
   assert.equal(mail?.subject, '[FC Muster] Kontaktformular: Anna Bcc: x');
   assert.equal(siteContactMail({ name: 'A', email: 'nope', message: 'Hallo' }, 'i@v.ch', 's', 'u'), null);
   assert.equal(siteContactMail({ name: 'A', email: 'a@b.ch', message: '' }, 'i@v.ch', 's', 'u'), null);
+});
+
+test('an own frame: its placeholders filled once, the design\'s head kept; an unusable one falls back', () => {
+  const page = { lang: 'de', siteTitle: 'FC <M>', pageTitle: 'Start', path: '', base: '', logo: null, menu: [], bodyHtml: '<p>{{menu}}</p>' };
+  const own = siteHtml({ ...page, frame: '<div class="mine"><b>{{siteTitle}}</b>{{heading}}{{content}}{{unknown}}</div>' });
+  assert.ok(own.includes('<div class="mine"><b>FC &lt;M&gt;</b><h1>Start</h1>\n<p>{{menu}}</p>{{unknown}}</div>'));
+  assert.ok(own.includes('<link rel="stylesheet"') && own.includes('<meta charset="utf-8">'));
+  assert.ok(!own.includes('<footer>'));
+  // A frame that would run something is never used.
+  const bad = siteHtml({ ...page, frame: '<script>alert(1)</script>{{content}}' });
+  assert.ok(!bad.includes('<script>') && bad.includes('<footer>'));
+});
+
+test('what an own frame may not hold', () => {
+  assert.equal(frameProblem(''), null);
+  assert.equal(frameProblem(DEFAULT_FRAME), null);
+  assert.equal(frameProblem('<main></main>'), 'website-frame-content');
+  for (const bad of ['<script src="x"></script>', '<SCRIPT>', '<meta http-equiv="refresh" content="0;url=https://evil">', '<iframe src="x">', '<style>a{}</style>',
+    '<img src="x" onerror="alert(1)">', '<a href="javascript:alert(1)">x</a>', '<form action="/x">', '<base href="https://evil/">', '<link rel="stylesheet" href="https://x">',
+    '<object data="x">', '<embed src="x">', '< script>']) {
+    assert.equal(frameProblem(`${bad}{{content}}`), 'website-frame-forbidden', bad);
+  }
+  assert.equal(frameProblem('<a href="https://example.ch" class="x">ok</a><svg viewBox="0 0 1 1"><path d="M0 0"/></svg>{{content}}'), null);
+  assert.equal(fillFrame('{{a}}{{b}}', { a: '{{b}}', b: 'B' }), '{{b}}B');
+});
+
+test('the own CSS comes after the design\'s', () => {
+  const css = siteCss(null, 'modern', 'body{background:hotpink}');
+  assert.ok(css.endsWith('body{background:hotpink}\n'));
+  assert.ok(css.indexOf('border-bottom-color') < css.indexOf('hotpink'));
+  assert.ok(!siteCss(null, 'modern', '  ').includes('own CSS'));
 });

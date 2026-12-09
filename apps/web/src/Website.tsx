@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Alert,
   Box,
   Chip,
@@ -32,11 +35,11 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, DeleteIcon, EditIcon, PublicIcon } from './icons';
+import { AddIcon, CodeIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon } from './icons';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -53,7 +56,7 @@ interface Album { id: string; title: string; day: string; eventId: string | null
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; url: string | null } | null;
   domain: string | null;
   suggestedName: string;
   orgName: string;
@@ -73,7 +76,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders);
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string } | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -83,8 +86,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail }
-      : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '' });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml }
+      : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '' });
   }, [data]);
 
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
@@ -167,6 +170,29 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 <TemplateCard key={tpl} template={tpl} selected={settings.template === tpl} onSelect={() => setSettings({ ...settings, template: tpl })} />
               ))}
             </Stack>
+            <Accordion variant="outlined" disableGutters defaultExpanded={!!(settings.customCss || settings.customHtml)}>
+              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <Stack direction="row" spacing={1} alignItems="center"><CodeIcon fontSize="small" /><Typography>{t('website.own')}</Typography></Stack>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Stack spacing={2}>
+                  <Typography variant="body2" color="text.secondary">{t('website.own.hint')}</Typography>
+                  <TextField label={t('website.own.css')} multiline minRows={6} maxRows={24} value={settings.customCss}
+                    onChange={(e) => setSettings({ ...settings, customCss: e.target.value })} helperText={t('website.own.cssHint')}
+                    slotProps={{ htmlInput: { maxLength: MAX_CUSTOM_CSS, spellCheck: false, style: { fontFamily: 'monospace', fontSize: 13 } } }} />
+                  <Stack direction="row" alignItems="center" spacing={1}>
+                    <Typography variant="subtitle2" sx={{ flex: 1 }}>{t('website.own.html')}</Typography>
+                    <Button size="small" disabled={!!settings.customHtml.trim()} onClick={() => setSettings({ ...settings, customHtml: DEFAULT_FRAME })}>{t('website.own.start')}</Button>
+                    <Button size="small" disabled={!settings.customHtml.trim()} onClick={() => setSettings({ ...settings, customHtml: '' })}>{t('website.own.reset')}</Button>
+                  </Stack>
+                  <TextField multiline minRows={6} maxRows={24} value={settings.customHtml} placeholder={t('website.own.htmlEmpty')}
+                    onChange={(e) => setSettings({ ...settings, customHtml: e.target.value })}
+                    error={frameProblem(settings.customHtml) !== null}
+                    helperText={frameProblem(settings.customHtml) ? t(`website.error.${frameProblem(settings.customHtml)}`) : t('website.own.htmlHint', { placeholders: FRAME_PLACEHOLDERS.map((p) => `{{${p}}}`).join(' ') })}
+                    slotProps={{ htmlInput: { maxLength: MAX_CUSTOM_HTML, spellCheck: false, style: { fontFamily: 'monospace', fontSize: 13 } } }} />
+                </Stack>
+              </AccordionDetails>
+            </Accordion>
             <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
               <FormControlLabel control={<Switch checked={settings.published} onChange={(e) => setSettings({ ...settings, published: e.target.checked })} />}
                 label={settings.published ? t('website.published') : t('website.unpublished')} />
@@ -174,7 +200,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               {data.site?.published && data.site.url && (
                 <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
               )}
-              <Button variant="contained" disabled={busy || !nameOk} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
+              <Button variant="contained" disabled={busy || !nameOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
             </Stack>
             {data.site?.url && <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{data.site.url}</Typography>}
           </Stack>

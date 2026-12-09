@@ -120,3 +120,38 @@ export const LAYOUT_BLOCKS: readonly string[] = ['columns', 'next', 'end'];
 /** The most pictures an album holds; a contact message's longest text. */
 export const MAX_ALBUM_PICTURES = 60;
 export const MAX_CONTACT_MESSAGE = 5000;
+
+/** The longest own stylesheet and HTML frame a website may have. */
+export const MAX_CUSTOM_CSS = 50_000;
+export const MAX_CUSTOM_HTML = 20_000;
+
+/**
+ * The page's body around its content, the designs' and the start of an own one. Placeholders: {{home}} (the home
+ * page's address), {{logo}} (the organization's logo or nothing), {{siteTitle}}, {{pageTitle}}, {{menu}} (the pages as a
+ * list, nothing with a single page), {{hero}} (the title picture or nothing), {{heading}} (the page's title as <h1>,
+ * nothing under a title picture), {{content}} (the page, required) and {{product}}.
+ */
+export const DEFAULT_FRAME = `<header><div class="wrap"><a class="brand" href="{{home}}">{{logo}}<span>{{siteTitle}}</span></a>{{menu}}</div></header>
+{{hero}}<main class="wrap">
+{{heading}}{{content}}
+</main>
+<footer><div class="wrap">{{siteTitle}} · {{product}}</div></footer>`;
+
+export const FRAME_PLACEHOLDERS: readonly string[] = ['home', 'logo', 'siteTitle', 'pageTitle', 'menu', 'hero', 'heading', 'content', 'product'];
+
+/** What an own frame may not hold: what runs, loads, redirects or frames, and the document's own parts (the site writes its head). */
+const FRAME_FORBIDDEN = /<\s*\/?\s*(script|meta|base|i?frame|frameset|object|embed|link|style|form|html|head|body|title|noscript|template|portal)\b|\son[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i;
+
+/** Why an own frame cannot be used (an error code), or null; '' is the design's own. */
+export function frameProblem(html: string): string | null {
+  if (!html.trim()) return null;
+  if (html.length > MAX_CUSTOM_HTML) return 'website-text-too-long';
+  if (FRAME_FORBIDDEN.test(html)) return 'website-frame-forbidden';
+  if (!html.includes('{{content}}')) return 'website-frame-content';
+  return null;
+}
+
+/** A frame with its placeholders filled in one pass (values are not read for placeholders again; unknown ones stay). */
+export function fillFrame(frame: string, values: Readonly<Record<string, string>>): string {
+  return frame.replace(/\{\{([a-zA-Z]+)\}\}/g, (all, key: string) => (Object.hasOwn(values, key) ? values[key] : all));
+}

@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CORE_WEBSITE_BLOCKS, LAYOUT_BLOCKS, MAX_CONTACT_MESSAGE, pageParts, type SiteTemplate } from '@apensum/shared/website';
+import { CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_MESSAGE, fillFrame, frameProblem, pageParts, type SiteTemplate } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -236,13 +236,17 @@ export interface SiteShell {
   base: string;
   logo: string | null;
   bodyHtml: string;
-  /** The design (it only names the stylesheet, so a new one is fetched when it changes). */
+  /** The design (it only names the stylesheet). */
   template?: SiteTemplate;
+  /** Changes with the stylesheet (design and own CSS), so a browser fetches the new one at once. */
+  styleVersion?: string;
   /** The page's title picture (its address) and the line over it. */
   hero?: { src: string; text: string } | null;
+  /** The organization's own frame (DEFAULT_FRAME's placeholders); empty or unusable: the design's. */
+  frame?: string;
 }
 
-/** The whole page: header with logo, title and menu, the title picture, the page, a small footer. No script. */
+/** The whole page: the site's head (its stylesheet, no script), then the frame (header, title picture, page, footer) filled in. */
 export function siteHtml(s: SiteShell): string {
   const href = (path: string) => escapeHtml(`${s.base}/${path}`);
   const title = s.path === '' ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`;
@@ -252,20 +256,28 @@ export function siteHtml(s: SiteShell): string {
   const hero = s.hero
     ? `<section class="hero"><img src="${escapeHtml(s.hero.src)}" alt=""><div class="hero-text"><div class="wrap"><h1>${escapeHtml(s.pageTitle)}</h1>${s.hero.text ? `<p>${escapeHtml(s.hero.text)}</p>` : ''}</div></div></section>\n`
     : '';
+  const frame = s.frame && s.frame.trim() && frameProblem(s.frame) === null ? s.frame : DEFAULT_FRAME;
+  const body = fillFrame(frame, {
+    home: href(''),
+    logo: s.logo ? `<img src="${escapeHtml(s.logo)}" alt="">` : '',
+    siteTitle: escapeHtml(s.siteTitle),
+    pageTitle: escapeHtml(s.pageTitle),
+    menu,
+    hero,
+    heading: s.hero ? '' : `<h1>${escapeHtml(s.pageTitle)}</h1>\n`,
+    content: s.bodyHtml,
+    product: escapeHtml(PRODUCT.name),
+  });
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(s.lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<link rel="stylesheet" href="${href(`style.css?t=${s.template ?? 'classic'}`)}">
+<link rel="stylesheet" href="${href(`style.css?v=${s.styleVersion ?? s.template ?? 'classic'}`)}">
 </head>
 <body>
-<header><div class="wrap"><a class="brand" href="${href('')}">${s.logo ? `<img src="${escapeHtml(s.logo)}" alt="">` : ''}<span>${escapeHtml(s.siteTitle)}</span></a>${menu}</div></header>
-${hero}<main class="wrap">
-${s.hero ? '' : `<h1>${escapeHtml(s.pageTitle)}</h1>\n`}${s.bodyHtml}
-</main>
-<footer><div class="wrap">${escapeHtml(s.siteTitle)} · ${escapeHtml(PRODUCT.name)}</div></footer>
+${body}
 </body>
 </html>
 `;
@@ -394,10 +406,11 @@ footer{text-align:center}
 `,
 };
 
-/** The site's stylesheet: the design, in the organization's colors (its header color, else the product's). */
-export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic'): string {
+/** The site's stylesheet: the design, in the organization's colors (its header color, else the product's), then its own CSS. */
+export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic', customCss = ''): string {
   const b = parseBranding(brandingRaw);
   const accent = b.headerColor ?? '#1a7f6e';
   const onAccent = isDarkColor(accent) ? '#ffffff' : '#111111';
-  return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null);
+  const own = customCss.trim() ? `\n/* The organization's own CSS */\n${customCss}\n` : '';
+  return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null) + own;
 }

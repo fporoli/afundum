@@ -78,6 +78,8 @@ export const websites = pgTable("websites", {
 	template: text().default('classic').notNull(),
 	language: text().default('de').notNull(),
 	contact_email: text(),
+	custom_css: text().default('').notNull(),
+	custom_html: text().default('').notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.organization_id],
