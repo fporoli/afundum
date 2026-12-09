@@ -187,3 +187,4 @@ infra/dex/*.private.yaml.tpl
 .product-applied
 # What a product adds that the core has not (its website texts: scripts/product.mjs).
 /product/
+/infra/postgres/seeds/showcase/

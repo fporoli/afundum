@@ -9,6 +9,7 @@ run-name: 'vps: ${{ inputs.action }} on ${{ inputs.environment }} (tag ${{ input
 # VPS_HOST adds an instance next to the others, with its own subdomains.
 #   deploy      edge stack + worktime3 (migrate, api, web, Keycloak) at the given image tag
 #   seed        adds the demo data that is missing (demo users with known passwords: not for prod)
+#   showcase    adds the product's showcase organizations (its seeds/*.sql; no known passwords: also for prod)
 #   reset-seed  DESTRUCTIVE: backs up, drops and re-creates the public schema, loads demo data
 #   deploy-reset DESTRUCTIVE: deploy and reset-seed in one run (the migrations run once); same confirmation
 #   portainer   (re)deploys Portainer, one per server (portainer-remove takes it down)
@@ -20,10 +21,10 @@ on:
         description: 'What to run'
         required: true
         type: choice
-        options: [deploy, seed, reset-seed, deploy-reset, destroy, portainer, portainer-remove]
+        options: [deploy, seed, showcase, reset-seed, deploy-reset, destroy, portainer, portainer-remove]
       environment: { description: 'GitHub Environment = instance (prod, preprod, test, ...)', default: 'prod' }
       image_tag: { description: 'Image tag (prefer a sha-xxxxxxx tag over latest)', default: 'latest' }
-      confirmation: { description: 'seed: type SEED <environment name>. reset-seed, deploy-reset: type RESET worktime3 public schema. destroy: type DESTROY <environment name>' }
+      confirmation: { description: 'seed: type SEED <environment name>. showcase: type SHOWCASE <environment name>. reset-seed, deploy-reset: type RESET worktime3 public schema. destroy: type DESTROY <environment name>' }
       skip_ci: { description: 'Emergency only: deploy without a green CI run of this commit', type: boolean, default: false }
   workflow_call:
     inputs:
@@ -89,6 +90,9 @@ jobs:
         # can't land on production by a leftover default.
         if: inputs.action == 'seed' && inputs.confirmation != format('SEED {0}', inputs.environment)
         run: echo "Seed not run. Type SEED followed by the environment name." && exit 1
+      - name: Require explicit showcase confirmation
+        if: inputs.action == 'showcase' && inputs.confirmation != format('SHOWCASE {0}', inputs.environment)
+        run: echo "Showcase not run. Type SHOWCASE followed by the environment name." && exit 1
       - name: Require explicit destroy confirmation
         if: inputs.action == 'destroy' && inputs.confirmation != format('DESTROY {0}', inputs.environment)
         run: echo "Destroy not run. Type DESTROY followed by the environment name." && exit 1
@@ -146,7 +150,7 @@ jobs:
       - name: Stage plugin changelogs and seeds
         run: node scripts/plugins.mjs stage-changelogs && node scripts/plugins.mjs stage-seeds
       - name: Package deploy files
-        run: tar czf release.tgz compose/docker-compose.vps.yml infra/liquibase infra/keycloak infra/postgres/seeds/seed.sql infra/postgres/seeds/plugins infra/caddy/edge infra/portainer infra/vps
+        run: mkdir -p infra/postgres/seeds/showcase && tar czf release.tgz compose/docker-compose.vps.yml infra/liquibase infra/keycloak infra/postgres/seeds/seed.sql infra/postgres/seeds/plugins infra/postgres/seeds/showcase infra/caddy/edge infra/portainer infra/vps
       - name: Upload to VPS
         uses: appleboy/scp-action@v1
         with:

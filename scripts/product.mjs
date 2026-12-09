@@ -30,6 +30,8 @@ export const PRODUCT_FILES = [
   ['simulation/life.cjs', 'test/simulation/life.cjs'],
   // The product's website texts, for a plugin that answers from them (apensum's sitechat): a path of the product's own.
   ['site/i18n/', 'product/site/i18n/'],
+  // The product's showcase organizations, loaded by the VPS action `showcase` (docs/dev/PRODUCT.md "Showcase seeds").
+  ['seeds/', 'infra/postgres/seeds/showcase/'],
 ];
 const REQUIRED = 'product.ts';
 const RECORD = '.product-applied';

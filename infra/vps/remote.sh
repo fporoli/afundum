@@ -10,6 +10,8 @@
 #   remote.sh reset-seed    backs up and drops the public schema, migrates, loads the demo data
 #   remote.sh deploy-reset  deploy and reset-seed in one: the new images start on the emptied database
 #                           (migrations once), then the demo data
+#   remote.sh showcase      loads the product's showcase organizations (infra/postgres/seeds/showcase/*.sql, from its
+#                           folder seeds/): additive, with no known passwords and no deliverable addresses, so also on prod
 #   remote.sh scheduled-reset  reset-seed from the files and images already on the server (the demo's timer, below)
 #   remote.sh portainer     (re)deploys Portainer, one per server, in its own stack
 #   remote.sh destroy       removes this instance entirely (a final dump is kept in $HOME)
@@ -402,6 +404,27 @@ seed() {
   echo "Demo data present: $(docker exec "$PG" psql -U worktime -d worktime -Atqc "SELECT count(*) FROM public.users") users."
 }
 
+# The product's showcase organizations (docs/dev/PRODUCT.md "Showcase seeds"): only the files of
+# infra/postgres/seeds/showcase/, in one transaction, then the templates (the roles' grants). Additive
+# like the seed; unlike it, written for production: no known passwords, no deliverable addresses.
+showcase() {
+  install_files
+  docker inspect "$PG" >/dev/null
+  local dir="$ROOT/infra/postgres/seeds/showcase" stamp f target args=() copied=()
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  for f in "$dir"/*.sql; do
+    [ -f "$f" ] || continue
+    target="/tmp/$PREFIX-showcase-$stamp-$(basename "$f")"
+    docker cp "$f" "$PG:$target"
+    copied+=("$target"); args+=(-f "$target")
+  done
+  [ "${#args[@]}" -gt 0 ] || { echo "The product has no showcase seeds (seeds/*.sql): nothing loaded." >&2; exit 1; }
+  docker exec "$PG" psql -U worktime -d worktime --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction "${args[@]}"
+  docker exec "$PG" rm -f "${copied[@]}"
+  sync_templates
+  echo "Showcase loaded: ${#args[@]} file(s)."
+}
+
 # The steps of a reset, shared by reset-seed and deploy-reset.
 
 # Keycloak creates its auth schema on first start, which takes a while right after a deploy. Sets
@@ -645,8 +668,9 @@ case "${1:-}" in
   portainer-remove) portainer_remove ;;
   deploy) deploy ;;
   seed) seed ;;
+  showcase) showcase ;;
   reset-seed) reset_seed ;;
   scheduled-reset) scheduled_reset ;;
   deploy-reset) deploy_reset ;;
-  *) echo "usage: remote.sh deploy|seed|reset-seed|deploy-reset|scheduled-reset|destroy|portainer|portainer-remove" >&2; exit 2 ;;
+  *) echo "usage: remote.sh deploy|seed|showcase|reset-seed|deploy-reset|scheduled-reset|destroy|portainer|portainer-remove" >&2; exit 2 ;;
 esac

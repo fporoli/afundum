@@ -24,6 +24,7 @@ node scripts/product.mjs workflows ../apensum/.github/workflows <core commit>   
 | `public/favicon.svg`, `public/icons/*`, `public/manifest.webmanifest` | the same under `apps/web/public/` | The browser's and the installed app's icons and name |
 | `simulation/life.cjs` | `test/simulation/life.cjs` | The Whale simulation, where the product's modules take part |
 | `site/i18n/*` | `product/site/i18n/*` (a path the core has not; ignored) | The product's website texts, for a plugin that answers from them (apensum's chatbot) |
+| `seeds/*.sql` | `infra/postgres/seeds/showcase/*` (a path the core has not; ignored) | The product's showcase organizations (below) |
 
 Any other file is refused (dot files aside), and `product.ts` must export what the core's does, with the same keys in `PRODUCT`: a core that gained one fails `apply` until the product has it too.\
 Everything else is the core's and the same in every product.\
@@ -31,6 +32,12 @@ In a git checkout of the core the replaced files are marked skip-worktree, so `g
 Outside git (a build context) the core's files are kept in that record instead.
 
 What else is a product's lives in its own repository, not in the core: its website (`apps/site`, `infra/site`, `site.yml`, `scripts/site-deploy.mjs`), its environments' files (`env.example.*.cfg` with the numbers N, ports and Docker stack names: afundum 3 and 4, apensum 1 and 2; `.vscode/launch.json`); its front page (`README.md`) too, which its product folder may link to (apensum's `product/README.md` is a link to `../README.md`) so its builds carry it.
+
+## Showcase seeds
+
+A product may show an organization on an instance where the demo seed never goes, production included: its `seeds/*.sql`, loaded by the VPS action `showcase` (`vps.yml`, confirmation `SHOWCASE <environment>`; `infra/vps/remote.sh showcase`) in one transaction, then the templates, as after the seed.\
+Such a file is additive and re-runnable as the seed (fixed keys, `ON CONFLICT DO NOTHING`), touches only its own organizations (never a statement over all of them, as the seed's last steps are), defines the `pg_temp` helpers it uses, and carries no known password and no address that delivers mail (a reserved domain such as `.example`).\
+The product generates it from the core's and the plugins' seeds rather than writing it by hand (apensum: `scripts/showcase.mjs`).
 
 ## A product's repository
 
