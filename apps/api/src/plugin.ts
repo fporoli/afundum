@@ -35,6 +35,7 @@ import type { ProjectBillingSource } from './project-billing.service';
 import type { HistorySource } from './history';
 import type { PeopleService } from './people.service';
 import type { CoreEventHandler, CoreEventType } from './core-events';
+import type { ApiPluginMove } from './org-move-sources';
 
 /** Core services a plugin's declared functions get as their last argument. */
 export interface PluginCore {
@@ -205,11 +206,20 @@ export interface ApiPlugin {
    * company built, so the returned part may keep its own state.
    */
   demoCompany?: (ctx: DemoCompanyContext) => DemoCompanyPart;
+  /**
+   * Its part in moving an organization to another installation (Organization settings -> Move; docs/PLUGINS.md "Moving an
+   * organization"): the core moves every table of its schema (`apensum.dbSchema`) and maps the ids its foreign keys name;
+   * this says what they do not. A module without it stays behind (the export names it).
+   */
+  move?: ApiPluginMove;
 }
 
 export function defineApiPlugin(plugin: ApiPlugin): ApiPlugin {
   return plugin;
 }
+
+// Moving an organization (ApiPlugin.move)
+export type { ApiPluginMove } from './org-move-sources';
 
 // The demo company
 export type { DemoBooking, DemoCompanyContext, DemoCompanyPart, DemoPerson, DemoProject } from './demo-company-part';

@@ -100,7 +100,7 @@ Without `DATABASE_URL` the API runs offline (a WARNING at startup) and every end
 - The audit log says that something happened, never what it says (no notes, reasons, file names or values).\
   An invitation's link goes only by mail to the invited address.\
   Ids from a request body are checked against the organization and the caller.
-- Documents only through `DocumentsService.read`/`send` (encrypted at rest); sensitive values in rows are sealed (`sealValue`/`readValue`) and opened only after the access check; no ZIP export or restore of an organization.
+- Documents only through `DocumentsService.read`/`send` (encrypted at rest); sensitive values in rows are sealed (`sealValue`/`readValue`) and opened only after the access check; no backup or restore of an organization; the move to another installation (`org-move.ts`) only by an owner whose roles reach all of each moving module's data.
 - AI is Azure OpenAI in Switzerland only, every call through `AiBudgetService`; assistant tools call the controllers (`docs/dev/AI.md`).\
   End-to-end encrypted data: never read, log or index it on the server, never store a passphrase or key; modules use the core's vault (`vaultObjects`, `VaultService`, `docs/VAULT.md`), never their own key crypto.
 - Holidays count per person (their location's); what is particular to one country goes into its country pack (`packages/shared/src/country/`, `docs/dev/COUNTRIES.md`).

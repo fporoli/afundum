@@ -22,6 +22,7 @@ import { registerTeamView } from './team-overview.controller';
 import { registerPayrollItem } from './import-export.service';
 import { registerAssistantHint, registerAssistantTool } from './assistant-tools';
 import { registerFlowAssignees } from './flow-steps';
+import { registerMoveSource } from './org-move-sources';
 import { registerStaticDataTemplates } from './static-data-templates';
 
 /**
@@ -225,6 +226,10 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       for (const tool of plugin.assistantTools ?? []) registerAssistantTool(tool);
       if (plugin.assistantHint) registerAssistantHint(`${manifest.id}_`, plugin.assistantHint);
       if (plugin.flowAssignees) registerFlowAssignees(plugin.flowAssignees);
+      if (plugin.move) {
+        if (!manifest.dbSchema) throw new Error(`Plugin ${manifest.id}: move needs apensum.dbSchema (its tables in a schema of its own)`);
+        registerMoveSource({ ...plugin.move, id: manifest.id, module: manifest.module?.id ?? manifest.id, schema: manifest.dbSchema, objects: manifest.module?.objects ?? (manifest.permissions ?? []).map((o) => o.id) });
+      }
       DEMO_MODULES.push({ module: manifest.module?.id ?? manifest.id, demoCompany: plugin.demoCompany });
     }
     loaded.ids.push(manifest.id);

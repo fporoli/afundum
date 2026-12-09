@@ -64,6 +64,6 @@ Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere 
   They apply only to types that need approval (never sickness or accidents); whom a block reaches is decided at the request: a department by the assignment on the block's first day, a team's members and lead, a project's owner, its teams' people and whoever booked on it in the last 90 days (`blockReaches`).\
   HR (`nav.absences` edit `all`) sets any block, a department's leader one for the department, whoever manages a team or project (`canManageTeamMembers`, `canManageItem`) one for it; everyone sees the blocks that reach them, HR all; the calendar shows them as a band and tints the days of the people they reach.\
   Plugins add team tables (`ApiPlugin.teamViews` rows, web `teamViews` columns).\
-  There is no ZIP export or restore of an organization: don't add one, whoever downloads it reads everything, whatever their role.\
+  There is no backup or restore of an organization; moving one to another installation is an owner's, and only of the modules whose data their roles reach whole (docs/dev/FEATURES.md "Moving an organization"): whoever downloads a file reads everything in it.\
   Import/Export (`nav.importExport` alone, never `nav.users`; HR by default): payroll export and employee import; plugins add payroll items (`ApiPlugin.payroll`, e.g. an Abacus wage type for a module's amounts).\
   The work schedule is HR's alone (048); every basic-data section, Personalien included, is requested by the employee and approved by HR.

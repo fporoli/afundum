@@ -533,6 +533,22 @@ mkdir -p /tmp/no-plugins && APENSUM_PLUGINS_DIR=/tmp/no-plugins npm run build &&
 Grants the database still holds for a missing plugin's objects grant nothing: a person's permissions
 are limited to the catalogue (`mergePermissionRows` in access.ts).
 
+## Moving an organization
+
+An organization's owner exports it into a file and imports it into an empty organization of another installation (docs/dev/FEATURES.md "Moving an organization").\
+A module takes part by declaring `move` (`ApiPluginMove`); it needs its tables in a schema of its own (`apensum.dbSchema`), each with `organization_id`.\
+The core reads every table of that schema of the organization and writes them back in the order of their foreign keys, each row with a new id; every column a single-column foreign key names is mapped: to the organization, a user, a document, a role, a team, a membership or a row of the module's own tables (a column to another module's or another core table is refused).\
+What no foreign key says, the module declares:
+
+- `skip`: tables that stay behind (e.g. personal links' hashes, unique across organizations and served at this installation's address).
+- `starters`: tables the module fills by itself on first use (default categories, its settings row); the target may hold them, and the import replaces them, while every other table must be empty there.
+- `refs`: `table.column` of `uuid` or `uuid[]` -> the table of its schema they name (or `users`, `documents`); an id whose row did not move is dropped from an array, else set to null (a NOT NULL column then refuses the import).
+- `json`: `table.column` -> a function giving the JSON value with its ids mapped (`id(table, old)`).
+- `sealed`: `table.column` -> the record its sealed value is bound to (`{ table, id }` as the module passes to `sealValue`); the export opens it, the import seals it again for the new organization and row.
+
+Who moves a module must reach all of its data: `see` on every permission object of its module to export, `edit` to import.\
+The import checks the columns: every column the file holds must exist on the target, and every column the target requires (NOT NULL without default) must be in the file; so a target newer than the source takes a file, an older one refuses it (`move-schema-mismatch`).
+
 ## Record history
 
 A plugin that records history (`core.versions.record`, `VersionsService.record` with its table's name, `<id>.items`) lets people read it by declaring the table in `historySources`: `{ table, fields, people?, refs?, access }` (`HistorySource`, docs/dev/FEATURES.md "Record history").\

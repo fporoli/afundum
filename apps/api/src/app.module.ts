@@ -41,6 +41,8 @@ import { NewsController } from './news.controller';
 import { EventsController } from './events.controller';
 import { LibraryController } from './library.controller';
 import { PublicLibraryController } from './public-library.controller';
+import { OrgMoveController } from './org-move.controller';
+import { OrgMoveService } from './org-move.service';
 import { WebsiteController } from './website.controller';
 import { PublicSiteController } from './public-site.controller';
 import { EventMailService } from './event-mail.service';
@@ -169,6 +171,7 @@ const plugins = loadApiPlugins();
     EventsController,
     LibraryController,
     PublicLibraryController,
+    OrgMoveController,
     WebsiteController,
     PublicSiteController,
     PublicNewsController,
@@ -244,6 +247,7 @@ const plugins = loadApiPlugins();
     ReportSchedulesService,
     WorkTimeModelService,
     DocumentsService,
+    OrgMoveService,
     TimesheetDocumentsService,
     ForwardMailService,
     RbacService,

@@ -885,7 +885,7 @@ export class ImportExportService {
  * The import never attaches an account that exists already: they invite it as a member (accepting
  * takes the account's own password). Null when an invitation is still pending.
  */
-async function inviteExistingAccount(db: Pick<Db, 'select' | 'insert'>, orgId: string, callerId: string, rawEmail: string): Promise<{ email: string; token: string } | null> {
+export async function inviteExistingAccount(db: Pick<Db, 'select' | 'insert'>, orgId: string, callerId: string, rawEmail: string): Promise<{ email: string; token: string } | null> {
   const email = rawEmail.trim().toLowerCase();
   const pending = await db
     .select({ expires_at: organization_invitations.expires_at })
@@ -909,7 +909,7 @@ async function inviteExistingAccount(db: Pick<Db, 'select' | 'insert'>, orgId: s
   return { email, token };
 }
 
-async function mailInvitations(db: Db, orgId: string, invitations: readonly { email: string; token: string }[]): Promise<void> {
+export async function mailInvitations(db: Db, orgId: string, invitations: readonly { email: string; token: string }[]): Promise<void> {
   if (invitations.length === 0) return;
   const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId));
   for (const i of invitations) void sendMail({ to: i.email, ...buildInviteEmail(org?.name ?? '', i.token) }).catch(() => {});

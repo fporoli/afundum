@@ -11,6 +11,10 @@ import type { Locale } from './dictionaries';
 // prettier-ignore
 export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
   de: {
+    "errors.move-needs-access": "Um ein Modul umzuziehen, müssen deine Rollen alle seine Daten erreichen (sehen zum Exportieren, bearbeiten zum Importieren); die Rolle Inhaber allein zeigt keine.",
+    "move.intro": "Die Datei enthält die Personen mit ihren Rollen und Teams (ohne Passwörter: alle setzen über eine Einladung ein neues) und die Daten der Module, die mitkommen, mit ihren Dokumenten. Verschlüsselt ist sie mit einer Passphrase, die du wählst: Bewahre die Passphrase getrennt von der Datei auf. Was nicht mitkommt (Verlauf, Audit-Log, die Module, die bleiben), bleibt hier.",
+    "move.importIntro": "Eine Datei, die aus einer anderen Organisation exportiert wurde, in diese hier. Die Module, die sie mitbringt, müssen hier eingeschaltet und lizenziert und noch leer sein. Prüfe die Datei zuerst: Bis du importierst, ändert sich nichts.",
+    "errors.move-schema-mismatch": "Ein Modul ist hier in einer anderen Version als dort, woher die Datei kommt: Aktualisiere zuerst diese Installation.",
     // The option's own name: the same in either form.
     "modules.address.formal": "Sie",
     "website.own.hint": "Für alle, die CSS und HTML schreiben. Nichts, was ausgeführt oder von anderswo geladen wird: keine Skripte, keine Schriften oder Bilder von anderen Adressen (die Sicherheitsregeln der Website blockieren sie); verwende die Bilder der Seiten.",

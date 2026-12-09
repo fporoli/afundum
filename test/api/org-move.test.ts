@@ -1,0 +1,171 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  IdMap, ZipWriter, columnMismatch, documentPerson, invitesUser, moveCipher, openMoveFile, passphraseError, planUsers, readZip,
+  refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
+} from '../../apps/api/src/org-move';
+import { moveFileName } from '../../apps/api/src/org-move.controller';
+
+async function scratch() {
+  return mkdtemp(join(tmpdir(), 'org-move-test-'));
+}
+
+async function packageOf(passphrase: string, files: Record<string, Buffer>): Promise<Buffer> {
+  const zip = new ZipWriter();
+  const { header, cipher } = moveCipher(passphrase);
+  const parts: Buffer[] = [header];
+  for (const [name, data] of Object.entries(files)) for (const b of zip.add(name, data)) parts.push(cipher.update(b));
+  parts.push(cipher.update(zip.finish()), cipher.final(), cipher.getAuthTag());
+  return Buffer.concat(parts);
+}
+
+test('a package opens with its passphrase and gives back every file', async () => {
+  const dir = await scratch();
+  try {
+    const files = { 'manifest.json': Buffer.from('{"a":1}'), 'documents/x': Buffer.from([0, 1, 2, 255]), 'empty.json': Buffer.alloc(0) };
+    await writeFile(join(dir, 'p'), await packageOf('correct horse battery', files));
+    assert.equal(await openMoveFile(join(dir, 'p'), 'correct horse battery', join(dir, 'z')), null);
+    const zip = await readZip(join(dir, 'z'));
+    assert.deepEqual(zip.names.sort(), Object.keys(files).sort());
+    for (const [name, data] of Object.entries(files)) assert.deepEqual(await zip.read(name), data);
+    assert.equal(await zip.read('nope'), null);
+    await zip.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a wrong passphrase or a changed byte is refused', async () => {
+  const dir = await scratch();
+  try {
+    const bytes = await packageOf('correct horse battery', { 'a.json': Buffer.from('[1,2,3]') });
+    await writeFile(join(dir, 'p'), bytes);
+    assert.equal(await openMoveFile(join(dir, 'p'), 'wrong horse battery', join(dir, 'z')), 'move-passphrase-wrong');
+    const changed = Buffer.from(bytes);
+    changed[changed.length - 30] ^= 1;
+    await writeFile(join(dir, 'q'), changed);
+    assert.equal(await openMoveFile(join(dir, 'q'), 'correct horse battery', join(dir, 'z2')), 'move-passphrase-wrong');
+    await writeFile(join(dir, 'r'), Buffer.from('PK not a package\n'));
+    assert.equal(await openMoveFile(join(dir, 'r'), 'correct horse battery', join(dir, 'z3')), 'move-not-a-package');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the ZIP inside is a plain one (stored entries a common unzip reads)', async () => {
+  const zip = new ZipWriter();
+  const bytes = Buffer.concat([...zip.add('README.txt', Buffer.from('hi')), zip.finish()]);
+  assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+  assert.equal(bytes.readUInt16LE(8), 0);
+  assert.equal(bytes.readUInt32LE(bytes.length - 22), 0x06054b50);
+  const dir = await scratch();
+  try {
+    await writeFile(join(dir, 'z'), bytes);
+    const read = await readZip(join(dir, 'z'));
+    assert.equal((await read.read('README.txt'))?.toString(), 'hi');
+    await read.close();
+    assert.ok((await readFile(join(dir, 'z'))).includes(Buffer.from('README.txt')));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('passphrases are long enough', () => {
+  assert.equal(passphraseError('short'), 'move-passphrase-short');
+  assert.equal(passphraseError(undefined), 'move-passphrase-short');
+  assert.equal(passphraseError('twelve chars'), null);
+});
+
+const t = (name: string, refs: Record<string, string> = {}, idColumn: string | null = 'id', nullable: Record<string, boolean> = {}): MoveTable => ({
+  name,
+  idColumn,
+  refs,
+  columns: ['id', 'organization_id', ...Object.keys(refs)].map((c) => ({ name: c, type: 'uuid', nullable: nullable[c] ?? true, hasDefault: false })),
+});
+
+test('tables come after those they refer to; a cycle is refused', () => {
+  const order = tableOrder([
+    t('bills', { person_id: 'club.persons', household_id: 'club.households' }),
+    t('persons', { household_id: 'club.households', organization_id: 'public.organizations' }),
+    t('households'),
+    t('notes', { parent_id: 'club.notes' }),
+  ], 'club');
+  assert.ok(order.indexOf('households') < order.indexOf('persons'));
+  assert.ok(order.indexOf('persons') < order.indexOf('bills'));
+  assert.ok(order.includes('notes'));
+  assert.throws(() => tableOrder([t('a', { b_id: 'club.b' }), t('b', { a_id: 'club.a' })], 'club'), /move-cycle/);
+});
+
+test('references are mapped by kind; the core cannot move others', () => {
+  assert.deepEqual(refTarget('public.users', 'club'), { kind: 'user' });
+  assert.deepEqual(refTarget('public.organizations', 'club'), { kind: 'org' });
+  assert.deepEqual(refTarget('club.persons', 'club'), { kind: 'own', table: 'persons' });
+  assert.equal(refTarget('public.absences', 'club'), null);
+  assert.equal(refTarget('hr.reviews', 'club'), null);
+});
+
+test('a row gets a new id and its references the new ones', () => {
+  const ids = new IdMap();
+  ids.set('own:persons', 'p1', 'P1');
+  ids.set('user', 'u1', 'U1');
+  const table = t('bills', { organization_id: 'public.organizations', person_id: 'club.persons', sent_by: 'public.users', parent_id: 'club.bills', person_ids: 'club.persons' }, 'id', { organization_id: false });
+  const refs = Object.fromEntries(Object.entries(table.refs).map(([c, r]) => [c, refTarget(r, 'club')!]));
+  const out = remapRow({ id: 'b1', organization_id: 'old-org', person_id: 'P1'.toLowerCase(), sent_by: 'u1', parent_id: 'b0', person_ids: ['p1', 'gone'] }, table, refs, ids, 'new-org', 'own:bills');
+  assert.notEqual(out.row.id, 'b1');
+  assert.equal(ids.get('own:bills', 'b1'), out.row.id);
+  assert.equal(out.row.organization_id, 'new-org');
+  assert.equal(out.row.sent_by, 'U1');
+  assert.deepEqual(out.row.person_ids, ['P1']);
+  assert.equal(out.row.parent_id, null);
+  assert.deepEqual(out.deferred, { parent_id: 'b0' });
+  assert.deepEqual(out.missing, []);
+  const strict = t('work', { person_id: 'club.persons' }, 'id', { person_id: false });
+  const missing = remapRow({ id: 'w', person_id: 'nobody' }, strict, { person_id: { kind: 'own', table: 'persons' } }, ids, 'o', 'own:work');
+  assert.deepEqual(missing.missing, ['person_id']);
+});
+
+test('a package fits a table that has its columns and needs no others', () => {
+  const target: MoveTable = { name: 'x', idColumn: 'id', refs: {}, columns: [
+    { name: 'id', type: 'uuid', nullable: false, hasDefault: true },
+    { name: 'a', type: 'text', nullable: true, hasDefault: false },
+    { name: 'b', type: 'text', nullable: false, hasDefault: true },
+    { name: 'c', type: 'text', nullable: false, hasDefault: false },
+  ] };
+  assert.deepEqual(columnMismatch(['id', 'a', 'c'], target), []);
+  assert.deepEqual(columnMismatch(['id', 'a', 'c', 'gone'], target), ['x.gone']);
+  assert.deepEqual(columnMismatch(['id', 'a'], target), ['x.c?']);
+});
+
+const user = (id: string, email: string, more: Partial<MovedUser> = {}): MovedUser => ({
+  id, email, displayName: id, firstName: null, middleName: null, lastName: null, locale: 'de', timezone: 'Europe/Zurich',
+  status: 'active', isActive: true, joinedAt: null, startDate: null, exitAt: null, roles: [], ...more,
+});
+
+test('people are taken by address: members here, accounts elsewhere invited, the others new', () => {
+  const plans = planUsers(
+    [user('1', 'Owner@Club.ch'), user('2', 'board@club.ch'), user('3', 'coach@club.ch')],
+    new Map([['owner@club.ch', 'me']]),
+    new Set(['board@club.ch']),
+  );
+  assert.deepEqual(plans.get('1'), { kind: 'existing', userId: 'me' });
+  assert.deepEqual(plans.get('2'), { kind: 'elsewhere' });
+  assert.deepEqual(plans.get('3'), { kind: 'new' });
+  assert.equal(invitesUser(user('4', 'a@b.ch'), '2026-12-09'), true);
+  assert.equal(invitesUser(user('4', 'a@b.ch', { exitAt: '2026-01-01T00:00:00Z' }), '2026-12-09'), false);
+  assert.equal(invitesUser(user('4', 'a@b.ch', { status: 'suspended' }), '2026-12-09'), false);
+});
+
+test('a document keyed to a person names them', () => {
+  assert.equal(documentPerson('ks:local:1:org:0b6c5f3e-1111-2222-3333-444455556666'), '0b6c5f3e-1111-2222-3333-444455556666');
+  assert.equal(documentPerson('ks:local:1:org'), null);
+  assert.equal(documentPerson('abc123'), null);
+});
+
+test('the file is named by the organization and the day', () => {
+  assert.equal(moveFileName('fc-social', '2026-12-09'), 'fc-social-move-2026-12-09.orgmove');
+  assert.equal(moveFileName('Verein Süd / Ost', '2026-12-09'), 'Verein-Sud-Ost-move-2026-12-09.orgmove');
+  assert.equal(moveFileName('', '2026-12-09'), 'organization-move-2026-12-09.orgmove');
+});
