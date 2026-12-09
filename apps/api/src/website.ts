@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CORE_WEBSITE_BLOCKS, pageParts } from '@apensum/shared/website';
+import { CORE_WEBSITE_BLOCKS, pageParts, type SiteTemplate } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -131,14 +131,21 @@ export interface SiteShell {
   base: string;
   logo: string | null;
   bodyHtml: string;
+  /** The design (it only names the stylesheet, so a new one is fetched when it changes). */
+  template?: SiteTemplate;
+  /** The page's title picture (its address) and the line over it. */
+  hero?: { src: string; text: string } | null;
 }
 
-/** The whole page: header with logo, title and menu, the page, a small footer. No script. */
+/** The whole page: header with logo, title and menu, the title picture, the page, a small footer. No script. */
 export function siteHtml(s: SiteShell): string {
   const href = (path: string) => escapeHtml(`${s.base}/${path}`);
   const title = s.path === '' ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`;
   const menu = s.menu.length > 1
     ? `<nav><ul>${s.menu.map((m) => `<li><a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}>${escapeHtml(m.title)}</a></li>`).join('')}</ul></nav>`
+    : '';
+  const hero = s.hero
+    ? `<section class="hero"><img src="${escapeHtml(s.hero.src)}" alt=""><div class="hero-text"><div class="wrap"><h1>${escapeHtml(s.pageTitle)}</h1>${s.hero.text ? `<p>${escapeHtml(s.hero.text)}</p>` : ''}</div></div></section>\n`
     : '';
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(s.lang)}">
@@ -146,13 +153,12 @@ export function siteHtml(s: SiteShell): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<link rel="stylesheet" href="${href('style.css')}">
+<link rel="stylesheet" href="${href(`style.css?t=${s.template ?? 'classic'}`)}">
 </head>
 <body>
 <header><div class="wrap"><a class="brand" href="${href('')}">${s.logo ? `<img src="${escapeHtml(s.logo)}" alt="">` : ''}<span>${escapeHtml(s.siteTitle)}</span></a>${menu}</div></header>
-<main class="wrap">
-<h1>${escapeHtml(s.pageTitle)}</h1>
-${s.bodyHtml}
+${hero}<main class="wrap">
+${s.hero ? '' : `<h1>${escapeHtml(s.pageTitle)}</h1>\n`}${s.bodyHtml}
 </main>
 <footer><div class="wrap">${escapeHtml(s.siteTitle)} · ${escapeHtml(PRODUCT.name)}</div></footer>
 </body>
@@ -160,37 +166,111 @@ ${s.bodyHtml}
 `;
 }
 
-/** The site's stylesheet in the organization's colors (its header color, else the product's). */
-export function siteCss(brandingRaw: unknown): string {
-  const b = parseBranding(brandingRaw);
-  const accent = b.headerColor ?? '#1a7f6e';
-  const onAccent = isDarkColor(accent) ? '#ffffff' : '#111111';
-  const page = b.backgroundColor ?? '#f6f7f9';
+/** A color mixed with white (`amount` 0 = the color, 1 = white), as #rrggbb. */
+export function tint(hex: string, amount: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * amount).toString(16).padStart(2, '0');
+  return `#${mix((n >> 16) & 255)}${mix((n >> 8) & 255)}${mix(n & 255)}`;
+}
+
+/** A color mixed with black (`amount` 0 = the color, 1 = black), as #rrggbb. */
+export function shade(hex: string, amount: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return '#000000';
+  const n = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c * (1 - amount)).toString(16).padStart(2, '0');
+  return `#${mix((n >> 16) & 255)}${mix((n >> 8) & 255)}${mix(n & 255)}`;
+}
+
+/** What every design shares: the text, pictures, blocks and the title picture's frame. */
+function baseCss(accent: string, onAccent: string): string {
   return `*{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.6;color:#1d232b;background:${page}}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.6;color:#1d232b}
 .wrap{max-width:960px;margin:0 auto;padding:0 20px}
-header{background:${accent};color:${onAccent}}
-header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:14px}
 .brand{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none;font-weight:700;font-size:1.3rem}
 .brand img{height:44px;width:auto;border-radius:6px;background:#fff}
 nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
-nav a{color:inherit;text-decoration:none;padding:6px 12px;border-radius:999px;display:block}
-nav a:hover,nav a[aria-current=page]{background:rgba(255,255,255,.2)}
-main{background:#fff;margin-top:24px;margin-bottom:24px;padding-top:8px;padding-bottom:24px;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+nav a{color:inherit;text-decoration:none;padding:6px 12px;display:block}
 h1{font-size:2rem;line-height:1.2;margin:24px 0 16px}
 h2{margin-top:32px}
-a{color:${accent}}
+a{color:${isDarkColor(accent) ? accent : shade(accent, 0.45)}}
 img{max-width:100%;height:auto;border-radius:8px}
 blockquote{margin:16px 0;padding:8px 16px;border-left:4px solid ${accent};background:#f3f5f7}
 .block{margin:24px 0}
+main>:first-child{margin-top:0}
 .muted{color:#5b6573}
 .events{list-style:none;padding:0;margin:0;display:grid;gap:12px}
-.events li{border:1px solid #e3e8f0;border-radius:10px;padding:12px 16px}
+.events li{border:1px solid #e3e8f0;border-radius:10px;padding:12px 16px;background:#fff}
 .events .when{font-size:.9rem;color:#5b6573}
 .events .what{font-weight:700;font-size:1.1rem}
 .events .where{color:#5b6573}
 .library h3{margin-bottom:4px}
 .button{display:inline-block;background:${accent};color:${onAccent};padding:10px 20px;border-radius:999px;text-decoration:none;font-weight:600}
+.hero{position:relative;height:clamp(220px,42vw,440px);overflow:hidden;background:#2b3138}
+.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
+.hero-text{position:absolute;inset:0;display:flex;align-items:flex-end;color:#fff;background:linear-gradient(to top,rgba(0,0,0,.62),rgba(0,0,0,0) 65%)}
+.hero-text .wrap{width:100%;padding-bottom:28px}
+.hero h1{margin:0 0 6px;color:#fff;font-size:clamp(1.8rem,4.5vw,3rem);text-shadow:0 1px 4px rgba(0,0,0,.45)}
+.hero p{margin:0;font-size:1.15rem;max-width:40em;text-shadow:0 1px 3px rgba(0,0,0,.45)}
 footer{color:#5b6573;font-size:.9rem;padding:8px 0 32px}
 `;
+}
+
+const DESIGNS: Record<SiteTemplate, (accent: string, onAccent: string, page: string | null) => string> = {
+  /** A bar in the organization's color, the page on a white card. */
+  classic: (accent, onAccent, page) => `body{background:${page ?? '#f6f7f9'}}
+header{background:${accent};color:${onAccent}}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:14px}
+nav a{border-radius:999px}
+nav a:hover,nav a[aria-current=page]{background:rgba(255,255,255,.2)}
+main.wrap{background:#fff;margin-top:24px;margin-bottom:24px;padding-top:24px;padding-bottom:24px;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+`,
+  /** White and wide, large type, the color in the details. */
+  modern: (accent, onAccent) => `body{background:#fff}
+.wrap{max-width:1100px}
+header{background:#fff;color:#111;border-bottom:1px solid #e6e8eb;position:sticky;top:0;z-index:2}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:16px;padding-bottom:16px}
+.brand{font-size:1.2rem;letter-spacing:-.01em}
+nav a{color:#3b4350;font-weight:500;border-bottom:2px solid transparent;padding:6px 2px;margin:0 10px}
+nav a:hover{color:#111}
+nav a[aria-current=page]{color:#111;border-bottom-color:${accent}}
+main.wrap{padding-top:40px;padding-bottom:48px}
+h1{font-size:clamp(2.2rem,5vw,3.2rem);font-weight:800;letter-spacing:-.02em;margin-top:32px}
+h2{font-size:1.6rem;letter-spacing:-.01em}
+.hero{height:clamp(260px,50vw,560px)}
+.events{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.events li{border:none;border-top:4px solid ${accent};border-radius:0;box-shadow:0 2px 12px rgba(0,0,0,.07);padding:16px 18px}
+.button{border-radius:6px;padding:12px 24px}
+.button:hover{filter:brightness(1.08)}
+footer{border-top:1px solid #e6e8eb;padding-top:20px}
+`,
+  /** Soft colors, rounded shapes, titles in a serif. */
+  friendly: (accent, onAccent, page) => `body{background:${page ?? tint(accent, 0.92)}}
+header{background:${accent};color:${onAccent};border-radius:0 0 28px 28px}
+header .wrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:22px;padding-bottom:18px;text-align:center}
+.brand{flex-direction:column;gap:8px;font-family:Georgia,"Times New Roman",serif;font-size:1.6rem;font-weight:700}
+.brand img{height:64px;border-radius:50%}
+nav ul{justify-content:center}
+nav a{border-radius:999px;background:rgba(255,255,255,.16)}
+nav a:hover,nav a[aria-current=page]{background:rgba(255,255,255,.34)}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif}
+main.wrap{background:#fff;margin-top:24px;margin-bottom:24px;padding-top:28px;padding-bottom:28px;border-radius:24px;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+.hero{max-width:920px;margin:24px auto 0;border-radius:24px;height:clamp(220px,38vw,400px)}
+.hero-text{align-items:center;justify-content:center;text-align:center;background:rgba(0,0,0,.34)}
+.hero-text .wrap{padding-bottom:0}
+.hero p{margin:0 auto}
+.events li{border:none;border-left:6px solid ${accent};border-radius:16px;background:${tint(accent, 0.94)}}
+blockquote{border-radius:0 12px 12px 0;background:${tint(accent, 0.92)}}
+footer{text-align:center}
+`,
+};
+
+/** The site's stylesheet: the design, in the organization's colors (its header color, else the product's). */
+export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic'): string {
+  const b = parseBranding(brandingRaw);
+  const accent = b.headerColor ?? '#1a7f6e';
+  const onAccent = isDarkColor(accent) ? '#ffffff' : '#111111';
+  return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null);
 }

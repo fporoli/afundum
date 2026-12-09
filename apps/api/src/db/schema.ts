@@ -75,6 +75,7 @@ export const websites = pgTable("websites", {
 	name: text().notNull(),
 	title: text().default('').notNull(),
 	published: boolean().default(false).notNull(),
+	template: text().default('classic').notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.organization_id],
@@ -84,6 +85,7 @@ export const websites = pgTable("websites", {
 	unique("websites_name_key").on(table.name),
 	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
+	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text])`),
 ]);
 
 export const website_pages = pgTable("website_pages", {
@@ -94,7 +96,14 @@ export const website_pages = pgTable("website_pages", {
 	body: text().default('').notNull(),
 	in_menu: boolean().default(true).notNull(),
 	sort_order: integer().default(0).notNull(),
+	hero_document_id: uuid(),
+	hero_text: text().default('').notNull(),
 }, (table) => [
+	foreignKey({
+			columns: [table.hero_document_id],
+			foreignColumns: [documents.id],
+			name: "website_pages_hero_document_id_fkey"
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],

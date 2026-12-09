@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanPagePath, cleanSiteName, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, siteUrl } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteName, cleanTemplate, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, siteUrl } from '@apensum/shared/website';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { callerUserId, can, isOrgMember } from './access';
@@ -13,6 +13,7 @@ import { OrganizationsService } from './organizations.service';
 import { websiteBlocksFor } from './website';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text`;
 const MAX_PAGE_IMAGES = 30;
 
 /** The domain the websites live under (`SITES_DOMAIN`, e.g. apensum.ch); in development `localhost` (`<name>.localhost`). */
@@ -43,10 +44,12 @@ export function ownHostLabels(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
-interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number }
+interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string }
+
+export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string }
 
 /** A page from the editor, checked. */
-export function cleanPage(raw: unknown): { ok: true; value: { path: string; title: string; body: string; inMenu: boolean } } | { ok: false; error: string } {
+export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: false; error: string } {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const title = typeof r.title === 'string' ? r.title.trim() : '';
   if (!title) return { ok: false, error: 'name-required' };
@@ -55,7 +58,10 @@ export function cleanPage(raw: unknown): { ok: true; value: { path: string; titl
   if (path === null) return { ok: false, error: 'website-invalid-path' };
   const body = typeof r.body === 'string' ? r.body : '';
   if (body.length > MAX_PAGE_BODY) return { ok: false, error: 'website-text-too-long' };
-  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false } };
+  const heroText = typeof r.heroText === 'string' ? r.heroText.trim() : '';
+  if (heroText.length > MAX_HERO_TEXT) return { ok: false, error: 'website-text-too-long' };
+  const heroDocumentId = typeof r.heroDocumentId === 'string' && UUID.test(r.heroDocumentId) ? r.heroDocumentId.toLowerCase() : null;
+  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText } };
 }
 
 /**
@@ -80,9 +86,14 @@ export class WebsiteController {
     return (await can(db, orgId, callerId, 'nav.website', 'edit')) ? callerId : null;
   }
 
+  /** Whether a document is one of the page's pictures (a title picture must be). */
+  private async pagePicture(db: Db, orgId: string, pageId: string, documentId: string): Promise<boolean> {
+    return (await db.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_pages' AND source_table_id = ${pageId} AND id = ${documentId}::uuid`)).rows.length > 0;
+  }
+
   private async page(db: Db, orgId: string, id: string): Promise<PageRow | null> {
     if (!UUID.test(id)) return null;
-    const [row] = (await db.execute(sql`SELECT id, path, title, body, in_menu, sort_order FROM website_pages WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as unknown as PageRow[];
+    const [row] = (await db.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as unknown as PageRow[];
     return row ?? null;
   }
 
@@ -92,17 +103,17 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean }[];
-      const pages = (await tx.execute(sql`SELECT id, path, title, body, in_menu, sort_order FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, template FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; template: string }[];
+      const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const blocks = websiteBlocksFor(await this.orgs.modules(tx, orgId)).map((b) => ({ id: b.id, names: b.names }));
       return {
         ok: true as const,
-        site: site ? { ...site, url: siteAddress(site.name) } : null,
+        site: site ? { ...site, template: cleanTemplate(site.template), url: siteAddress(site.name) } : null,
         domain: sitesDomain(),
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
-        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu })),
+        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text })),
         blocks,
       };
     });
@@ -111,7 +122,7 @@ export class WebsiteController {
 
   /** Sets the name (subdomain), title and whether it is published. */
   @Put()
-  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown }, @Req() req: AuthenticatedRequest) {
+  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; template?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
@@ -119,21 +130,22 @@ export class WebsiteController {
       if (!name || ownHostLabels().includes(name)) return { ok: false as const, error: 'website-invalid-name' };
       const title = typeof body?.title === 'string' ? body.title.trim().slice(0, MAX_PAGE_TITLE) : '';
       const published = body?.published === true;
+      const template = cleanTemplate(body?.template);
       // Unique across the instance: the row of another organization is out of sight here (RLS), its unique index is not.
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
         await tx.execute(sql`
-          INSERT INTO websites (organization_id, name, title, published) VALUES (${orgId}::uuid, ${name}, ${title}, ${published})
-          ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published`);
+          INSERT INTO websites (organization_id, name, title, published, template) VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${template})
+          ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published, template = EXCLUDED.template`);
       } catch {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
         return { ok: false as const, error: 'website-name-taken' };
       }
-      return { ok: true as const, callerId, name, title, published };
+      return { ok: true as const, callerId, name, title, published, template };
     });
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
-    void this.versions.record('websites', orgId, 'update', result.callerId, { name: result.name, title: result.title, published: result.published }).catch(() => {});
+    void this.versions.record('websites', orgId, 'update', result.callerId, { name: result.name, title: result.title, published: result.published, template: result.template }).catch(() => {});
     return { ok: true, url: siteAddress(result.name) };
   }
 
@@ -150,8 +162,8 @@ export class WebsiteController {
       const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path}`)).rows.length > 0;
       if (taken) return { ok: false as const, error: 'website-path-taken' };
       const [row] = (await tx.execute(sql`
-        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order)
-        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}) RETURNING id`)).rows as { id: string }[];
+        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text)
+        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}) RETURNING id`)).rows as { id: string }[];
       return { ok: true as const, id: row.id, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -172,7 +184,9 @@ export class WebsiteController {
       if (!c.ok) return c;
       const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path} AND id <> ${row.id}::uuid`)).rows.length > 0;
       if (taken) return { ok: false as const, error: 'website-path-taken' };
-      await tx.execute(sql`UPDATE website_pages SET path = ${c.value.path}, title = ${c.value.title}, body = ${c.value.body}, in_menu = ${c.value.inMenu} WHERE id = ${row.id}::uuid`);
+      if (c.value.heroDocumentId && !(await this.pagePicture(tx, orgId, row.id, c.value.heroDocumentId))) return { ok: false as const, error: 'not-found' };
+      await tx.execute(sql`UPDATE website_pages SET path = ${c.value.path}, title = ${c.value.title}, body = ${c.value.body}, in_menu = ${c.value.inMenu},
+        hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText} WHERE id = ${row.id}::uuid`);
       return { ok: true as const, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -240,8 +254,7 @@ export class WebsiteController {
     const doc = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId || !UUID.test(id) || !UUID.test(documentId)) return undefined;
-      const linked = (await tx.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_pages' AND source_table_id = ${id} AND id = ${documentId}::uuid`)).rows.length > 0;
-      return linked ? this.documents.get(tx, documentId) : undefined;
+      return (await this.pagePicture(tx, orgId, id, documentId)) ? this.documents.get(tx, documentId) : undefined;
     });
     if (!doc) {
       res.status(404).json({ ok: false, error: 'not-found' });

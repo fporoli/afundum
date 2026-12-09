@@ -60,6 +60,17 @@ export function pathFromTitle(title: string): string {
 export const MAX_PAGE_BODY = 20_000;
 export const MAX_PAGE_TITLE = 120;
 export const MAX_PAGES = 40;
+/** The line over a page's title picture. */
+export const MAX_HERO_TEXT = 200;
+
+/** The designs a site is drawn in: classic (a colored bar, the page on a card), modern (white, wide, large type), friendly (soft colors, rounded, serif titles). */
+export const SITE_TEMPLATES = ['classic', 'modern', 'friendly'] as const;
+export type SiteTemplate = (typeof SITE_TEMPLATES)[number];
+
+/** A design's id, else the classic one. */
+export function cleanTemplate(v: unknown): SiteTemplate {
+  return (SITE_TEMPLATES as readonly unknown[]).includes(v) ? (v as SiteTemplate) : 'classic';
+}
 
 /** A block on its own line, `[[events]]`: the next dates, the public documents, a module's (e.g. `club_join`). */
 const BLOCK = /^\[\[([a-z][a-z0-9_]{1,40})\]\]$/;

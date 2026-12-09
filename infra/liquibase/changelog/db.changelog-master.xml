@@ -199,6 +199,7 @@
     <include file="182-permission-library.sql" relativeToChangelogFile="true"/>
     <include file="183-website.sql" relativeToChangelogFile="true"/>
     <include file="184-permission-website.sql" relativeToChangelogFile="true"/>
+    <include file="185-website-design.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

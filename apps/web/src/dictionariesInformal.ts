@@ -13,6 +13,8 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
   de: {
     // The option's own name: the same in either form.
     "modules.address.formal": "Sie",
+    "website.template.classicHint": "Ein Balken in deiner Farbe, die Seite auf einer weissen Karte.",
+    "website.template.modernHint": "Weiss und breit, grosse Schrift, deine Farbe in den Details.",
     "ai.error.ai-own-deployment": "Gib einen gültigen Deployment-Namen ein, mindestens für «Schnell».",
     "ai.error.ai-own-key-missing": "Gib den Schlüssel ein.",
     "ai.error.forbidden": "Du darfst diese Einstellungen nicht ändern.",

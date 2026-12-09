@@ -1237,8 +1237,8 @@ ON CONFLICT (event_id, user_id) DO NOTHING;
 UPDATE events SET on_website = true
 WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND title IN ('Training', 'Vereinsversammlung', 'Weihnachtsessen')
   AND NOT EXISTS (SELECT 1 FROM websites WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c');
-INSERT INTO websites (organization_id, name, title, published)
-VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Verein Social', true)
+INSERT INTO websites (organization_id, name, title, published, template)
+VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Verein Social', true, 'friendly')
 ON CONFLICT DO NOTHING;
 INSERT INTO website_pages (id, organization_id, path, title, body, in_menu, sort_order)
 VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '', 'Willkommen',

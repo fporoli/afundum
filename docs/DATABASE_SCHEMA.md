@@ -902,6 +902,7 @@ erDiagram
         text name UK "the subdomain"
         text title
         boolean published
+        text template "classic | modern | friendly"
     }
     website_pages {
         uuid id PK
@@ -911,11 +912,13 @@ erDiagram
         text body "Markdown, pictures doc:<id>, blocks [[id]]"
         boolean in_menu
         integer sort_order
+        uuid hero_document_id FK "title picture, one of its own"
+        text hero_text
     }
 ```
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
-unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures are core documents. `events.on_website` (183) marks
+unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures are core documents. its design and the pages' title pictures came with 185; `events.on_website` (183) marks
 the dates the site's `events` block shows.
 
 ## Versioning (1 table)

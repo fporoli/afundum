@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Query, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
-import { siteNameOfHost } from '@apensum/shared/website';
+import { cleanTemplate, siteNameOfHost, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -25,7 +25,7 @@ export function visitorLang(acceptLanguage: string | undefined): string {
   return 'de';
 }
 
-interface Site { orgId: string; slug: string; name: string; title: string; orgName: string; branding: unknown }
+interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; orgName: string; branding: unknown }
 
 /**
  * The websites (module "website", website.controller.ts): `<name>.<SITES_DOMAIN>` reaches the API through the edge
@@ -46,10 +46,10 @@ export class PublicSiteController {
     const name = siteNameOfHost(host, sitesDomain());
     if (!name) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, o.name AS "orgName", o.settings -> 'branding' AS branding
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, o.name AS "orgName", o.settings -> 'branding' AS branding
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE w.name = ${name} AND w.published`)).rows as unknown as Site[];
-    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? row : null;
+    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template) } : null;
   }
 
   private host(req: Request): string | undefined {
@@ -79,7 +79,7 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
-    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding));
+    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template));
   }
 
   /** A picture of one of the site's pages. */
@@ -89,7 +89,7 @@ export class PublicSiteController {
     const db = this.db.getDb();
     const site = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
     const linked = db && site
-      ? (await db.execute(sql`SELECT 1 FROM documents d JOIN website_pages p ON d.source_table = 'website_pages' AND d.source_table_id = p.id::text
+      ? (await db.execute(sql`SELECT 1 FROM documents d JOIN website_pages p ON d.source_table = 'website_pages' AND d.source_table_id = p.id
           WHERE d.id = ${id}::uuid AND p.organization_id = ${site.orgId}::uuid`)).rows.length > 0
       : false;
     const doc = db && linked ? await this.documents.get(db, id) : undefined;
@@ -139,8 +139,8 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('Not found');
       return;
     }
-    const pages = (await db.execute(sql`SELECT path, title, body, in_menu FROM website_pages WHERE organization_id = ${site.orgId}::uuid ORDER BY sort_order, title`))
-      .rows as { path: string; title: string; body: string; in_menu: boolean }[];
+    const pages = (await db.execute(sql`SELECT path, title, body, in_menu, hero_document_id, hero_text FROM website_pages WHERE organization_id = ${site.orgId}::uuid ORDER BY sort_order, title`))
+      .rows as { path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }[];
     const wanted = String(path ?? '').toLowerCase();
     // The home page is the one at '', else the first.
     const page = wanted === '' ? pages.find((p) => p.path === '') ?? pages[0] : pages.find((p) => p.path === wanted);
@@ -148,7 +148,7 @@ export class PublicSiteController {
     const base = this.base(req);
     const siteTitle = site.title || site.orgName;
     if (!page) {
-      res.status(404).type('text/html').send(siteHtml({ lang, siteTitle, pageTitle: '404', path: wanted, menu: [], base, logo: null, bodyHtml: '' }));
+      res.status(404).type('text/html').send(siteHtml({ lang, siteTitle, pageTitle: '404', path: wanted, menu: [], base, logo: null, bodyHtml: '', template: site.template }));
       return;
     }
     const blocks = websiteBlocksFor(await this.orgs.modules(db, site.orgId));
@@ -160,6 +160,7 @@ export class PublicSiteController {
     const home = pages.find((p) => p.path === '') ?? pages[0];
     const menu = pages.filter((p) => p.in_menu || p === home).map((p) => ({ path: p === home ? '' : p.path, title: p.title }));
     res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60' })
-      .send(siteHtml({ lang, siteTitle, pageTitle: page.title, path: page === home ? '' : page.path, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null, bodyHtml }));
+      .send(siteHtml({ lang, siteTitle, pageTitle: page.title, path: page === home ? '' : page.path, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null, bodyHtml,
+        template: site.template, hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
   }
 }

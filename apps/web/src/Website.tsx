@@ -32,7 +32,7 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { MAX_PAGE_BODY, MAX_PAGE_TITLE, cleanPagePath, cleanSiteName, pageParts, pathFromTitle } from '@apensum/shared/website';
+import { MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
@@ -45,11 +45,11 @@ import { MarkdownHelp } from './MarkdownView';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean }
+interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string }
 interface BlockInfo { id: string; names: Record<string, string> }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; template: SiteTemplate; url: string | null } | null;
   domain: string | null;
   suggestedName: string;
   orgName: string;
@@ -67,7 +67,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const { t } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders);
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate } | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,7 +76,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published } : { name: data.suggestedName, title: data.orgName, published: false });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template } : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic' });
   }, [data]);
 
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
@@ -145,6 +145,12 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               <TextField label={t('website.siteTitle')} value={settings.title} onChange={(e) => setSettings({ ...settings, title: e.target.value })}
                 slotProps={{ htmlInput: { maxLength: MAX_PAGE_TITLE } }} helperText=" " sx={{ flex: 1 }} />
             </Stack>
+            <Typography variant="subtitle2">{t('website.template')}</Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              {SITE_TEMPLATES.map((tpl) => (
+                <TemplateCard key={tpl} template={tpl} selected={settings.template === tpl} onSelect={() => setSettings({ ...settings, template: tpl })} />
+              ))}
+            </Stack>
             <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
               <FormControlLabel control={<Switch checked={settings.published} onChange={(e) => setSettings({ ...settings, published: e.target.checked })} />}
                 label={settings.published ? t('website.published') : t('website.unpublished')} />
@@ -164,7 +170,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
           <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="h6" sx={{ flex: 1 }}>{t('website.pages')}</Typography>
             <Button startIcon={<AddIcon />} variant="contained" disabled={busy}
-              onClick={() => setEditing({ id: '', path: '', title: pages.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true })}>
+              onClick={() => setEditing({ id: '', path: '', title: pages.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true, heroDocumentId: null, heroText: '' })}>
               {t('website.page.new')}
             </Button>
           </Stack>
@@ -220,6 +226,59 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   );
 }
 
+/** A design to choose: a small sketch of its header, title picture and page, its name and what it is like. */
+function TemplateCard({ template, selected, onSelect }: { template: SiteTemplate; selected: boolean; onSelect: () => void }) {
+  const { t } = useI18n();
+  const theme = useTheme();
+  const accent = theme.palette.primary.main;
+  const sketch = {
+    classic: { bg: '#f1f3f6', header: { bgcolor: accent, height: 14 }, hero: { height: 26, mx: 0, borderRadius: 0 }, card: { bgcolor: '#fff', borderRadius: '4px', mx: 1 }, serif: false },
+    modern: { bg: '#fff', header: { bgcolor: '#fff', height: 14, borderBottom: '1px solid #e3e6ea' }, hero: { height: 34, mx: 0, borderRadius: 0 }, card: { bgcolor: '#fff', mx: 0.5 }, serif: false },
+    friendly: { bg: `${accent}1a`, header: { bgcolor: accent, height: 18, borderRadius: '0 0 10px 10px' }, hero: { height: 26, mx: 1.5, mt: 0.75, borderRadius: '8px' }, card: { bgcolor: '#fff', borderRadius: '8px', mx: 1 }, serif: true },
+  }[template];
+  return (
+    <Paper variant="outlined" role="radio" aria-checked={selected} tabIndex={0} onClick={onSelect}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
+      sx={{ flex: 1, p: 1, cursor: 'pointer', borderWidth: 2, borderColor: selected ? 'primary.main' : 'divider', '&:focus-visible': { outline: `2px solid ${accent}` } }}>
+      <Box sx={{ bgcolor: sketch.bg, borderRadius: 1, overflow: 'hidden', height: 112, pb: 1 }} aria-hidden>
+        <Box sx={sketch.header} />
+        <Box sx={{ bgcolor: '#7d8a96', ...sketch.hero }} />
+        <Box sx={{ ...sketch.card, mt: 0.75, p: 0.75 }}>
+          <Box sx={{ height: 6, width: '55%', bgcolor: '#2b3138', borderRadius: sketch.serif ? 2 : 0.5, mb: 0.5 }} />
+          <Box sx={{ height: 4, width: '90%', bgcolor: '#c5ccd3', borderRadius: 0.5, mb: 0.4 }} />
+          <Box sx={{ height: 4, width: '75%', bgcolor: '#c5ccd3', borderRadius: 0.5 }} />
+        </Box>
+      </Box>
+      <Typography variant="subtitle2" sx={{ mt: 1 }}>{t(`website.template.${template}`)}</Typography>
+      <Typography variant="caption" color="text.secondary">{t(`website.template.${template}Hint`)}</Typography>
+    </Paper>
+  );
+}
+
+/** A page's picture loaded with the caller's credentials (the site's own addresses answer only once it is online). */
+function PagePicture({ url, authHeaders, alt, sx }: { url: string; authHeaders: () => Promise<Record<string, string>>; alt: string; sx?: object }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let made: string | null = null;
+    void (async () => {
+      try {
+        const res = await fetch(url, { headers: await authHeaders() });
+        if (!res.ok || cancelled) return;
+        made = URL.createObjectURL(await res.blob());
+        setSrc(made);
+      } catch {
+        /* nothing shown */
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [url, authHeaders]);
+  return src ? <Box component="img" src={src} alt={alt} sx={sx} /> : <Box sx={{ ...sx, bgcolor: 'action.hover' }} />;
+}
+
 /** The editor's preview of a page's text: Markdown as the site shows it, pictures loaded with the caller's credentials. */
 function previewHtml(body: string, blockName: (id: string) => string): string {
   return pageParts(body).map((part) => part.kind === 'block'
@@ -248,6 +307,7 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
   const [blockMenu, setBlockMenu] = useState<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const heroRef = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const lang = locale.slice(0, 2);
   const blockName = (id: string) => blocks.find((b) => b.id === id)?.names[lang] ?? blocks.find((b) => b.id === id)?.names.en ?? id;
@@ -297,7 +357,7 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
     setBusy(true);
     setError(null);
     try {
-      const body = { title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu };
+      const body = { title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText };
       const res = await apiRequest<{ ok: true; id?: string }>(draft.id ? `${base}/pages/${draft.id}` : `${base}/pages`, { method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
       if (!res.ok) {
         const key = `website.error.${res.error}`;
@@ -314,8 +374,8 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
     }
   }
 
-  /** A picture: the page is saved first (pictures belong to it), then the picture goes in at the cursor. */
-  async function addImage(file: File) {
+  /** A picture: the page is saved first (pictures belong to it), then it goes in at the cursor or becomes the title picture. */
+  async function addImage(file: File, asHero = false) {
     const id = draft.id || (await save(false));
     if (!id) return;
     setBusy(true);
@@ -328,6 +388,10 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
         setError(errorText(t, { error: answer?.error ?? 'unknown' }));
         return;
       }
+      if (asHero) {
+        setDraft((d) => ({ ...d, id, heroDocumentId: answer.documentId }));
+        return;
+      }
       const alt = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[[\]]/g, '');
       insert(`\n\n![${alt}](doc:${answer.documentId})\n\n`);
     } catch {
@@ -335,6 +399,7 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
+      if (heroRef.current) heroRef.current.value = '';
     }
   }
 
@@ -350,6 +415,25 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
             onChange={(e) => { setPathTouched(true); setDraft({ ...draft, path: e.target.value.toLowerCase() }); }}
             error={!pathOk} helperText={home ? t('website.page.homeHint') : !pathOk ? t('website.page.pathHint') : ' '}
             slotProps={{ input: { startAdornment: <InputAdornment position="start">/</InputAdornment> } }} sx={{ flex: 1 }} />
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+          {draft.heroDocumentId && draft.id ? (
+            <PagePicture url={`${base}/pages/${draft.id}/images/${draft.heroDocumentId}`} authHeaders={authHeaders} alt={t('website.hero')}
+              sx={{ width: 160, height: 90, objectFit: 'cover', borderRadius: 1, flexShrink: 0 }} />
+          ) : (
+            <Box sx={{ width: 160, height: 90, borderRadius: 1, border: 1, borderStyle: 'dashed', borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Typography variant="caption" color="text.secondary">{t('website.hero.none')}</Typography>
+            </Box>
+          )}
+          <Stack spacing={1} sx={{ flex: 1 }}>
+            <Stack direction="row" spacing={1}>
+              <input ref={heroRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f, true); }} />
+              <Button size="small" disabled={busy || !draft.title.trim()} onClick={() => heroRef.current?.click()}>{draft.heroDocumentId ? t('website.hero.change') : t('website.hero.add')}</Button>
+              {draft.heroDocumentId && <Button size="small" disabled={busy} onClick={() => setDraft({ ...draft, heroDocumentId: null })}>{t('website.hero.remove')}</Button>}
+            </Stack>
+            <TextField size="small" label={t('website.hero.text')} value={draft.heroText} onChange={(e) => setDraft({ ...draft, heroText: e.target.value })}
+              disabled={!draft.heroDocumentId} helperText={t('website.hero.hint')} slotProps={{ htmlInput: { maxLength: MAX_HERO_TEXT } }} />
+          </Stack>
         </Stack>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <FormControlLabel control={<Switch checked={draft.inMenu || home} disabled={home} onChange={(e) => setDraft({ ...draft, inMenu: e.target.checked })} />} label={t('website.page.inMenu')} />
@@ -375,7 +459,19 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
             '& .block': { border: 1, borderStyle: 'dashed', borderColor: 'primary.main', borderRadius: 1, p: 1.5, my: 2, color: 'primary.main' },
             '& blockquote': { m: 0, my: 1.5, pl: 2, borderLeft: 3, borderColor: 'primary.main' },
           }}>
-            <Typography variant="h4" component="div" sx={{ mb: 2 }}>{draft.title}</Typography>
+            {draft.heroDocumentId && draft.id ? (
+              <Box sx={{ position: 'relative', mx: -2, mt: -2, mb: 2, height: 220, overflow: 'hidden', borderRadius: '4px 4px 0 0' }}>
+                <PagePicture url={`${base}/pages/${draft.id}/images/${draft.heroDocumentId}`} authHeaders={authHeaders} alt=""
+                  sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', borderRadius: 0 }} />
+                <Box sx={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', p: 2, color: '#fff',
+                  background: 'linear-gradient(to top, rgba(0,0,0,.62), rgba(0,0,0,0) 65%)' }}>
+                  <Typography variant="h4" component="div">{draft.title}</Typography>
+                  {draft.heroText && <Typography>{draft.heroText}</Typography>}
+                </Box>
+              </Box>
+            ) : (
+              <Typography variant="h4" component="div" sx={{ mb: 2 }}>{draft.title}</Typography>
+            )}
             <div dangerouslySetInnerHTML={{ __html: html }} />
           </Box>
         )}

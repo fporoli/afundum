@@ -249,6 +249,7 @@ export const usersRelations = relations(users, ({one, many}) => ({
 
 export const documentsRelations = relations(documents, ({one, many}) => ({
 	library_files: many(library_files),
+	website_pages: many(website_pages),
 	absences: many(absences),
 	organization: one(organizations, {
 		fields: [documents.organization_id],
@@ -273,6 +274,10 @@ export const websitesRelations = relations(websites, ({one}) => ({
 }));
 
 export const website_pagesRelations = relations(website_pages, ({one}) => ({
+	document: one(documents, {
+		fields: [website_pages.hero_document_id],
+		references: [documents.id]
+	}),
 	organization: one(organizations, {
 		fields: [website_pages.organization_id],
 		references: [organizations.id]
