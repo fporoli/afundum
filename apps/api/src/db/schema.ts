@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, pgPolicy, check, uuid, text, integer, timestamp, unique, boolean, varchar, jsonb, date, type AnyPgColumn, uniqueIndex, numeric, char, inet, bigint, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, pgPolicy, check, uuid, text, integer, timestamp, unique, boolean, date, varchar, jsonb, type AnyPgColumn, uniqueIndex, numeric, char, inet, bigint, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -76,6 +76,8 @@ export const websites = pgTable("websites", {
 	title: text().default('').notNull(),
 	published: boolean().default(false).notNull(),
 	template: text().default('classic').notNull(),
+	language: text().default('de').notNull(),
+	contact_email: text(),
 }, (table) => [
 	foreignKey({
 			columns: [table.organization_id],
@@ -84,6 +86,8 @@ export const websites = pgTable("websites", {
 		}).onDelete("cascade"),
 	unique("websites_name_key").on(table.name),
 	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
+	check("websites_language_check", sql`language = ANY (ARRAY['de'::text, 'fr'::text, 'it'::text, 'en'::text])`),
 	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
 	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text])`),
 ]);
@@ -112,6 +116,27 @@ export const website_pages = pgTable("website_pages", {
 	unique("uq_website_pages_path").on(table.organization_id, table.path),
 	pgPolicy("website_pages_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("website_pages_path_check", sql`(path = ''::text) OR (path ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)`),
+]);
+
+export const website_albums = pgTable("website_albums", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	title: text().notNull(),
+	day: date().notNull(),
+	event_id: uuid(),
+}, (table) => [
+	index("idx_website_albums_org").using("btree", table.organization_id.asc().nullsLast(), table.day.desc().nullsFirst()),
+	foreignKey({
+			columns: [table.event_id],
+			foreignColumns: [events.id],
+			name: "website_albums_event_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "website_albums_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("website_albums_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
 export const permissions = pgTable("permissions", {
@@ -1469,6 +1494,35 @@ export const vault_groups = pgTable("vault_groups", {
 	pgPolicy("vault_groups_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
+export const news_posts = pgTable("news_posts", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid(),
+	author_user_id: uuid(),
+	texts: jsonb().notNull(),
+	require_ack: boolean().default(false).notNull(),
+	published_at: timestamp({ withTimezone: true, mode: 'string' }),
+	is_public: boolean().default(false).notNull(),
+	department_ids: uuid().array().default(sql`'{}'`).notNull(),
+	on_website: boolean().default(false).notNull(),
+}, (table) => [
+	index("idx_news_posts_org").using("btree", table.organization_id.asc().nullsLast(), table.published_at.desc().nullsFirst()),
+	index("idx_news_posts_product").using("btree", table.published_at.desc().nullsFirst()).where(sql`(organization_id IS NULL)`),
+	index("idx_news_posts_public").using("btree", table.published_at.desc().nullsFirst()).where(sql`is_public`),
+	foreignKey({
+			columns: [table.author_user_id],
+			foreignColumns: [users.id],
+			name: "news_posts_author_user_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "news_posts_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("news_posts_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`((organization_id IS NULL) OR (organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid))`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("chk_news_posts_public", sql`(organization_id IS NULL) OR (NOT is_public)`),
+	check("chk_news_posts_texts", sql`jsonb_typeof(texts) = 'object'::text`),
+]);
+
 export const departments = pgTable("departments", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -1650,34 +1704,6 @@ export const locations = pgTable("locations", {
 	pgPolicy("locations_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_locations_canton", sql`(canton IS NULL) OR ((canton)::text ~ '^[A-Z0-9]{1,3}$'::text)`),
 	check("chk_locations_name", sql`(char_length(name) >= 1) AND (char_length(name) <= 100)`),
-]);
-
-export const news_posts = pgTable("news_posts", {
-	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
-	organization_id: uuid(),
-	author_user_id: uuid(),
-	texts: jsonb().notNull(),
-	require_ack: boolean().default(false).notNull(),
-	published_at: timestamp({ withTimezone: true, mode: 'string' }),
-	is_public: boolean().default(false).notNull(),
-	department_ids: uuid().array().default(sql`'{}'`).notNull(),
-}, (table) => [
-	index("idx_news_posts_org").using("btree", table.organization_id.asc().nullsLast(), table.published_at.desc().nullsFirst()),
-	index("idx_news_posts_product").using("btree", table.published_at.desc().nullsFirst()).where(sql`(organization_id IS NULL)`),
-	index("idx_news_posts_public").using("btree", table.published_at.desc().nullsFirst()).where(sql`is_public`),
-	foreignKey({
-			columns: [table.author_user_id],
-			foreignColumns: [users.id],
-			name: "news_posts_author_user_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "news_posts_organization_id_fkey"
-		}).onDelete("cascade"),
-	pgPolicy("news_posts_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`((organization_id IS NULL) OR (organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid))`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("chk_news_posts_public", sql`(organization_id IS NULL) OR (NOT is_public)`),
-	check("chk_news_posts_texts", sql`jsonb_typeof(texts) = 'object'::text`),
 ]);
 
 export const project_time_periods = pgTable("project_time_periods", {

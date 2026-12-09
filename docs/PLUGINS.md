@@ -206,9 +206,10 @@ A plugin's files that belong to a person (e.g. receipts) appear on that person's
 
 `websiteBlocks: [{ id, names: { en, de, fr, it }, render(ctx) }]` in `defineApiPlugin` (ids start with the plugin's id):
 blocks a page of the core's website may hold while the plugin's module is on (`[[id]]` on a line of its own;
-docs/dev/FEATURES.md "Website"). `render` gets the organization, its slug, the visitor's language, the app's address,
-the site's base path, the time zone and today, and returns HTML with everything from data escaped (`escapeHtml`) and
-nothing that runs ('' shows nothing), e.g. the club's sign-up button.
+docs/dev/FEATURES.md "Website"). `render` gets the organization, its slug, the site's language, the app's address,
+the site's base path, the time zone, today, the page's path and the address's query, and returns HTML with everything
+from data escaped (`escapeHtml`) and nothing that runs ('' shows nothing), e.g. the club's sign-up button or its board.
+The ids `columns`, `next` and `end` are the pages' layout lines (`LAYOUT_BLOCKS`), never a block's.
 
 ## Library folders
 

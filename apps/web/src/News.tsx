@@ -39,6 +39,7 @@ interface Post {
   product: boolean;
   /** Product news also on the website and for its newsletter. */
   is_public: boolean;
+  on_website?: boolean;
   author_user_id: string | null;
   author_name: string | null;
   department_ids: string[];
@@ -70,6 +71,8 @@ interface Draft {
   product: boolean;
   /** Product news on the website and for the newsletter. */
   isPublic: boolean;
+  /** An organization's post on its own website (the website's news block). */
+  onWebsite: boolean;
 }
 
 const emptyTexts = () => Object.fromEntries(NEWS_LANGS.map((l) => [l, { title: '', body: '' }])) as Draft['texts'];
@@ -162,6 +165,7 @@ export default function News({ orgId, base: baseProp, authHeaders, refreshKey, o
   const [posts, setPosts] = useState<Post[]>([]);
   const [editor, setEditor] = useState(false);
   const [productEditor, setProductEditor] = useState(false);
+  const [websiteOn, setWebsiteOn] = useState(false);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -193,6 +197,7 @@ export default function News({ orgId, base: baseProp, authHeaders, refreshKey, o
       setPosts(Array.isArray(list?.posts) ? list.posts : []);
       setEditor(list?.editor === true);
       setProductEditor(list?.productEditor === true);
+      setWebsiteOn(list?.website === true);
       setDepartments(Array.isArray(deps?.departments) ? deps.departments : []);
     } catch {
       setError(t('common.cannotReachApi'));
@@ -274,7 +279,7 @@ export default function News({ orgId, base: baseProp, authHeaders, refreshKey, o
   function startEdit(p: Post | null) {
     const texts = emptyTexts();
     if (p) for (const l of NEWS_LANGS) if (p.texts[l]) texts[l] = { title: p.texts[l]!.title, body: p.texts[l]!.body };
-    setDraft({ id: p?.id ?? null, texts, departmentIds: p?.department_ids ?? [], requireAck: p?.require_ack ?? false, product: p ? p.product : !editor, isPublic: p?.is_public ?? false });
+    setDraft({ id: p?.id ?? null, texts, departmentIds: p?.department_ids ?? [], requireAck: p?.require_ack ?? false, product: p ? p.product : !editor, isPublic: p?.is_public ?? false, onWebsite: p?.on_website ?? false });
   }
 
   async function acknowledge(p: Post) {
@@ -351,6 +356,7 @@ export default function News({ orgId, base: baseProp, authHeaders, refreshKey, o
                   {selected.require_ack && <Chip size="small" color="info" variant="outlined" label={t('news.requiresAck')} />}
                   {selected.product && <Chip size="small" color="primary" label={t('news.product.label')} />}
                   {selected.is_public && <Chip size="small" color="success" variant="outlined" label={t('news.public.label')} />}
+                  {selected.on_website && !selected.product && <Chip size="small" color="success" variant="outlined" label={t('news.onWebsite.label')} />}
                   {audienceChips(selected)}
                 </Box>
                 <Typography variant="h5" component="h2" lang={text?.lang}>
@@ -463,6 +469,7 @@ export default function News({ orgId, base: baseProp, authHeaders, refreshKey, o
           base={base}
           draft={draft}
           departments={departments}
+          websiteOn={websiteOn}
           authHeaders={authHeaders}
           errorText={errorText}
           onClose={() => setDraft(null)}
@@ -615,10 +622,12 @@ function PostEditor({
   errorText,
   onClose,
   onSaved,
+  websiteOn,
 }: {
   base: string;
   draft: Draft;
   departments: Department[];
+  websiteOn: boolean;
   authHeaders: () => Promise<Record<string, string>>;
   errorText: (code: string | undefined) => string;
   onClose: () => void;
@@ -645,7 +654,7 @@ function PostEditor({
       const res = await fetch(`${base}${draft.id ? `/${draft.id}` : ''}`, {
         method: draft.id ? 'PUT' : 'POST',
         headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ texts: draft.texts, departmentIds: draft.product ? [] : draft.departmentIds, requireAck: draft.requireAck, public: draft.product && draft.isPublic }),
+        body: JSON.stringify({ texts: draft.texts, departmentIds: draft.product ? [] : draft.departmentIds, requireAck: draft.requireAck, public: draft.product && draft.isPublic, onWebsite: !draft.product && draft.onWebsite }),
       });
       const data = await res.json();
       if (!data?.ok) {
@@ -796,6 +805,12 @@ function PostEditor({
           control={<Checkbox checked={draft.requireAck} onChange={(e) => setDraft((d) => ({ ...d, requireAck: e.target.checked }))} />}
           label={t('news.editor.requireAck')}
         />
+        {!draft.product && (websiteOn || draft.onWebsite) && (
+          <FormControlLabel
+            control={<Checkbox checked={draft.onWebsite} onChange={(e) => setDraft((d) => ({ ...d, onWebsite: e.target.checked }))} />}
+            label={t('news.editor.onWebsite')}
+          />
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>

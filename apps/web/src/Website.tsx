@@ -32,7 +32,7 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteTemplate } from '@apensum/shared/website';
+import { MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
@@ -42,19 +42,25 @@ import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { errorText } from './errorText';
 import { MarkdownHelp } from './MarkdownView';
+import { DateInput } from './ConfigField';
+import { formatLocaleDate, orgTimeZone } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
 interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string }
 interface BlockInfo { id: string; names: Record<string, string> }
+interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[] }
+interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; template: SiteTemplate; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; url: string | null } | null;
   domain: string | null;
   suggestedName: string;
   orgName: string;
   pages: SitePage[];
   blocks: BlockInfo[];
+  albums: Album[];
+  events: EventInfo[];
 }
 
 /**
@@ -64,10 +70,11 @@ interface WebsiteData {
  * (public-site.controller.ts) at <name>.<domain>.
  */
 export default function Website({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders);
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string } | null>(null);
+  const [album, setAlbum] = useState<Album | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,7 +83,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template } : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic' });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail }
+      : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '' });
   }, [data]);
 
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
@@ -144,7 +152,15 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               />
               <TextField label={t('website.siteTitle')} value={settings.title} onChange={(e) => setSettings({ ...settings, title: e.target.value })}
                 slotProps={{ htmlInput: { maxLength: MAX_PAGE_TITLE } }} helperText=" " sx={{ flex: 1 }} />
+              <TextField select label={t('website.language')} value={settings.language} onChange={(e) => setSettings({ ...settings, language: e.target.value as SiteLanguage })}
+                helperText={t('website.languageHint')} sx={{ minWidth: 160 }}>
+                {SITE_LANGUAGES.map((l) => <MenuItem key={l} value={l}>{new Intl.DisplayNames([l], { type: 'language' }).of(l)}</MenuItem>)}
+              </TextField>
             </Stack>
+            {data.blocks.some((b) => b.id === 'contact') && (
+              <TextField label={t('website.contactEmail')} type="email" value={settings.contactEmail} onChange={(e) => setSettings({ ...settings, contactEmail: e.target.value })}
+                helperText={t('website.contactEmailHint')} slotProps={{ htmlInput: { maxLength: 254 } }} />
+            )}
             <Typography variant="subtitle2">{t('website.template')}</Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               {SITE_TEMPLATES.map((tpl) => (
@@ -209,6 +225,43 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             </TableContainer>
           )}
         </Paper>
+      )}
+
+      {data && (
+        <Paper sx={{ p: 2 }}>
+          <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
+            <Box sx={{ flex: 1 }}>
+              <Typography variant="h6">{t('website.albums')}</Typography>
+              <Typography variant="body2" color="text.secondary">{t('website.albums.hint')}</Typography>
+            </Box>
+            <Button startIcon={<AddIcon />} disabled={busy}
+              onClick={() => setAlbum({ id: '', title: '', day: new Intl.DateTimeFormat('sv-SE', { timeZone: orgTimeZone() }).format(new Date()), eventId: null, pictures: [] })}>
+              {t('website.album.new')}
+            </Button>
+          </Stack>
+          {data.albums.length === 0 ? (
+            <Typography color="text.secondary">{t('website.album.none')}</Typography>
+          ) : (
+            <TableContainer>
+              <Table size="small">
+                <TableBody>
+                  {data.albums.map((a) => (
+                    <TableRow key={a.id} hover sx={{ cursor: 'pointer' }} onClick={() => setAlbum(a)}>
+                      <TableCell>{a.title}</TableCell>
+                      <TableCell>{formatLocaleDate(a.day, locale)}</TableCell>
+                      <TableCell>{t('website.album.pictures', { n: String(a.pictures.length) })}</TableCell>
+                      <TableCell align="right"><IconButton size="small" aria-label={t('website.album.edit')}><EditIcon fontSize="small" /></IconButton></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </Paper>
+      )}
+
+      {album && data && (
+        <AlbumDialog album={album} events={data.events} base={base} authHeaders={authHeaders} onClose={() => { setAlbum(null); void reload(); }} />
       )}
 
       {editing && data && (
@@ -281,7 +334,24 @@ function PagePicture({ url, authHeaders, alt, sx }: { url: string; authHeaders: 
 
 /** The editor's preview of a page's text: Markdown as the site shows it, pictures loaded with the caller's credentials. */
 function previewHtml(body: string, blockName: (id: string) => string): string {
-  return pageParts(body).map((part) => part.kind === 'block'
+  let columns = 0;
+  const out = pageParts(body).map((part) => {
+    if (part.kind === 'block' && part.id === 'columns') {
+      const close = columns ? '</div></div>' : '';
+      columns = 1;
+      return `${close}<div class="columns"><div>`;
+    }
+    if (part.kind === 'block' && part.id === 'next') {
+      if (columns !== 1) return '';
+      columns = 2;
+      return '</div><div>';
+    }
+    if (part.kind === 'block' && part.id === 'end') {
+      const close = columns ? '</div></div>' : '';
+      columns = 0;
+      return close;
+    }
+    return part.kind === 'block'
     ? `<div class="block">▦ ${escapeHtml(blockName(part.id))}</div>`
     : renderMarkdown(part.markdown, {
       image: (src, alt) => {
@@ -289,7 +359,9 @@ function previewHtml(body: string, blockName: (id: string) => string): string {
         return id ? `<img data-site-image="${id}" alt="${alt}">` : alt;
       },
       link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : label),
-    })).join('');
+    });
+  });
+  return out.join('') + (columns ? '</div></div>' : '');
 }
 
 function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved }: {
@@ -438,9 +510,10 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <FormControlLabel control={<Switch checked={draft.inMenu || home} disabled={home} onChange={(e) => setDraft({ ...draft, inMenu: e.target.checked })} />} label={t('website.page.inMenu')} />
           <Box sx={{ flex: 1 }} />
-          <Button size="small" disabled={busy || blocks.length === 0} onClick={(e) => setBlockMenu(e.currentTarget)}>{t('website.block.add')}</Button>
+          <Button size="small" disabled={busy} onClick={(e) => setBlockMenu(e.currentTarget)}>{t('website.block.add')}</Button>
           <Menu anchorEl={blockMenu} open={!!blockMenu} onClose={() => setBlockMenu(null)}>
             {blocks.map((b) => <MenuItem key={b.id} onClick={() => { setBlockMenu(null); insert(`\n\n[[${b.id}]]\n\n`); }}>{blockName(b.id)}</MenuItem>)}
+            <MenuItem divider={false} onClick={() => { setBlockMenu(null); insert(`\n\n[[columns]]\n\n${t('website.columns.first')}\n\n[[next]]\n\n${t('website.columns.second')}\n\n[[end]]\n\n`); }}>{t('website.block.columns')}</MenuItem>
           </Menu>
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f); }} />
           <Button size="small" disabled={busy || !draft.title.trim()} onClick={() => fileRef.current?.click()}>{t('website.image.add')}</Button>
@@ -456,6 +529,7 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
           <Box ref={previewRef} sx={{
             border: 1, borderColor: 'divider', borderRadius: 1, p: 2, minHeight: 300,
             '& img': { maxWidth: '100%', height: 'auto', borderRadius: 1 },
+            '& .columns': { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 3, alignItems: 'start' },
             '& .block': { border: 1, borderStyle: 'dashed', borderColor: 'primary.main', borderRadius: 1, p: 1.5, my: 2, color: 'primary.main' },
             '& blockquote': { m: 0, my: 1.5, pl: 2, borderLeft: 3, borderColor: 'primary.main' },
           }}>
@@ -480,6 +554,139 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
         <Button variant="contained" disabled={busy || !draft.title.trim() || !pathOk} onClick={() => void save(true)}>{t('common.save')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** An album of the gallery: its title, day and maybe the date (event) it is of; its pictures, added and removed at once. */
+function AlbumDialog({ album, events, base, authHeaders, onClose }: {
+  album: Album; events: EventInfo[]; base: string; authHeaders: () => Promise<Record<string, string>>; onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const [draft, setDraft] = useState(album);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const eventDay = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: orgTimeZone() }).format(new Date(iso));
+
+  function fail(res: { error?: string }) {
+    const key = `website.error.${res.error}`;
+    setError(t(key) === key ? errorText(t, res) : t(key));
+  }
+
+  /** Saves the title, day and date; returns the album's id (a new album has one only after). */
+  async function save(): Promise<string | null> {
+    setBusy(true);
+    setError(null);
+    try {
+      const body = { title: draft.title, day: draft.day, eventId: draft.eventId };
+      const res = await apiRequest<{ ok: true; id?: string }>(draft.id ? `${base}/albums/${draft.id}` : `${base}/albums`, { method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
+      if (!res.ok) { fail(res); return null; }
+      const id = draft.id || res.data.id || '';
+      setDraft((d) => ({ ...d, id }));
+      return id;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addPictures(files: File[]) {
+    const id = draft.id || (await save());
+    if (!id) return;
+    setBusy(true);
+    try {
+      for (const file of files) {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        const res = await fetch(`${base}/albums/${id}/pictures`, { method: 'POST', headers: await authHeaders(), body: form });
+        const answer = await res.json().catch(() => ({ ok: false, error: `http-${res.status}` }));
+        if (!answer?.ok) { fail(answer ?? {}); break; }
+        setDraft((d) => ({ ...d, pictures: [...d.pictures, answer.documentId] }));
+      }
+    } catch {
+      setError(t('common.cannotReachApi'));
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  async function removePicture(documentId: string) {
+    setBusy(true);
+    try {
+      const res = await apiRequest(`${base}/albums/${draft.id}/pictures/${documentId}`, { method: 'DELETE', headers: await authHeaders() });
+      if (!res.ok) fail(res);
+      else setDraft((d) => ({ ...d, pictures: d.pictures.filter((p) => p !== documentId) }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(t('website.album.confirmDelete', { title: draft.title }))) return;
+    setBusy(true);
+    try {
+      const res = await apiRequest(`${base}/albums/${draft.id}`, { method: 'DELETE', headers: await authHeaders() });
+      if (!res.ok) fail(res);
+      else onClose();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+      <DialogTitle>{album.id ? t('website.album.edit') : t('website.album.new')}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
+        {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+        {events.length > 0 && (
+          <TextField select label={t('website.album.event')} value={draft.eventId ?? ''}
+            onChange={(e) => {
+              const ev = events.find((x) => x.id === e.target.value);
+              setDraft((d) => ({ ...d, eventId: ev?.id ?? null, title: ev && !d.title.trim() ? ev.title : d.title, day: ev ? eventDay(ev.startsAt) : d.day }));
+            }}>
+            <MenuItem value="">{t('website.album.noEvent')}</MenuItem>
+            {events.map((ev) => <MenuItem key={ev.id} value={ev.id}>{formatLocaleDate(eventDay(ev.startsAt), locale)} · {ev.title}</MenuItem>)}
+          </TextField>
+        )}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField autoFocus required label={t('website.album.title')} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+            slotProps={{ htmlInput: { maxLength: MAX_PAGE_TITLE } }} sx={{ flex: 2 }} />
+          <DateInput label={t('website.album.day')} value={draft.day} onChange={(day) => setDraft({ ...draft, day })} required clearable={false} sx={{ flex: 1 }} />
+        </Stack>
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Typography variant="subtitle2" sx={{ flex: 1 }}>{t('website.album.pictures', { n: String(draft.pictures.length) })}</Typography>
+          <input ref={fileRef} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" hidden
+            onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void addPictures(files); }} />
+          <Button startIcon={<AddIcon />} disabled={busy || !draft.title.trim() || !draft.day || draft.pictures.length >= MAX_ALBUM_PICTURES} onClick={() => fileRef.current?.click()}>
+            {t('website.album.addPictures')}
+          </Button>
+        </Stack>
+        {busy && <LinearProgress />}
+        {draft.id && draft.pictures.length > 0 && (
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1 }}>
+            {draft.pictures.map((p) => (
+              <Box key={p} sx={{ position: 'relative' }}>
+                <PagePicture url={`${base}/albums/${draft.id}/pictures/${p}`} authHeaders={authHeaders} alt=""
+                  sx={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 1, display: 'block' }} />
+                <Tooltip title={t('website.album.removePicture')}>
+                  <IconButton size="small" aria-label={t('website.album.removePicture')} disabled={busy} onClick={() => void removePicture(p)}
+                    sx={{ position: 'absolute', top: 4, right: 4, bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' } }}>
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            ))}
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        {draft.id && <Button color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => void remove()} sx={{ mr: 'auto' }}>{t('website.album.delete')}</Button>}
+        <Button onClick={onClose} disabled={busy}>{t('common.close')}</Button>
+        <Button variant="contained" disabled={busy || !draft.title.trim() || !draft.day} onClick={() => void save().then((id) => { if (id) onClose(); })}>{t('common.save')}</Button>
       </DialogActions>
     </Dialog>
   );

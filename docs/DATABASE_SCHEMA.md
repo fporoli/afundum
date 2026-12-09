@@ -2,7 +2,7 @@
 
 Postgres · Liquibase · Drizzle ORM
 
-82 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
+83 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
 Many tenant-owned tables carry `organization_id` directly; global tables and tables scoped through a parent relationship do not.\
 Every table with `organization_id` is under Row-Level Security (164-172 and each plugin's changeset, docs/dev/ACCESS.md "Row-Level Security"), and so is every table whose rows belong to one through a parent row (173, `org_isolation_via`); rows without an organization are shared only in `news_posts` and `cases.assessment_templates`.\
 `project_times.organization_id` is required because every entry belongs to an organization whether or not it is tagged to a project.\
@@ -890,12 +890,14 @@ The library (181, module `library`, `library.controller.ts`): folders at a level
 members, the board) and their files, each a core document (encrypted at rest). A folder with files cannot be removed
 (`ON DELETE RESTRICT`); removing a file removes its document.
 
-## Website (2 tables)
+## Website (3 tables)
 
 ```mermaid
 erDiagram
     organizations ||--o| websites : "has"
     organizations ||--o{ website_pages : "has"
+    organizations ||--o{ website_albums : "has"
+    events ||--o{ website_albums : "of"
 
     websites {
         uuid organization_id PK
@@ -903,6 +905,8 @@ erDiagram
         text title
         boolean published
         text template "classic | modern | friendly"
+        text language "de | fr | it | en"
+        text contact_email "the contact form's; none: no form"
     }
     website_pages {
         uuid id PK
@@ -915,11 +919,19 @@ erDiagram
         uuid hero_document_id FK "title picture, one of its own"
         text hero_text
     }
+    website_albums {
+        uuid id PK
+        uuid organization_id FK
+        text title
+        date day
+        uuid event_id FK "optional; SET NULL"
+    }
 ```
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
-unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures are core documents. its design and the pages' title pictures came with 185; `events.on_website` (183) marks
-the dates the site's `events` block shows.
+unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
+its language, the contact address and the albums with 186; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)
 

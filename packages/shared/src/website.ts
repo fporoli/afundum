@@ -63,6 +63,15 @@ export const MAX_PAGES = 40;
 /** The line over a page's title picture. */
 export const MAX_HERO_TEXT = 200;
 
+/** The languages a site may be in: one per site, the same for every visitor. */
+export const SITE_LANGUAGES = ['de', 'fr', 'it', 'en'] as const;
+export type SiteLanguage = (typeof SITE_LANGUAGES)[number];
+
+/** A site's language, else German. */
+export function cleanSiteLanguage(v: unknown): SiteLanguage {
+  return (SITE_LANGUAGES as readonly unknown[]).includes(v) ? (v as SiteLanguage) : 'de';
+}
+
 /** The designs a site is drawn in: classic (a colored bar, the page on a card), modern (white, wide, large type), friendly (soft colors, rounded, serif titles). */
 export const SITE_TEMPLATES = ['classic', 'modern', 'friendly'] as const;
 export type SiteTemplate = (typeof SITE_TEMPLATES)[number];
@@ -99,5 +108,15 @@ export function pageParts(body: string): PagePart[] {
   return out;
 }
 
-/** The core's blocks: the dates marked for the website, the library's public documents. */
-export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'library'];
+/** The core's blocks: the dates and news posts marked for the website, the library's public documents, the albums, the contact form. */
+export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'news', 'library', 'gallery', 'contact'];
+
+/**
+ * Lines that lay a page out rather than show something: `[[columns]]` starts two columns, `[[next]]` goes on in the
+ * second, `[[end]]` ends them (an unended one ends with the page). No block may take these ids.
+ */
+export const LAYOUT_BLOCKS: readonly string[] = ['columns', 'next', 'end'];
+
+/** The most pictures an album holds; a contact message's longest text. */
+export const MAX_ALBUM_PICTURES = 60;
+export const MAX_CONTACT_MESSAGE = 5000;

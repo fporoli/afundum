@@ -18,6 +18,7 @@ import { markdownImages, markdownPlain } from '@apensum/shared/markdown';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { MAX_NEWS_IMAGES, newsImageId, newsTextFor, validateNewsTexts, type NewsTexts } from '@apensum/shared/news';
 import { sqlNow, sqlToday } from './clock';
+import { modulesOf } from './modules-of';
 import { PRODUCT } from '@apensum/shared/product';
 
 /**
@@ -256,7 +257,9 @@ export class NewsController {
       );
       if ((found.rows[0]?.n as number) !== departmentIds.length) return { ok: false as const, error: 'invalid-departments' };
     }
-    return { ok: true as const, texts: texts.texts, departmentIds, requireAck: body?.requireAck === true, isPublic };
+    // An organization's post on its website (news block); product news has its own `public`.
+    const onWebsite = !product && body?.onWebsite === true;
+    return { ok: true as const, texts: texts.texts, departmentIds, requireAck: body?.requireAck === true, isPublic, onWebsite };
   }
 
   /** A text may only show pictures uploaded to this post. */
@@ -290,7 +293,7 @@ export class NewsController {
     const caller = await this.caller(db, orgId, req);
     if (!caller) return { ok: true, editor: false, productEditor: false, posts: [] };
     const rows = await db.execute(
-      sql`SELECT p.id, p.texts, p.require_ack, ${iso('p.published_at')} AS published_at, (p.organization_id IS NULL) AS product, p.is_public,
+      sql`SELECT p.id, p.texts, p.require_ack, ${iso('p.published_at')} AS published_at, (p.organization_id IS NULL) AS product, p.is_public, p.on_website,
                  p.author_user_id, coalesce(nullif(u.display_name, ''), u.email) AS author_name,
                  p.department_ids,
                  ${iso('r.read_at')} AS read_at, ${iso('r.acknowledged_at')} AS acknowledged_at
@@ -300,7 +303,9 @@ export class NewsController {
           WHERE ${visibleTo(orgId, caller)}
           ORDER BY p.published_at DESC NULLS FIRST LIMIT 300`,
     );
-    return { ok: true, editor: caller.editor, productEditor: caller.operator, posts: rows.rows };
+    // Whether an organization's post may be marked for its website (the module on).
+    const website = orgId !== null && caller.editor && (await modulesOf(db, orgId)).website === true;
+    return { ok: true, editor: caller.editor, productEditor: caller.operator, website, posts: rows.rows };
   }
 
   /** Published posts for the caller here they have not read (or not confirmed yet): the navbar badge. */
@@ -335,8 +340,8 @@ export class NewsController {
     if (Object.values(input.texts).some((t) => markdownImages(t?.body ?? '').length > 0)) return { ok: false, error: 'news-image-unknown' };
     const [post] = (
       await db.execute(
-        sql`INSERT INTO news_posts (organization_id, author_user_id, texts, require_ack, is_public)
-            VALUES (${product ? null : orgId}, ${caller.id}, ${JSON.stringify(input.texts)}::jsonb, ${input.requireAck}, ${input.isPublic}) RETURNING id`,
+        sql`INSERT INTO news_posts (organization_id, author_user_id, texts, require_ack, is_public, on_website)
+            VALUES (${product ? null : orgId}, ${caller.id}, ${JSON.stringify(input.texts)}::jsonb, ${input.requireAck}, ${input.isPublic}, ${input.onWebsite}) RETURNING id`,
       )
     ).rows as { id: string }[];
     await this.setDepartments(db, post.id, input.departmentIds);
@@ -356,7 +361,7 @@ export class NewsController {
     const input = await this.parse(db, orgId, body, post.organization_id === null);
     if (!input.ok) return input;
     if (!(await this.imagesBelong(db, id, input.texts))) return { ok: false, error: 'news-image-unknown' };
-    await db.execute(sql`UPDATE news_posts SET texts = ${JSON.stringify(input.texts)}::jsonb, require_ack = ${input.requireAck}, is_public = ${input.isPublic} WHERE id = ${id}`);
+    await db.execute(sql`UPDATE news_posts SET texts = ${JSON.stringify(input.texts)}::jsonb, require_ack = ${input.requireAck}, is_public = ${input.isPublic}, on_website = ${input.onWebsite} WHERE id = ${id}`);
     await this.setDepartments(db, id, input.departmentIds);
     void this.versions.record('news_posts', id, 'update', caller!.id, { ...input }).catch(() => {});
     return { ok: true };

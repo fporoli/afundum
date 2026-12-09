@@ -3,7 +3,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanPagePath, cleanSiteName, cleanTemplate, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, siteUrl } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, siteUrl } from '@apensum/shared/website';
+import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { callerUserId, can, isOrgMember } from './access';
@@ -11,6 +12,7 @@ import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
 import { OrganizationsService } from './organizations.service';
 import { websiteBlocksFor } from './website';
+import { clock } from './clock';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text`;
@@ -64,6 +66,25 @@ export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: 
   return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText } };
 }
 
+/** An album from the editor, checked: a title, a day, maybe a date (event) of the organization's. */
+export function cleanAlbum(raw: unknown): { ok: true; value: { title: string; day: string; eventId: string | null } } | { ok: false; error: string } {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const title = typeof r.title === 'string' ? r.title.trim() : '';
+  if (!title) return { ok: false, error: 'name-required' };
+  if (title.length > MAX_PAGE_TITLE) return { ok: false, error: 'website-title-too-long' };
+  const day = typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && !Number.isNaN(Date.parse(`${r.day}T00:00:00Z`)) ? r.day : null;
+  if (!day) return { ok: false, error: 'invalid-date' };
+  const eventId = typeof r.eventId === 'string' && UUID.test(r.eventId) ? r.eventId.toLowerCase() : null;
+  return { ok: true, value: { title, day, eventId } };
+}
+
+/** The contact address: empty for none, else a valid e-mail; undefined when it is not one. */
+export function cleanContactEmail(v: unknown): string | null | undefined {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s) return null;
+  return s.length <= 254 && isValidEmail(s) ? s : undefined;
+}
+
 /**
  * The website (module "website", changesets 183/184, docs/dev/FEATURES.md "Website"): its name (the subdomain), title,
  * whether it is published, and its pages. Everything here needs `nav.website` edit (admin, HR, owner); the module off
@@ -103,26 +124,40 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, template FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; template: string }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, template, language, contact_email FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; template: string; language: string; contact_email: string | null }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
-      const blocks = websiteBlocksFor(await this.orgs.modules(tx, orgId)).map((b) => ({ id: b.id, names: b.names }));
+      const modules = await this.orgs.modules(tx, orgId);
+      const blocks = websiteBlocksFor(modules).map((b) => ({ id: b.id, names: b.names }));
+      const albums = (await tx.execute(sql`
+        SELECT a.id, a.title, to_char(a.day, 'YYYY-MM-DD') AS day, a.event_id AS "eventId",
+               (SELECT COALESCE(json_agg(d.id ORDER BY d.created_at, d.id), '[]'::json) FROM documents d
+                WHERE d.organization_id = a.organization_id AND d.source_table = 'website_albums' AND d.source_table_id = a.id) AS pictures
+        FROM website_albums a WHERE a.organization_id = ${orgId}::uuid ORDER BY a.day DESC, a.title`)).rows;
+      // The dates of the last year and the next month an album may be of (with the events module on).
+      const events = modules.events === true ? (await tx.execute(sql`
+        SELECT id, title, to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startsAt" FROM events
+        WHERE organization_id = ${orgId}::uuid AND cancelled_at IS NULL
+          AND starts_at BETWEEN ${clock.now().toISOString()}::timestamptz - interval '1 year' AND ${clock.now().toISOString()}::timestamptz + interval '1 month'
+        ORDER BY starts_at DESC LIMIT 300`)).rows : [];
       return {
         ok: true as const,
-        site: site ? { ...site, template: cleanTemplate(site.template), url: siteAddress(site.name) } : null,
+        site: site ? { name: site.name, title: site.title, published: site.published, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', url: siteAddress(site.name) } : null,
         domain: sitesDomain(),
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
         pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text })),
         blocks,
+        albums,
+        events,
       };
     });
-    return result ?? { ok: true, offline: true, site: null, pages: [], blocks: [] };
+    return result ?? { ok: true, offline: true, site: null, pages: [], blocks: [], albums: [], events: [] };
   }
 
   /** Sets the name (subdomain), title and whether it is published. */
   @Put()
-  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; template?: unknown }, @Req() req: AuthenticatedRequest) {
+  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
@@ -131,21 +166,25 @@ export class WebsiteController {
       const title = typeof body?.title === 'string' ? body.title.trim().slice(0, MAX_PAGE_TITLE) : '';
       const published = body?.published === true;
       const template = cleanTemplate(body?.template);
+      const language = cleanSiteLanguage(body?.language);
+      const contactEmail = cleanContactEmail(body?.contactEmail);
+      if (contactEmail === undefined) return { ok: false as const, error: 'invalid-email' };
       // Unique across the instance: the row of another organization is out of sight here (RLS), its unique index is not.
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
         await tx.execute(sql`
-          INSERT INTO websites (organization_id, name, title, published, template) VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${template})
-          ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published, template = EXCLUDED.template`);
+          INSERT INTO websites (organization_id, name, title, published, template, language, contact_email) VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${template}, ${language}, ${contactEmail})
+          ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published, template = EXCLUDED.template, language = EXCLUDED.language,
+            contact_email = EXCLUDED.contact_email`);
       } catch {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
         return { ok: false as const, error: 'website-name-taken' };
       }
-      return { ok: true as const, callerId, name, title, published, template };
+      return { ok: true as const, callerId, name, title, published, template, language };
     });
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
-    void this.versions.record('websites', orgId, 'update', result.callerId, { name: result.name, title: result.title, published: result.published, template: result.template }).catch(() => {});
+    void this.versions.record('websites', orgId, 'update', result.callerId, { name: result.name, title: result.title, published: result.published, template: result.template, language: result.language }).catch(() => {});
     return { ok: true, url: siteAddress(result.name) };
   }
 
@@ -255,6 +294,125 @@ export class WebsiteController {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId || !UUID.test(id) || !UUID.test(documentId)) return undefined;
       return (await this.pagePicture(tx, orgId, id, documentId)) ? this.documents.get(tx, documentId) : undefined;
+    });
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'not-found' });
+      return;
+    }
+    await this.documents.send(res, doc);
+  }
+
+  private async album(db: Db, orgId: string, id: string): Promise<{ id: string; title: string } | null> {
+    if (!UUID.test(id)) return null;
+    const [row] = (await db.execute(sql`SELECT id, title FROM website_albums WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as { id: string; title: string }[];
+    return row ?? null;
+  }
+
+  private async eventOk(db: Db, orgId: string, eventId: string | null): Promise<boolean> {
+    return !eventId || (await db.execute(sql`SELECT 1 FROM events WHERE organization_id = ${orgId}::uuid AND id = ${eventId}::uuid`)).rows.length > 0;
+  }
+
+  /** A new album for the `gallery` block. */
+  @Post('albums')
+  async addAlbum(@Param('orgId') orgId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const c = cleanAlbum(body);
+      if (!c.ok) return c;
+      if (!(await this.eventOk(tx, orgId, c.value.eventId))) return { ok: false as const, error: 'not-found' };
+      const [row] = (await tx.execute(sql`INSERT INTO website_albums (organization_id, title, day, event_id)
+        VALUES (${orgId}::uuid, ${c.value.title}, ${c.value.day}::date, ${c.value.eventId}::uuid) RETURNING id`)).rows as { id: string }[];
+      return { ok: true as const, id: row.id, callerId, v: c.value };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('website_albums', result.id, 'insert', result.callerId, result.v).catch(() => {});
+    return { ok: true, id: result.id };
+  }
+
+  /** Changes an album's title, day or date. */
+  @Put('albums/:id')
+  async updateAlbum(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const row = await this.album(tx, orgId, id);
+      if (!row) return { ok: false as const, error: 'not-found' };
+      const c = cleanAlbum(body);
+      if (!c.ok) return c;
+      if (!(await this.eventOk(tx, orgId, c.value.eventId))) return { ok: false as const, error: 'not-found' };
+      await tx.execute(sql`UPDATE website_albums SET title = ${c.value.title}, day = ${c.value.day}::date, event_id = ${c.value.eventId}::uuid WHERE id = ${row.id}::uuid`);
+      return { ok: true as const, callerId, v: c.value };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('website_albums', id, 'update', result.callerId, result.v).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Removes an album with its pictures. */
+  @Delete('albums/:id')
+  async removeAlbum(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const row = await this.album(tx, orgId, id);
+      if (!row) return { ok: false as const, error: 'not-found' };
+      const pictures = (await tx.execute(sql`SELECT id FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_albums' AND source_table_id = ${row.id}`)).rows as { id: string }[];
+      await tx.execute(sql`DELETE FROM website_albums WHERE id = ${row.id}::uuid`);
+      for (const p of pictures) await this.documents.remove(tx, p.id);
+      return { ok: true as const, callerId, row };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('website_albums', id, 'delete', result.callerId, { title: result.row.title }).catch(() => {});
+    return { ok: true };
+  }
+
+  /** A picture for an album. */
+  @Post('albums/:id/pictures')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1 } }))
+  async addPicture(@Param('orgId') orgId: string, @Param('id') id: string, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const row = await this.album(tx, orgId, id);
+      if (!row) return { ok: false as const, error: 'not-found' };
+      if (!file?.buffer?.length) return { ok: false as const, error: 'file-required' };
+      if (!NEWS_IMAGE_TYPES.includes(file.mimetype)) return { ok: false as const, error: 'news-image-type' };
+      const [n] = (await tx.execute(sql`SELECT count(*)::int AS n FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_albums' AND source_table_id = ${row.id}`)).rows as { n: number }[];
+      if (n.n >= MAX_ALBUM_PICTURES) return { ok: false as const, error: 'news-too-many-images' };
+      const documentId = await this.documents.upload(tx, orgId, callerId, file, { table: 'website_albums', id: row.id });
+      return { ok: true as const, documentId };
+    });
+    return result ?? { ok: true, offline: true };
+  }
+
+  private async albumPicture(db: Db, orgId: string, albumId: string, documentId: string): Promise<boolean> {
+    return UUID.test(albumId) && UUID.test(documentId)
+      && (await db.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_albums' AND source_table_id = ${albumId} AND id = ${documentId}::uuid`)).rows.length > 0;
+  }
+
+  /** Removes a picture from an album. */
+  @Delete('albums/:id/pictures/:documentId')
+  async removePicture(@Param('orgId') orgId: string, @Param('id') id: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      if (!(await this.albumPicture(tx, orgId, id, documentId))) return { ok: false as const, error: 'not-found' };
+      await this.documents.remove(tx, documentId);
+      return { ok: true as const };
+    });
+    return result ?? { ok: true, offline: true };
+  }
+
+  /** An album's picture for the editor. */
+  @Get('albums/:id/pictures/:documentId')
+  async picture(@Param('orgId') orgId: string, @Param('id') id: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
+    const doc = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      return callerId && (await this.albumPicture(tx, orgId, id, documentId)) ? this.documents.get(tx, documentId) : undefined;
     });
     if (!doc) {
       res.status(404).json({ ok: false, error: 'not-found' });

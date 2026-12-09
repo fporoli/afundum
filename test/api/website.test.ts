@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
-import { visitorLang } from '../../apps/api/src/public-site.controller';
-import { pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
+import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
+import { siteContactMail } from '../../apps/api/src/public-site.controller';
+import { contactFormHtml, contactToken, contactTokenAge, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
-const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09' } as unknown as WebsiteBlockContext;
+const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
 
 test('the domain comes from SITES_DOMAIN; development falls back to localhost, production to none', () => {
   assert.equal(sitesDomain({ SITES_DOMAIN: ' Apensum.ch ' } as NodeJS.ProcessEnv), 'apensum.ch');
@@ -28,12 +28,6 @@ test('a page is checked', () => {
   assert.deepEqual(cleanPage({ title: '' }), { ok: false, error: 'name-required' });
   assert.deepEqual(cleanPage({ title: 'a', path: '../x' }), { ok: false, error: 'website-invalid-path' });
   assert.deepEqual(cleanPage({ title: 'a', body: 'x'.repeat(20_001) }), { ok: false, error: 'website-text-too-long' });
-});
-
-test('the visitor\'s language', () => {
-  assert.equal(visitorLang('fr-CH,fr;q=0.9,en;q=0.8'), 'fr');
-  assert.equal(visitorLang('es-ES,en;q=0.5'), 'en');
-  assert.equal(visitorLang(undefined), 'de');
 });
 
 test('a page\'s text is escaped; its own pictures and safe links only', () => {
@@ -92,4 +86,46 @@ test('each design has its own look in the organization\'s color', () => {
   assert.equal(shade('#ffffff', 0.5), '#808080');
   // A light color is darkened for links on white.
   assert.ok(siteCss({ headerColor: '#c6e639' }).includes(`a{color:${shade('#c6e639', 0.45)}}`));
+});
+
+test('two columns: [[columns]], [[next]], [[end]]; one left open ends with the page', async () => {
+  assert.equal(await pageBodyHtml('[[columns]]\nLinks\n[[next]]\nRechts\n[[end]]\nDarunter', ctx, []),
+    '<div class="columns"><div class="column">\n<p>Links</p>\n</div><div class="column">\n<p>Rechts</p>\n</div></div>\n<p>Darunter</p>');
+  assert.equal(await pageBodyHtml('[[columns]]\nNur links', ctx, []), '<div class="columns"><div class="column">\n<p>Nur links</p>\n</div></div>');
+  // A stray [[next]] or [[end]] leaves nothing.
+  assert.equal(await pageBodyHtml('[[next]]\nText\n[[end]]', ctx, []), '<p>Text</p>');
+  assert.throws(() => registerWebsiteBlocks('x', [{ id: 'columns', names: { en: '', de: '', fr: '', it: '' }, render: async () => '' }]));
+});
+
+test('an album and the contact address are checked', () => {
+  assert.deepEqual(cleanAlbum({ title: ' Sommerfest ', day: '2026-07-04', eventId: 'nope' }), { ok: true, value: { title: 'Sommerfest', day: '2026-07-04', eventId: null } });
+  assert.deepEqual(cleanAlbum({ title: '', day: '2026-07-04' }), { ok: false, error: 'name-required' });
+  assert.deepEqual(cleanAlbum({ title: 'a', day: '4.7.2026' }), { ok: false, error: 'invalid-date' });
+  assert.equal(cleanContactEmail(' '), null);
+  assert.equal(cleanContactEmail('info@verein.ch'), 'info@verein.ch');
+  assert.equal(cleanContactEmail('no'), undefined);
+});
+
+test('the contact form: a signed time of its own organization, no script, a line after sending', () => {
+  const now = 1_800_000_000_000;
+  const token = contactToken('org-a', now - 10_000);
+  assert.equal(contactTokenAge('org-a', token, now), 10_000);
+  assert.equal(contactTokenAge('org-b', token, now), null);
+  assert.equal(contactTokenAge('org-a', token.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')), now), null);
+  assert.equal(contactTokenAge('org-a', 'nonsense', now), null);
+  assert.equal(contactTokenAge('org-a', contactToken('org-a', now + 5000), now), null);
+  const form = contactFormHtml('de', '', 'ueber-uns', '', token);
+  assert.ok(form.includes('action="/contact"') && form.includes('name="page" value="ueber-uns"') && form.includes('name="website"'));
+  assert.ok(!/<script/i.test(form));
+  assert.ok(contactFormHtml('fr', '', '', 'sent', token).includes('Merci'));
+  assert.ok(contactFormHtml('de', '', '', 'expired', token).includes('zu lange offen'));
+});
+
+test('a contact message goes to the site\'s address with the visitor as Reply-To', () => {
+  const mail = siteContactMail({ name: 'Anna\nBcc: x', email: 'anna@example.ch', message: 'Hallo' }, 'info@verein.ch', 'FC Muster', 'fc.apensum.ch');
+  assert.equal(mail?.to, 'info@verein.ch');
+  assert.equal(mail?.replyTo, 'anna@example.ch');
+  assert.equal(mail?.subject, '[FC Muster] Kontaktformular: Anna Bcc: x');
+  assert.equal(siteContactMail({ name: 'A', email: 'nope', message: 'Hallo' }, 'i@v.ch', 's', 'u'), null);
+  assert.equal(siteContactMail({ name: 'A', email: 'a@b.ch', message: '' }, 'i@v.ch', 's', 'u'), null);
 });

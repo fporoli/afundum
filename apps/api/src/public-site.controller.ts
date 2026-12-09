@@ -1,31 +1,47 @@
-import { Controller, Get, Param, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
-import { cleanTemplate, siteNameOfHost, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteLanguage, cleanTemplate, MAX_CONTACT_MESSAGE, siteNameOfHost, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { todayIn } from './clock';
-import { pageBodyHtml, siteCss, siteHtml, websiteBlocksFor } from './website';
+import { contactTokenAge, pageBodyHtml, siteCss, siteHtml, websiteBlocksFor } from './website';
+import { sendMail, type MailOptions } from './mailer';
+import { isValidEmail } from './auth.controller';
+import { clientIp } from './client-ip';
+import { spamReason } from './site-contact.controller';
 import { sitesDomain } from './website.controller';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const LANGS = ['de', 'fr', 'it', 'en'];
 /** Nothing runs on a website page; it loads its stylesheet and pictures from itself, logos as data: URLs. */
-const CSP = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const HOUR = 60 * 60 * 1000;
+/** A contact form: per sender (IP) and hour, per website and day; faster than this after drawing it is a bot; older than this the page was open too long. */
+export const SITE_CONTACT_PER_IP = 5;
+export const SITE_CONTACT_PER_SITE = 50;
+export const SITE_CONTACT_MIN_MS = 3000;
+export const SITE_CONTACT_MAX_MS = 24 * HOUR;
 
-/** The visitor's language: the first of theirs the site speaks, else German. */
-export function visitorLang(acceptLanguage: string | undefined): string {
-  for (const part of String(acceptLanguage ?? '').split(',')) {
-    const lang = part.trim().slice(0, 2).toLowerCase();
-    if (LANGS.includes(lang)) return lang;
-  }
-  return 'de';
+const oneLine = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
+
+/** The mail a website's contact form sends to the organization's address (never to one from the form), the visitor as Reply-To; null when unusable. */
+export function siteContactMail(form: Record<string, unknown>, to: string, siteTitle: string, url: string): MailOptions | null {
+  const name = oneLine(form.name, 120);
+  const email = oneLine(form.email, 200);
+  const message = typeof form.message === 'string' ? form.message.trim().slice(0, MAX_CONTACT_MESSAGE) : '';
+  if (!name || !isValidEmail(email) || message.length < 2) return null;
+  return {
+    to,
+    replyTo: email,
+    subject: `[${oneLine(siteTitle, 80)}] Kontaktformular: ${name}`,
+    text: [`Name: ${name}`, `E-Mail: ${email}`, '', message, '', '-- ', `Gesendet über das Kontaktformular auf ${url}. "Antworten" geht direkt an die Absenderin/den Absender.`].join('\n'),
+  };
 }
 
-interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; orgName: string; branding: unknown }
+interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; language: SiteLanguage; orgName: string; branding: unknown }
 
 /**
  * The websites (module "website", website.controller.ts): `<name>.<SITES_DOMAIN>` reaches the API through the edge
@@ -46,10 +62,10 @@ export class PublicSiteController {
     const name = siteNameOfHost(host, sitesDomain());
     if (!name) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, o.name AS "orgName", o.settings -> 'branding' AS branding
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, w.language, o.name AS "orgName", o.settings -> 'branding' AS branding
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE w.name = ${name} AND w.published`)).rows as unknown as Site[];
-    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template) } : null;
+    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language) } : null;
   }
 
   private host(req: Request): string | undefined {
@@ -88,9 +104,12 @@ export class PublicSiteController {
   async image(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
+    // The pictures of its pages and albums, and of its news posts shown on the website.
     const linked = db && site
-      ? (await db.execute(sql`SELECT 1 FROM documents d JOIN website_pages p ON d.source_table = 'website_pages' AND d.source_table_id = p.id
-          WHERE d.id = ${id}::uuid AND p.organization_id = ${site.orgId}::uuid`)).rows.length > 0
+      ? (await db.execute(sql`SELECT 1 FROM documents d WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND (
+            d.source_table IN ('website_pages', 'website_albums')
+            OR (d.source_table = 'news_posts' AND EXISTS (SELECT 1 FROM news_posts n WHERE n.id = d.source_table_id
+              AND n.organization_id = ${site.orgId}::uuid AND n.on_website AND n.published_at IS NOT NULL)))`)).rows.length > 0
       : false;
     const doc = db && linked ? await this.documents.get(db, id) : undefined;
     if (!doc) {
@@ -116,6 +135,61 @@ export class PublicSiteController {
       return;
     }
     await this.documents.send(res, { ...doc, file_name: row.name });
+  }
+
+  now: () => number = () => Date.now(); // real time: rate limits, a form's age
+  /** Replaceable in tests. */
+  send: (mail: MailOptions) => Promise<void> = (mail) => sendMail(mail, 10_000);
+  private readonly perIp = new Map<string, number[]>();
+  private readonly perSite = new Map<string, number[]>();
+
+  private allow(ip: string, orgId: string): boolean {
+    const now = this.now();
+    const mine = (this.perIp.get(ip) ?? []).filter((t) => t > now - HOUR);
+    const site = (this.perSite.get(orgId) ?? []).filter((t) => t > now - 24 * HOUR);
+    if (mine.length >= SITE_CONTACT_PER_IP || site.length >= SITE_CONTACT_PER_SITE) return false;
+    mine.push(now);
+    site.push(now);
+    if (this.perIp.size > 10_000) this.perIp.clear();
+    this.perIp.set(ip, mine);
+    this.perSite.set(orgId, site);
+    return true;
+  }
+
+  /**
+   * The `contact` block's form: mailed to the website's contact address, then back to the page (`?contact=sent`,
+   * `failed` or `expired`). Bots (the hidden field filled in, sent within seconds, links in the name, many links)
+   * are told it went and nothing is sent; nothing is stored.
+   */
+  @Public()
+  @Post('site/contact')
+  async contact(@Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    const [row] = db && site ? (await db.execute(sql`SELECT contact_email FROM websites WHERE organization_id = ${site.orgId}::uuid`)).rows as { contact_email: string | null }[] : [];
+    if (!db || !site || !row?.contact_email) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const page = cleanPagePath(form?.page) ?? '';
+    const back = (state: string) => res.redirect(303, `${this.base(req)}/${page}?contact=${state}#contact`);
+    if (oneLine(form?.website, 200)) return back('sent');
+    const age = contactTokenAge(site.orgId, form?.t, this.now());
+    if (age === null || age > SITE_CONTACT_MAX_MS) return back('expired');
+    if (age < SITE_CONTACT_MIN_MS || spamReason({ name: oneLine(form?.name, 120), message: typeof form?.message === 'string' ? form.message : '' })) {
+      // eslint-disable-next-line no-console
+      console.log('website contact: message dropped as spam');
+      return back('sent');
+    }
+    const mail = siteContactMail(form ?? {}, row.contact_email, site.title || site.orgName, `${site.name}.${sitesDomain() ?? ''}`);
+    if (!mail) return back('failed');
+    if (!this.allow(clientIp(req), site.orgId)) return back('failed');
+    try {
+      await this.send(mail);
+      back('sent');
+    } catch {
+      back('failed');
+    }
   }
 
   @Public()
@@ -144,20 +218,22 @@ export class PublicSiteController {
     const wanted = String(path ?? '').toLowerCase();
     // The home page is the one at '', else the first.
     const page = wanted === '' ? pages.find((p) => p.path === '') ?? pages[0] : pages.find((p) => p.path === wanted);
-    const lang = visitorLang(req.headers['accept-language']);
+    const lang = site.language;
     const base = this.base(req);
     const siteTitle = site.title || site.orgName;
     if (!page) {
       res.status(404).type('text/html').send(siteHtml({ lang, siteTitle, pageTitle: '404', path: wanted, menu: [], base, logo: null, bodyHtml: '', template: site.template }));
       return;
     }
+    const home = pages.find((p) => p.path === '') ?? pages[0];
     const blocks = websiteBlocksFor(await this.orgs.modules(db, site.orgId));
-    const ctx = { db, orgId: site.orgId, slug: site.slug, lang, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''), base, timeZone: '', today: '' };
+    const query = Object.fromEntries(Object.entries(req.query ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string').map(([k, v]) => [k, v.slice(0, 40)]));
+    const ctx = { db, orgId: site.orgId, slug: site.slug, lang, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''), base, timeZone: '', today: '',
+      path: page === home ? '' : page.path, query };
     ctx.timeZone = await orgTimeZone(db, site.orgId);
     ctx.today = todayIn(ctx.timeZone);
     const bodyHtml = await pageBodyHtml(page.body, ctx, blocks);
     const logo = (site.branding as { logo?: unknown } | null)?.logo;
-    const home = pages.find((p) => p.path === '') ?? pages[0];
     const menu = pages.filter((p) => p.in_menu || p === home).map((p) => ({ path: p === home ? '' : p.path, title: p.title }));
     res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60' })
       .send(siteHtml({ lang, siteTitle, pageTitle: page.title, path: page === home ? '' : page.path, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null, bodyHtml,

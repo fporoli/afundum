@@ -1,11 +1,13 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
-import { newsImageId } from '@apensum/shared/news';
+import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CORE_WEBSITE_BLOCKS, pageParts, type SiteTemplate } from '@apensum/shared/website';
+import { CORE_WEBSITE_BLOCKS, LAYOUT_BLOCKS, MAX_CONTACT_MESSAGE, pageParts, type SiteTemplate } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
+import { purposeKey } from './jwt';
 
 /** The four languages a block's name comes in (the editor's "Insert block"). */
 export interface BlockNames { en: string; de: string; fr: string; it: string }
@@ -25,6 +27,10 @@ export interface WebsiteBlockContext {
   timeZone: string;
   /** Today in the organization's time zone (yyyy-mm-dd). */
   today: string;
+  /** The page's path ('' = home), e.g. for a form to come back to. */
+  path: string;
+  /** The address's query (`?contact=sent` after the contact form). */
+  query: Record<string, string>;
 }
 
 /**
@@ -41,7 +47,10 @@ export interface WebsiteBlock {
 const BLOCKS = new Map<string, { module: string; block: WebsiteBlock }>();
 
 export function registerWebsiteBlocks(module: string, blocks: readonly WebsiteBlock[]): void {
-  for (const block of blocks) BLOCKS.set(block.id, { module, block });
+  for (const block of blocks) {
+    if (LAYOUT_BLOCKS.includes(block.id)) throw new Error(`website block ${block.id}: a layout line's id`);
+    BLOCKS.set(block.id, { module, block });
+  }
 }
 
 /** The blocks of the modules on in the organization (the core's with their module: events, library). */
@@ -58,6 +67,12 @@ function when(startsAt: string, endsAt: string | null, allDay: boolean, lang: st
   if (allDay) return day;
   const time = (iso: string) => new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(iso));
   return `${day}, ${time(startsAt)}${endsAt ? ` – ${time(endsAt)}` : ''}`;
+}
+
+/** A day as the visitor reads it. */
+function dayText(iso: string, lang: string, timeZone = 'UTC'): string {
+  const locale = { de: 'de-CH', fr: 'fr-CH', it: 'it-CH' }[lang] ?? 'en-GB';
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso));
 }
 
 /** The dates marked for the website from today, at most 12 (title, time, place, text; never who comes). */
@@ -93,6 +108,84 @@ registerWebsiteBlocks('library', [{
   },
 }]);
 
+/** The news posts marked for the website, the latest five: title, day, text with its pictures, in the visitor's language. */
+registerWebsiteBlocks('news', [{
+  id: 'news',
+  names: { en: 'News', de: 'News', fr: 'Actualités', it: 'Notizie' },
+  render: async (ctx) => {
+    const rows = (await ctx.db.execute(sql`
+      SELECT texts, to_char(published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at FROM news_posts
+      WHERE organization_id = ${ctx.orgId}::uuid AND on_website AND published_at IS NOT NULL ORDER BY published_at DESC LIMIT 5`)).rows as { texts: NewsTexts; published_at: string }[];
+    const posts = rows.map((r) => ({ text: newsTextFor(r.texts, ctx.lang), at: r.published_at })).filter((p) => p.text);
+    if (!posts.length) return '';
+    return `<div class="news">${posts.map((p) => `<article><div class="when">${escapeHtml(dayText(p.at, ctx.lang, ctx.timeZone || 'UTC'))}</div>`
+      + `<h3>${escapeHtml(p.text!.title)}</h3>${pageTextHtml(p.text!.body, ctx.base)}</article>`).join('')}</div>`;
+  },
+}]);
+
+/** The albums, the latest twelve with pictures: title, day, the pictures linking to themselves. */
+registerWebsiteBlocks('website', [{
+  id: 'gallery',
+  names: { en: 'Picture gallery', de: 'Bildergalerie', fr: 'Galerie de photos', it: 'Galleria fotografica' },
+  render: async (ctx) => {
+    const rows = (await ctx.db.execute(sql`
+      SELECT a.title, to_char(a.day, 'YYYY-MM-DD') AS day,
+             (SELECT COALESCE(json_agg(d.id ORDER BY d.created_at, d.id), '[]'::json) FROM documents d
+              WHERE d.organization_id = a.organization_id AND d.source_table = 'website_albums' AND d.source_table_id = a.id) AS pictures
+      FROM website_albums a WHERE a.organization_id = ${ctx.orgId}::uuid ORDER BY a.day DESC, a.title LIMIT 12`)).rows as { title: string; day: string; pictures: string[] }[];
+    const albums = rows.filter((a) => a.pictures.length);
+    if (!albums.length) return '';
+    return `<div class="gallery">${albums.map((a) => `<section><h3>${escapeHtml(a.title)}</h3><div class="when">${escapeHtml(dayText(a.day, ctx.lang))}</div>`
+      + `<div class="pictures">${a.pictures.map((id) => `<a href="${escapeHtml(`${ctx.base}/images/${id}`)}"><img src="${escapeHtml(`${ctx.base}/images/${id}`)}" alt="" loading="lazy" decoding="async"></a>`).join('')}</div></section>`).join('')}</div>`;
+  },
+}, {
+  id: 'contact',
+  names: { en: 'Contact form', de: 'Kontaktformular', fr: 'Formulaire de contact', it: 'Modulo di contatto' },
+  render: async (ctx) => {
+    const [site] = (await ctx.db.execute(sql`SELECT contact_email FROM websites WHERE organization_id = ${ctx.orgId}::uuid`)).rows as { contact_email: string | null }[];
+    if (!site?.contact_email) return '';
+    return contactFormHtml(ctx.lang, ctx.base, ctx.path, ctx.query.contact ?? '', contactToken(ctx.orgId));
+  },
+}]);
+
+const CONTACT_TEXTS: Record<string, Record<string, string>> = {
+  de: { name: 'Name', email: 'E-Mail', message: 'Nachricht', send: 'Senden', sent: 'Danke! Ihre Nachricht ist angekommen.', failed: 'Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es später noch einmal.', expired: 'Die Seite war zu lange offen. Bitte senden Sie die Nachricht noch einmal.' },
+  fr: { name: 'Nom', email: 'E-mail', message: 'Message', send: 'Envoyer', sent: 'Merci ! Votre message est bien arrivé.', failed: 'Le message n’a pas pu être envoyé. Veuillez réessayer plus tard.', expired: 'La page est restée ouverte trop longtemps. Veuillez renvoyer le message.' },
+  it: { name: 'Nome', email: 'E-mail', message: 'Messaggio', send: 'Invia', sent: 'Grazie! Il suo messaggio è arrivato.', failed: 'Non è stato possibile inviare il messaggio. Riprovi più tardi.', expired: 'La pagina è rimasta aperta troppo a lungo. Invii di nuovo il messaggio.' },
+  en: { name: 'Name', email: 'E-mail', message: 'Message', send: 'Send', sent: 'Thank you! Your message has arrived.', failed: 'The message could not be sent. Please try again later.', expired: 'The page was open too long. Please send the message again.' },
+};
+
+/** The contact form (no script): a hidden field only bots fill in, a signed time to tell a bot's speed; after sending a line saying how it went. */
+export function contactFormHtml(lang: string, base: string, path: string, state: string, token: string): string {
+  const x = CONTACT_TEXTS[lang] ?? CONTACT_TEXTS.en;
+  if (state === 'sent') return `<p class="notice" id="contact" role="status">${escapeHtml(x.sent)}</p>`;
+  const notice = state === 'failed' || state === 'expired' ? `<p class="notice error" role="alert">${escapeHtml(x[state])}</p>` : '';
+  return `<form class="contact" id="contact" method="post" action="${escapeHtml(`${base}/contact`)}">${notice}
+<input type="hidden" name="t" value="${escapeHtml(token)}"><input type="hidden" name="page" value="${escapeHtml(path)}">
+<p class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></p>
+<label>${escapeHtml(x.name)}<input name="name" required maxlength="120" autocomplete="name"></label>
+<label>${escapeHtml(x.email)}<input type="email" name="email" required maxlength="200" autocomplete="email"></label>
+<label>${escapeHtml(x.message)}<textarea name="message" required rows="6" maxlength="${MAX_CONTACT_MESSAGE}"></textarea></label>
+<button class="button" type="submit">${escapeHtml(x.send)}</button></form>`;
+}
+
+const contactMac = (orgId: string, at: number) => createHmac('sha256', purposeKey('website-contact')).update(`${orgId}:${at}`).digest('base64url').slice(0, 22);
+
+/** When the form was drawn, signed for this organization: `<ms>.<mac>`. */
+export function contactToken(orgId: string, now = Date.now()): string { // real time: a form's age against bots
+  return `${now}.${contactMac(orgId, now)}`;
+}
+
+/** How long ago (ms) a token of this organization was made; null when it is not one. */
+export function contactTokenAge(orgId: string, token: unknown, now = Date.now()): number | null { // real time: a form's age against bots
+  const m = typeof token === 'string' ? /^(\d{10,16})\.([A-Za-z0-9_-]{22})$/.exec(token) : null;
+  if (!m) return null;
+  const at = Number(m[1]);
+  const want = Buffer.from(contactMac(orgId, at));
+  const got = Buffer.from(m[2]);
+  return want.length === got.length && timingSafeEqual(want, got) && at <= now ? now - at : null;
+}
+
 /** The core's blocks are registered above; a plugin's through plugins.ts. */
 export const CORE_BLOCKS_REGISTERED = CORE_WEBSITE_BLOCKS.every((id) => BLOCKS.has(id));
 
@@ -110,14 +203,26 @@ export function pageTextHtml(markdown: string, base: string): string {
 /** A page's body with its blocks drawn: unknown blocks (a module switched off) leave nothing. */
 export async function pageBodyHtml(body: string, ctx: WebsiteBlockContext, blocks: readonly WebsiteBlock[]): Promise<string> {
   const out: string[] = [];
+  // Two columns: [[columns]] opens them, [[next]] the second, [[end]] (or the page's end) closes them.
+  let columns = 0;
   for (const part of pageParts(body)) {
     if (part.kind === 'text') out.push(pageTextHtml(part.markdown, ctx.base));
-    else {
+    else if (part.id === 'columns') {
+      if (columns) out.push('</div></div>');
+      out.push('<div class="columns"><div class="column">');
+      columns = 1;
+    } else if (part.id === 'next') {
+      if (columns === 1) { out.push('</div><div class="column">'); columns = 2; }
+    } else if (part.id === 'end') {
+      if (columns) out.push('</div></div>');
+      columns = 0;
+    } else {
       const block = blocks.find((b) => b.id === part.id);
       const html = block ? await block.render(ctx).catch(() => '') : '';
       if (html) out.push(`<section class="block block-${escapeHtml(part.id)}">${html}</section>`);
     }
   }
+  if (columns) out.push('</div></div>');
   return out.join('\n');
 }
 
@@ -207,6 +312,28 @@ main>:first-child{margin-top:0}
 .events .what{font-weight:700;font-size:1.1rem}
 .events .where{color:#5b6573}
 .library h3{margin-bottom:4px}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+.column>:first-child{margin-top:0}
+@media (max-width:720px){.columns{grid-template-columns:1fr;gap:0}}
+.news article{padding:4px 0 16px;border-bottom:1px solid #e3e8f0}
+.news article:last-child{border-bottom:none}
+.news h3{margin:2px 0 8px;font-size:1.3rem}
+.news .when,.gallery .when{font-size:.9rem;color:#5b6573}
+.gallery h3{margin:24px 0 0}
+.gallery .pictures{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
+.gallery .pictures img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.contact{display:grid;gap:14px;max-width:560px}
+.contact label{display:grid;gap:4px;font-weight:600}
+.contact input,.contact textarea{font:inherit;font-weight:400;padding:10px 12px;border:1px solid #c9d1da;border-radius:8px;background:#fff;color:inherit}
+.contact input:focus,.contact textarea:focus{outline:2px solid ${accent};outline-offset:1px;border-color:transparent}
+.contact button{justify-self:start;border:none;cursor:pointer;font:inherit;font-weight:600}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:0}
+.board div{padding:12px 16px;border:1px solid #e3e8f0;border-radius:10px;background:#fff}
+.board dt{font-size:.9rem;color:#5b6573}
+.board dd{margin:2px 0 0;font-weight:600}
+.hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.notice{padding:12px 16px;border-radius:8px;background:#e8f5ee;color:#14532d}
+.notice.error{background:#fdecec;color:#7f1d1d}
 .button{display:inline-block;background:${accent};color:${onAccent};padding:10px 20px;border-radius:999px;text-decoration:none;font-weight:600}
 .hero{position:relative;height:clamp(220px,42vw,440px);overflow:hidden;background:#2b3138}
 .hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}

@@ -1237,15 +1237,15 @@ ON CONFLICT (event_id, user_id) DO NOTHING;
 UPDATE events SET on_website = true
 WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND title IN ('Training', 'Vereinsversammlung', 'Weihnachtsessen')
   AND NOT EXISTS (SELECT 1 FROM websites WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c');
-INSERT INTO websites (organization_id, name, title, published, template)
-VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Verein Social', true, 'friendly')
+INSERT INTO websites (organization_id, name, title, published, template, language, contact_email)
+VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Verein Social', true, 'friendly', 'de', 'admin@social.com')
 ON CONFLICT DO NOTHING;
 INSERT INTO website_pages (id, organization_id, path, title, body, in_menu, sort_order)
 VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '', 'Willkommen',
         E'Wir sind **Social**, ein kleiner Verein mit Training jeden Dienstag auf dem Sportplatz Allmend. Neue Gesichter sind immer willkommen.\n\n## Nächste Termine\n\n[[events]]\n\n## Mitmachen\n\nKomm unverbindlich an ein Training oder melde dich gleich an.\n\n[[club_join]]\n\n[[library]]',
         true, 0),
        (pg_temp.seed_id('social:site:about'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'ueber-uns', 'Über uns',
-        E'## Vorstand\n\n- Präsidium: Admin S\n- Finanzen und Mitglieder: Uma S\n\n## Kontakt\n\nSchreib uns an [info@social.com](mailto:info@social.com).',
+        E'[[columns]]\n\n## Wer wir sind\n\nEin kleiner Sportverein aus dem Quartier: Training jeden Dienstag, im Sommer ein Fest, im Winter ein Essen.\n\n[[next]]\n\n## Vorstand\n\n[[club_board]]\n\n[[end]]\n\n## Kontakt\n\n[[contact]]',
         true, 1)
 ON CONFLICT DO NOTHING;
 
