@@ -4,6 +4,7 @@ The seed's organizations, people and generated history (infra/postgres/seeds/see
 Moved from CLAUDE.md as it was; CLAUDE.md keeps the rules that apply everywhere and points here.
 
 Demo logins (from `seed.sql`): every `<name>@acme.com` user's password is `<name>` (`admin@acme.com` / `admin`, `marta@acme.com` / `marta`, ...).\
+The seeds' addresses are made up (`acme.com`, `social.com`, `*.example`, the club's members `social.example`); with `MAIL_REDIRECT` (docs/OPERATIONS.md) their mail goes to the operator's mailbox instead, e.g. `info+dev+admin+acme@…`, while the logins stay as seeded.\
 Acme reporting line: Alice manages Adam, Fido (Finance department) and Admin until 2025, from 2026 Super A manages Admin; Adam manages Marta, Marco and Uma; Marta manages Ulla (also hr); Marco manages Ueli; Uma and Admin are also `developer`.\
 Alice owns Acme and is also its admin (so roles and who is admin or HR are Alice's, and she sets up request types and their workflows alone), Admin owns Globex.\
 Super A (`super@acme.com` / `super`) is a test account in Acme's Finance department under Alice with every role at once: owner, admin, hr and manager, so one login can act on every step of a flow; from 2026 he is Admin's manager, so the flows that go to a manager reach him too.\

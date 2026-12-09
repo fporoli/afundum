@@ -293,7 +293,7 @@ export { WorkflowsService, type WorkflowEvent, type SourceRecordLoader, type Wor
 // for the source table) and mail (best effort: catch and log, never fail a request on it).
 export { NotificationsService } from './notifications.service';
 export type { NoticeText, NoticeValue } from './notification-text';
-export { sendMail, type MailOptions } from './mailer';
+export { redirectedAddress, sendMail, type MailOptions } from './mailer';
 export { appBaseUrl } from './app-url';
 /** The client's address behind the edge proxy (for limits; never store it with a record). */
 export { clientIp } from './client-ip';

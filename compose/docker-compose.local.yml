@@ -112,6 +112,8 @@ services:
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_FROM: ${SMTP_FROM:-worktime@localhost}
+      # The demo seeds' addresses get their mail here (mailer.ts redirectedAddress); unset = as addressed.
+      MAIL_REDIRECT: ${MAIL_REDIRECT:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_SECURE: ${SMTP_SECURE:-false}

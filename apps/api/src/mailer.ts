@@ -111,14 +111,38 @@ export function senderOf(options: Pick<MailOptions, 'from' | 'fromName'>, config
   return { name, address: /<([^>]+)>/.exec(configured)?.[1]?.trim() ?? configured.trim() };
 }
 
+/** The domains of the demo seeds' addresses (acme.com, social.com, globx.com, example.ch/com and any `*.example`). */
+const DEMO_MAIL_DOMAIN = /^(acme\.com|social\.com|globx\.com|example\.(ch|com)|[a-z0-9-]+\.example)$/i;
+
+/**
+ * Where a mail to a demo seed's address goes (docs/OPERATIONS.md `MAIL_REDIRECT`): with the rule set, e.g.
+ * `info+dev+{local}+{company}@example.org`, an address of a demo domain becomes the rule with `{local}` its part before
+ * the @ and `{company}` the domain's first label (`admin@acme.com` -> `info+dev+admin+acme@example.org`); any other
+ * address, and every address without the rule, stays. A "Name <address>" keeps its name. Logins are unchanged: only
+ * where the mail goes.
+ */
+export function redirectedAddress(address: string, rule: string | undefined = process.env.MAIL_REDIRECT): string {
+  const target = rule?.trim();
+  if (!target) return address;
+  const swap = (addr: string): string => {
+    const at = addr.lastIndexOf('@');
+    if (at < 1) return addr;
+    const local = addr.slice(0, at).trim(), domain = addr.slice(at + 1).trim().toLowerCase();
+    if (!DEMO_MAIL_DOMAIN.test(domain)) return addr;
+    return target.replace(/\{local\}/g, local.toLowerCase()).replace(/\{company\}/g, domain.split('.')[0]);
+  };
+  const named = /^(.*)<([^>]+)>\s*$/.exec(address);
+  return named ? `${named[1]}<${swap(named[2])}>` : swap(address);
+}
+
 export async function sendMail(options: MailOptions, timeoutMs = 5000): Promise<void> {
   const config = smtpConfig();
   const transport = transportFor(config, timeoutMs);
   try {
     await transport.sendMail({
       from: senderOf(options, config.from),
-      to: options.to,
-      ...(options.cc?.length ? { cc: options.cc } : {}),
+      to: Array.isArray(options.to) ? options.to.map((a) => redirectedAddress(a)) : redirectedAddress(options.to),
+      ...(options.cc?.length ? { cc: options.cc.map((a) => redirectedAddress(a)) } : {}),
       subject: options.subject,
       text: options.text,
       html: options.html,

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createServer } from 'node:net';
-import { sendMail, senderOf, smtpConfig } from '../../apps/api/src/mailer';
+import { redirectedAddress, sendMail, senderOf, smtpConfig } from '../../apps/api/src/mailer';
 
 /** Minimal fake SMTP catcher: records envelope + message, then accepts. */
 async function withFakeSmtp(fn: (port: number, seen: { mailFrom: string; rcptTo: string; data: string }) => Promise<void>) {
@@ -148,4 +148,38 @@ test('the sender: from as given, else a name with the configured address alone',
   assert.deepEqual(senderOf({ fromName: 'FC Social' }, '"App" <app@x.ch>'), { name: 'FC Social', address: 'app@x.ch' });
   assert.deepEqual(senderOf({ fromName: 'FC "Social"\r\nBcc: x@y' }, 'app@x.ch'), { name: 'FC Social Bcc: x@y', address: 'app@x.ch' });
   assert.equal(senderOf({ fromName: '  ' }, 'app@x.ch'), 'app@x.ch');
+});
+
+test('MAIL_REDIRECT: a demo seed\'s address goes to the rule, any other stays', () => {
+  const rule = 'info+dev+{local}+{company}@example.org';
+  assert.equal(redirectedAddress('admin@acme.com', rule), 'info+dev+admin+acme@example.org');
+  assert.equal(redirectedAddress('Marco.Rossi@social.example', rule), 'info+dev+marco.rossi+social@example.org');
+  assert.equal(redirectedAddress('ueli@SOCIAL.COM', rule), 'info+dev+ueli+social@example.org');
+  assert.equal(redirectedAddress('factures@banque.example', rule), 'info+dev+factures+banque@example.org');
+  assert.equal(redirectedAddress('Uma S <uma@social.com>', rule), 'Uma S <info+dev+uma+social@example.org>');
+  assert.equal(redirectedAddress('someone@gmail.com', rule), 'someone@gmail.com');
+  assert.equal(redirectedAddress('x@notacme.com', rule), 'x@notacme.com');
+  assert.equal(redirectedAddress('admin@acme.com', ''), 'admin@acme.com');
+  assert.equal(redirectedAddress('admin@acme.com', undefined), 'admin@acme.com');
+});
+
+test('sendMail sends a demo seed\'s address to MAIL_REDIRECT', async (t) => {
+  process.env.SMTP_HOST = '127.0.0.1';
+  process.env.MAIL_REDIRECT = 'info+test+{local}+{company}@example.org';
+  try {
+    const seen = await withFakeSmtp(async (port) => {
+      process.env.SMTP_PORT = String(port);
+      await sendMail({ to: 'admin@acme.com', subject: 'Hi', text: 'Hello' });
+    });
+    if (!seen) {
+      t.skip('localhost bind blocked in this environment');
+      return;
+    }
+    assert.match(seen.rcptTo, /info\+test\+admin\+acme@example\.org/);
+    assert.doesNotMatch(seen.data, /admin@acme\.com/);
+  } finally {
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_PORT;
+    delete process.env.MAIL_REDIRECT;
+  }
 });

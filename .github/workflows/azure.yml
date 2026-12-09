@@ -102,6 +102,7 @@ jobs:
           SMTP_HOST: ${{ vars.SMTP_HOST }}
           SMTP_PORT: ${{ vars.SMTP_PORT }}
           SMTP_FROM: ${{ vars.SMTP_FROM }}
+          MAIL_REDIRECT: ${{ vars.MAIL_REDIRECT }}
           SMTP_USER: ${{ vars.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           DOCUMENTS_KEY: ${{ secrets.DOCUMENTS_KEY }}
