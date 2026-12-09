@@ -3,7 +3,7 @@ import { isTimeZone } from '@apensum/shared/zones';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { keepingFeed, withoutFeed } from './membership-settings';
 import { lapsedLicenses, validLicenses } from './licenses';
-import { CORE_LICENSE, seatLimit, seatRefusal, seatState } from './seats';
+import { CORE_LICENSE, seatLicenseIds, seatLimit, seatRefusal, seatState } from './seats';
 import { randomUUID } from 'node:crypto';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -206,11 +206,11 @@ export class OrgsController {
     const canManage = id !== OPERATOR_ORG_ID && (await can(db, id, callerId, 'nav.orgSettings', 'edit'));
     // A module whose license ended stays on, read only (readOnlyModules), until it is ordered or switched off.
     const lapsed = await lapsedLicenses(db, id);
-    // A hosted instance's free test (seats.ts): how many people it allows, has, and whether the `core` license lifts it.
+    // A hosted instance's free test (seats.ts): how many people it allows, has, and whether a license lifts it (`core`, or a `seats` module's, e.g. a club's).
     const s = await seatState(db, id);
     const seats = s.limit === null ? null : {
       limit: s.limit, active: s.active, pending: s.pending, licensed: s.licensed, readOnly: !s.licensed && s.active > s.limit,
-      until: licenses[CORE_LICENSE] ?? null, trialUntil: trials[CORE_LICENSE] ?? null,
+      until: licenses[CORE_LICENSE] ?? seatLicenseIds().map((m) => licenses[m]).find((u) => u !== undefined) ?? null, trialUntil: trials[CORE_LICENSE] ?? null,
     };
     return {
       ok: true, modules: resolveModules(settings.modules, Object.keys(licenses), lapsed), catalogue, licenses, trials,

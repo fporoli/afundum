@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { CORE_LICENSE, SEAT_READ_ONLY_KEEPS, seatLimit, seatsFit, withSeatReadOnly } from '../../apps/api/src/seats';
+import { CORE_LICENSE, SEAT_READ_ONLY_KEEPS, liftsSeatLimit, seatLicenseIds, seatLimit, seatsFit, withSeatReadOnly } from '../../apps/api/src/seats';
+import { registerModule } from '../../packages/shared/src/modules';
 
 // A hosted instance's free test (HOSTED_SEAT_LIMIT): up to that many active people without the license `core`.
 
@@ -25,4 +26,20 @@ test('over the limit without a license everything reads only, but stamping, one\
   const ids = withSeatReadOnly(new Set(['nav.workTime:edit:own', 'nav.time:edit:own', 'nav.absences:edit:own', 'nav.users:edit:all', 'nav.orgSettings:edit:all', 'nav.flows:see:own']));
   assert.deepEqual([...ids].sort(), ['nav.absences:see:own', 'nav.flows:see:own', 'nav.orgSettings:edit:all', 'nav.time:edit:own', 'nav.users:see:all', 'nav.workTime:edit:own']);
   assert.ok(SEAT_READ_ONLY_KEEPS.includes('nav.workTime:edit:own'));
+});
+
+test('a licensed module declared `seats` lifts the limit as `core` does; others do not', () => {
+  const catalogue = [
+    { id: 'club', caption: 'm', defaultEnabled: false, objects: [], licensed: true, seats: true },
+    { id: 'cases', caption: 'm', defaultEnabled: false, objects: [], licensed: true },
+  ];
+  assert.deepEqual(seatLicenseIds(catalogue), [CORE_LICENSE, 'club']);
+  assert.equal(liftsSeatLimit(['club'], catalogue), true);
+  assert.equal(liftsSeatLimit(['core'], catalogue), true);
+  assert.equal(liftsSeatLimit(['cases'], catalogue), false);
+  assert.equal(liftsSeatLimit(null, catalogue), false);
+});
+
+test('only a licensed module may lift the limit', () => {
+  assert.throws(() => registerModule({ id: 'freeSeats', caption: 'm', defaultEnabled: false, objects: [], seats: true }));
 });

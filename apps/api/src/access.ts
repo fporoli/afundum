@@ -13,7 +13,7 @@ import {
   type Scope,
 } from '@apensum/shared/permissions';
 import { readOnlyModules, resolveModules, withReadOnlyModules, withoutDisabledModules } from '@apensum/shared/modules';
-import { seatLimit, withSeatReadOnly } from './seats';
+import { liftsSeatLimit, seatLimit, withSeatReadOnly } from './seats';
 import { OPERATOR_ORG_ID, OPERATOR_PERMISSION } from '@apensum/shared/operator';
 import { sqlNow, sqlToday } from './clock';
 
@@ -496,10 +496,7 @@ async function loadPermissionIdsOf(db: Executor, organizationId: string, userId:
             WHERE l.organization_id = o.id AND (l.valid_until IS NULL OR l.valid_until >= (now() AT TIME ZONE 'Europe/Zurich')::date)) AS licenses, -- real time: licenses are contracts in real time
           (SELECT jsonb_agg(l.module_id) FROM organization_licenses l
             WHERE l.organization_id = o.id AND l.valid_until < (now() AT TIME ZONE 'Europe/Zurich')::date) AS lapsed, -- real time: licenses are contracts in real time
-          (SELECT count(*)::int FROM organization_memberships am WHERE am.organization_id = o.id AND am.status = 'active') AS active_members,
-          -- 'core' = seats.ts CORE_LICENSE (written here, so the query's parameters stay the organization and the person)
-          EXISTS (SELECT 1 FROM organization_licenses cl WHERE cl.organization_id = o.id AND cl.module_id = 'core'
-            AND (cl.valid_until IS NULL OR cl.valid_until >= (now() AT TIME ZONE 'Europe/Zurich')::date)) AS core_licensed -- real time: licenses are contracts in real time
+          (SELECT count(*)::int FROM organization_memberships am WHERE am.organization_id = o.id AND am.status = 'active') AS active_members
         FROM organization_memberships m
         JOIN organizations o ON o.id = m.organization_id
         JOIN membership_roles mr ON mr.membership_id = m.id
@@ -507,16 +504,16 @@ async function loadPermissionIdsOf(db: Executor, organizationId: string, userId:
         LEFT JOIN role_permissions rp ON rp.role_id = r.id
         WHERE m.organization_id = ${organizationId} AND m.user_id = ${userId} AND m.status = 'active'`,
   );
-  const list = rows.rows as { name: string; permission_id: string | null; modules?: unknown; licenses?: unknown; lapsed?: unknown; active_members?: number; core_licensed?: boolean }[];
+  const list = rows.rows as { name: string; permission_id: string | null; modules?: unknown; licenses?: unknown; lapsed?: unknown; active_members?: number }[];
   // A module the organization switched off takes its navbar entries' permissions with it (modules.ts); one whose
   // license ended keeps them for seeing only.
   const first = list[0];
   const ids = withoutDisabledModules(mergePermissionRows(list), resolveModules(first?.modules, first?.licenses, first?.lapsed));
   const writable = withReadOnlyModules(ids, readOnlyModules(first?.modules, first?.licenses, first?.lapsed));
-  // A hosted instance's free test (HOSTED_SEAT_LIMIT, seats.ts): more people than that without the `core` license
-  // reads only, but stamps and records its own time.
+  // A hosted instance's free test (HOSTED_SEAT_LIMIT, seats.ts): more people than that without a license that lifts it
+  // (`core`, or a `seats` module's) reads only, but stamps and records its own time.
   const limit = seatLimit();
-  return limit !== null && Number(first?.active_members ?? 0) > limit && first?.core_licensed !== true ? withSeatReadOnly(writable) : writable;
+  return limit !== null && Number(first?.active_members ?? 0) > limit && !liftsSeatLimit(first?.licenses) ? withSeatReadOnly(writable) : writable;
 }
 
 /**

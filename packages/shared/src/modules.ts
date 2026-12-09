@@ -21,6 +21,11 @@ export interface ModuleDefinition {
    * instance's operator on the server) and has switched it on.
    */
   licensed?: boolean;
+  /**
+   * A licensed module whose license also lifts a hosted instance's limit of people (HOSTED_SEAT_LIMIT, the API's
+   * seats.ts), as the license `core` does: a module whose price covers the organization's accounts (a club's).
+   */
+  seats?: boolean;
 }
 
 /** The core's modules, then the plugins' (registerModule). */
@@ -64,11 +69,18 @@ export function registerModule(def: ModuleDefinition): void {
   }
   if (def.licensed !== undefined && typeof def.licensed !== 'boolean') throw new Error(`invalid module definition: ${def.id}`);
   if (def.licensed && def.defaultEnabled) throw new Error(`a licensed module is off by default: ${def.id}`);
+  if (def.seats !== undefined && (typeof def.seats !== 'boolean' || (def.seats && !def.licensed))) throw new Error(`only a licensed module lifts the limit of people: ${def.id}`);
   const at = MODULES.findIndex((m) => m.id === def.id);
   const copy: ModuleDefinition = { id: def.id, caption: def.caption, defaultEnabled: def.defaultEnabled, objects: [...def.objects] };
   if (def.licensed) copy.licensed = true;
+  if (def.seats) copy.seats = true;
   if (at >= 0) MODULES[at] = copy;
   else MODULES.push(copy);
+}
+
+/** The licensed modules whose license lifts a hosted instance's limit of people (`seats`). */
+export function seatModules(catalogue: readonly ModuleDefinition[]): string[] {
+  return catalogue.filter((m) => m.licensed && m.seats).map((m) => m.id);
 }
 
 /** What kind of organization the modules are set for at once (Organization settings -> Modules). */

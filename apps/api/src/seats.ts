@@ -1,17 +1,30 @@
 import { sql } from 'drizzle-orm';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
+import { MODULES, seatModules } from '@apensum/shared/modules';
 import type { Executor } from './access';
 
 /**
  * Seats on a hosted instance (docs/dev/FEATURES.md "Licenses"): with HOSTED_SEAT_LIMIT (2 on prod, set on the operator's
  * hosted production only) an organization is a free test up to that many active people; beyond it, it needs the
- * license `core` (the operator's, or a 30-day trial taken with one click on Organization settings -> Modules). Without
+ * license `core` (the operator's, or a 30-day trial taken with one click on Organization settings -> Modules), or the
+ * license of a module declared `seats` (a club's `club`: its price covers the accounts). Without
  * the variable (self-hosted, demo, test, dev) there is no limit. With more people than the limit and no valid `core`
  * license the organization is read only, except stamping and one's own time (SEAT_READ_ONLY_KEEPS, permissionIdsOf).
  */
 
 /** The license id of more people than the limit (organization_licenses.module_id; no module of its own). */
 export const CORE_LICENSE = 'core';
+
+/** The licenses that lift the limit: `core` and those of the modules declared `seats` (seatModules). */
+export function seatLicenseIds(catalogue = MODULES): string[] {
+  return [CORE_LICENSE, ...seatModules(catalogue)];
+}
+
+/** Whether an organization's valid licenses (their module ids) lift the limit. */
+export function liftsSeatLimit(licenses: unknown, catalogue = MODULES): boolean {
+  const held = Array.isArray(licenses) ? licenses : [];
+  return seatLicenseIds(catalogue).some((id) => held.includes(id));
+}
 
 /**
  * What an organization keeps over its limit without a license: stamping and recording one's own (project) time, and
@@ -36,7 +49,7 @@ export interface SeatState {
   active: number;
   /** Invitations sent and not yet answered (they take a seat once accepted). */
   pending: number;
-  /** A valid `core` license (or trial): no limit. */
+  /** A valid license that lifts the limit (`core` or a `seats` module's, or a trial of one): no limit. */
   licensed: boolean;
 }
 
@@ -47,7 +60,7 @@ export async function seatState(db: Executor, orgId: string): Promise<SeatState>
     SELECT
       (SELECT count(*)::int FROM organization_memberships WHERE organization_id = ${orgId}::uuid AND status = 'active') AS active,
       (SELECT count(*)::int FROM organization_invitations WHERE organization_id = ${orgId}::uuid AND status = 'pending') AS pending,
-      EXISTS (SELECT 1 FROM organization_licenses WHERE organization_id = ${orgId}::uuid AND module_id = ${CORE_LICENSE}
+      EXISTS (SELECT 1 FROM organization_licenses WHERE organization_id = ${orgId}::uuid AND module_id = ANY(${`{${seatLicenseIds().join(',')}}`}::text[])
         AND (valid_until IS NULL OR valid_until >= (now() AT TIME ZONE 'Europe/Zurich')::date)) AS licensed -- real time: licenses are contracts in real time
   `)).rows[0] as { active: number; pending: number; licensed: boolean };
   return { limit, active: Number(r.active), pending: Number(r.pending), licensed: r.licensed === true };

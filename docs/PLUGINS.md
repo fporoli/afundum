@@ -64,7 +64,9 @@ plugins/<id>/
   `"licensed": true` makes it a paid module: off by default, on only with a license from the
   instance's operator (`organization_licenses`, the operator CLI) and switched on by the admin\
   (`PUT organizations/:id/modules` returns `module-licensed` without a license; SQL of your own that\
-  looks at the module switch checks the license too).
+  looks at the module switch checks the license too).\
+  `"seats": true` (only with `licensed`) lets its license also lift a hosted instance's limit of people\
+  (`HOSTED_SEAT_LIMIT`), as the license `core` does: for a module whose price covers the organization's accounts.
 - `permissions` (optional) adds permission objects to the catalogue (`packages/shared/src/permissions.ts`,
   `registerPermissionObjects`): the API grants and checks them, the roles editor lists them (navbar
   objects under Pages, sections under "Plugin sections"). Grant others' data to HR (and by reporting line to\
