@@ -3,6 +3,7 @@ import {
   normalizeHomeLayout,
   readUserHomeLayout,
   resolveHomeWidgets,
+  withHiddenByDefault,
   type HomeLayoutPref,
   type HomeSlot,
 } from '@apensum/shared/homeLayout';
@@ -215,7 +216,7 @@ export default function Home({
     if (sees('nav.timesheet')) list.push({ id: 'core.timesheet', label: t('dashboard.currentTimesheet'), slot: 'side' });
     if (canManage && sees('nav.flows')) list.push({ id: 'core.approvals', label: t('flows.title'), slot: 'side' });
     if (isHrOrAdmin) list.push({ id: 'core.reviews', label: t('home.widget.reviews'), slot: 'side' });
-    return list;
+    return withHiddenByDefault(list, pluginCards.flatMap((c) => c.hidesByDefault ?? []));
   }, [t, sees, pluginCards, quickActions.length, canManage, isHrOrAdmin]);
 
   const resolvedMeta = useMemo(

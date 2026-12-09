@@ -38,6 +38,19 @@ export class PeopleService {
     return new Map((rows.rows as { id: string; name: string; email: string; locale: string | null }[]).map((r) => [r.id, { name: r.name, email: r.email, locale: r.locale }]));
   }
 
+  /**
+   * A member's e-mail address (lower case) once its owner has proven it (`email_verified_at`: the registration's link,
+   * an SSO login's verified address, the operator CLI, the demo seed); null for an unproven one or a non-member.
+   * What a plugin links to its own register by address goes only through this, never an address a person typed.
+   */
+  async verifiedEmail(db: Db, orgId: string, userId: string): Promise<string | null> {
+    if (!UUID.test(userId)) return null;
+    const [row] = (await db.execute(sql`SELECT lower(u.email) AS email FROM users u
+      JOIN organization_memberships m ON m.user_id = u.id AND m.organization_id = ${orgId}::uuid AND m.status = 'active'
+      WHERE u.id = ${userId}::uuid AND u.email_verified_at IS NOT NULL`)).rows as { email: string }[];
+    return row?.email ?? null;
+  }
+
   /** The organization's active members with these e-mail addresses (case aside): id, address (lower case), language. */
   async activeByEmail(db: Db, orgId: string, emails: readonly string[]): Promise<{ id: string; email: string; locale: string | null }[]> {
     const list = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => /^[^\s@,{}"]+@[^\s@,{}"]+$/.test(e)))];

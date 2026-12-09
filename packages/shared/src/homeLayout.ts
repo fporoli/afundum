@@ -64,6 +64,15 @@ export function readUserHomeLayout(userSettings: unknown, orgId: string): HomeLa
   return normalizeHomeLayout(raw);
 }
 
+/**
+ * The catalogue with the cards that a shown card hides by default (a plugin card's `hidesByDefault`) marked
+ * `defaultHidden`; a card never hides itself, and resolveHomeWidgets still lets a saved layout decide.
+ */
+export function withHiddenByDefault<T extends { id: string; defaultHidden?: boolean }>(available: readonly T[], hides: readonly string[]): T[] {
+  const hidden = new Set(hides);
+  return available.map((w) => (hidden.has(w.id) && !w.defaultHidden ? { ...w, defaultHidden: true } : w));
+}
+
 export interface ResolvedHomeWidget<T extends { id: string; slot: HomeSlot }> {
   widget: T;
   visible: boolean;

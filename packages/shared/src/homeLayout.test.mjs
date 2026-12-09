@@ -4,6 +4,7 @@ import {
   normalizeHomeLayout,
   readUserHomeLayout,
   resolveHomeWidgets,
+  withHiddenByDefault,
   validateHomeLayout,
 } from './homeLayout.ts';
 
@@ -69,4 +70,19 @@ test('resolveHomeWidgets applies user override over org default and appends newl
     { hidden: ['a'], order: ['b', 'a'] },
   );
   assert.equal(readUserHomeLayout({}, 'o1'), null);
+});
+
+test('withHiddenByDefault hides the named cards by default only; a saved layout still shows them', () => {
+  const available = [
+    { id: 'club.me', slot: 'top' },
+    { id: 'core.kpis', slot: 'top' },
+    { id: 'core.weekChart', slot: 'main' },
+    { id: 'core.news', slot: 'top' },
+  ];
+  const marked = withHiddenByDefault(available, ['core.kpis', 'core.weekChart']);
+  assert.deepEqual(resolveHomeWidgets(marked, null, null).map((r) => [r.widget.id, r.visible]), [
+    ['club.me', true], ['core.kpis', false], ['core.weekChart', false], ['core.news', true],
+  ]);
+  assert.deepEqual(resolveHomeWidgets(marked, { hidden: [], order: [] }, null).filter((r) => !r.visible), []);
+  assert.equal(available[1].defaultHidden, undefined);
 });

@@ -378,6 +378,12 @@ export interface PluginHomeCard {
   slot?: HomeSlot;
   /** Hidden by default until the user/org enables it. */
   defaultHidden?: boolean;
+  /**
+   * Other cards (the core's `core.kpis`, `core.weekChart`, … or another plugin's) that start hidden while this one is
+   * shown, e.g. the work-time cards where the module is what the organization is for; only the default: a layout the
+   * person or the organization saved still decides (`withHiddenByDefault`, homeLayout.ts).
+   */
+  hidesByDefault?: readonly string[];
   /** The permission object whose `see` the person needs (the module being on too). */
   object: string;
   render: (ctx: HomeCardContext) => ReactNode;
