@@ -41,7 +41,7 @@ function apensumPlugins(): Plugin {
           ...files.map((f, i) => `import plugin${i} from ${JSON.stringify(f)};`),
           `export default [${files.map((_, i) => `plugin${i}`).join(', ')}];`,
           `export const permissions = ${JSON.stringify(permissions)};`,
-          `export const manifests = ${JSON.stringify(found.map((p) => ({ id: p.manifest.id, legacyNames: p.manifest.legacyNames === true })))};`,
+          `export const manifests = ${JSON.stringify(found.map((p) => ({ id: p.manifest.id, legacyNames: p.manifest.legacyNames === true, module: p.manifest.module?.id ?? null })))};`,
         ].join('\n');
       },
     };

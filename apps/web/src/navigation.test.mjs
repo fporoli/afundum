@@ -80,3 +80,23 @@ test('a page held only for oneself moves where `ownOnly` says (parent, label, af
   // The input is left as it was.
   assert.equal(pages[2].nav.label, 'nav.dash');
 });
+
+test('adoptPages: a core page moves into a module group while that module is on, else stays', async () => {
+  const { adoptPages, buildNavTree } = await import('./navigation.ts');
+  const groups = [{ id: 'organization', header: 'o' }, { id: 'club', header: 'c' }];
+  const pages = [
+    { section: 'library', nav: { group: 'organization' } },
+    { section: 'website', nav: { group: 'organization', after: 'library' } },
+    { section: 'club', nav: { group: 'club' } },
+    { section: 'clubCash', nav: { group: 'club', after: 'club' } },
+    { section: 'clubSettings', nav: { group: 'club', last: true } },
+  ];
+  const adoptions = [{ group: 'club', module: 'club', section: 'website', after: 'clubCash' }];
+  const ids = (tree) => tree.map((g) => [g.id, g.items.map((i) => i.page.section)]);
+  assert.deepEqual(ids(buildNavTree(groups, adoptPages(pages, adoptions, new Set(['club'])))),
+    [['organization', ['library']], ['club', ['club', 'clubCash', 'website', 'clubSettings']]]);
+  assert.deepEqual(ids(buildNavTree(groups, adoptPages(pages, adoptions, new Set(['news'])))),
+    [['organization', ['library', 'website']], ['club', ['club', 'clubCash', 'clubSettings']]]);
+  // Modules not known yet: nothing moves.
+  assert.deepEqual(adoptPages(pages, adoptions, null), pages);
+});

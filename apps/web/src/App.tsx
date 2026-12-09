@@ -35,7 +35,7 @@ import { DesignModeNotice, DesignModeProvider, useDesignAccess } from './designM
 import NotificationBell from './NotificationBell';
 import { useNotifications, type Notification } from './useNotifications';
 import { ORG_PLACE_EVENT, formatDurationMinutes, notifyFormatPlace, setFormatPlace, type OrgPlaceDetail } from './localeFormat';
-import { PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_PAGES, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
+import { PLUGIN_NAV_ADOPTIONS, PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_PAGES, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
 import { ProductMark } from './ProductMark';
 import InstanceInfo from './InstanceInfo';
 import { ReadOnlyModuleNotice } from './ReadOnlyModuleNotice';
@@ -45,7 +45,7 @@ import { lockKeyring } from './vaultKeyring';
 import { loadCustomerTerm, termKeyOf, useCustomerTerm } from './customerTerm';
 import { kindKeyOf, loadOrgKind, useOrgKind } from './orgKind';
 import { CORE_NAV_GROUPS, CORE_PAGES, type AppPage, type CorePageContext } from './corePages';
-import { buildNavTree, placeForCaller, sectionHashes } from './navigation';
+import { adoptPages, buildNavTree, placeForCaller, sectionHashes } from './navigation';
 import { resolveRoleFlags, type RoleFlags } from './roleFlags';
 import { holdsAny, holdsBeyondOwn, isBasicDataReviewer } from '@apensum/shared/permissions';
 import {
@@ -72,13 +72,16 @@ const PAGES: readonly AppPage[] = [...CORE_PAGES, ...PLUGIN_PAGES];
 const NAV_GROUP_DEFS = [...CORE_NAV_GROUPS, ...PLUGIN_NAV_GROUPS];
 const DEFAULT_NAV_TREE = buildNavTree(NAV_GROUP_DEFS, PAGES);
 const navTrees = new WeakMap<Set<string>, ReturnType<typeof buildNavTree<AppPage>>>();
-/** The navbar's tree for the caller's permissions (built once per set; the default until they have loaded). */
-function navTreeFor(permissions: Set<string> | null) {
+/**
+ * The navbar's tree for the caller's permissions and the organization's modules, which load together (built once per
+ * set; the default until they have loaded): a module's group takes in the core's pages it adopts (PluginNavGroup.adopts).
+ */
+function navTreeFor(permissions: Set<string> | null, modules: Set<string> | null) {
   if (!permissions) return DEFAULT_NAV_TREE;
   let tree = navTrees.get(permissions);
   if (!tree) {
     const ownOnly = (p: AppPage) => !!p.object && holdsAny(permissions, p.object) && !holdsBeyondOwn(permissions, p.object, 'see');
-    tree = buildNavTree(NAV_GROUP_DEFS, placeForCaller(PAGES, ownOnly));
+    tree = buildNavTree(NAV_GROUP_DEFS, placeForCaller(adoptPages(PAGES, PLUGIN_NAV_ADOPTIONS, modules), ownOnly));
     navTrees.set(permissions, tree);
   }
   return tree;
@@ -214,8 +217,10 @@ export default function App() {
   // Several organizations after a login: the person picks one (Login's `onLoggedIn`).
   const [choosingOrg, setChoosingOrg] = useState(false);
   // The caller's permission ids in the current org; null until loaded (or offline). Re-fetched per org.
-  const [loadedPermissions, setPermissions] = useState<{ orgId: string; ids: Set<string> } | null>(null);
+  const [loadedPermissions, setPermissions] = useState<{ orgId: string; ids: Set<string>; modules: Set<string> | null } | null>(null);
   const permissions = loadedPermissions && loadedPermissions.orgId === orgId ? loadedPermissions.ids : null;
+  // The organization's modules that are on (with the permissions; null until loaded, or from an older API).
+  const modules = loadedPermissions && loadedPermissions.orgId === orgId ? loadedPermissions.modules : null;
   const allowed = useCallback((sec: Section) => isSectionAllowed(sec, flags, permissions), [flags, permissions]);
   // Until the permissions arrived (or failed), a page the role fallback denies is not sent home yet: a link to a page
   // only permissions open (Super Admin) would otherwise land on home.
@@ -292,7 +297,7 @@ export default function App() {
         const res = await fetch(`${API}/organizations/${orgId}/me/permissions`, { headers: await authHeaders() });
         const data = await res.json();
         if (!cancelled && data?.ok && !data.offline && Array.isArray(data.permissions)) {
-          setPermissions({ orgId, ids: new Set<string>(data.permissions) });
+          setPermissions({ orgId, ids: new Set<string>(data.permissions), modules: Array.isArray(data.modules) ? new Set<string>(data.modules) : null });
         }
       } catch { /* offline: keep the role-based fallback */ }
       if (!cancelled) setPermissionsSettledFor(orgId);
@@ -701,7 +706,7 @@ export default function App() {
     badge: badges[p.section],
   });
   // The navbar for this caller: a page they hold only for themselves may sit elsewhere (PageNav.ownOnly).
-  const NAV_TREE = navTreeFor(permissions);
+  const NAV_TREE = navTreeFor(permissions, modules);
   const NAV_GROUPS: Array<{ id: string; header: string; items: NavItem[] }> = NAV_TREE.map((g) => ({
     id: g.id,
     header: g.header ? t(g.header) : '',
@@ -733,6 +738,7 @@ export default function App() {
         flowFocus,
         liveNotification,
         onModulesChanged: () => setPermissionsVersion((v) => v + 1),
+        modules,
         onUserSettingsChanged: (nextSettings) => {
           setSession((prev) => {
             if (!prev) return prev;

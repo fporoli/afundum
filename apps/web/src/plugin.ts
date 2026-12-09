@@ -96,6 +96,11 @@ export interface PluginNavGroup {
   header: string;
   /** The group it follows (a core group id); at the end of the navbar when unknown. */
   after: string;
+  /**
+   * The core's pages it takes in while the plugin's module is on (its package.json `apensum.module`), each behind
+   * `after` (one of its own entries), e.g. the club's group takes the Website: elsewhere it stays where the core puts it.
+   */
+  adopts?: { section: string; after?: string }[];
 }
 
 export interface PluginSettingsSection {
@@ -247,6 +252,11 @@ export interface WebPlugin {
   informalTexts?: Partial<Record<Locale, Record<string, string>>>;
   pages?: PluginPage[];
   navGroups?: PluginNavGroup[];
+  /**
+   * The core's sections of Organization settings it needs that serve only some modules (orgSettingsModules.ts), e.g.
+   * 'org.exchangeRates': shown while its module is on. Its own `orgSettings` show only while its module is on.
+   */
+  usesOrgSettings?: string[];
   /** Sections on Organization settings (shown after the core's work-time section). */
   orgSettings?: PluginSettingsSection[];
   publicRoutes?: PluginPublicRoute[];

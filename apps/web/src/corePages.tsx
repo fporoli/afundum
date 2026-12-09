@@ -94,6 +94,8 @@ export interface CorePageContext extends PluginPageContext {
   liveNotification: unknown;
   /** An organization's modules changed: permissions and navbar reload. */
   onModulesChanged: () => void;
+  /** The organization's modules that are on (null until they load): Organization settings shows what they need. */
+  modules: ReadonlySet<string> | null;
   /** Updates stored user settings (e.g. customized Home widget layout). */
   onUserSettingsChanged: (settings: Session['settings']) => void;
   /** The plugin pages' Home quick actions the person may use (PluginPage.homeAction), labels translated. */
@@ -413,7 +415,7 @@ export const CORE_PAGES: AppPage[] = [
     object: 'nav.orgSettings',
     allowedByRole: (r) => r.isAdmin,
     nav: { group: 'administration', label: 'nav.organizationSettings', icon: <SettingsIcon fontSize="small" /> },
-    render: (c) => <OrganizationSettings orgId={c.orgId} authHeaders={c.authHeaders} onModulesChanged={c.onModulesChanged} />,
+    render: (c) => <OrganizationSettings orgId={c.orgId} authHeaders={c.authHeaders} onModulesChanged={c.onModulesChanged} modules={c.modules} />,
   },
   {
     section: 'importExport',

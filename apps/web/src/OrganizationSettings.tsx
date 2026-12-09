@@ -25,7 +25,8 @@ import { SettingsIcon } from './icons';
 import BrandingSettings from './BrandingSettings';
 import WorkTimeSettings from './WorkTimeSettings';
 import ModuleSettings from './ModuleSettings';
-import { PLUGIN_ORG_SETTINGS } from './plugins';
+import { ORG_SECTION_MODULES, PLUGIN_ORG_SETTINGS } from './plugins';
+import { sectionShown } from './orgSettingsModules';
 import { AiSettingsPanel } from './AiSettingsPanel';
 import { VaultSettingsPanel } from './VaultSettingsPanel';
 import { EncryptionOverview } from './EncryptionOverview';
@@ -72,9 +73,12 @@ interface OrganizationSettingsProps {
   authHeaders: () => Promise<Record<string, string>>;
   /** A module was switched on or off: the caller's permissions (and navbar) need reloading. */
   onModulesChanged?: () => void;
+  /** The modules that are on (null: not known, every section shows); a section serving others hides (orgSettingsModules.ts). */
+  modules?: ReadonlySet<string> | null;
 }
 
-export default function OrganizationSettings({ orgId, authHeaders, onModulesChanged }: OrganizationSettingsProps) {
+export default function OrganizationSettings({ orgId, authHeaders, onModulesChanged, modules = null }: OrganizationSettingsProps) {
+  const shown = (id: string) => sectionShown(id, ORG_SECTION_MODULES, modules);
   const { t, locale } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -326,16 +330,20 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
         <BrandingSettings orgId={orgId} authHeaders={authHeaders} />
       </SettingsSection>
 
-      <SettingsSection id="org.workTime" title={t('workTimeSettings.title')} subtitle={t('workTimeSettings.subtitle')}>
-        {/* Another country: its regions and holidays (the key loads the section again). */}
-        <WorkTimeSettings key={savedCountry} orgId={orgId} authHeaders={authHeaders} />
-      </SettingsSection>
+      {shown('org.workTime') && (
+        <SettingsSection id="org.workTime" title={t('workTimeSettings.title')} subtitle={t('workTimeSettings.subtitle')}>
+          {/* Another country: its regions and holidays (the key loads the section again). */}
+          <WorkTimeSettings key={savedCountry} orgId={orgId} authHeaders={authHeaders} />
+        </SettingsSection>
+      )}
 
-      <SettingsSection id="org.exchangeRates" title={t('exchangeRates.title')} subtitle={t('exchangeRates.subtitle', { currency: savedCurrency })}>
-        <ExchangeRateSettings orgId={orgId} authHeaders={authHeaders} />
-      </SettingsSection>
+      {shown('org.exchangeRates') && (
+        <SettingsSection id="org.exchangeRates" title={t('exchangeRates.title')} subtitle={t('exchangeRates.subtitle', { currency: savedCurrency })}>
+          <ExchangeRateSettings orgId={orgId} authHeaders={authHeaders} />
+        </SettingsSection>
+      )}
 
-      {PLUGIN_ORG_SETTINGS.filter((section) => !section.within).map((section) => (
+      {PLUGIN_ORG_SETTINGS.filter((section) => !section.within && shown(section.id)).map((section) => (
         <SettingsSection key={section.id} id={section.id} title={section.title(t)} subtitle={section.subtitle?.(t, { defaultCurrency: savedCurrency })}>
           <Suspense fallback={<LinearProgress />}>{section.render({ orgId, authHeaders })}</Suspense>
         </SettingsSection>
@@ -343,7 +351,7 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
 
       <SettingsSection id="org.ai" title={t('ai.settings.title')} subtitle={t('ai.settings.intro')}>
         <AiSettingsPanel orgId={orgId} authHeaders={authHeaders} />
-        {PLUGIN_ORG_SETTINGS.filter((section) => section.within === 'org.ai').map((section) => (
+        {PLUGIN_ORG_SETTINGS.filter((section) => section.within === 'org.ai' && shown(section.id)).map((section) => (
           <Suspense key={section.id} fallback={<LinearProgress />}>{section.render({ orgId, authHeaders })}</Suspense>
         ))}
       </SettingsSection>
@@ -355,7 +363,7 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
 
       <SettingsSection id="org.vault" title={t('vault.settings.title')} subtitle={t('vault.settings.idleHint')}>
         <VaultSettingsPanel orgId={orgId} authHeaders={authHeaders} />
-        {PLUGIN_ORG_SETTINGS.filter((section) => section.within === 'org.vault').map((section) => (
+        {PLUGIN_ORG_SETTINGS.filter((section) => section.within === 'org.vault' && shown(section.id)).map((section) => (
           <Suspense key={section.id} fallback={<LinearProgress />}>{section.render({ orgId, authHeaders })}</Suspense>
         ))}
       </SettingsSection>

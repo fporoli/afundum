@@ -144,7 +144,9 @@ hashes and who may open a page are built from the core's and the plugins' pages 
 }
 ```
 
-Core groups: `myWork`, `projectTracking`, `organization`, `administration`, `personal`.
+Core groups: `myWork`, `projectTracking`, `organization`, `administration`, `personal`.\
+A plugin's group (`navGroups`: `{ id, header, after, adopts? }`) can take in core pages while the plugin's module is on (`adopts: [{ section, after? }]`, `navigation.ts` `adoptPages`), e.g. the club's group takes the Website behind its own entries; where the module is off they stay in the core's group.\
+The app learns which modules are on with the caller's permissions (`GET organizations/:orgId/me/permissions` gives `modules`).
 
 A project dialog part (`projectDialog`: `{ id, render(ctx) }`) adds fields below the core's in the project and subproject dialogs of Projects & Teams (`ProjectDialogContext`: `orgId`, `authHeaders`, `kind`, `projectId`, `subprojectId`, `onSave`).\
 A project action (`projectActions`: `{ id, render(ctx) }`, `ProjectActionContext`: `orgId`, `authHeaders`, `projectId`, `subprojectId`) is a button wherever a page shows a project or subproject through the core's `ProjectActions` (a plugin's page too); it renders nothing where it does not apply (e.g. only for whoever may edit the plugin's records, the project having a customer).\
@@ -158,7 +160,8 @@ The API's `ProjectsService` (plugin contract) gives the customers with their pro
 It renders nothing where it does not apply (its API refuses, the module is off), and registers with `onSave(fn)` what to save once the core saved the project (`fn({ projectId, subprojectId })` returns an error text or null, shown after the save; `onSave(null)` when it unmounts).
 
 A settings section (`orgSettings`) is a section of Organization settings of its own, or with
-`within: 'org.ai' | 'org.vault'` a part of the core's "AI and costs" (e.g. a module's AI providers) or "Encryption" section.
+`within: 'org.ai' | 'org.vault'` a part of the core's "AI and costs" (e.g. a module's AI providers) or "Encryption" section.\
+A plugin's sections show only while its module is on; core sections that serve some modules only (`orgSettingsModules.ts`: Work time for work time, absences and project time; Exchange rates for none of the core's) show while one of them is on, and a plugin names those it needs with `usesOrgSettings` (e.g. expenses: `['org.exchangeRates']`).
 
 ## Reports
 

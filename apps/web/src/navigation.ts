@@ -42,6 +42,30 @@ export function placeForCaller<P extends NavPage>(pages: readonly P[], ownOnly: 
   });
 }
 
+/** A page that moves into a module's group while that module is on (`PluginNavGroup.adopts`). */
+export interface NavAdoption {
+  /** The group it goes to, and the module whose being on moves it. */
+  group: string;
+  module: string;
+  section: string;
+  /** The entry it follows there; at the end when unset or unknown. */
+  after?: string;
+}
+
+/**
+ * The pages with the adopted ones moved: while its module is on (`modules`; none known yet: nothing moves), a page
+ * goes to the adopting group behind `after`. The first adoption of a page whose module is on wins. Pure.
+ */
+export function adoptPages<P extends NavPage>(pages: readonly P[], adoptions: readonly NavAdoption[], modules: ReadonlySet<string> | null): P[] {
+  if (!modules || !adoptions.length) return [...pages];
+  return pages.map((p) => {
+    const a = adoptions.find((x) => x.section === p.section && modules.has(x.module));
+    if (!a || !p.nav || p.nav.parent) return p;
+    const { after: _after, last: _last, ...rest } = p.nav;
+    return { ...p, nav: { ...rest, group: a.group, ...(a.after ? { after: a.after } : {}) } };
+  });
+}
+
 export interface NavTreeItem<P> {
   page: P;
   children: P[];

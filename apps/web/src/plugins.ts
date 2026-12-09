@@ -11,6 +11,8 @@ import { registerCustomerCards, registerCustomerTabs } from './CustomerCards';
 import { registerHomeCards } from './HomeCards';
 import { registerStepActions } from './StepActions';
 import { registerNavColor } from './colorful';
+import type { NavAdoption } from './navigation';
+import { sectionModules } from './orgSettingsModules';
 import type { PluginCustomerCard, PluginDocumentCategory, PluginTeamView, PluginNavGroup, PluginPage, PluginProjectAction, PluginProjectDialog, PluginPublicRoute, PluginSettingsSection, PluginStepAction, PluginWorkflowKind, WebPlugin } from './plugin';
 
 /**
@@ -67,6 +69,17 @@ export const PLUGIN_PAGES: readonly PluginPage[] = WEB_PLUGINS.flatMap((p) => p.
 for (const page of PLUGIN_PAGES) if (page.nav?.color) registerNavColor(page.section, page.nav.color);
 export const PLUGIN_NAV_GROUPS: readonly PluginNavGroup[] = WEB_PLUGINS.flatMap((p) => p.navGroups ?? []);
 export const PLUGIN_ORG_SETTINGS: readonly PluginSettingsSection[] = WEB_PLUGINS.flatMap((p) => p.orgSettings ?? []);
+/** A plugin's module (its manifest's `apensum.module.id`), or null when it has none (always there). */
+const moduleOf = (plugin: WebPlugin): string | null => PLUGIN_MANIFESTS.find((m) => m.id === plugin.id)?.module ?? null;
+/** The core's pages the plugins' groups take in while their module is on (PluginNavGroup.adopts, navigation.ts adoptPages). */
+export const PLUGIN_NAV_ADOPTIONS: readonly NavAdoption[] = WEB_PLUGINS.flatMap((p) => {
+  const module = moduleOf(p);
+  return module ? (p.navGroups ?? []).flatMap((g) => (g.adopts ?? []).map((a) => ({ group: g.id, module, section: a.section, after: a.after }))) : [];
+});
+/** Which sections of Organization settings show for which modules (orgSettingsModules.ts). */
+export const ORG_SECTION_MODULES = sectionModules(WEB_PLUGINS.map((p) => ({
+  module: moduleOf(p), sections: (p.orgSettings ?? []).map((s) => s.id), uses: p.usesOrgSettings ?? [],
+})));
 export const PLUGIN_PROJECT_DIALOGS: readonly PluginProjectDialog[] = WEB_PLUGINS.flatMap((p) => p.projectDialog ?? []);
 export const PLUGIN_PROJECT_ACTIONS: readonly PluginProjectAction[] = WEB_PLUGINS.flatMap((p) => p.projectActions ?? []);
 registerProjectActions(PLUGIN_PROJECT_ACTIONS);
