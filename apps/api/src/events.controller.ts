@@ -7,6 +7,7 @@ import { DbService, type Db } from './db.service';
 import { callerUserId, can, isOrgMember, permissionIdsOf } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
+import { AuditService } from './audit.service';
 import { clock, sqlNow, todayIn } from './clock';
 import { EventMailService, type Invitee } from './event-mail.service';
 import { eventsMailbox } from './ical';
@@ -104,7 +105,13 @@ export class EventsController {
   constructor(
     private readonly db: DbService, private readonly versions: VersionsService, private readonly mail: EventMailService,
     private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
   ) {}
+
+  /** The audit log's line about events (a series: the first, with how many), never what they say. */
+  private log(orgId: string, callerId: string, action: string, targetType: string, targetId: string, metadata: Record<string, unknown> = {}): void {
+    void this.audit.record(orgId, callerId, action, targetType, targetId, metadata).catch(() => {});
+  }
 
   private rights(db: Db, orgId: string, callerId: string): Promise<Rights> {
     return eventRights(db, orgId, callerId);
@@ -247,6 +254,7 @@ export class EventsController {
       }
     });
     for (const id of ids) void this.versions.record('events', id, 'insert', a.callerId, { title: e.title, teams: e.teamIds, series_id: seriesId }).catch(() => {});
+    if (ids.length) this.log(orgId, a.callerId, 'event.create', 'event', ids[0], ids.length > 1 ? { count: ids.length } : {});
     if (e.mailInvite) this.mail.send(a.db, orgId, a.callerId, 'new', await this.mail.load(a.db, orgId, ids));
     return { ok: true, ids, seriesId };
   }
@@ -275,6 +283,7 @@ export class EventsController {
       for (const t of e.teamIds) await tx.execute(sql`INSERT INTO event_teams (event_id, team_id) VALUES (${id}::uuid, ${t}::uuid)`);
     });
     void this.versions.record('events', id, 'update_delta', a.callerId, { title: e.title, starts_at: o.startsAt, teams: e.teamIds }).catch(() => {});
+    this.log(orgId, a.callerId, 'event.update', 'event', id);
     const now = await this.mail.load(a.db, orgId, [id]);
     const after = (await this.mail.invitees(a.db, orgId, [id])).get(id) ?? [];
     if (now[0]?.mailInvite) {
@@ -299,6 +308,7 @@ export class EventsController {
     const ids = await this.targets(a.db, orgId, current, body?.series === true);
     await a.db.execute(sql`UPDATE events SET cancelled_at = ${at}::timestamptz, ical_sequence = ical_sequence + 1 WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])`);
     for (const x of ids) void this.versions.record('events', x, 'update_delta', a.callerId, { cancelled: at !== null }).catch(() => {});
+    this.log(orgId, a.callerId, at === null ? 'event.uncancel' : 'event.cancel', 'event', id, ids.length > 1 ? { count: ids.length } : {});
     this.mail.send(a.db, orgId, a.callerId, at === null ? 'changed' : 'cancelled', await this.mail.load(a.db, orgId, ids));
     return { ok: true, count: ids.length };
   }
@@ -316,6 +326,7 @@ export class EventsController {
     const to: Map<string, Invitee[]> = await this.mail.invitees(a.db, orgId, gone.map((e) => e.id));
     await a.db.execute(sql`DELETE FROM events WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])`);
     for (const x of ids) void this.versions.record('events', x, 'delete', a.callerId, {}).catch(() => {});
+    this.log(orgId, a.callerId, 'event.delete', 'event', id, ids.length > 1 ? { count: ids.length } : {});
     this.mail.send(a.db, orgId, a.callerId, 'cancelled', gone, to);
     return { ok: true, count: ids.length };
   }
@@ -363,6 +374,7 @@ export class EventsController {
     await a.db.execute(sql`UPDATE organizations SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{events}',
       COALESCE(settings -> 'events', '{}'::jsonb) || jsonb_build_object('seeAll', ${body.seeAll}::boolean)) WHERE id = ${orgId}::uuid`);
     void this.versions.record('organizations', orgId, 'update_delta', a.callerId, { events_see_all: body.seeAll }).catch(() => {});
+    this.log(orgId, a.callerId, 'event.visibility', 'organization', orgId);
     return { ok: true, seeAll: body.seeAll };
   }
 

@@ -45,6 +45,13 @@ function formatMetadata(metadata: Record<string, unknown> | null): string {
     .join(', ');
 }
 
+/** An action as people read it (`audit.action.<action>`, the core's and the modules' texts); else its code. */
+export function actionLabel(t: (key: string) => string, action: string): string {
+  const key = `audit.action.${action}`;
+  const label = t(key);
+  return label === key ? action : label;
+}
+
 export default function AuditLog({ orgId, authHeaders }: AuditLogProps) {
   const { t, locale } = useI18n();
   const audit = useApi<AuditLogItem[]>(`${API}/audit-logs?orgId=${orgId}`, authHeaders);
@@ -55,7 +62,8 @@ export default function AuditLog({ orgId, authHeaders }: AuditLogProps) {
   const columns: TableColumn<AuditLogItem>[] = [
     { key: 'when', value: (e) => e.created_at, search: false },
     { key: 'actor', value: (e) => [e.actor_display_name, e.actor_email].filter(Boolean).join(' ') || null },
-    { key: 'action', value: (e) => e.action },
+    // Sorted by its label, found by its label and by its code.
+    { key: 'action', value: (e) => `${actionLabel(t, e.action)} ${e.action}` },
     { key: 'target', value: (e) => [e.target_type, e.target_id].filter(Boolean).join(' ') },
     { key: 'details', value: (e) => formatMetadata(e.metadata) },
   ];
@@ -99,7 +107,7 @@ export default function AuditLog({ orgId, authHeaders }: AuditLogProps) {
                 <TableRow key={entry.id} hover>
                   <TableCell>{new Date(entry.created_at).toLocaleString(regionalLocale(locale))}</TableCell>
                   <TableCell>{entry.actor_display_name ?? entry.actor_email ?? t('common.unknown')}</TableCell>
-                  <TableCell>{entry.action}</TableCell>
+                  <TableCell title={entry.action}>{actionLabel(t, entry.action)}</TableCell>
                   <TableCell>{entry.target_type}{entry.target_id ? ` (${entry.target_id.slice(0, 8)}…)` : ''}</TableCell>
                   <TableCell>{formatMetadata(entry.metadata)}</TableCell>
                 </TableRow>

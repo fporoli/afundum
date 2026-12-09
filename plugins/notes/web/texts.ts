@@ -7,6 +7,8 @@ import type { Locale } from '@apensum/web/plugin';
 // prettier-ignore
 export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
   en: {
+    'audit.action.notes.share': 'Notes: note shared',
+    'audit.action.notes.mail': 'Notes: note sent by mail',
     'notes.encryption.private': "Private notes",
     'notes.encryption.private.why': "Only for you: encrypted in your browser, the server never sees the text.",
     'nav.notes': 'Notes',
@@ -72,6 +74,8 @@ export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
     'notes.error.private-failed': "The note could not be encrypted. Unlock your keys and try again.",
   },
   de: {
+    'audit.action.notes.share': 'Notizen: Notiz geteilt',
+    'audit.action.notes.mail': 'Notizen: Notiz per Mail gesendet',
     'notes.encryption.private': "Private Notizen",
     'notes.encryption.private.why': "Nur für dich: in deinem Browser verschlüsselt, der Server sieht den Text nie.",
     'nav.notes': 'Notizen',
@@ -137,6 +141,8 @@ export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
     'notes.error.private-failed': "Die Notiz liess sich nicht verschlüsseln. Entsperren Sie Ihre Schlüssel und versuchen Sie es noch einmal.",
   },
   fr: {
+    'audit.action.notes.share': 'Notes : note partagée',
+    'audit.action.notes.mail': 'Notes : note envoyée par e-mail',
     'notes.encryption.private': "Notes privées",
     'notes.encryption.private.why': "Pour vous seul·e : chiffrées dans votre navigateur, le serveur ne voit jamais le texte.",
     'nav.notes': 'Notes',
@@ -202,6 +208,8 @@ export const NOTES_TEXTS: Record<Locale, Record<string, string>> = {
     'notes.error.private-failed': "La note n’a pas pu être chiffrée. Déverrouillez vos clés et réessayez.",
   },
   it: {
+    'audit.action.notes.share': 'Note: nota condivisa',
+    'audit.action.notes.mail': 'Note: nota inviata per e-mail',
     'notes.encryption.private': "Note private",
     'notes.encryption.private.why': "Solo per te: cifrate nel tuo browser, il server non vede mai il testo.",
     'nav.notes': 'Note',

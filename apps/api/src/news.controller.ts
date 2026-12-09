@@ -10,6 +10,7 @@ import { callerUserId, can, isOrgMember, isOperator, type Executor } from './acc
 import type { AuthenticatedRequest } from './jwt.guard';
 import { NotificationsService } from './notifications.service';
 import { VersionsService } from './versions.service';
+import { AuditService } from './audit.service';
 import { sendMail } from './mailer';
 import { appBaseUrl } from './orgs.controller';
 import { newsletterIssue, newsUnsubscribeToken, publicApiRoot, sitePostUrl } from './news-newsletter';
@@ -152,7 +153,13 @@ export class NewsController {
     private readonly notifications: NotificationsService,
     private readonly versions: VersionsService,
     private readonly documents: DocumentsService,
+    private readonly audit: AuditService,
   ) {}
+
+  /** The audit log's line about a post (product news: the Admin organization's), never what it says. */
+  private log(orgId: string | null, callerId: string, action: string, postId: string, metadata: Record<string, unknown> = {}): void {
+    void this.audit.record(orgId ?? OPERATOR_ORG_ID, callerId, action, 'news_post', postId, metadata).catch(() => {});
+  }
 
   /**
    * The caller and what they may do, when they are a member who may read news here (the module is on).
@@ -346,6 +353,7 @@ export class NewsController {
     ).rows as { id: string }[];
     await this.setDepartments(db, post.id, input.departmentIds);
     void this.versions.record('news_posts', post.id, 'insert', caller.id, { ...input, product }).catch(() => {});
+    this.log(orgId, caller.id, 'news.create', post.id);
     return { ok: true, id: post.id };
   }
 
@@ -364,6 +372,7 @@ export class NewsController {
     await db.execute(sql`UPDATE news_posts SET texts = ${JSON.stringify(input.texts)}::jsonb, require_ack = ${input.requireAck}, is_public = ${input.isPublic}, on_website = ${input.onWebsite} WHERE id = ${id}`);
     await this.setDepartments(db, id, input.departmentIds);
     void this.versions.record('news_posts', id, 'update', caller!.id, { ...input }).catch(() => {});
+    this.log(orgId, caller!.id, 'news.update', id);
     return { ok: true };
   }
 
@@ -424,6 +433,7 @@ export class NewsController {
       })();
       mailed = audience.length;
     }
+    this.log(orgId, authorId, 'news.publish', id, { notified: audience.length, mailed });
     return { ok: true, notified: audience.length, mailed };
   }
 
@@ -439,6 +449,7 @@ export class NewsController {
     await db.execute(sql`DELETE FROM news_posts WHERE id = ${id}`);
     for (const d of docs) await this.documents.remove(db, d.id).catch(() => {});
     void this.versions.record('news_posts', id, 'delete', caller!.id, post).catch(() => {});
+    this.log(orgId, caller!.id, 'news.delete', id);
     return { ok: true };
   }
 
@@ -559,6 +570,7 @@ export class NewsController {
       .catch(() => {})
       .finally(() => this.sending.delete(id));
     void this.versions.record('news_posts', id, 'update_delta', caller!.id, { newsletter: subscribers.length }).catch(() => {});
+    this.log(orgId, caller!.id, 'news.newsletter', id, { recipients: subscribers.length });
     return { ok: true, queued: subscribers.length };
   }
 

@@ -9,6 +9,7 @@ import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { callerUserId, isOrgMember, permissionIdsOf } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
+import { AuditService } from './audit.service';
 import { NotificationsService } from './notifications.service';
 import { OrganizationsService } from './organizations.service';
 import { clock } from './clock';
@@ -59,7 +60,13 @@ export class LibraryController {
     private readonly versions: VersionsService,
     private readonly notifications: NotificationsService,
     private readonly orgs: OrganizationsService,
+    private readonly audit: AuditService,
   ) {}
+
+  /** The audit log's line about the library: what happened and a folder's level (who sees it), never a name. */
+  private log(orgId: string, callerId: string, action: string, targetType: string, targetId: string, metadata: Record<string, unknown> = {}): void {
+    void this.audit.record(orgId, callerId, action, targetType, targetId, metadata).catch(() => {});
+  }
 
   /** The caller and their rights; null when not a member. */
   private async caller(db: Db, orgId: string, req: AuthenticatedRequest): Promise<{ callerId: string; r: LibraryRights } | null> {
@@ -151,6 +158,7 @@ export class LibraryController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('library_folders', result.id, 'insert', result.callerId, { level: result.level, name: result.name }).catch(() => {});
+    this.log(orgId, result.callerId, 'library.folder.create', 'library_folder', result.id, { level: result.level });
     void this.changed(orgId, 'library_folders', result.id).catch(() => {});
     return { ok: true, id: result.id };
   }
@@ -172,6 +180,7 @@ export class LibraryController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('library_folders', id, 'update', result.callerId, { level: result.level, name: result.name }).catch(() => {});
+    this.log(orgId, result.callerId, 'library.folder.update', 'library_folder', id, { level: result.level });
     void this.changed(orgId, 'library_folders', id).catch(() => {});
     return { ok: true };
   }
@@ -191,6 +200,7 @@ export class LibraryController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('library_folders', id, 'delete', result.callerId, { level: result.folder.level, name: result.folder.name }).catch(() => {});
+    this.log(orgId, result.callerId, 'library.folder.delete', 'library_folder', id);
     void this.changed(orgId, 'library_folders', id).catch(() => {});
     return { ok: true };
   }
@@ -215,6 +225,7 @@ export class LibraryController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('library_files', result.id, 'insert', result.callerId, { folderId: result.folderId, name: result.name }).catch(() => {});
+    this.log(orgId, result.callerId, 'library.file.upload', 'library_file', result.id);
     void this.changed(orgId, 'library_files', result.id).catch(() => {});
     return { ok: true, id: result.id };
   }
@@ -237,6 +248,7 @@ export class LibraryController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('library_files', id, 'update', result.callerId, { folderId: result.folderId, name: result.name }).catch(() => {});
+    this.log(orgId, result.callerId, 'library.file.update', 'library_file', id);
     void this.changed(orgId, 'library_files', id).catch(() => {});
     return { ok: true };
   }
@@ -255,6 +267,7 @@ export class LibraryController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('library_files', id, 'delete', result.callerId, { folderId: result.row.folder_id, name: result.row.name }).catch(() => {});
+    this.log(orgId, result.callerId, 'library.file.delete', 'library_file', id);
     void this.changed(orgId, 'library_files', id).catch(() => {});
     return { ok: true };
   }

@@ -10,6 +10,7 @@ import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
+import { AuditService } from './audit.service';
 import { OrganizationsService } from './organizations.service';
 import { websiteBlocksFor } from './website';
 import { clock } from './clock';
@@ -97,7 +98,13 @@ export class WebsiteController {
     private readonly documents: DocumentsService,
     private readonly versions: VersionsService,
     private readonly orgs: OrganizationsService,
+    private readonly audit: AuditService,
   ) {}
+
+  /** The audit log's line: that something happened to the website, never what it says. */
+  private log(orgId: string, callerId: string, action: string, targetType: string, targetId: string): void {
+    void this.audit.record(orgId, callerId, action, targetType, targetId).catch(() => {});
+  }
 
   /** The caller when they may edit the website; null otherwise. */
   private async editor(db: Db, orgId: string, req: AuthenticatedRequest): Promise<string | null> {
@@ -174,6 +181,7 @@ export class WebsiteController {
       const customHtml = typeof body?.customHtml === 'string' ? body.customHtml : '';
       const problem = frameProblem(customHtml);
       if (problem) return { ok: false as const, error: problem };
+      const [before] = (await tx.execute(sql`SELECT published, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { published: boolean; custom_css: string; custom_html: string }[];
       // Unique across the instance: the row of another organization is out of sight here (RLS), its unique index is not.
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
@@ -186,11 +194,20 @@ export class WebsiteController {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
         return { ok: false as const, error: 'website-name-taken' };
       }
-      return { ok: true as const, callerId, name, title, published, template, language, own: customCss.trim() !== '' || customHtml.trim() !== '' };
+      const storedHtml = customHtml.trim() ? customHtml : '';
+      return {
+        ok: true as const, callerId, name, title, published, template, language, own: customCss.trim() !== '' || customHtml.trim() !== '',
+        publishedChanged: (before?.published ?? false) !== published,
+        designChanged: (before?.custom_css ?? '') !== customCss || (before?.custom_html ?? '') !== storedHtml,
+      };
     });
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('websites', orgId, 'update', result.callerId, { name: result.name, title: result.title, published: result.published, template: result.template, language: result.language, ownDesign: result.own }).catch(() => {});
+    this.log(orgId, result.callerId, 'website.update', 'website', orgId);
+    if (result.publishedChanged) this.log(orgId, result.callerId, result.published ? 'website.publish' : 'website.unpublish', 'website', orgId);
+    // Own CSS and HTML go out on the public site as they are: who changed them, apart.
+    if (result.designChanged) this.log(orgId, result.callerId, 'website.design', 'website', orgId);
     return { ok: true, url: siteAddress(result.name) };
   }
 
@@ -214,6 +231,7 @@ export class WebsiteController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('website_pages', result.id, 'insert', result.callerId, { path: result.v.path, title: result.v.title }).catch(() => {});
+    this.log(orgId, result.callerId, 'website.page.create', 'website_page', result.id);
     return { ok: true, id: result.id };
   }
 
@@ -237,6 +255,7 @@ export class WebsiteController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('website_pages', id, 'update', result.callerId, { path: result.v.path, title: result.v.title }).catch(() => {});
+    this.log(orgId, result.callerId, 'website.page.update', 'website_page', id);
     return { ok: true };
   }
 
@@ -250,9 +269,12 @@ export class WebsiteController {
       const have = ((await tx.execute(sql`SELECT id FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { id: string }[]).map((r) => r.id);
       if (ids.length !== have.length || new Set(ids).size !== ids.length || ids.some((x) => !have.includes(x))) return { ok: false as const, error: 'invalid-order' };
       for (const [i, pid] of ids.entries()) await tx.execute(sql`UPDATE website_pages SET sort_order = ${i} WHERE id = ${pid}::uuid`);
-      return { ok: true as const };
+      return { ok: true as const, callerId };
     });
-    return result ?? { ok: true, offline: true };
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'website.page.order', 'website', orgId);
+    return { ok: true };
   }
 
   /** Removes a page and its pictures. */
@@ -271,6 +293,7 @@ export class WebsiteController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('website_pages', id, 'delete', result.callerId, { path: result.row.path, title: result.row.title }).catch(() => {});
+    this.log(orgId, result.callerId, 'website.page.delete', 'website_page', id);
     return { ok: true };
   }
 
@@ -334,6 +357,7 @@ export class WebsiteController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('website_albums', result.id, 'insert', result.callerId, result.v).catch(() => {});
+    this.log(orgId, result.callerId, 'website.album.create', 'website_album', result.id);
     return { ok: true, id: result.id };
   }
 
@@ -354,6 +378,7 @@ export class WebsiteController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('website_albums', id, 'update', result.callerId, result.v).catch(() => {});
+    this.log(orgId, result.callerId, 'website.album.update', 'website_album', id);
     return { ok: true };
   }
 
@@ -373,6 +398,7 @@ export class WebsiteController {
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
     void this.versions.record('website_albums', id, 'delete', result.callerId, { title: result.row.title }).catch(() => {});
+    this.log(orgId, result.callerId, 'website.album.delete', 'website_album', id);
     return { ok: true };
   }
 
@@ -390,9 +416,12 @@ export class WebsiteController {
       const [n] = (await tx.execute(sql`SELECT count(*)::int AS n FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_albums' AND source_table_id = ${row.id}`)).rows as { n: number }[];
       if (n.n >= MAX_ALBUM_PICTURES) return { ok: false as const, error: 'news-too-many-images' };
       const documentId = await this.documents.upload(tx, orgId, callerId, file, { table: 'website_albums', id: row.id });
-      return { ok: true as const, documentId };
+      return { ok: true as const, documentId, callerId };
     });
-    return result ?? { ok: true, offline: true };
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'website.picture.add', 'website_album', id);
+    return { ok: true, documentId: result.documentId };
   }
 
   private async albumPicture(db: Db, orgId: string, albumId: string, documentId: string): Promise<boolean> {
@@ -408,9 +437,12 @@ export class WebsiteController {
       if (!callerId) return { ok: false as const, error: 'forbidden' };
       if (!(await this.albumPicture(tx, orgId, id, documentId))) return { ok: false as const, error: 'not-found' };
       await this.documents.remove(tx, documentId);
-      return { ok: true as const };
+      return { ok: true as const, callerId };
     });
-    return result ?? { ok: true, offline: true };
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'website.picture.remove', 'website_album', id);
+    return { ok: true };
   }
 
   /** An album's picture for the editor. */

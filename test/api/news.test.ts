@@ -98,7 +98,7 @@ function newsSetup(operators: string[]) {
       return { rows: [] };
     },
   };
-  const controller = new NewsController({ getDb: () => db } as any, {} as any, { record: async () => {} } as any, {} as any);
+  const controller = new NewsController({ getDb: () => db } as any, {} as any, { record: async () => {} } as any, {} as any, { record: async () => {} } as any);
   return { controller, inserts };
 }
 
