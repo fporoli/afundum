@@ -403,7 +403,8 @@ Each deploy is a new release in `www/releases/`, switched atomically via `www/cu
 
 ### Organizations' websites
 
-An organization's website (module "website", docs/dev/FEATURES.md "Website") lives at `<name>.<SITES_DOMAIN>`: the GitHub Environment variable `SITES_DOMAIN` (e.g. `apensum.ch` for prod, `demo.apensum.ch` for the demo; empty = no websites on the instance) and a wildcard DNS record to the instance's server (`A *.<SITES_DOMAIN>` -> the server's address; existing records such as `app` keep theirs).\
+An organization's website (module "website", docs/dev/FEATURES.md "Website") lives at `<name>.<SITES_DOMAIN>`: the GitHub Environment variable `SITES_DOMAIN` (a subdomain of its own, e.g. `sites.<DOMAIN>` for prod, `demo.<DOMAIN>` for the demo; empty = no websites on the instance) and a wildcard DNS record to the instance's server (`A *.<SITES_DOMAIN>` -> the server's address).\
+`SITES_DOMAIN` must never be `DOMAIN` or one of the instance's hosts: its wildcard on the shared edge would take the TLS of every instance's `app.`/`api.` host on the server; `remote.sh` refuses it before it changes anything.\
 `infra/vps/remote.sh` appends `infra/caddy/edge/sites/worktime3-sites.caddy.tpl` to the instance's site file (every `*.<SITES_DOMAIN>` to its API, rewritten to `public/site/...`) and writes `sites/<prefix>.ask` from `worktime3-sites.ask.tpl`.\
 Certificates come on demand (Let's Encrypt, HTTP challenge), the first time a host is asked for, and only for a host the edge's ask server confirms (`infra/caddy/edge/Caddyfile`, `localhost:9123`): each `.ask` file sends the hosts one label below its instance's `SITES_DOMAIN` to that API's `public/site-ask`, which answers 200 only for a published website of an organization with the module on; any other host gets a 404 and no certificate.\
 The names `app`, `api`, `www` and the like (`RESERVED_SITE_NAMES`) and the instance's own app and API hosts are never a website's.\

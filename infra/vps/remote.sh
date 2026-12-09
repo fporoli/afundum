@@ -147,6 +147,18 @@ write_app_env() {
 }
 
 edge_up() {
+  # The websites' wildcard must not cover the instances' own hosts: *.DOMAIN on the shared edge
+  # takes the TLS of app., api. and every other instance's host on this server (prod, 2026-12-09).
+  if [ -n "${SITES_DOMAIN:-}" ]; then
+    local h
+    for h in "$DOMAIN" "$WEB_HOST" "$API_HOST" "${AUTH_HOST:-}"; do
+      [ -n "$h" ] || continue
+      if [ "$SITES_DOMAIN" = "$h" ] || [ "${h#*.}" = "$SITES_DOMAIN" ]; then
+        echo "SITES_DOMAIN=$SITES_DOMAIN would cover $h (the edge's hosts); give it a subdomain of its own, e.g. sites.$DOMAIN. Not deployed." >&2
+        exit 1
+      fi
+    done
+  fi
   docker network inspect edge >/dev/null 2>&1 || docker network create edge
   own_dir "$EDGE"; mkdir -p "$EDGE/sites"
   cp "$ROOT/infra/caddy/edge/docker-compose.yml" "$ROOT/infra/caddy/edge/Caddyfile" "$EDGE/"
