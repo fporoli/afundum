@@ -2,7 +2,7 @@
 import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { callerUserId, isOrgMember } from './access';
-import { issueSession, parseDemoAccounts } from './auth.controller';
+import { existingDemoAccounts, issueSession, parseDemoAccounts } from './auth.controller';
 import { clientIp } from './client-ip';
 import { DbService } from './db.service';
 import { DemoPoolService } from './demo-pool.service';
@@ -38,8 +38,7 @@ export class DemoController {
   @Get('demo/status')
   async status() {
     const db = this.db.getDb();
-    const shared = db ? (await db.execute(sql`SELECT "values" FROM instance_settings WHERE key = 'login.demo_accounts' LIMIT 1`)).rows
-      .some((r) => parseDemoAccounts((r as { values?: unknown }).values).length > 0) : false;
+    const shared = db ? (await existingDemoAccounts(db)).length > 0 : false;
     return { ok: true, enabled: this.pool.enabled(), shared, elsewhere: shared ? null : await demoElsewhere() };
   }
 

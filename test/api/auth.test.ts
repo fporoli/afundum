@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { demoPassword, withAvatarUrls } from '../../apps/api/src/demo-switch';
-import { isValidEmail, isValidPassword, parseDemoAccounts, registrationRoleNames, slugBase } from '../../apps/api/src/auth.controller';
+import { existingDemoAccounts, isValidEmail, isValidPassword, parseDemoAccounts, registrationRoleNames, slugBase } from '../../apps/api/src/auth.controller';
 
 test('rejects malformed emails', () => {
   assert.equal(isValidEmail('admin@acme.example'), true);
@@ -71,4 +71,16 @@ test("the demo switcher gets each person's picture as a browser loads it", () =>
   assert.equal(upload.avatarUrl, 'https://apidemo.example/api/v1/public/avatars/0b1c2d3e-4f50-4617-8899-aabbccddeeff');
   assert.equal(seeded.avatarUrl, 'data:image/svg+xml,<svg/>');
   assert.equal(none.avatarUrl, null);
+});
+
+test('only listed demo accounts whose person is on the instance count (production lists nobody)', async () => {
+  const listed = { '01': '{"name":"Admin (Acme)","user":"admin@acme.com","password":"admin"}', '02': '{"name":"Lea","user":"Lea@assess.com","password":"lea"}' };
+  const dbWith = (present: string[]) => {
+    let call = 0;
+    return { execute: async () => (call++ === 0 ? { rows: [{ values: listed }] } : { rows: present.map((email) => ({ email })) }) } as never;
+  };
+  assert.deepEqual((await existingDemoAccounts(dbWith(['lea@assess.com']))).map((a) => a.user), ['Lea@assess.com']);
+  assert.deepEqual(await existingDemoAccounts(dbWith([])), []);
+  const none = { execute: async () => ({ rows: [] }) } as never;
+  assert.deepEqual(await existingDemoAccounts(none), []);
 });

@@ -107,6 +107,21 @@ export function parseDemoAccounts(values: unknown): DemoAccount[] {
   return out;
 }
 
+/**
+ * The listed demo accounts whose person is on this instance (an active account with a password): the list itself is
+ * also on instances without the seed (changeset 112 made it reference data, production included), where it names
+ * nobody, so those list nothing and their start page goes to another instance's (demo.controller.ts).
+ */
+export async function existingDemoAccounts(db: Db): Promise<DemoAccount[]> {
+  const res = await db.execute(sql`SELECT "values" FROM instance_settings WHERE key = 'login.demo_accounts' LIMIT 1`);
+  const listed = parseDemoAccounts((res.rows[0] as { values?: unknown } | undefined)?.values);
+  if (!listed.length) return [];
+  const emails = [...new Set(listed.map((a) => a.user.toLowerCase()))];
+  const present = new Set(((await db.execute(sql`SELECT DISTINCT lower(email) AS email FROM users
+    WHERE status = 'active' AND login ? 'password' AND lower(email) IN (${sql.join(emails.map((e) => sql`${e}`), sql`, `)})`)).rows as { email: string }[]).map((r) => r.email));
+  return listed.filter((a) => present.has(a.user.toLowerCase()));
+}
+
 /** Slug base for a workspace derived from an email local part. */
 export function slugBase(email: string): string {
   return email
@@ -343,9 +358,7 @@ export class AuthController {
   async demoAccounts() {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true, accounts: [] };
-    const res = await db.execute(sql`SELECT "values" FROM instance_settings WHERE key = 'login.demo_accounts' LIMIT 1`);
-    const row = res.rows[0] as { values?: unknown } | undefined;
-    return { ok: true, accounts: parseDemoAccounts(row?.values) };
+    return { ok: true, accounts: await existingDemoAccounts(db) };
   }
 
   /** Local login: verifies the password identity and returns the session. */
