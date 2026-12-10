@@ -31,15 +31,17 @@ export class DemoController {
 
   /**
    * What the start page offers (DemoStart.tsx): `enabled`, demo companies of one's own (the pool); `shared`, the shared
-   * demo organizations are here (the seed's demo accounts); `elsewhere`, else those of another instance to go to
-   * (`DEMO_INSTANCE_WEB` / `DEMO_INSTANCE_API`, e.g. production pointing to the demo), its accounts without passwords.
+   * demo organizations are here (the seed's demo accounts); `elsewhere`, those of another instance to go to instead
+   * (`DEMO_INSTANCE_WEB` / `DEMO_INSTANCE_API`, production pointing to the demo), its accounts without passwords.
    */
   @Public()
   @Get('demo/status')
   async status() {
     const db = this.db.getDb();
-    const shared = db ? (await existingDemoAccounts(db)).length > 0 : false;
-    return { ok: true, enabled: this.pool.enabled(), shared, elsewhere: shared ? null : await demoElsewhere() };
+    // An instance that names another for its demo (production) offers that one's, whatever demo accounts it holds itself.
+    const elsewhere = await demoElsewhere();
+    const shared = !elsewhere && db ? (await existingDemoAccounts(db)).length > 0 : false;
+    return { ok: true, enabled: this.pool.enabled(), shared, elsewhere };
   }
 
   @Public()
