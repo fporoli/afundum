@@ -47,6 +47,11 @@ Mailpit has no auth and nothing real is sent.
 
 **Real relay (e.g. on Azure):** set `SMTP_HOST/PORT/FROM/USER` as environment variables and `SMTP_PASSWORD` as a secret (plus `SMTP_SECURE=true` for an implicit-TLS relay, typically port 465). nodemailer negotiates STARTTLS/AUTH itself, so any standard relay (SES, SendGrid, Mailgun, etc.) works without code changes.
 
+**Bulk mail** (docs/dev/FEATURES.md "Mail sending"): mail to many of an organization's people waits in a queue and goes out within limits a day, so one club's mailing never uses up the sending account's own limit (an Infomaniak mailbox sends some hundred mails a day, each recipient counting).\
+`BULK_SMTP_HOST/PORT/FROM/USER/SECURE` (variables) and `BULK_SMTP_PASSWORD` (secret) give it an account of its own, e.g. Amazon SES in Zurich (`email-smtp.eu-central-2.amazonaws.com`, port 587, `BULK_SMTP_FROM` a verified identity, SPF and DKIM on the domain, out of the sandbox); without them it goes over `SMTP_*`.\
+`MAIL_BULK_PER_DAY_ORG` (100), `MAIL_BULK_PER_DAY` (300 over `SMTP_*`, none over a bulk account) and `MAIL_BULK_PER_RUN` (20 a minute) set the limits, Super Admin -> E-Mail-Versand one organization's; `MAIL_OUTBOX=off` stops sending.\
+An organization may use its own SMTP account instead (Organization settings -> E-Mail-Versand).
+
 **Endpoints that trigger mail or account flows**
 
 | Endpoint | Purpose |
@@ -218,6 +223,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `DOCUMENTS_KEY`, `DOCUMENTS_KEY_PREVIOUS` | Encryption key at rest for uploaded documents (`DOCUMENTS_KEY_PREVIOUS` for key rotation) and fallback for sealed fields when Key Vault is unset |
 | `KEY_VAULT_URL`, `KEY_VAULT_TENANT_ID`, `KEY_VAULT_CLIENT_ID`, `KEY_VAULT_CLIENT_SECRET` | Optional, Azure Key Vault credentials for the organization and person keys of sealed fields and documents (else `DOCUMENTS_KEY`) |
 | `SMTP_PASSWORD` | Optional |
+| `BULK_SMTP_PASSWORD` | Optional, the password of the bulk mail account (with the variables `BULK_SMTP_*`, see Email) |
 | `IMAP_PASSWORD` | Optional, prod: the password of the mailbox answers to Termine are read from (with the variables `IMAP_HOST`, `IMAP_USER`). |
 | `ZEFIX_PASSWORD` | Optional: the password for the Swiss commercial register (Zefix PublicREST), with the variable `ZEFIX_USER`; modules that look companies up (e.g. sales) answer `zefix-not-configured` without it. Free, asked for at zefix@bj.admin.ch. |
 | `AZURE_OPENAI_KEY` | Optional, Azure OpenAI in Switzerland (with the `AZURE_OPENAI_*` / `AI_*` variables) |
@@ -251,6 +257,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `WORKFLOW_RECALL_DAYS` | Optional, every instance (empty = `5`, `0`..`365`): how many days a flow someone did a step of (approved, sent back, done) stays under Flows -> Done for them after it moved on to someone else or finished (`workflows.controller.ts` `workflowRecallDays`, from the flow's history) |
 | `PRIVATE_PLUGINS`, `GHCR_USERNAME` | Optional; repository variable `PRIVATE_PLUGINS` lists private plugins built into images (`GHCR_USERNAME` if pulling private GHCR images) |
 | `SMTP_HOST/PORT/FROM/USER/SECURE` | Optional |
+| `BULK_SMTP_HOST/PORT/FROM/USER/SECURE`, `MAIL_BULK_PER_DAY_ORG`, `MAIL_BULK_PER_DAY`, `MAIL_BULK_PER_RUN`, `MAIL_OUTBOX` | Optional, bulk mail's own account and its limits (see Email) |
 | `CONTACT_SITE_ORIGINS`, `CONTACT_EMAIL` | Optional, website contact form / newsletter allowed origins and recipient address |
 | `MAIL_SUB`, `MAILPIT_ADMIN_PASSWORD` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`, password `MAILPIT_ADMIN_PASSWORD` or default `admin`) |
 | `PORTAINER_SUB` | Optional, Portainer hostname `<PORTAINER_SUB>.<DOMAIN>`, default `portainer`. Set it per server when servers share a `DOMAIN`, e.g. `portainerpp`. |

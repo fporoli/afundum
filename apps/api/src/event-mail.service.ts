@@ -194,6 +194,8 @@ export class EventMailService {
       await sendMail({
         to: who.email, from: `"${fromName}" <${mailbox}>`, replyTo: actor?.email, subject: mail.subject, text: mail.text,
         icalEvent: { method, content },
+        // The organization's bulk mail, always over the instance's sender: calendars answer to its address.
+        bulk: { organizationId: orgId, shared: true },
       }).catch(() => {});
     }
   }

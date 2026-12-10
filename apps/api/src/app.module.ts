@@ -56,6 +56,8 @@ import { SetupController } from './setup.controller';
 import { SavedReportsController } from './saved-reports.controller';
 import { ReportsService } from './reports.service';
 import { ReportSchedulesService } from './report-schedules.service';
+import { MailOutboxService } from './mail-outbox.service';
+import { OrgMailController } from './org-mail.controller';
 import { PersonnelDocumentsController } from './personnel-documents.controller';
 import { WeekReportController } from './week-report.controller';
 import { TimesheetDocumentsService } from './timesheet-documents.service';
@@ -201,6 +203,7 @@ const plugins = loadApiPlugins();
     OperatorController,
     OperatorStaticDataController,
     TwoFactorController,
+    OrgMailController,
     LinkedLoginsController,
     ExchangeRatesController,
     ScimController,
@@ -245,6 +248,7 @@ const plugins = loadApiPlugins();
     CoreEventsService,
     ReportsService,
     ReportSchedulesService,
+    MailOutboxService,
     WorkTimeModelService,
     DocumentsService,
     OrgMoveService,

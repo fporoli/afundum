@@ -489,6 +489,8 @@ export default function App() {
     // A colleague's residence permit ending (HR): their personal data on the Employees page; one's own: My Data.
     else if (n.type === 'basicdata.permit' && n.source_table_uuid !== session?.userId) window.location.hash = `#/users?basicdata=${n.source_table_uuid}`;
     else if (n.source_table === 'basicdata' || n.source_table === 'users') navigate('myData');
+    // A message through the website's contact form (public-site.controller.ts): the website, whose contact address got it.
+    else if (n.source_table === 'websites') navigate('website');
     // Support (support.service.ts): an operator gets the conversation on Super Admin -> Support, the person who
     // asked the assistant gets the assistant, which shows the answer.
     else if (n.source_table === 'support_conversations') {

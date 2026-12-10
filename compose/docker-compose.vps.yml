@@ -188,6 +188,19 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Bulk mail (mail-outbox.service.ts, docs/dev/FEATURES.md "Mail sending"): an own account for it (empty = SMTP_*),
+      # the limits per 24 hours (per organization, the whole instance) and per minute; MAIL_OUTBOX=off stops the queue.
+      BULK_SMTP_HOST: ${BULK_SMTP_HOST:-}
+      BULK_SMTP_PORT: ${BULK_SMTP_PORT:-}
+      BULK_SMTP_FROM: ${BULK_SMTP_FROM:-}
+      BULK_SMTP_USER: ${BULK_SMTP_USER:-}
+      BULK_SMTP_PASSWORD: ${BULK_SMTP_PASSWORD:-}
+      BULK_SMTP_SECURE: ${BULK_SMTP_SECURE:-}
+      MAIL_BULK_PER_DAY_ORG: ${MAIL_BULK_PER_DAY_ORG:-}
+      MAIL_BULK_PER_DAY: ${MAIL_BULK_PER_DAY:-}
+      MAIL_BULK_PER_RUN: ${MAIL_BULK_PER_RUN:-}
+      MAIL_OUTBOX: ${MAIL_OUTBOX:-}
+      MAIL_PRIVATE_HOSTS: ${MAIL_PRIVATE_HOSTS:-}
       # Website contact form (site-contact.controller.ts): the site origins allowed to post
       # (empty = the product's site and www., packages/shared/src/product.ts) and the address it mails (empty = its mail).
       CONTACT_SITE_ORIGINS: ${CONTACT_SITE_ORIGINS:-}

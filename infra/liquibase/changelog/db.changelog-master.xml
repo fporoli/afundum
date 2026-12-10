@@ -203,6 +203,7 @@
     <include file="186-website-blocks.sql" relativeToChangelogFile="true"/>
     <include file="187-website-custom.sql" relativeToChangelogFile="true"/>
     <include file="188-customer-note-chat.sql" relativeToChangelogFile="true"/>
+    <include file="189-mail-outbox.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

@@ -122,6 +122,61 @@ export const balance_years = pgTable("balance_years", {
 	check("chk_balance_years_year", sql`(year >= 2000) AND (year <= 2100)`),
 ]);
 
+export const mail_outbox = pgTable("mail_outbox", {
+	id: uuid().primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	channel: text().notNull(),
+	payload: jsonb().notNull(),
+	recipients: integer().notNull(),
+	status: text().default('pending').notNull(),
+	attempts: integer().default(0).notNull(),
+	error: text(),
+	queued_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	next_attempt_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	sent_at: timestamp({ withTimezone: true, mode: 'string' }),
+}, (table) => [
+	index("mail_outbox_due").using("btree", table.status.asc().nullsLast(), table.next_attempt_at.asc().nullsLast()),
+	index("mail_outbox_sent").using("btree", table.organization_id.asc().nullsLast(), table.sent_at.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "mail_outbox_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("mail_outbox_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("mail_outbox_channel_check", sql`channel = ANY (ARRAY['shared'::text, 'own'::text])`),
+	check("mail_outbox_error_check", sql`char_length(error) <= 200`),
+	check("mail_outbox_recipients_check", sql`recipients > 0`),
+	check("mail_outbox_status_check", sql`status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text])`),
+]);
+
+export const organization_mail = pgTable("organization_mail", {
+	organization_id: uuid().primaryKey().notNull(),
+	smtp_host: text(),
+	smtp_port: integer(),
+	smtp_secure: boolean().default(false).notNull(),
+	smtp_user: text(),
+	smtp_password: jsonb(),
+	from_address: text(),
+	from_name: text(),
+	use_own: boolean().default(false).notNull(),
+	own_daily_limit: integer(),
+	shared_daily_limit: integer(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "organization_mail_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("organization_mail_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("organization_mail_from_address_check", sql`char_length(from_address) <= 200`),
+	check("organization_mail_from_name_check", sql`char_length(from_name) <= 120`),
+	check("organization_mail_own_daily_limit_check", sql`(own_daily_limit >= 1) AND (own_daily_limit <= 100000)`),
+	check("organization_mail_shared_daily_limit_check", sql`(shared_daily_limit >= 0) AND (shared_daily_limit <= 100000)`),
+	check("organization_mail_smtp_host_check", sql`char_length(smtp_host) <= 200`),
+	check("organization_mail_smtp_port_check", sql`(smtp_port >= 1) AND (smtp_port <= 65535)`),
+	check("organization_mail_smtp_user_check", sql`char_length(smtp_user) <= 200`),
+]);
+
 export const field_config = pgTable("field_config", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),

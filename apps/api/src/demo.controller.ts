@@ -148,9 +148,13 @@ export class DemoController {
   async mails(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
     const demo = await this.demoOf(orgId, req);
     if (!demo) return { ok: true, mails: [] };
-    const data = await mailpit(`search?query=${encodeURIComponent(`to:${demo.domain}`)}&limit=200`);
-    if (!data) return { ok: false, error: 'mailbox-unavailable' };
-    const mine = (data.messages ?? []).filter((m: MailpitSummary) => isOurs(m, demo.domain));
+    const redirected = redirectedSearch(demo.domain);
+    const found = await Promise.all([demo.domain, ...(redirected ? [redirected] : [])].map((to) => mailpit(`search?query=${encodeURIComponent(`to:"${to}"`)}&limit=200`)));
+    if (found.every((d) => !d)) return { ok: false, error: 'mailbox-unavailable' };
+    const seen = new Set<string>();
+    const mine = found.flatMap((d) => (d?.messages ?? []) as MailpitSummary[])
+      .filter((m) => !seen.has(m.ID) && seen.add(m.ID) && isOurs(m, demo.domain))
+      .sort((a, b) => b.Created.localeCompare(a.Created));
     return {
       ok: true,
       mails: mine.map((m: MailpitSummary) => ({
@@ -230,10 +234,31 @@ async function mailpit(path: string): Promise<any> {
   }
 }
 
-/** Whether every recipient of a mail is a person of this demo company. */
-function isOurs(m: { To?: { Address: string }[]; Cc?: { Address: string }[] }, domain: string): boolean {
+/**
+ * Whether every recipient of a mail is a person of this demo company: of its domain, or the address MAIL_REDIRECT
+ * made of one (`info+demo+{local}+{company}@…`, redirectedAddress in mailer.ts), as the instance's Mailpit keeps it.
+ */
+export function isOurs(m: { To?: { Address: string }[]; Cc?: { Address: string }[] }, domain: string, rule: string | undefined = process.env.MAIL_REDIRECT): boolean {
   const to = [...(m.To ?? []), ...(m.Cc ?? [])].map((t) => t.Address.toLowerCase());
-  return to.length > 0 && to.every((a) => a.endsWith(`@${domain}`));
+  const redirected = redirectedPattern(domain, rule);
+  return to.length > 0 && to.every((a) => a.endsWith(`@${domain}`) || !!redirected?.test(a));
+}
+
+/** The addresses MAIL_REDIRECT makes of a demo domain's people, as a pattern (null without a rule with {local}). */
+function redirectedPattern(domain: string, rule: string | undefined): RegExp | null {
+  const target = rule?.trim().toLowerCase();
+  if (!target || !target.includes('{local}')) return null;
+  const company = domain.split('.')[0].toLowerCase();
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{local\\\}/g, '[^@\\s]+').replace(/\\\{company\\\}/g, company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${escaped}$`);
+}
+
+/** What to search the Mailpit for to find the redirected mails of a demo domain: the rule's part after {local}. */
+export function redirectedSearch(domain: string, rule: string | undefined = process.env.MAIL_REDIRECT): string | null {
+  const target = rule?.trim().toLowerCase();
+  if (!target || !target.includes('{local}')) return null;
+  const after = target.split('{local}').pop()!.replace(/\{company\}/g, domain.split('.')[0].toLowerCase());
+  return after.includes('@') ? after : null;
 }
 
 /** An HTML mail as plain text (tags and scripts dropped, entities of the common kind decoded). */

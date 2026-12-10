@@ -68,6 +68,7 @@ const ImportExport = lazy(() => import('./ImportExport'));
 const SuperAdminHome = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminHome })));
 const SuperAdminLicenses = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminLicenses })));
 const SuperAdminAi = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminAi })));
+const SuperAdminMail = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminMail })));
 const SupportInbox = lazy(() => import('./SupportInbox'));
 const SuperAdminInstance = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminInstance })));
 const SuperAdminNews = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminNews })));
@@ -528,6 +529,14 @@ export const CORE_PAGES: AppPage[] = [
     allowedByRole: () => false,
     nav: { group: 'superAdmin', label: 'nav.superAdminAi', icon: <BarChartIcon fontSize="small" /> },
     render: (c) => <SuperAdminAi authHeaders={c.authHeaders} />,
+  },
+  {
+    section: 'superAdminMail',
+    hash: '#/super-admin/mail',
+    object: 'nav.operator',
+    allowedByRole: () => false,
+    nav: { group: 'superAdmin', label: 'nav.superAdminMail', icon: <MailIcon fontSize="small" /> },
+    render: (c) => <SuperAdminMail authHeaders={c.authHeaders} />,
   },
   {
     section: 'superAdminNews',

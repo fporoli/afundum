@@ -8,13 +8,15 @@ import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
-import { todayIn } from './clock';
+import { sqlNow, todayIn } from './clock';
 import { contactTokenAge, pageBodyHtml, siteCss, siteHtml, websiteBlocksFor } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
 import { spamReason } from './site-contact.controller';
 import { sitesDomain } from './website.controller';
+import { NotificationsService } from './notifications.service';
+import { can } from './access';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Nothing runs on a website page; it loads its stylesheet and pictures from itself, logos as data: URLs. */
@@ -25,6 +27,8 @@ export const SITE_CONTACT_PER_IP = 5;
 export const SITE_CONTACT_PER_SITE = 50;
 export const SITE_CONTACT_MIN_MS = 3000;
 export const SITE_CONTACT_MAX_MS = 24 * HOUR;
+/** At most this many of the website's makers are told of a message (bell and mail). */
+export const CONTACT_EDITORS = 10;
 
 const oneLine = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 
@@ -56,6 +60,7 @@ export class PublicSiteController {
     private readonly db: DbService,
     private readonly documents: DocumentsService,
     private readonly orgs: OrganizationsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** The published website of a host. */
@@ -163,8 +168,8 @@ export class PublicSiteController {
   }
 
   /**
-   * The `contact` block's form: mailed to the website's contact address, then back to the page (`?contact=sent`,
-   * `failed` or `expired`). Bots (the hidden field filled in, sent within seconds, links in the name, many links)
+   * The `contact` block's form: mailed to the website's contact address, its makers told (tellEditors), then back to
+   * the page (`?contact=sent`, `failed` or `expired`). Bots (the hidden field filled in, sent within seconds, links in the name, many links)
    * are told it went and nothing is sent; nothing is stored.
    */
   @Public()
@@ -193,8 +198,40 @@ export class PublicSiteController {
     try {
       await this.send(mail);
       back('sent');
+      void this.tellEditors(db, site, mail, row.contact_email).catch(() => {});
     } catch {
       back('failed');
+    }
+  }
+
+  /**
+   * Who makes the website (`nav.website` edit: admin, HR, the owner) learns of a message by the bell (that one came,
+   * never who wrote or what: nothing of it is stored) and gets it by mail as the contact address does (Reply-To the
+   * visitor), unless that address is theirs; at most CONTACT_EDITORS people.
+   */
+  private async tellEditors(db: Db, site: Site, mail: MailOptions, contactEmail: string): Promise<void> {
+    const candidates = (await db.execute(sql`
+      SELECT DISTINCT u.id, u.email FROM organization_memberships m JOIN users u ON u.id = m.user_id
+      JOIN membership_roles mr ON mr.membership_id = m.id JOIN roles r ON r.id = mr.role_id
+      LEFT JOIN role_permissions rp ON rp.role_id = r.id AND rp.permission_id = 'nav.website:edit:all'
+      WHERE m.organization_id = ${site.orgId}::uuid AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
+        AND (r.name = 'owner' OR rp.permission_id IS NOT NULL)`)).rows as { id: string; email: string | null }[];
+    const editors: typeof candidates = [];
+    for (const c of candidates) {
+      if (editors.length >= CONTACT_EDITORS) break;
+      if (await can(db, site.orgId, c.id, 'nav.website', 'edit')) editors.push(c);
+    }
+    if (!editors.length) return;
+    const siteTitle = site.title || site.orgName;
+    await this.notifications.notifyMany({
+      organizationId: site.orgId, recipientUserIds: editors.map((e) => e.id), type: 'website.contact',
+      title: `A message through the contact form of ${siteTitle}`, sourceTable: 'websites', sourceTableUuid: site.orgId,
+      text: { key: 'notice.website.contact', bodyKey: 'notice.website.contactBody', vars: { site: siteTitle, to: contactEmail } },
+    });
+    const own = contactEmail.trim().toLowerCase();
+    for (const e of editors) {
+      if (!e.email || e.email.trim().toLowerCase() === own) continue;
+      await this.send({ ...mail, to: e.email }).catch(() => {});
     }
   }
 

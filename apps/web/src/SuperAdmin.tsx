@@ -16,7 +16,7 @@ import { SortHeader, TableSearch, useTableView, type TableColumn } from './Table
 /**
  * The Super Admin pages, shown in the Admin organization (OPERATOR_ORG_ID) to its members, the
  * instance's operators: licenses and AI limits of every organization, the instance overview, product
- * news and the superusers.
+ * news, bulk mail limits and the superusers.
  * API: `operator/*` (operator.controller.ts; product news is NewsController at `operator/news`).
  */
 
@@ -466,6 +466,137 @@ export function SuperAdminAi({ authHeaders }: { authHeaders: AuthHeaders }) {
   );
 }
 
+interface MailRow { id: string; name: string; slug: string; sharedDailyLimit: number | null; useOwn: boolean; sentShared: number; sentOwn: number; waiting: number; failed: number }
+
+/** Every organization's bulk mail over the last 24 hours and its daily limit over the instance's sender. */
+export function SuperAdminMail({ authHeaders }: { authHeaders: AuthHeaders }) {
+  const t = useT();
+  const errorText = useErrorText();
+  const [data, setData] = useState<{ limits: { orgPerDay: number | null; instancePerDay: number | null; perRun: number }; bulkAccount: boolean; organizations: MailRow[] } | null>(null);
+  const limitOf = (o: MailRow) => o.sharedDailyLimit ?? data?.limits.orgPerDay ?? null;
+  const columns: TableColumn<MailRow>[] = [
+    { key: 'organization', value: (o) => `${o.name} ${o.slug}` },
+    { key: 'sent', value: (o) => o.sentShared + o.sentOwn, search: false },
+    { key: 'waiting', value: (o) => o.waiting, search: false },
+    { key: 'failed', value: (o) => o.failed, search: false },
+    { key: 'limit', value: (o) => limitOf(o) ?? Infinity, search: false },
+  ];
+  const view = useTableView('operator.mail', data?.organizations, columns);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<MailRow | null>(null);
+  const [limit, setLimit] = useState('');
+
+  const load = useCallback(async () => {
+    const r = await call('/operator/mail', authHeaders);
+    if (!r.ok) {
+      setError(errorText(r.error));
+      return;
+    }
+    setData(r as unknown as NonNullable<typeof data>);
+  }, [authHeaders, errorText]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function save() {
+    if (!editing) return;
+    const text = limit.trim();
+    const value = text === '' ? null : Number(text);
+    const r = await call(`/operator/organizations/${editing.id}/mail-limit`, authHeaders, { method: 'PUT', body: JSON.stringify({ sharedDailyLimit: value }) });
+    if (!r.ok) {
+      setError(errorText(r.error));
+      return;
+    }
+    setEditing(null);
+    await load();
+  }
+
+  const none = t('superAdmin.mail.none');
+  return (
+    <Stack spacing={2}>
+      <PageHeader title={t('superAdmin.mail.title')} subtitle={t('superAdmin.mail.subtitle')} />
+      {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+      {!data ? (
+        <CircularProgress />
+      ) : (
+        <>
+          <Alert severity="info">
+            {data.limits.orgPerDay === null
+              ? t('superAdmin.mail.catcher')
+              : t('superAdmin.mail.instance', {
+                org: data.limits.orgPerDay,
+                instance: data.limits.instancePerDay ?? none,
+                perRun: data.limits.perRun,
+                sender: t(data.bulkAccount ? 'superAdmin.mail.senderBulk' : 'superAdmin.mail.senderSystem'),
+              })}
+          </Alert>
+          <TableSearch view={view} />
+          <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <SortHeader view={view} column="organization">{t('superAdmin.organization')}</SortHeader>
+                  <SortHeader view={view} column="sent" align="right">{t('superAdmin.mail.sent')}</SortHeader>
+                  <SortHeader view={view} column="waiting" align="right">{t('superAdmin.mail.waiting')}</SortHeader>
+                  <SortHeader view={view} column="failed" align="right">{t('superAdmin.mail.failed')}</SortHeader>
+                  <SortHeader view={view} column="limit" align="right">{t('superAdmin.mail.limit')}</SortHeader>
+                  <TableCell />
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {view.rows.map((o) => {
+                  const l = limitOf(o);
+                  return (
+                    <TableRow key={o.id} hover>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>{o.name}</Typography>
+                        <Typography variant="caption" color="text.secondary">{o.slug}</Typography>
+                        {o.useOwn && <Chip size="small" sx={{ ml: 1 }} label={t('superAdmin.mail.own')} />}
+                      </TableCell>
+                      <TableCell align="right" sx={{ color: l !== null && l > 0 && o.sentShared >= l * 0.8 ? 'error.main' : undefined }}>
+                        {o.sentOwn > 0 ? `${o.sentShared} + ${o.sentOwn}` : o.sentShared}
+                      </TableCell>
+                      <TableCell align="right">{o.waiting}</TableCell>
+                      <TableCell align="right" sx={{ color: o.failed > 0 ? 'error.main' : undefined }}>{o.failed}</TableCell>
+                      <TableCell align="right">
+                        {l ?? none}
+                        {o.sharedDailyLimit === null && l !== null && <Typography component="span" variant="caption" color="text.secondary"> ({t('superAdmin.mail.default')})</Typography>}
+                      </TableCell>
+                      <TableCell align="right">
+                        <Button size="small" onClick={() => { setEditing(o); setLimit(o.sharedDailyLimit === null ? '' : String(o.sharedDailyLimit)); }}>{t('superAdmin.ai.change')}</Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Paper>
+        </>
+      )}
+      <Dialog open={!!editing} onClose={() => setEditing(null)} fullWidth maxWidth="xs">
+        <DialogTitle>{editing ? t('superAdmin.mail.changeTitle', { organization: editing.name }) : ''}</DialogTitle>
+        <DialogContent>
+          <TextField
+            sx={{ mt: 1 }}
+            fullWidth
+            label={t('superAdmin.mail.perDay')}
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            helperText={t('superAdmin.mail.limitHint', { default: data?.limits.orgPerDay ?? none })}
+            inputProps={{ inputMode: 'numeric' }}
+            autoFocus
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEditing(null)}>{t('common.cancel')}</Button>
+          <Button variant="contained" onClick={() => void save()}>{t('common.save')}</Button>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+}
+
 interface InstanceInfo {
   startedAt: string;
   smtp: 'unknown' | 'ok' | 'failed';
@@ -553,6 +684,7 @@ export function SuperAdminHome({ onNavigate }: { onNavigate: (section: string) =
     { section: 'superAdminInstance', title: 'superAdmin.instance.title', text: 'superAdmin.instance.subtitle' },
     { section: 'superAdminLicenses', title: 'superAdmin.licenses.title', text: 'superAdmin.licenses.subtitle' },
     { section: 'superAdminAi', title: 'superAdmin.ai.title', text: 'superAdmin.ai.subtitle' },
+    { section: 'superAdminMail', title: 'superAdmin.mail.title', text: 'superAdmin.mail.subtitle' },
     { section: 'superAdminNews', title: 'operator.news.title', text: 'operator.news.subtitle' },
     { section: 'superAdminStaticData', title: 'staticdata.defaultsTitle', text: 'staticdata.defaultsHome' },
     { section: 'superAdminUsers', title: 'superAdmin.users.title', text: 'superAdmin.users.subtitle' },

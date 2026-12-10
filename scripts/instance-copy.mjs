@@ -112,8 +112,8 @@ const setVar = (name, value) => { gh('variable', 'set', name, '--env', copy, '--
 const setSecret = (name, value) => { run('gh', ['secret', 'set', name, '--env', copy], { input: value, capture: true }); console.log(`  ${name} set`); };
 
 /** What would make the copy act on real people's behalf: mail out, a real mailbox read, the operator's phone. */
-const OUTWARD_VARS = ['SMTP_HOST', 'IMAP_HOST', 'EVENTS_MAILBOX', 'HOSTED_SEAT_LIMIT', 'CONTACT_EMAIL', 'CONTACT_SITE_ORIGINS'];
-const OUTWARD_SECRETS = ['SMTP_PASSWORD', 'IMAP_PASSWORD', 'NTFY_TOPIC_URL'];
+const OUTWARD_VARS = ['SMTP_HOST', 'BULK_SMTP_HOST', 'IMAP_HOST', 'EVENTS_MAILBOX', 'HOSTED_SEAT_LIMIT', 'CONTACT_EMAIL', 'CONTACT_SITE_ORIGINS'];
+const OUTWARD_SECRETS = ['SMTP_PASSWORD', 'BULK_SMTP_PASSWORD', 'IMAP_PASSWORD', 'NTFY_TOPIC_URL'];
 function checkQuiet() {
   const vars = { ...repoVars(), ...envVars(copy) };
   const secrets = envSecretNames(copy);

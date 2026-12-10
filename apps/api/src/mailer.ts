@@ -29,6 +29,20 @@ export interface MailOptions {
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
   /** A calendar invitation, cancellation or answer (iTIP), as the text/calendar part calendars act on (Termine). */
   icalEvent?: { method: 'REQUEST' | 'CANCEL' | 'REPLY'; content: string };
+  /**
+   * An organization's bulk mail (a club mailing, bills, news to everyone, Termine invitations): it waits in the outbox
+   * and goes out within the limits (mail-outbox.service.ts, docs/dev/FEATURES.md "Mail sending"); `sendMail` then
+   * resolves once it is queued. `shared`: always over the instance's sender, never the organization's own account
+   * (Termine invitations, whose answers come back to the instance's address).
+   */
+  bulk?: { organizationId: string; shared?: boolean };
+}
+
+/** What takes the organizations' bulk mail (the outbox, registered at the API's start); none: sent at once. */
+type BulkHandler = (options: MailOptions & { bulk: NonNullable<MailOptions['bulk']> }) => Promise<void>;
+let bulkHandler: BulkHandler | null = null;
+export function setBulkMailHandler(handler: BulkHandler | null): void {
+  bulkHandler = handler;
 }
 
 export interface SmtpConfig {
@@ -37,6 +51,24 @@ export interface SmtpConfig {
   from: string;
   secure: boolean;
   auth?: { user: string; pass: string };
+}
+
+/**
+ * The account the organizations' bulk mail goes out through over the instance's sender: `BULK_SMTP_*` (e.g. Amazon SES
+ * in Zurich), else the instance's own (`SMTP_*`). Its own sender address (`BULK_SMTP_FROM`), else the instance's.
+ */
+export function bulkSmtpConfig(): SmtpConfig {
+  const host = process.env.BULK_SMTP_HOST || '';
+  if (!host) return smtpConfig();
+  const user = process.env.BULK_SMTP_USER || undefined;
+  const pass = process.env.BULK_SMTP_PASSWORD || undefined;
+  return {
+    host,
+    port: Number(process.env.BULK_SMTP_PORT) || 587,
+    from: process.env.BULK_SMTP_FROM || smtpConfig().from,
+    secure: process.env.BULK_SMTP_SECURE === 'true',
+    auth: user && pass ? { user, pass } : undefined,
+  };
 }
 
 export function smtpConfig(): SmtpConfig {
@@ -100,6 +132,19 @@ export async function verifySmtp(timeoutMs = 10_000): Promise<SmtpStatus> {
   return smtpStatus;
 }
 
+/** Checks that an account takes its credentials (connects and logs in, sends nothing); null when it does, else the error's code. */
+export async function verifyAccount(config: SmtpConfig, timeoutMs = 10_000): Promise<string | null> {
+  const transport = transportFor(config, timeoutMs);
+  try {
+    await transport.verify();
+    return null;
+  } catch (err) {
+    return mailErrorCode(err);
+  } finally {
+    transport.close();
+  }
+}
+
 /**
  * The sender: `from` as given, else the configured address with `fromName` as its name (the address alone taken out of
  * a configured `"Name" <address>`), else the configured one.
@@ -136,7 +181,15 @@ export function redirectedAddress(address: string, rule: string | undefined = pr
 }
 
 export async function sendMail(options: MailOptions, timeoutMs = 5000): Promise<void> {
-  const config = smtpConfig();
+  if (options.bulk && bulkHandler) return bulkHandler(options as MailOptions & { bulk: NonNullable<MailOptions['bulk']> });
+  return sendMailVia(smtpConfig(), options, timeoutMs);
+}
+
+/**
+ * Sends one mail through the account given (the instance's, the bulk one, an organization's own). `reportStatus`:
+ * whether the outcome is the instance's relay status in GET health (not for an organization's own account).
+ */
+export async function sendMailVia(config: SmtpConfig, options: MailOptions, timeoutMs = 5000, reportStatus = true): Promise<void> {
   const transport = transportFor(config, timeoutMs);
   try {
     await transport.sendMail({
@@ -151,13 +204,26 @@ export async function sendMail(options: MailOptions, timeoutMs = 5000): Promise<
       ...(options.attachments?.length ? { attachments: options.attachments } : {}),
       ...(options.icalEvent ? { icalEvent: { method: options.icalEvent.method, filename: 'invite.ics', content: options.icalEvent.content } } : {}),
     });
-    smtpStatus = 'ok';
+    if (reportStatus) smtpStatus = 'ok';
   } catch (err) {
-    smtpStatus = 'failed';
+    if (reportStatus) smtpStatus = 'failed';
     // eslint-disable-next-line no-console
     console.warn(`Mail "${options.subject.slice(0, 60)}" via ${config.host}:${config.port} failed: ${describe(err)}`);
     throw err;
   } finally {
     transport.close();
   }
+}
+
+/** Whether a failed send is worth another try: the server's temporary refusals (4xx, a limit reached) and network trouble. */
+export function isTemporaryMailError(err: unknown): boolean {
+  const e = err as { responseCode?: number; code?: string };
+  if (typeof e?.responseCode === 'number') return e.responseCode >= 400 && e.responseCode < 500;
+  return ['ETIMEDOUT', 'ECONNECTION', 'ECONNRESET', 'ECONNREFUSED', 'ESOCKET', 'EDNS', 'ENOTFOUND', 'EAI_AGAIN'].includes(String(e?.code ?? ''));
+}
+
+/** A failure's short code for the outbox (no text the server wrote: it may name addresses). */
+export function mailErrorCode(err: unknown): string {
+  const e = err as { responseCode?: number; code?: string };
+  return [e?.code, e?.responseCode].filter(Boolean).join(' ').slice(0, 60) || 'error';
 }

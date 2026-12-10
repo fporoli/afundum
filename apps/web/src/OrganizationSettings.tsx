@@ -32,6 +32,7 @@ import { VaultSettingsPanel } from './VaultSettingsPanel';
 import { EncryptionOverview } from './EncryptionOverview';
 import ExchangeRateSettings from './ExchangeRateSettings';
 import { TwoFactorPolicyPanel } from './TwoFactor';
+import MailSettings from './MailSettings';
 import { LinkedLoginsPolicyPanel } from './LinkedLogins';
 import { ScimSettingsPanel } from './ScimSettingsPanel';
 import { EsignSettingsPanel } from './EsignSettingsPanel';
@@ -355,6 +356,10 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
         {PLUGIN_ORG_SETTINGS.filter((section) => section.within === 'org.ai' && shown(section.id)).map((section) => (
           <Suspense key={section.id} fallback={<LinearProgress />}>{section.render({ orgId, authHeaders })}</Suspense>
         ))}
+      </SettingsSection>
+
+      <SettingsSection id="org.mail" title={t('mailSettings.title')} subtitle={t('mailSettings.subtitle')}>
+        <MailSettings orgId={orgId} authHeaders={authHeaders} />
       </SettingsSection>
 
       <SettingsSection id="org.security" title={t('twoFactor.policy.title')} subtitle={t('twoFactor.policy.subtitle')}>

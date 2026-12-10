@@ -428,7 +428,7 @@ export class NewsController {
         for (const a of audience) {
           const mail = newsMail(post.texts, post.require_ack, a.locale, link, form);
           if (!mail) continue;
-          await sendMail({ to: a.email, subject: mail.subject, text: mail.text }, 15_000).catch(() => {});
+          await sendMail({ to: a.email, subject: mail.subject, text: mail.text, ...(orgId ? { bulk: { organizationId: orgId } } : {}) }, 15_000).catch(() => {});
         }
       })();
       mailed = audience.length;
@@ -592,7 +592,7 @@ export class NewsController {
       });
       try {
         if (!issue) throw new Error('no text');
-        await sendMail({ to: s.email, subject: issue.subject, text: issue.text, html: issue.html, headers: issue.headers }, 15_000);
+        await sendMail({ to: s.email, subject: issue.subject, text: issue.text, html: issue.html, headers: issue.headers, ...(post.organization_id ? { bulk: { organizationId: post.organization_id } } : {}) }, 15_000);
       } catch {
         failed += 1;
         await db.execute(sql`DELETE FROM newsletter_deliveries WHERE post_id = ${post.id} AND subscriber_id = ${s.id}`);
