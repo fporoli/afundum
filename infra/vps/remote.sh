@@ -10,6 +10,7 @@
 #   remote.sh reset-seed    backs up and drops the public schema, migrates, loads the demo data
 #   remote.sh deploy-reset  deploy and reset-seed in one: the new images start on the emptied database
 #                           (migrations once), then the demo data
+#   remote.sh drop-seed-demo  removes the demo seed's Acme and Globx with their people (production), after a backup
 #   remote.sh showcase      loads the product's showcase organizations (infra/postgres/seeds/showcase/*.sql, from its
 #                           folder seeds/): additive, with no known passwords and no deliverable addresses, so also on prod
 #   remote.sh scheduled-reset  reset-seed from the files and images already on the server (the demo's timer, below)
@@ -588,6 +589,22 @@ reset_shared() {
   close_demo_years
 }
 
+# Removes the demo seed's Acme and Globx with their people from an instance that should not have them (production,
+# seeded once by mistake: published passwords), after a backup of the database that is always made here; refuses when
+# one of their people is in another organization (apps/api/src/cli/demo-company.ts `drop-seed-demo`).
+drop_seed_demo() {
+  docker inspect "$PREFIX-api" >/dev/null
+  local backup_dir backup_file
+  backup_dir="$HOME/$PREFIX-db-backups"
+  mkdir -p "$backup_dir"
+  backup_file="$backup_dir/before-drop-seed-demo-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  docker exec "$PG" pg_dump -U worktime -d worktime --exclude-schema=auth --format=custom > "$backup_file"
+  test -s "$backup_file"
+  echo "Backup saved to $backup_file"
+  docker exec "$PREFIX-api" node apps/api/dist/cli/demo-company.js drop-seed-demo --dry-run
+  docker exec "$PREFIX-api" node apps/api/dist/cli/demo-company.js drop-seed-demo
+}
+
 # Deploy and reset in one go (the demo's way): the new images are pulled while the old instance still runs,
 # then the schemas are dropped and the new containers start, so the migrations run once, on the empty
 # database, before the API; then the seed. An instance deployed for the first time has nothing to drop.
@@ -683,8 +700,9 @@ case "${1:-}" in
   deploy) deploy ;;
   seed) seed ;;
   showcase) showcase ;;
+  drop-seed-demo) drop_seed_demo ;;
   reset-seed) reset_seed ;;
   scheduled-reset) scheduled_reset ;;
   deploy-reset) deploy_reset ;;
-  *) echo "usage: remote.sh deploy|seed|showcase|reset-seed|deploy-reset|scheduled-reset|destroy|portainer|portainer-remove" >&2; exit 2 ;;
+  *) echo "usage: remote.sh deploy|seed|showcase|drop-seed-demo|reset-seed|deploy-reset|scheduled-reset|destroy|portainer|portainer-remove" >&2; exit 2 ;;
 esac

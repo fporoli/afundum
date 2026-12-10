@@ -10,6 +10,7 @@ run-name: 'vps: ${{ inputs.action }} on ${{ inputs.environment }} (tag ${{ input
 #   deploy      edge stack + worktime3 (migrate, api, web, Keycloak) at the given image tag
 #   seed        adds the demo data that is missing (demo users with known passwords: not for prod)
 #   showcase    adds the product's showcase organizations (its seeds/*.sql; no known passwords: also for prod)
+#   drop-seed-demo  removes the demo seed's Acme and Globx with their people (production), after a backup
 #   reset-seed  DESTRUCTIVE: backs up, drops and re-creates the public schema, loads demo data
 #   deploy-reset DESTRUCTIVE: deploy and reset-seed in one run (the migrations run once); same confirmation
 #   portainer   (re)deploys Portainer, one per server (portainer-remove takes it down)
@@ -21,10 +22,10 @@ on:
         description: 'What to run'
         required: true
         type: choice
-        options: [deploy, seed, showcase, reset-seed, deploy-reset, destroy, portainer, portainer-remove]
+        options: [deploy, seed, showcase, drop-seed-demo, reset-seed, deploy-reset, destroy, portainer, portainer-remove]
       environment: { description: 'GitHub Environment = instance (prod, preprod, test, ...)', default: 'prod' }
       image_tag: { description: 'Image tag (prefer a sha-xxxxxxx tag over latest)', default: 'latest' }
-      confirmation: { description: 'seed: type SEED <environment name>. showcase: type SHOWCASE <environment name>. reset-seed, deploy-reset: type RESET worktime3 public schema. destroy: type DESTROY <environment name>' }
+      confirmation: { description: 'seed: type SEED <environment name>. showcase: type SHOWCASE <environment name>. drop-seed-demo: type DROP DEMO <environment name>. reset-seed, deploy-reset: type RESET worktime3 public schema. destroy: type DESTROY <environment name>' }
       skip_ci: { description: 'Emergency only: deploy without a green CI run of this commit', type: boolean, default: false }
   workflow_call:
     inputs:
@@ -93,6 +94,9 @@ jobs:
       - name: Require explicit showcase confirmation
         if: inputs.action == 'showcase' && inputs.confirmation != format('SHOWCASE {0}', inputs.environment)
         run: echo "Showcase not run. Type SHOWCASE followed by the environment name." && exit 1
+      - name: Require explicit drop-seed-demo confirmation
+        if: inputs.action == 'drop-seed-demo' && inputs.confirmation != format('DROP DEMO {0}', inputs.environment)
+        run: echo "Not run. Type DROP DEMO followed by the environment name." && exit 1
       - name: Require explicit destroy confirmation
         if: inputs.action == 'destroy' && inputs.confirmation != format('DESTROY {0}', inputs.environment)
         run: echo "Destroy not run. Type DESTROY followed by the environment name." && exit 1

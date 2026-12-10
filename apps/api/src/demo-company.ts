@@ -1042,6 +1042,41 @@ export async function dropSharedDemoOrganizations(pool: Pool): Promise<string[]>
   }
 }
 
+/** The demo seed's Acme and Globx (infra/postgres/seeds/seed.sql, fixed ids). */
+export const SEED_DEMO_ORGANIZATIONS = ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'] as const;
+
+/**
+ * Removes the demo seed's Acme and Globx from an instance that should not have them (production, seeded once by
+ * mistake: their people have the published passwords): the two organizations (by their fixed ids), what hangs on
+ * them and their people (the rows of those organizations). Refuses, changing nothing, when one of those people is an
+ * active member of another organization. `dryRun` only says what would go.
+ */
+export async function dropSeedDemoOrganizations(pool: Pool, dryRun: boolean): Promise<{ organizations: string[]; people: number }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const orgs = (await client.query(`SELECT id, name FROM organizations WHERE id = ANY($1::uuid[])`, [[...SEED_DEMO_ORGANIZATIONS]])).rows as { id: string; name: string }[];
+    const orgIds = orgs.map((o) => o.id);
+    const users = (await client.query(`SELECT id FROM users WHERE organization_id = ANY($1::uuid[])`, [orgIds])).rows.map((r: { id: string }) => r.id);
+    const elsewhere = (await client.query(`SELECT DISTINCT o.name FROM organization_memberships m JOIN organizations o ON o.id = m.organization_id
+      WHERE m.user_id = ANY($1::uuid[]) AND m.status = 'active' AND NOT (m.organization_id = ANY($2::uuid[]))`, [users, orgIds])).rows as { name: string }[];
+    if (elsewhere.length) throw new Error(`demo-company: people of Acme/Globx are also in ${elsewhere.map((e) => e.name).join(', ')}: nothing dropped`);
+    if (!dryRun && orgIds.length) {
+      const ids = (list: string[]) => `ARRAY[${list.map((x) => `'${x.replace(/[^0-9a-f-]/gi, '')}'`).join(',')}]::uuid[]`;
+      await client.query(`UPDATE organizations SET created_by_user_id = NULL WHERE id = ANY($1::uuid[])`, [orgIds]);
+      if (users.length) await deleteWithDependents(client, 'public', 'users', `id = ANY(${ids(users)})`);
+      await deleteWithDependents(client, 'public', 'organizations', `id = ANY(${ids(orgIds)})`);
+    }
+    await client.query(dryRun ? 'ROLLBACK' : 'COMMIT');
+    return { organizations: orgs.map((o) => o.name), people: users.length };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 /**
  * Deletes the rows of a table that match `where` (SQL written here, ids sanitized), and first, wherever a foreign key
  * without ON DELETE refuses, the rows that refer to them (followed as deep as needed).
