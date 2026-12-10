@@ -36,11 +36,12 @@ test('no text is empty', () => {
 
 test('standard role descriptions: the English text is what the migrations insert', async () => {
   // roleDescription (roleLabel.ts) translates a standard role's description only while it equals
-  // this English default, so a changed changelog text would silently stop the translation.
+  // this English default, so a changed changelog text would silently stop the translation. A club's variant
+  // (`.club`) is shown instead of it and is in no changelog.
   const { readdirSync, readFileSync } = await import('node:fs');
   const dir = new URL('../../../infra/liquibase/changelog/', import.meta.url);
   const sql = readdirSync(dir).filter((f) => f.endsWith('.sql')).map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
-  const keys = Object.keys(reference).filter((k) => k.startsWith('roles.builtinDescription.'));
+  const keys = Object.keys(reference).filter((k) => k.startsWith('roles.builtinDescription.') && !k.endsWith('.club'));
   assert.ok(keys.length > 0);
   for (const key of keys) {
     assert.ok(sql.includes(reference[key].replace(/'/g, "''")), `${key} not found in the changelogs`);

@@ -18,6 +18,7 @@ import {
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { assignableRoles, roleLabel, type OrgRole } from './roleLabel';
+import { useOrgKind } from './orgKind';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { MailIcon, PeopleIcon } from './icons';
 import { regionalLocale } from './localeFormat';
@@ -51,6 +52,7 @@ const STATUS_COLOR: Record<InvitationItem['status'], 'default' | 'success' | 'er
 
 export default function Invitations({ orgId, authHeaders }: InvitationsProps) {
   const { t, locale } = useI18n();
+  const orgKind = useOrgKind();
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
   const [email, setEmail] = useState('');
@@ -201,7 +203,7 @@ export default function Invitations({ orgId, authHeaders }: InvitationsProps) {
           >
             {roles.map((r) => (
               <MenuItem key={r.id} value={r.id} disabled={r.ownerOnly === true && !callerIsOwner}>
-                {r.ownerOnly && !callerIsOwner ? t('roles.byOwners', { role: roleLabel(r, locale) }) : roleLabel(r, locale)}
+                {r.ownerOnly && !callerIsOwner ? t('roles.byOwners', { role: roleLabel(r, locale, orgKind) }) : roleLabel(r, locale, orgKind)}
               </MenuItem>
             ))}
           </TextField>

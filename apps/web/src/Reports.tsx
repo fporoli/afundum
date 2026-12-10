@@ -38,6 +38,7 @@ import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { DeleteIcon, DownloadIcon, SaveIcon, ScheduleIcon, BarChartIcon, BeachAccessIcon, PeopleIcon, VerifiedUserIcon } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, regionalLocale, orgTimeZone, todayInZone } from './localeFormat';
 import { roleLabel, type OrgRole } from './roleLabel';
+import { useOrgKind } from './orgKind';
 import { PRODUCT } from '@apensum/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -81,6 +82,7 @@ interface ScheduleForm {
  */
 export default function Reports({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();
+  const orgKind = useOrgKind();
   const theme = useTheme();
   const [reportId, setReportId] = useState<ReportId>('projectHours');
   // The organization's country: a report that needs a rule of its pack (`requires`) is offered only with it.
@@ -708,7 +710,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
                         onChange={(e) => setSaveDialog((d) => (d ? { ...d, sharedRoles: e.target.checked ? [...d.sharedRoles, r.name] : d.sharedRoles.filter((x) => x !== r.name) } : d))}
                       />
                     }
-                    label={roleLabel(r, locale)}
+                    label={roleLabel(r, locale, orgKind)}
                   />
                 ))}
               </FormGroup>

@@ -40,6 +40,7 @@ import { LOCALES, useI18n } from './i18n';
 import { ConfirmDialog, TableEmptyRow } from './components';
 import { AddIcon, DeleteIcon, EditIcon, RestartAltIcon } from './icons';
 import { roleDescription, roleLabel, type OrgRole } from './roleLabel';
+import { useOrgKind } from './orgKind';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -94,6 +95,7 @@ export default function RolesPermissions({
   authHeaders: () => Promise<Record<string, string>>;
 }) {
   const { t, locale } = useI18n();
+  const orgKind = useOrgKind();
   const [roles, setRoles] = useState<AdminRole[]>([]);
   const [canAdminister, setCanAdminister] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -210,7 +212,7 @@ export default function RolesPermissions({
         setError(errorText(data?.error, 'roles.saveFailed'));
         return;
       }
-      setSuccess(t(take ? 'roles.newDefaults.taken' : 'roles.newDefaults.left', { name: roleLabel(role, locale) }));
+      setSuccess(t(take ? 'roles.newDefaults.taken' : 'roles.newDefaults.left', { name: roleLabel(role, locale, orgKind) }));
       await reload();
     } catch {
       setError(t('common.cannotReachApi'));
@@ -279,7 +281,7 @@ export default function RolesPermissions({
             </Box>
           }
         >
-          {t('roles.newDefaults.text', { name: roleLabel(role, locale) })}
+          {t('roles.newDefaults.text', { name: roleLabel(role, locale, orgKind) })}
           <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
             {role.newDefaults!.map((id) => <li key={id}>{permissionText(id)}</li>)}
           </Box>
@@ -303,10 +305,10 @@ export default function RolesPermissions({
               {roles.map((role) => (
                 <TableRow key={role.id} hover>
                   <TableCell>
-                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{roleLabel(role, locale)}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{roleLabel(role, locale, orgKind)}</Typography>
                     <Typography variant="caption" color="text.secondary">
                       {role.name}
-                      {role.description ? ` · ${roleDescription(role, locale)}` : ''}
+                      {role.description ? ` · ${roleDescription(role, locale, orgKind)}` : ''}
                     </Typography>
                   </TableCell>
                   <TableCell>
@@ -349,7 +351,7 @@ export default function RolesPermissions({
       </Paper>
 
       <Dialog open={!!draft} onClose={() => setDraft(null)} maxWidth="md" fullWidth>
-        <DialogTitle>{draft?.id ? t('roles.dialog.edit', { name: draft ? roleLabel(draft, locale) : '' }) : t('roles.dialog.create')}</DialogTitle>
+        <DialogTitle>{draft?.id ? t('roles.dialog.edit', { name: draft ? roleLabel(draft, locale, orgKind) : '' }) : t('roles.dialog.create')}</DialogTitle>
         {draft && (
           <DialogContent sx={{ display: 'grid', gap: 2, pt: '8px !important' }}>
             {dialogError && <Alert severity="error">{dialogError}</Alert>}
@@ -467,7 +469,7 @@ export default function RolesPermissions({
         title={confirm?.kind === 'reset' ? t('roles.reset') : t('common.delete')}
         message={
           confirm
-            ? t(confirm.kind === 'reset' ? 'roles.resetConfirm' : 'roles.deleteConfirm', { name: roleLabel(confirm.role, locale) })
+            ? t(confirm.kind === 'reset' ? 'roles.resetConfirm' : 'roles.deleteConfirm', { name: roleLabel(confirm.role, locale, orgKind) })
             : ''
         }
         confirmLabel={confirm?.kind === 'reset' ? t('roles.reset') : t('common.delete')}

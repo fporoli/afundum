@@ -40,7 +40,7 @@ import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { AccountBalanceWalletIcon, BusinessIcon, CloseIcon, DescriptionIcon, MailIcon, PeopleIcon, PersonIcon, ScheduleIcon, VisibilityIcon } from './icons';
 import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
 import { errorText } from './errorText';
-import { kindKeyOf } from './orgKind';
+import { kindKeyOf, useOrgKind } from './orgKind';
 import { formatLocaleDate } from './localeFormat';
 import { exitedCount, withoutExited } from './exited';
 
@@ -95,6 +95,7 @@ const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error'> 
 
 export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSchedules = false, canSeeEmployment = false, canSeePersonnelDocs = false, canViewBalances, canInvite, canEditDepartments, usesAbsences = true, authHeaders }: UsersProps) {
   const { t, locale } = useI18n();
+  const orgKind = useOrgKind();
   const [members, setMembers] = useState<Member[]>([]);
   const [showExited, setShowExited] = useState(false);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -363,7 +364,7 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                               const blocked = r.ownerOnly === true && !callerIsOwner;
                               return (
                                 <MenuItem key={r.id} value={r.id} disabled={blocked}>
-                                  {blocked ? t('roles.byOwners', { role: roleLabel(r, locale) }) : roleLabel(r, locale)}
+                                  {blocked ? t('roles.byOwners', { role: roleLabel(r, locale, orgKind) }) : roleLabel(r, locale, orgKind)}
                                 </MenuItem>
                               );
                             })}
