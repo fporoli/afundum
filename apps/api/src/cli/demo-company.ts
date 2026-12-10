@@ -8,8 +8,8 @@
  *        node apps/api/dist/cli/demo-company.js reset-shared   (drops the shared demo organizations, Acme, Social, ...,
  *          for the seed to make them again: the demo instance's timer, infra/vps/remote.sh `scheduled-reset`; only where
  *          DEMO_POOL is set or with --force, e.g. on dev)
- *        node apps/api/dist/cli/demo-company.js drop-seed-demo [--dry-run]   (removes the demo seed's Acme and Globx with
- *          their people from an instance that should not have them, production: infra/vps/remote.sh `drop-seed-demo`)
+ *        node apps/api/dist/cli/demo-company.js drop-seed-demo [--dry-run]   (removes the demo seed's organizations, Acme,
+ *          Globx, Social, Assess, Vendo, with their people and the demo accounts from an instance that should not have them, production: infra/vps/remote.sh `drop-seed-demo`)
  */
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
