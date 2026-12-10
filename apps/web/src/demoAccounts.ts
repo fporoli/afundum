@@ -62,8 +62,9 @@ export async function signInAsDemo(account: DemoAccount): Promise<Session> {
 }
 
 // The plain login page instead of the demo start page, for this tab: what the site's screenshot and video scripts
-// set (apps/site/videos), to sign in by typing (the key's name is older than the start page).
-const START_PAGE_OFF = 'worktime.demoAutoLoginOff';
+// set (apps/site/videos), to sign in by typing. Not `worktime.demoAutoLoginOff`, which the auto-login before the start
+// page set on every logout and which would still hide it in such a tab.
+const START_PAGE_OFF = 'worktime.plainLogin';
 
 export function demoStartPageOff(): boolean {
   try {

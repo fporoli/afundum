@@ -210,7 +210,7 @@ const PHONE = { ...CONTEXT, viewport: { width: 390, height: 844 }, isMobile: tru
 async function shootSignedOut(browser, lang, tab, file) {
   const context = await browser.newContext(CONTEXT);
   try {
-    await context.addInitScript((l) => { localStorage.setItem('worktime.locale', l); sessionStorage.setItem('worktime.demoAutoLoginOff', '1'); }, lang);
+    await context.addInitScript((l) => { localStorage.setItem('worktime.locale', l); sessionStorage.setItem('worktime.plainLogin', '1'); }, lang);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     await page.goto(BASE);
@@ -250,7 +250,7 @@ async function login(browser, user, lang, phone = false, domain = 'acme.com') {
     return { context, page };
   }
   // dev shows the demo start page to a visitor without a session: the plain login page instead (demoAccounts.ts demoStartPageOff).
-  await page.addInitScript(() => sessionStorage.setItem('worktime.demoAutoLoginOff', '1'));
+  await page.addInitScript(() => sessionStorage.setItem('worktime.plainLogin', '1'));
   await page.goto(BASE);
   await page.getByRole('textbox').first().fill(`${user}@${domain}`);
   await page.locator('input[type=password]').first().fill(user);
