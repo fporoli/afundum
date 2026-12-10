@@ -130,7 +130,7 @@ Without the age private key the backups can't be read: it is in the secret and i
 ## Two-step login
 
 Everyone who signs in with a password can add a second step in Settings: a code from an authenticator app (scan the QR code, confirm one code), with ten one-time recovery codes for a lost phone.\
-An organization's admin decides under Organization settings → Security who must use it: nobody, admins and HR (Admin settings, HR's employment data or the data export), or everyone; the Admin organization always requires it.\
+An organization's admin decides under Organization settings → Security who must use it: nobody, admins and HR (Admin settings, HR's employment data or the data export), or everyone; nobody needs it by role alone, operators neither (unless the Admin organization's stored rule is `all`), and whoever turned it on for themselves is always asked.\
 An account spans organizations, so the rule applies at login: whoever an organization requires it of sets it up before getting in (sessions already running last until they end, at most 12 hours), and nobody can turn it off while it is required.\
 No organization can turn off or reset someone's second step; for a lost phone without recovery codes the operator runs `twofactor reset <e-mail>` on the server (check who is asking first).\
 SSO logins keep their identity provider's own second step.\

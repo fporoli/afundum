@@ -41,21 +41,20 @@ function db(memberships: { id: string; policy: string | null }[], perms: Record<
   } as any;
 }
 
-test('required at login when any organization asks it of the person; always in the Admin organization', async () => {
+test('required at login when any organization asks it of the person, the Admin organization by its rule too', async () => {
   assert.equal(await twoFactorRequired(db([{ id: 'a', policy: null }, { id: 'b', policy: 'off' }]), 'u'), false);
   assert.equal(await twoFactorRequired(db([{ id: 'a', policy: null }, { id: 'b', policy: 'all' }]), 'u'), true);
-  assert.equal(await twoFactorRequired(db([{ id: OPERATOR_ORG_ID, policy: null }]), 'u'), true);
+  assert.equal(await twoFactorRequired(db([{ id: OPERATOR_ORG_ID, policy: null }]), 'u'), false);
+  assert.equal(await twoFactorRequired(db([{ id: OPERATOR_ORG_ID, policy: 'all' }]), 'u'), true);
   assert.equal(await twoFactorRequired(db([{ id: 'a', policy: 'privileged' }], { a: ['nav.time:edit:own'] }), 'u'), false);
   assert.equal(await twoFactorRequired(db([{ id: 'a', policy: 'privileged' }], { a: ['nav.admin:see:all'] }), 'u'), true);
 });
 
-test('HR always needs it, whatever the organization\'s rule (personnel files, performance reviews); admins only by the rule', async () => {
-  const { holdsHr } = await import('@apensum/shared/twoFactor');
-  assert.equal(holdsHr(['section.people.employment:edit:all']), true);
-  assert.equal(holdsHr(['section.people.employment:edit:reports']), true);
-  assert.equal(holdsHr(['section.people.employment:edit:own', 'nav.admin:see:all']), false);
-  assert.equal(await twoFactorRequired(db([{ id: 'a', policy: 'off' }], { a: ['section.people.employment:edit:all'] }), 'u'), true);
-  assert.equal(await twoFactorRequired(db([{ id: 'a', policy: null }], { a: ['section.people.employment:edit:all'] }), 'u'), true);
+test('nobody by role alone: HR and admins only by the organization\'s rule', async () => {
+  const hr = ['section.people.employment:edit:all'];
+  assert.equal(await twoFactorRequired(db([{ id: 'a', policy: 'off' }], { a: hr }), 'u'), false);
+  assert.equal(await twoFactorRequired(db([{ id: 'a', policy: null }], { a: hr }), 'u'), false);
+  assert.equal(await twoFactorRequired(db([{ id: 'a', policy: 'privileged' }], { a: hr }), 'u'), true);
   assert.equal(await twoFactorRequired(db([{ id: 'a', policy: 'off' }], { a: ['nav.admin:see:all'] }), 'u'), false);
 });
 
@@ -83,7 +82,7 @@ test('a setup-only token reaches the two-step setup and nothing else; a normal t
 });
 
 test('TWO_FACTOR=off: nobody is required, not even an operator; unset or anything else = on', async () => {
-  const db = { execute: async () => ({ rows: [{ id: OPERATOR_ORG_ID, policy: null }] }) } as any;
+  const db = { execute: async () => ({ rows: [{ id: OPERATOR_ORG_ID, policy: 'all' }] }) } as any;
   const before = process.env.TWO_FACTOR;
   try {
     delete process.env.TWO_FACTOR;

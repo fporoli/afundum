@@ -1,8 +1,8 @@
 // Two-step login (a code from an authenticator app after the password): optional for everyone, and
 // required by an organization's rule (organizations.settings.twoFactor) for its admins and HR, or for
-// everyone; of HR always (holdsHr). An account spans organizations, so the rule applies at login: if any organization the
-// person is an active member of requires it for them, they set it up before they get in. The Admin
-// organization (operator.ts) always requires it.
+// everyone; the Admin organization (operator.ts) only by a stored `all`. An account spans organizations, so the rule
+// applies at login: if any organization the person is an active member of requires it for them, they set it up
+// before they get in.
 //
 // Keep this file erasable TypeScript (no enums, no imports) so Node tests can load it directly.
 
@@ -28,17 +28,6 @@ export function isPrivileged(held: Iterable<string>): boolean {
   return false;
 }
 
-/**
- * HR: whoever edits everyone's employment (`section.people.employment`, edit, beyond their own). They read personnel
- * files and performance reviews, so a second step is required of them whatever the organization's rule.
- */
-export function holdsHr(held: Iterable<string>): boolean {
-  for (const id of held) {
-    const [object, action, scope] = id.split(':');
-    if (object === 'section.people.employment' && action === 'edit' && scope !== 'own') return true;
-  }
-  return false;
-}
 
 /** Whether one membership's organization requires a second step of this person. */
 export function membershipRequires(policy: TwoFactorPolicy, privileged: boolean): boolean {

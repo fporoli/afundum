@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
-import { holdsHr, isPrivileged, membershipRequires, parseTwoFactorPolicy } from '@apensum/shared/twoFactor';
+import { isPrivileged, membershipRequires, parseTwoFactorPolicy } from '@apensum/shared/twoFactor';
 import { permissionIdsOf, type Executor } from './access';
 import { purposeKey } from './jwt';
 import { isRecoveryCodeShape, openSecret, recoveryHash, verifyTotp } from './totp';
@@ -53,8 +52,8 @@ export async function twoFactorRequiredAnywhere(db: Executor, userId: string): P
 export const twoFactorOff = (): boolean => (process.env.TWO_FACTOR ?? '').trim().toLowerCase() === 'off';
 
 /**
- * Whether any organization the person is an active member of requires a second step of them: the
- * Admin organization always, HR always, others by their rule (everyone, or admins and HR).
+ * Whether any organization the person is an active member of requires a second step of them, each by its own rule
+ * (everyone, or admins and HR; the Admin organization only by a stored `all`, as operators hold no admin rights there). Nobody is required by role alone: who wants it turns it on.
  */
 export async function twoFactorRequired(db: Executor, userId: string): Promise<boolean> {
   if (twoFactorOff()) return false;
@@ -65,13 +64,10 @@ export async function twoFactorRequired(db: Executor, userId: string): Promise<b
     )
   ).rows as { id: string; policy: string | null }[];
   for (const r of rows) {
-    if (r.id === OPERATOR_ORG_ID) return true;
     const policy = parseTwoFactorPolicy(r.policy);
+    if (policy === 'off') continue;
     if (policy === 'all') return true;
-    const held = await permissionIdsOf(db, r.id, userId);
-    // HR always (personnel files, performance reviews), whatever the organization's rule.
-    if (holdsHr(held)) return true;
-    if (membershipRequires(policy, policy === 'privileged' && isPrivileged(held))) return true;
+    if (membershipRequires(policy, isPrivileged(await permissionIdsOf(db, r.id, userId)))) return true;
   }
   return false;
 }
