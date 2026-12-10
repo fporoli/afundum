@@ -122,10 +122,15 @@ function optionsFromRow(row: StaticDataRow | undefined, locale: string): Option[
     });
 }
 
+/**
+ * A table row's React key by the row object (the rows have no ids). An edited row is a new object: `edited(row, next)`
+ * gives it the key of the row it replaces, else React would mount the row anew at every keystroke and the field would
+ * lose the focus.
+ */
 function useRowKey() {
   const mapRef = useRef(new WeakMap<object, string>());
   const seqRef = useRef(0);
-  return (row: object) => {
+  const keyOf = (row: object) => {
     let key = mapRef.current.get(row);
     if (!key) {
       seqRef.current += 1;
@@ -134,6 +139,12 @@ function useRowKey() {
     }
     return key;
   };
+  return Object.assign(keyOf, {
+    edited<R extends object>(row: object, next: R): R {
+      mapRef.current.set(next, keyOf(row));
+      return next;
+    },
+  });
 }
 
 interface EditableGroup {
@@ -653,8 +664,8 @@ function AddressSection({
             <TableBody>
               {bankAccounts.map((row, i) => (
                 <TableRow key={getKey(row)}>
-                  <TableCell>{editing ? <TextField size="small" value={row.bank} onChange={(e) => { const next = bankAccounts.slice(); next[i] = { ...row, bank: e.target.value }; set('bankAccounts', next); }} /> : row.bank}</TableCell>
-                  <TableCell>{editing ? <TextField size="small" value={row.iban} onChange={(e) => { const next = bankAccounts.slice(); next[i] = { ...row, iban: e.target.value }; set('bankAccounts', next); }} /> : row.iban}</TableCell>
+                  <TableCell>{editing ? <TextField size="small" value={row.bank} onChange={(e) => { const next = bankAccounts.slice(); next[i] = getKey.edited(row, { ...row, bank: e.target.value }); set('bankAccounts', next); }} /> : row.bank}</TableCell>
+                  <TableCell>{editing ? <TextField size="small" value={row.iban} onChange={(e) => { const next = bankAccounts.slice(); next[i] = getKey.edited(row, { ...row, iban: e.target.value }); set('bankAccounts', next); }} /> : row.iban}</TableCell>
                   {editing && (
                     <TableCell align="right">
                       <Tooltip title={t('home.remove')}>
@@ -683,9 +694,9 @@ function AddressSection({
             <TableBody>
               {emergencyContacts.map((row, i) => (
                 <TableRow key={getKey(row)}>
-                  <TableCell>{editing ? <TextField size="small" value={row.name} onChange={(e) => { const next = emergencyContacts.slice(); next[i] = { ...row, name: e.target.value }; set('emergencyContacts', next); }} /> : row.name}</TableCell>
-                  <TableCell>{editing ? <TextField size="small" value={row.phone} onChange={(e) => { const next = emergencyContacts.slice(); next[i] = { ...row, phone: e.target.value }; set('emergencyContacts', next); }} /> : row.phone}</TableCell>
-                  <TableCell>{editing ? <TextField size="small" value={row.relation} onChange={(e) => { const next = emergencyContacts.slice(); next[i] = { ...row, relation: e.target.value }; set('emergencyContacts', next); }} /> : row.relation}</TableCell>
+                  <TableCell>{editing ? <TextField size="small" value={row.name} onChange={(e) => { const next = emergencyContacts.slice(); next[i] = getKey.edited(row, { ...row, name: e.target.value }); set('emergencyContacts', next); }} /> : row.name}</TableCell>
+                  <TableCell>{editing ? <TextField size="small" value={row.phone} onChange={(e) => { const next = emergencyContacts.slice(); next[i] = getKey.edited(row, { ...row, phone: e.target.value }); set('emergencyContacts', next); }} /> : row.phone}</TableCell>
+                  <TableCell>{editing ? <TextField size="small" value={row.relation} onChange={(e) => { const next = emergencyContacts.slice(); next[i] = getKey.edited(row, { ...row, relation: e.target.value }); set('emergencyContacts', next); }} /> : row.relation}</TableCell>
                   {editing && (
                     <TableCell align="right">
                       <Tooltip title={t('home.remove')}>
@@ -761,7 +772,7 @@ function FamilySection({ t, locale, form, group, data, editing, onChange, listOp
               {children.map((row, i) => {
                 function setChild(patch: Partial<Child>) {
                   const next = children.slice();
-                  next[i] = { ...row, ...patch };
+                  next[i] = getKey.edited(row, { ...row, ...patch });
                   set('children', next);
                 }
                 return (
