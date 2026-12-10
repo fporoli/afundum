@@ -1,42 +1,50 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Alert, Box, CircularProgress, Paper, Typography } from '@mui/material';
 import { useI18n } from './i18n';
 import { regionalLocale } from './localeFormat';
-import { demoResetWarning, inDemoResetWindow } from './demoReset';
+import { demoResetConcerns, demoResetWarning, inDemoResetWindow, inSharedDemo, onSharedDemoChange } from './demoReset';
 import { setResetOverlay } from './connection';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-async function apiUp(): Promise<{ up: boolean; everyHours: number | null }> {
+async function apiUp(): Promise<{ up: boolean; everyHours: number | null; sharedOnly: boolean }> {
   try {
     const res = await fetch(`${API}/health`, { cache: 'no-store' });
-    if (!res.ok) return { up: false, everyHours: null };
+    if (!res.ok) return { up: false, everyHours: null, sharedOnly: false };
     const data = await res.json();
-    return { up: true, everyHours: Number(data?.demoReset?.everyHours) || null };
+    return { up: true, everyHours: Number(data?.demoReset?.everyHours) || null, sharedOnly: data?.demoReset?.sharedOnly === true };
   } catch {
-    return { up: false, everyHours: null };
+    return { up: false, everyHours: null, sharedOnly: false };
   }
 }
 
 /**
  * Demo instances only (GET health `demoReset`): a warning in the last minutes before the scheduled reset
  * (demoReset.ts), and while it runs (the API is unreachable around a scheduled time) a waiting page with a
- * timer that reloads the app once the API answers again. Nothing on an instance without a schedule.
+ * timer that reloads the app once the API answers again. Nothing on an instance without a schedule. Where only the
+ * shared demo organizations start over (`sharedOnly`, an instance of demo companies), only the warning, and only while
+ * one of them is open: the API keeps running meanwhile.
  */
 export default function DemoResetNotice() {
   const { t, locale } = useI18n();
   const [everyHours, setEveryHours] = useState<number | null>(null);
+  const [sharedOnly, setSharedOnly] = useState(false);
+  const sharedOpen = useSyncExternalStore(onSharedDemoChange, inSharedDemo);
   const [now, setNow] = useState(() => Date.now());
   const [downSince, setDownSince] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void apiUp().then((r) => { if (!cancelled && r.everyHours) setEveryHours(r.everyHours); });
+    void apiUp().then((r) => {
+      if (cancelled || !r.everyHours) return;
+      setEveryHours(r.everyHours);
+      setSharedOnly(r.sharedOnly);
+    });
     return () => { cancelled = true; };
   }, []);
 
-  const warning = everyHours ? demoResetWarning(now, everyHours) : null;
-  const watching = everyHours !== null && (inDemoResetWindow(now, everyHours) || downSince !== null);
+  const warning = everyHours && demoResetConcerns(sharedOnly, sharedOpen) ? demoResetWarning(now, everyHours) : null;
+  const watching = everyHours !== null && !sharedOnly && (inDemoResetWindow(now, everyHours) || downSince !== null);
 
   // A clock for the countdown: every second while it matters, else every half minute.
   useEffect(() => {

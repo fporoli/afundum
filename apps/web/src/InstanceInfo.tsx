@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Box, Tooltip, Typography } from '@mui/material';
 import { useI18n } from './i18n';
 import { formatLocaleDateTime, regionalLocale } from './localeFormat';
-import { demoResetCountdown as countdown, nextDemoReset } from './demoReset';
+import { demoResetConcerns, demoResetCountdown as countdown, inSharedDemo, nextDemoReset, onSharedDemoChange } from './demoReset';
 import { instanceName, loadHealth } from './instance';
 
 /** The instances' names in the box (the same in every language). */
@@ -13,6 +13,8 @@ interface Health {
   deployedAt: string | null;
   startedAt: string | null;
   everyHours: number | null;
+  /** Only the shared demo organizations start over (an instance of demo companies). */
+  sharedOnly: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ export default function InstanceInfo() {
   const { t, locale } = useI18n();
   const [health, setHealth] = useState<Health | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const sharedOpen = useSyncExternalStore(onSharedDemoChange, inSharedDemo);
 
   useEffect(() => {
     let cancelled = false;
@@ -36,6 +39,7 @@ export default function InstanceInfo() {
           deployedAt: typeof data.instance.deployedAt === 'string' ? data.instance.deployedAt : null,
           startedAt: typeof data.startedAt === 'string' ? data.startedAt : null,
           everyHours: Number(data.demoReset?.everyHours) || null,
+          sharedOnly: data.demoReset?.sharedOnly === true,
         });
       });
     return () => { cancelled = true; };
@@ -52,7 +56,7 @@ export default function InstanceInfo() {
   const delivered = health.deployedAt
     ? t('instance.deployed', { date: formatLocaleDateTime(health.deployedAt, locale) })
     : health.startedAt ? t('instance.started', { date: formatLocaleDateTime(health.startedAt, locale) }) : '';
-  const resetAt = health.everyHours ? nextDemoReset(now, health.everyHours) : null;
+  const resetAt = health.everyHours && demoResetConcerns(health.sharedOnly, sharedOpen) ? nextDemoReset(now, health.everyHours) : null;
   const left = resetAt !== null ? countdown(now, resetAt) : null;
 
   return (

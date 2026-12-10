@@ -29,7 +29,7 @@ import Login, { clearSession, loadSession, saveSession, type Session } from './L
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { TwoFactorRequired } from './TwoFactor';
 import UserMenu from './UserMenu';
-import { SHOW_DEMO_ACCOUNTS, demoAutoLoginOff, loadDemoAccounts, setDemoAutoLoginOff, signInAsDemo, type DemoPerson } from './demoAccounts';
+import { SHOW_DEMO_ACCOUNTS, demoStartPageOff, loadDemoAccounts, forgetOrgToOpen, orgToOpen, rememberOrgToOpen, signInAsDemo, type DemoPerson } from './demoAccounts';
 import { ScreenSharer, ScreenViewer, type ShareRequest } from './ScreenShare';
 import { DesignModeNotice, DesignModeProvider, useDesignAccess } from './designMode';
 import NotificationBell from './NotificationBell';
@@ -59,7 +59,9 @@ import {
 import type { FlowFocus } from './flowRows';
 import { markSessionEnded, SESSION_ENDED_EVENT, watchSession } from './sessionWatch';
 import { useLive } from './liveEvents';
-import { demoCompaniesEnabled, demoNameOfHash, loadDemoPeopleOf, resumeDemo } from './demoCompanies';
+import { demoNameOfHash, demoStartPage, loadDemoPeopleOf, loadDemoStatus, resumeDemo, type DemoStatus } from './demoCompanies';
+import { demoAsOfHash } from './demoLinks';
+import { setInSharedDemo } from './demoReset';
 import DemoStart, { DemoWelcome } from './DemoStart';
 
 const Assistant = lazy(() => import('./Assistant'));
@@ -142,7 +144,10 @@ export default function App() {
   // A link into Super Admin (the support push, `#/super-admin/support?id=`) opens in the Admin organization.
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(() => {
     const operator = window.location.hash.startsWith('#/super-admin/') && session?.memberships.some((m) => m.organizationId === OPERATOR_ORG_ID);
-    return operator ? OPERATOR_ORG_ID : session?.memberships[0]?.organizationId ?? null;
+    if (operator) return OPERATOR_ORG_ID;
+    // A shared demo account's organization (#/demo-as/…/globx), once after its sign-in.
+    const slug = orgToOpen();
+    return (session?.memberships.find((m) => m.slug === slug) ?? session?.memberships[0])?.organizationId ?? null;
   });
   const [section, setSectionState] = useState<Section>(() => sectionFromHash());
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -522,65 +527,56 @@ export default function App() {
 
 
 
-  // Demo instance (DEMO_AUTO_LOGIN): a visitor without a session is signed in as its demo account, unless they
-  // logged out in this tab; the user menu switches between the demo accounts (each an ordinary sign-in).
-  const [demoAutoLogin, setDemoAutoLogin] = useState(() => !session && SHOW_DEMO_ACCOUNTS && !demoAutoLoginOff());
-  useEffect(() => {
-    if (!demoAutoLogin) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        // The demo instance with companies of their own: the start page instead (DemoStart).
-        if (await demoCompaniesEnabled()) return;
-        const { people, autoLogin } = await loadDemoAccounts();
-        const account = people.find((p) => p.user === autoLogin);
-        if (!account || cancelled) return;
-        const s = await signInAsDemo(account);
-        if (cancelled) return;
-        saveSession(s);
-        setSession(s);
-        setCurrentOrgId(s.memberships[0]?.organizationId ?? null);
-      } catch {
-        // The login page then.
-      } finally {
-        if (!cancelled) setDemoAutoLogin(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [demoAutoLogin]);
+  useEffect(() => forgetOrgToOpen(), []);
   const [demoPeople, setDemoPeople] = useState<DemoPerson[]>([]);
-  // A demo company of one's own (the demo instance): its name, and whether the start page shows (signed out).
-  const [demoCompanies, setDemoCompanies] = useState(false);
+  // The demo start page (DemoStart.tsx) for a visitor without a session, where the instance has demo organizations
+  // (its own or another's, production's: the demo's); a demo company's name for the user menu; the welcome after
+  // "Demo starten".
+  const [demoStatus, setDemoStatus] = useState<DemoStatus | null>(null);
   const [demoName, setDemoName] = useState<string | null>(null);
-  const [showLogin, setShowLogin] = useState(false);
   const [demoWelcome, setDemoWelcome] = useState<string | null>(null);
   useEffect(() => {
-    void demoCompaniesEnabled().then(setDemoCompanies);
+    void loadDemoStatus().then(setDemoStatus);
   }, []);
+  // The people of the organization one is in to switch to (a demo company's, a shared demo organization's), oneself first.
   useEffect(() => {
-    if (!session || !SHOW_DEMO_ACCOUNTS) return;
+    if (!session || !SHOW_DEMO_ACCOUNTS || !currentOrgId) return;
     let cancelled = false;
     void (async () => {
-      if (await demoCompaniesEnabled()) {
-        if (!currentOrgId) return;
-        const d = await loadDemoPeopleOf(currentOrgId, authHeaders);
-        if (!cancelled) { setDemoPeople(d.people); setDemoName(d.name); }
-        return;
-      }
-      // Elsewhere (dev, local, test): the demo accounts of the organization one is in, oneself first; the instance's
-      // list (the auto-login organization's) where it has none.
-      const own = currentOrgId ? (await loadDemoPeopleOf(currentOrgId, authHeaders)).people : [];
+      const d = await loadDemoPeopleOf(currentOrgId, authHeaders);
       const me = session.email?.toLowerCase();
-      const d = own.length ? { people: [...own.filter((p) => p.user.toLowerCase() === me), ...own.filter((p) => p.user.toLowerCase() !== me)] } : await loadDemoAccounts();
-      if (!cancelled) setDemoPeople(d.people);
+      if (cancelled) return;
+      setDemoPeople([...d.people.filter((p) => p.user.toLowerCase() === me), ...d.people.filter((p) => p.user.toLowerCase() !== me)]);
+      setDemoName(d.name);
+      setInSharedDemo(d.shared);
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.userId, currentOrgId]);
+  // A link from another instance's start page (#/demo-as/admin@acme.com/globx): signed in as that listed demo account,
+  // in that organization, afresh (whoever was signed in before).
+  useEffect(() => {
+    const as = demoAsOfHash(window.location.hash);
+    if (!as) return;
+    void loadDemoAccounts().then(async ({ accounts }) => {
+      const account = accounts.find((a) => a.user.toLowerCase() === as.user && (a.org ?? null) === (as.org ?? null))
+        ?? accounts.find((a) => a.user.toLowerCase() === as.user);
+      if (!account) {
+        window.location.hash = '';
+        return;
+      }
+      try {
+        saveSession(await signInAsDemo(account));
+        rememberOrgToOpen(account.org);
+      } catch {
+        // The start page then.
+      }
+      window.location.hash = '';
+      window.location.reload();
+    });
+  }, []);
   // A link to a demo company (#/demo/BlueBird9) while signed in: that company, afresh.
   useEffect(() => {
     const name = demoNameOfHash();
@@ -610,7 +606,7 @@ export default function App() {
   async function logout() {
     // The vault's unlocked keys are forgotten with the session.
     lockKeyring();
-    setDemoAutoLoginOff();
+    setInSharedDemo(false);
     clearSession();
     setSession(null);
   }
@@ -628,37 +624,36 @@ export default function App() {
     );
   }
 
-  if (!session && demoAutoLogin) return null;
+  // Until the instance has said what it offers (a moment), nothing rather than the wrong page.
+  if (!session && !demoStatus) return null;
 
-  if (!session && demoCompanies && !showLogin) {
+  function loggedIn(s: Session) {
+    setSession(s);
+    saveSession(s);
+    const firstOrg = s.memberships[0]?.organizationId ?? null;
+    setCurrentOrgId(firstOrg);
+    setChoosingOrg(s.memberships.length > 1);
+    navigate('home');
+  }
+
+  if (!session && demoStatus && demoStartPage(demoStatus) && !demoStartPageOff()) {
     return (
       <DemoStart
-        onLogin={() => setShowLogin(true)}
-        onSignedIn={(s, name, fresh) => {
+        status={demoStatus}
+        login={<Login embedded onLoggedIn={loggedIn} />}
+        onSignedIn={(s, name, fresh, org) => {
           saveSession(s);
           setSession(s);
-          setCurrentOrgId(s.memberships[0]?.organizationId ?? null);
-          if (fresh) setDemoWelcome(name);
+          // A shared demo organization: the one the account names (another of its address's organizations is switched to).
+          setCurrentOrgId((s.memberships.find((m) => m.slug === org) ?? s.memberships[0])?.organizationId ?? null);
+          if (fresh && name) setDemoWelcome(name);
           window.location.hash = '';
           navigate('home');
         }}
       />
     );
   }
-  if (!session) {
-    return (
-      <Login
-        onLoggedIn={(s) => {
-          setSession(s);
-          saveSession(s);
-          const firstOrg = s.memberships[0]?.organizationId ?? null;
-          setCurrentOrgId(firstOrg);
-          setChoosingOrg(s.memberships.length > 1);
-          navigate('home');
-        }}
-      />
-    );
-  }
+  if (!session) return <Login onLoggedIn={loggedIn} />;
 
   if (choosingOrg && session.memberships.length > 1) {
     return (

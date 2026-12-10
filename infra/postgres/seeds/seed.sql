@@ -1258,6 +1258,18 @@ UPDATE instance_settings SET "values" = "values" || jsonb_build_object('10', '{"
 WHERE key = 'login.demo_accounts' AND NOT ("values" ? '10');
 UPDATE instance_settings SET "values" = "values" || jsonb_build_object('11', '{"name":"Verein (Social, member)","user":"urs@social.com","password":"urs"}')
 WHERE key = 'login.demo_accounts' AND NOT ("values" ? '11');
+-- Globx through Admin (his address is in Acme and Globx: `org` opens Globx after signing in).
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('12', '{"name":"Admin (Globx)","user":"admin@acme.com","password":"admin","group":"sme","org":"globx"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '12');
+-- Each entry's group, where it has none: the demo start page lists the shared organizations by kind (DemoStart.tsx), the
+-- club's people under "club", the others under "sme" (small and medium companies).
+UPDATE instance_settings s SET "values" = (
+  SELECT jsonb_object_agg(e.k, CASE
+    WHEN jsonb_typeof(e.v) <> 'string' OR (e.v #>> '{}') !~ '^\s*\{' OR (e.v #>> '{}')::jsonb ? 'group' THEN e.v
+    ELSE to_jsonb(((e.v #>> '{}')::jsonb || jsonb_build_object('group',
+      CASE WHEN (e.v #>> '{}')::jsonb ->> 'user' LIKE '%@social.com' THEN 'club' ELSE 'sme' END))::text) END)
+  FROM jsonb_each(s."values") AS e(k, v))
+WHERE s.key = 'login.demo_accounts';
 
 -- Whoever leads a department or is someone's manager holds the manager role (the approvals and their people's data
 -- go by reporting line, which the role's permissions open): Ulla (HR), Fido (Finance) and Admin (Frontdesk) at Acme,

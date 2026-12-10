@@ -249,7 +249,7 @@ async function login(browser, user, lang, phone = false, domain = 'acme.com') {
     await sleep(1500);
     return { context, page };
   }
-  // dev signs a visitor in as the demo auto-login account (DEMO_AUTO_LOGIN): as after "Log out", the login page instead.
+  // dev shows the demo start page to a visitor without a session: the plain login page instead (demoAccounts.ts demoStartPageOff).
   await page.addInitScript(() => sessionStorage.setItem('worktime.demoAutoLoginOff', '1'));
   await page.goto(BASE);
   await page.getByRole('textbox').first().fill(`${user}@${domain}`);

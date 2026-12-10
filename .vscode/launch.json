@@ -8,9 +8,9 @@
       "cwd": "${workspaceFolder}/apps/api",
       "program": "${workspaceFolder}/apps/api/dist/main.js",
       "envFile": "${workspaceFolder}/.env.dev",
-      // As on the demo instance (and `npm run dev:*`): no session = Ueli, and the user menu switches people;
-      // the app bar's box says "Development".
-      "env": { "DEMO_AUTO_LOGIN": "ueli@acme.com", "INSTANCE": "development" },
+      // As on the demo instance (and `npm run dev:*`): two demo companies of one's own ready (the start page's
+      // "Eigene Demo"); the app bar's box says "Development".
+      "env": { "DEMO_POOL": "2", "INSTANCE": "development" },
       "preLaunchTask": "api: prepare",
       "outFiles": ["${workspaceFolder}/apps/api/dist/**/*.js", "${workspaceFolder}/plugins/*/dist/**/*.js"],
       "sourceMaps": true,

@@ -157,7 +157,10 @@ services:
       # the app bar's box on every instance but prod (health.controller.ts instanceInfo).
       INSTANCE: ${INSTANCE:-}
       DEPLOYED_AT: ${DEPLOYED_AT:-}
-      DEMO_AUTO_LOGIN: ${DEMO_AUTO_LOGIN:-}
+      # An instance without demo organizations of its own (prod) lists another's on its start page, a link there
+      # (demo.controller.ts demoElsewhere): that instance's web app and API (GitHub Environment variables).
+      DEMO_INSTANCE_WEB: ${DEMO_INSTANCE_WEB:-}
+      DEMO_INSTANCE_API: ${DEMO_INSTANCE_API:-}
       # Days a flow one did a step of stays under Flows -> Done after it moved on (GitHub Environment variable; empty = 5).
       WORKFLOW_RECALL_DAYS: ${WORKFLOW_RECALL_DAYS:-}
       # `off` = no two-step login on this instance (demo/test; GitHub Environment variable). Empty = on.

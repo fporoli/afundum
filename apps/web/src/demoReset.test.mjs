@@ -36,3 +36,19 @@ test('the app bar counts down hours and minutes to the reset', () => {
   assert.deepEqual(demoResetCountdown(at - 5 * 60_000, at), { hours: '0', minutes: '05' });
   assert.deepEqual(demoResetCountdown(at + 60_000, at), { hours: '0', minutes: '00' });
 });
+
+test('where only the shared demo organizations start over, only they are warned; elsewhere everything is', async () => {
+  const { demoResetConcerns, inSharedDemo, setInSharedDemo, onSharedDemoChange } = await import('./demoReset.ts');
+  assert.equal(demoResetConcerns(false, false), true);
+  assert.equal(demoResetConcerns(true, false), false);
+  assert.equal(demoResetConcerns(true, true), true);
+  let heard = 0;
+  const stop = onSharedDemoChange(() => { heard++; });
+  setInSharedDemo(true);
+  setInSharedDemo(true);
+  assert.equal(inSharedDemo(), true);
+  setInSharedDemo(false);
+  stop();
+  setInSharedDemo(true);
+  assert.equal(heard, 2);
+});

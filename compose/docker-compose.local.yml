@@ -88,9 +88,9 @@ services:
       JWT_AUDIENCE: worktime-web
       JWT_JWKS_URL: http://dex:5556/keys
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3004}
-      # As on the demo instance: no session = this account, the user menu switches people (scripts/with-env.mjs
-      # sets ueli@acme.com unless .env.local says otherwise; empty = off).
-      DEMO_AUTO_LOGIN: ${DEMO_AUTO_LOGIN:-}
+      # As on the demo instance: demo companies of one's own ready (scripts/with-env.mjs sets 2 unless .env.local
+      # says otherwise; 0 = off).
+      DEMO_POOL: ${DEMO_POOL:-}
       WORKFLOW_RECALL_DAYS: ${WORKFLOW_RECALL_DAYS:-}
       # AI (assistant, Cases, receipts) on Azure OpenAI in Switzerland (optional, paid; see env.example.*.cfg).
       # Off unless keys, budget and prices are set.

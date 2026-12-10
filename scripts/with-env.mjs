@@ -38,9 +38,9 @@ const derived = { PGHOST: 'POSTGRES_HOST', PGPORT: 'POSTGRES_PORT', PGUSER: 'POS
 for (const [pg, source] of Object.entries(derived)) {
   if (values[pg] === undefined && values[source] !== undefined) env[pg] = values[source];
 }
-// As on the demo instance: a browser without a session is signed in as Ueli, and the user menu switches between the
-// demo seed's people (demo-switch.ts). The file's DEMO_AUTO_LOGIN wins; empty there turns it off.
-if (values.DEMO_AUTO_LOGIN === undefined) env.DEMO_AUTO_LOGIN = 'ueli@acme.com';
+// As on the demo instance: two demo companies of one's own ready (the start page's "Eigene Demo", demo-pool.service.ts).
+// The file's DEMO_POOL wins; 0 turns it off.
+if (values.DEMO_POOL === undefined) env.DEMO_POOL = '2';
 // The app bar's box names the instance (health.controller.ts instanceInfo); the file's INSTANCE wins.
 if (values.INSTANCE === undefined) env.INSTANCE = name === 'dev' ? 'development' : 'local';
 

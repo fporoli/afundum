@@ -48,3 +48,26 @@ export function demoResetCountdown(now: number, at: number): { hours: string; mi
   const left = Math.max(0, Math.floor((at - now) / MINUTE));
   return { hours: String(Math.floor(left / 60)), minutes: String(left % 60).padStart(2, '0') };
 }
+
+// On an instance of demo companies (GET health `demoReset.sharedOnly`) only the shared demo organizations start over:
+// the warning and the countdown show only while one of them is open (App sets it from GET …/demo-people `shared`).
+let sharedDemoOpen = false;
+const sharedDemoListeners = new Set<() => void>();
+
+/** Whether the organization open now is a shared demo organization (Acme, Social, ...), not a visitor's own company. */
+export const inSharedDemo = (): boolean => sharedDemoOpen;
+
+export function setInSharedDemo(open: boolean): void {
+  if (open === sharedDemoOpen) return;
+  sharedDemoOpen = open;
+  for (const listener of sharedDemoListeners) listener();
+}
+
+/** For useSyncExternalStore: called whenever it changes; returns the unsubscribe. */
+export function onSharedDemoChange(listener: () => void): () => void {
+  sharedDemoListeners.add(listener);
+  return () => sharedDemoListeners.delete(listener);
+}
+
+/** Whether a reset on this schedule concerns what is open: all of it, or only a shared demo organization. */
+export const demoResetConcerns = (sharedOnly: boolean, sharedOpen: boolean): boolean => !sharedOnly || sharedOpen;

@@ -138,7 +138,7 @@ write_app_env() {
     umask 077
     for name in POSTGRES_PASSWORD KEYCLOAK_ADMIN KEYCLOAK_ADMIN_PASSWORD API_JWT_SECRET DOCUMENTS_KEY DOCUMENTS_KEY_PREVIOUS \
       KEY_VAULT_URL KEY_VAULT_TENANT_ID KEY_VAULT_CLIENT_ID KEY_VAULT_CLIENT_SECRET \
-      SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_PASSWORD SMTP_SECURE SHOW_DEMO_ACCOUNTS DEMO_RESET_EVERY_HOURS DEMO_AUTO_LOGIN WORKFLOW_RECALL_DAYS TWO_FACTOR ORG_SCOPE EMAIL_VERIFY DEMO_POOL HOSTED_SEAT_LIMIT MAIL_REDIRECT \
+      SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_PASSWORD SMTP_SECURE SHOW_DEMO_ACCOUNTS DEMO_RESET_EVERY_HOURS DEMO_INSTANCE_WEB DEMO_INSTANCE_API WORKFLOW_RECALL_DAYS TWO_FACTOR ORG_SCOPE EMAIL_VERIFY DEMO_POOL HOSTED_SEAT_LIMIT MAIL_REDIRECT \
       CONTACT_SITE_ORIGINS CONTACT_EMAIL NTFY_TOPIC_URL INSTANCE DEPLOYED_AT \
       EVENTS_MAILBOX EVENTS_INBOX IMAP_HOST IMAP_PORT IMAP_SECURE IMAP_USER IMAP_PASSWORD IMAP_FOLDER IMAP_DONE_FOLDER \
       REALM_FILE DEX_CONFIG CONTAINER_PREFIX PG_PORT WEB_HOST API_HOST AUTH_HOST SITES_DOMAIN SSO_PROVIDER SSO_ISSUER SSO_JWKS_URL COMPOSE_PROFILES; do
@@ -532,11 +532,8 @@ demo_reset_timer() {
     return 0
   fi
   current="$(crontab -l 2>/dev/null | grep -vF "$tag" || true)"
-  # With a pool of demo companies (DEMO_POOL) the instance never starts over: a reset would remove the visitors' companies.
-  if [ -n "${DEMO_POOL:-}" ] && [ "${DEMO_POOL:-0}" != "0" ]; then
-    [ -n "${DEMO_RESET_EVERY_HOURS:-}" ] && echo "DEMO_POOL is set: the demo reset timer stays off (DEMO_RESET_EVERY_HOURS ignored)" >&2
-    DEMO_RESET_EVERY_HOURS=""
-  fi
+  # With a pool of demo companies (DEMO_POOL) the instance never starts over as a whole (that would remove the
+  # visitors' companies): the timer starts over only the shared demo organizations (scheduled_reset).
   if [ -z "${DEMO_RESET_EVERY_HOURS:-}" ]; then
     if crontab -l 2>/dev/null | grep -qF "$tag"; then printf "%s\n" "$current" | crontab -; fi
     rm -f "$ROOT/demo-reset.env"
@@ -546,7 +543,7 @@ demo_reset_timer() {
   (
     umask 077
     for name in ENVIRONMENT DOMAIN WEB_SUB API_SUB AUTH_SUB PG_PORT SSO_PROVIDER RESET_BACKUP OPERATOR_EMAIL OPERATOR_PASSWORD \
-      KEYCLOAK_ADMIN KEYCLOAK_ADMIN_PASSWORD IMAGE_TAG REPO DEMO_RESET_EVERY_HOURS; do
+      KEYCLOAK_ADMIN KEYCLOAK_ADMIN_PASSWORD IMAGE_TAG REPO DEMO_RESET_EVERY_HOURS DEMO_POOL; do
       printf "%s=%q\n" "$name" "$(printenv "$name" || true)"
     done > "$ROOT/demo-reset.env"
   )
@@ -569,9 +566,26 @@ scheduled_reset() {
     return 0
   fi
   export API_IMAGE="ghcr.io/$REPO/api:$IMAGE_TAG" WEB_IMAGE="ghcr.io/$REPO/web:$IMAGE_TAG"
+  if [ -n "${DEMO_POOL:-}" ] && [ "${DEMO_POOL:-0}" != "0" ]; then
+    echo "Scheduled reset of the shared demo organizations of $ENVIRONMENT ($IMAGE_TAG) at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    reset_shared
+    echo "Scheduled reset of the shared demo organizations of $ENVIRONMENT done at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    return 0
+  fi
   echo "Scheduled reset of $ENVIRONMENT ($IMAGE_TAG) at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   reset_steps
   echo "Scheduled reset of $ENVIRONMENT done at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+}
+
+# The shared demo organizations (Acme, Social, the modules' own) start over while the API runs: dropped with their
+# people (apps/api/src/cli/demo-company.ts `reset-shared`), then the seed makes them again; the visitors' own demo
+# companies stay. The files and images already here, as the timer's full reset.
+reset_shared() {
+  docker exec "$PREFIX-api" node apps/api/dist/cli/demo-company.js reset-shared
+  load_seed
+  mark_reset
+  sync_templates
+  close_demo_years
 }
 
 # Deploy and reset in one go (the demo's way): the new images are pulled while the old instance still runs,

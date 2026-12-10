@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { demoPassword, demoPeople, withAvatarUrls } from '../../apps/api/src/demo-switch';
+import { demoPassword, withAvatarUrls } from '../../apps/api/src/demo-switch';
 import { isValidEmail, isValidPassword, parseDemoAccounts, registrationRoleNames, slugBase } from '../../apps/api/src/auth.controller';
 
 test('rejects malformed emails', () => {
@@ -41,6 +41,17 @@ test('parseDemoAccounts reads JSON-string entries in key order and skips malform
   assert.deepEqual(parseDemoAccounts([]), []);
 });
 
+test('parseDemoAccounts keeps a well-formed group and the organization to open', () => {
+  const values = {
+    '01': '{"name":"Admin (Globx)","user":"admin@acme.com","password":"admin","group":"sme","org":"globx"}',
+    '02': '{"name":"Odd","user":"odd@acme.com","password":"odd","group":"<b>","org":""}',
+  };
+  assert.deepEqual(parseDemoAccounts(values), [
+    { name: 'Admin (Globx)', user: 'admin@acme.com', password: 'admin', group: 'sme', org: 'globx' },
+    { name: 'Odd', user: 'odd@acme.com', password: 'odd' },
+  ]);
+});
+
 test('whoever registers is owner, admin and HR of their own workspace', () => {
   assert.deepEqual(registrationRoleNames(), ['owner', 'admin', 'hr']);
 });
@@ -48,12 +59,6 @@ test('whoever registers is owner, admin and HR of their own workspace', () => {
 test('demoPassword is the demo seed convention: the local part of the address', () => {
   assert.equal(demoPassword('ueli@acme.com'), 'ueli');
   assert.equal(demoPassword('no-at-sign'), 'no-at-sign');
-});
-
-test('demoPeople lists nobody without DEMO_AUTO_LOGIN', async () => {
-  const db = { execute: async () => { throw new Error('no query expected'); } } as never;
-  assert.deepEqual(await demoPeople(db, undefined), []);
-  assert.deepEqual(await demoPeople(db, '  '), []);
 });
 
 test("the demo switcher gets each person's picture as a browser loads it", () => {

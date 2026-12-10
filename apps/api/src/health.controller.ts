@@ -15,11 +15,17 @@ export const STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOSt
  * whole hours that divide a day, else none.
  */
 export function demoResetEveryHours(env: NodeJS.ProcessEnv = process.env): number | null {
-  // With demo companies of their own (DEMO_POOL) the instance never starts over (infra/vps/remote.sh keeps the timer off).
-  if (Number(env.DEMO_POOL) > 0) return null;
   const hours = Number(env.DEMO_RESET_EVERY_HOURS);
   return Number.isInteger(hours) && hours >= 1 && hours <= 24 && 24 % hours === 0 ? hours : null;
 }
+
+/**
+ * Whether the schedule starts over only the shared demo organizations (Acme, Social, the modules' own): with demo
+ * companies of their own (DEMO_POOL) the instance never starts over as a whole, as that would remove the visitors'
+ * companies; the timer drops and seeds the shared ones again (infra/vps/remote.sh `scheduled-reset`, `demo-company.js
+ * reset-shared`), while the API keeps running.
+ */
+export const demoResetSharedOnly = (env: NodeJS.ProcessEnv = process.env): boolean => Number(env.DEMO_POOL) > 0;
 
 /** The instances the app bar names (InstanceInfo.tsx); prod and an unset or unknown name show nothing. */
 export const NAMED_INSTANCES = ['development', 'local', 'test', 'demo', 'preprod'] as const;
@@ -60,7 +66,7 @@ export class HealthController {
   health() {
     // smtp: the mail relay as last seen (startup check, then each send); details only in the log.
     const everyHours = demoResetEveryHours();
-    return { status: 'ok', time: new Date().toISOString(), startedAt: STARTED_AT, smtp: lastSmtpStatus(), demoReset: everyHours ? { everyHours } : null, instance: instanceInfo() }; // real time: server time
+    return { status: 'ok', time: new Date().toISOString(), startedAt: STARTED_AT, smtp: lastSmtpStatus(), demoReset: everyHours ? { everyHours, ...(demoResetSharedOnly() ? { sharedOnly: true } : {}) } : null, instance: instanceInfo() }; // real time: server time
   }
 
   /** For outside monitors (HTTP status only): 200 while the database answers, else 503. */

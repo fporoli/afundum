@@ -15,8 +15,6 @@ import { VersionsService } from './versions.service';
 import { NotificationsService } from './notifications.service';
 import { noticeRegistration } from './registration-notice';
 import { seatRefusal } from './seats';
-import { demoPeople, withAvatarUrls } from './demo-switch';
-import { publicApiRoot } from './news-newsletter';
 import {
   HourlyLimiter, LOGIN_FAILS_PER_ACCOUNT, LOGIN_FAILS_PER_ACCOUNT_AND_IP, LOGIN_FAILS_PER_IP, mintResetToken, passwordStamp, readResetToken,
   REGISTRATIONS_PER_IP, RESET_LIMIT_PER_EMAIL, RESET_LIMIT_PER_IP, resetLink, resetMail,
@@ -72,11 +70,15 @@ export interface DemoAccount {
   name: string;
   user: string;
   password: string;
+  /** The kind of organization it shows, grouping the demo start page's lists (e.g. `club`, `sme`, `assessment`, `crm`). */
+  group?: string;
+  /** The organization (slug) to open after signing in, for an address in several. */
+  org?: string;
 }
 
 /**
  * Login-screen demo accounts from the global `static_data` row (entity `login`, enum
- * `demo_accounts`). Each value is a JSON string `{name, user, password}`; keys give the order.
+ * `demo_accounts`). Each value is a JSON string `{name, user, password, group?, org?}`; keys give the order.
  * Malformed entries are skipped rather than failing the login screen.
  */
 export function parseDemoAccounts(values: unknown): DemoAccount[] {
@@ -93,10 +95,14 @@ export function parseDemoAccounts(values: unknown): DemoAccount[] {
       }
     }
     if (!parsed || typeof parsed !== 'object') continue;
-    const { name, user, password } = parsed as Record<string, unknown>;
+    const { name, user, password, group, org } = parsed as Record<string, unknown>;
     if (typeof name !== 'string' || typeof user !== 'string' || typeof password !== 'string') continue;
     if (!name.trim() || !user.trim()) continue;
-    out.push({ name: name.trim(), user: user.trim(), password });
+    out.push({
+      name: name.trim(), user: user.trim(), password,
+      ...(typeof group === 'string' && /^[a-z][a-z0-9-]{0,30}$/.test(group) ? { group } : {}),
+      ...(typeof org === 'string' && org.trim() ? { org: org.trim() } : {}),
+    });
   }
   return out;
 }
@@ -331,20 +337,18 @@ export class AuthController {
     return { ok: true };
   }
 
-  /** Local login: verifies the password identity and returns the session. */
-  /** Demo accounts for the login screen dropdown (seeded databases only; otherwise empty) and, on the demo instance, the people of the user menu's switcher (demo-switch.ts). */
+  /** Demo accounts for the login screen and the demo start page (seeded databases only; otherwise empty). */
   @Public()
   @Get('demo-accounts')
-  async demoAccounts(@Req() req?: { headers?: Record<string, string | string[] | undefined>; protocol?: string }) {
+  async demoAccounts() {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true, accounts: [] };
     const res = await db.execute(sql`SELECT "values" FROM instance_settings WHERE key = 'login.demo_accounts' LIMIT 1`);
     const row = res.rows[0] as { values?: unknown } | undefined;
-    // The demo instance (DEMO_AUTO_LOGIN): the people to switch between, and whom to sign in as without a session.
-    const people = withAvatarUrls(await demoPeople(db, process.env.DEMO_AUTO_LOGIN), publicApiRoot(req ?? { headers: {} }));
-    return { ok: true, accounts: parseDemoAccounts(row?.values), people, autoLogin: people[0]?.user ?? null };
+    return { ok: true, accounts: parseDemoAccounts(row?.values) };
   }
 
+  /** Local login: verifies the password identity and returns the session. */
   @Public()
   @Post('login')
   async login(@Body() body: { email: string; password: string }, @Req() req?: { headers?: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }) {

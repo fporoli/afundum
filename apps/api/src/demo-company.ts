@@ -28,7 +28,8 @@ import { loadedDemoModules } from './plugins';
 import type { DemoBooking, DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import { mintResetToken } from './password-reset';
 import { purposeKey } from './jwt';
-import { AuthController } from './auth.controller';
+import { AuthController, parseDemoAccounts } from './auth.controller';
+import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { OrgsController } from './orgs.controller';
 import { OrgRolesController } from './roles.controller';
 import { LocationsController } from './locations.controller';
@@ -993,6 +994,46 @@ export async function dropDemoCompany(pool: Pool, name: string): Promise<boolean
     }
     await client.query('COMMIT');
     return true;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The shared demo organizations of the seed, dropped so that the seed makes them again as new (the demo instance's
+ * timer, `demo-company.js reset-shared`, docs/dev/DEMO_DATA.md): every organization one of the login screen's demo
+ * accounts (`login.demo_accounts`) is an active member of (Acme, Globx, Social, the modules' own), what hangs on them,
+ * and their people (the rows of those organizations, and rows of the accounts' domains in none); never a demo company
+ * of a visitor (`demo_companies`) or the Admin organization. Returns the organizations' names.
+ */
+export async function dropSharedDemoOrganizations(pool: Pool): Promise<string[]> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const [setting] = (await client.query(`SELECT "values" FROM instance_settings WHERE key = 'login.demo_accounts'`)).rows as { values?: unknown }[];
+    const emails = [...new Set(parseDemoAccounts(setting?.values).map((a) => a.user.toLowerCase()))];
+    const domains = [...new Set(emails.map((e) => e.split('@')[1]).filter(Boolean))];
+    const orgs = emails.length ? (await client.query(
+      `SELECT DISTINCT o.id, o.name FROM organizations o
+         JOIN organization_memberships m ON m.organization_id = o.id AND m.status = 'active'
+         JOIN users u ON u.id = m.user_id
+       WHERE lower(u.email) = ANY($1) AND o.id <> $2 AND NOT EXISTS (SELECT 1 FROM demo_companies d WHERE d.organization_id = o.id)`,
+      [emails, OPERATOR_ORG_ID])).rows as { id: string; name: string }[] : [];
+    const orgIds = orgs.map((o) => o.id);
+    const users = (await client.query(
+      `SELECT id FROM users WHERE organization_id = ANY($1::uuid[]) OR (organization_id IS NULL AND split_part(lower(email), '@', 2) = ANY($2))`,
+      [orgIds, domains])).rows.map((r: { id: string }) => r.id);
+    const ids = (list: string[]) => `ARRAY[${list.map((x) => `'${x.replace(/[^0-9a-f-]/gi, '')}'`).join(',')}]::uuid[]`;
+    // The people first: an organization going first would set their rows' organization to none, and two rows of one
+    // address (Admin in Acme and Globx) would then collide; so the organizations no longer name their founder.
+    if (orgIds.length) await client.query(`UPDATE organizations SET created_by_user_id = NULL WHERE id = ANY($1::uuid[])`, [orgIds]);
+    if (users.length) await deleteWithDependents(client, 'public', 'users', `id = ANY(${ids(users)})`);
+    if (orgIds.length) await deleteWithDependents(client, 'public', 'organizations', `id = ANY(${ids(orgIds)})`);
+    await client.query('COMMIT');
+    return orgs.map((o) => o.name);
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;

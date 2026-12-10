@@ -1,7 +1,5 @@
-// The demo instance's quick switch between people (`DEMO_AUTO_LOGIN`, set on the demo instance only).
-//
-// A visitor without a session is signed in as the account `DEMO_AUTO_LOGIN` names, and the user menu lists the other
-// people of its organization with their roles and department, to sign in as them. Each is an ordinary sign-in with
+// The demo instances' quick switch between people: the user menu lists the people of the organization one is in (a
+// demo company or a shared demo organization of the seed) with their roles and department, to sign in as them. Each is an ordinary sign-in with
 // that account's password: only accounts whose password is the demo seed's convention (`<name>@...` / `<name>`,
 // checked against the stored hash) are listed, so no account with a password of its own is ever offered, and
 // nothing here issues a token for another account.
@@ -36,22 +34,6 @@ export function demoPassword(email: string): string {
 
 const CACHE_MS = 10 * 60 * 1000;
 const cache = new Map<string, { at: number; people: DemoPerson[] }>();
-
-/**
- * The people of the organization of `autoLogin`'s account whose password is the demo one, the auto-login account
- * among them (first), or [] when it is unset, unknown or not a demo account. Cached for ten minutes (bcrypt is slow).
- */
-export async function demoPeople(db: Db, autoLogin: string | undefined, now = Date.now()): Promise<DemoPerson[]> { // real time: cache
-  const email = (autoLogin ?? '').trim().toLowerCase();
-  if (!email) return [];
-  const org = (await db.execute(sql`SELECT m.organization_id FROM organization_memberships m JOIN users u ON u.id = m.user_id
-    WHERE lower(u.email) = ${email} AND m.status = 'active' ORDER BY m.organization_id LIMIT 1`)).rows[0] as { organization_id: string } | undefined;
-  if (!org) return [];
-  const people = await demoPeopleOf(db, org.organization_id, now);
-  return people.some((p) => p.user.toLowerCase() === email)
-    ? [...people.filter((p) => p.user.toLowerCase() === email), ...people.filter((p) => p.user.toLowerCase() !== email)]
-    : [];
-}
 
 /** The people of an organization whose password is the demo one (a demo company's, `demo-company.ts`), by name. */
 export async function demoPeopleOf(db: Db, organizationId: string, now = Date.now()): Promise<DemoPerson[]> { // real time: cache

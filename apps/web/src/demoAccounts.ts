@@ -1,5 +1,6 @@
-// The demo instance's accounts (global static data `login` / `demo_accounts`, public `GET auth/demo-accounts`):
-// the login screen's dropdown, the sign-in without a session (`DEMO_AUTO_LOGIN`) and the user menu's switcher.
+// The seed's demo accounts (global static data `login` / `demo_accounts`, public `GET auth/demo-accounts`): the
+// login screen's dropdown and the demo start page's shared organizations; the user menu's switcher lists the people
+// of the organization one is in.
 // Switching is an ordinary sign-in with that account's published demo password, never a token for another
 // account; only instances that show demo accounts (VITE_SHOW_DEMO_ACCOUNTS) offer it.
 import type { Session } from './Login';
@@ -12,9 +13,13 @@ export interface DemoAccount {
   name: string;
   user: string;
   password: string;
+  /** The kind of organization it shows: the demo start page's lists (`club`, `sme`, `assessment`, `crm`, ...). */
+  group?: string;
+  /** The organization (slug) to open after signing in. */
+  org?: string;
 }
 
-/** A person of the demo organization to switch to (`DEMO_AUTO_LOGIN`, from the database: roles and department in force). */
+/** A person of the organization one is in to switch to (from the database: roles and department in force). */
 export interface DemoPerson extends DemoAccount {
   roles: string[];
   department: string | null;
@@ -25,26 +30,18 @@ export interface DemoPerson extends DemoAccount {
 }
 
 export interface DemoAccounts {
-  /** The login screen's list. */
+  /** The login screen's list and the start page's shared organizations. */
   accounts: DemoAccount[];
-  /** The user menu's switcher (the demo instance only), the auto-login account first. */
-  people: DemoPerson[];
-  /** The account to sign in as without a session, or null. */
-  autoLogin: string | null;
 }
 
-const NONE: DemoAccounts = { accounts: [], people: [], autoLogin: null };
+const NONE: DemoAccounts = { accounts: [] };
 let loading: Promise<DemoAccounts> | null = null;
 
 export function loadDemoAccounts(): Promise<DemoAccounts> {
   if (!SHOW_DEMO_ACCOUNTS) return Promise.resolve(NONE);
   loading ??= fetch(`${API}/auth/demo-accounts`)
     .then((res) => (res.ok ? res.json() : null))
-    .then((data) => ({
-      accounts: Array.isArray(data?.accounts) ? (data.accounts as DemoAccount[]) : [],
-      people: Array.isArray(data?.people) ? (data.people as DemoPerson[]) : [],
-      autoLogin: typeof data?.autoLogin === 'string' ? data.autoLogin : null,
-    }))
+    .then((data) => ({ accounts: Array.isArray(data?.accounts) ? (data.accounts as DemoAccount[]) : [] }))
     .catch(() => {
       loading = null;
       return NONE;
@@ -64,33 +61,49 @@ export async function signInAsDemo(account: DemoAccount): Promise<Session> {
   return data as Session;
 }
 
-// After "Log out" the login page shows instead of signing in again, for this tab.
-const AUTO_LOGIN_OFF = 'worktime.demoAutoLoginOff';
+// The plain login page instead of the demo start page, for this tab: what the site's screenshot and video scripts
+// set (apps/site/videos), to sign in by typing (the key's name is older than the start page).
+const START_PAGE_OFF = 'worktime.demoAutoLoginOff';
 
-export function demoAutoLoginOff(): boolean {
+export function demoStartPageOff(): boolean {
   try {
-    return sessionStorage.getItem(AUTO_LOGIN_OFF) === '1';
+    return sessionStorage.getItem(START_PAGE_OFF) === '1';
   } catch {
     return false;
   }
 }
 
-export function setDemoAutoLoginOff() {
-  try {
-    sessionStorage.setItem(AUTO_LOGIN_OFF, '1');
-  } catch {
-    // Without storage the login page shows after a reload anyway.
-  }
-}
-
 const BUILTIN_ROLES = new Set(['owner', 'admin', 'manager', 'member', 'hr', 'developer', 'billing_admin', 'guest']);
-
-/** "Admin, HR · People & Culture": the roles (built-in ones translated) and the department. */
-export function demoLabel(person: DemoPerson, t: (key: string) => string): string {
-  return [demoRoles(person, t), person.department].filter(Boolean).join(' · ');
-}
 
 /** A demo person's roles as the app names them, e.g. "Manager, HR". */
 export function demoRoles(person: DemoPerson, t: (key: string) => string): string {
   return person.roles.map((r) => (BUILTIN_ROLES.has(r) ? t(`roles.builtin.${r}`) : r.charAt(0).toUpperCase() + r.slice(1))).join(', ');
+}
+
+// The organization to open once after a demo account's sign-in and the reload that follows (#/demo-as/…/globx).
+const ORG_TO_OPEN = 'worktime.demoOpenOrg';
+
+export function rememberOrgToOpen(slug: string | undefined): void {
+  try {
+    if (slug) sessionStorage.setItem(ORG_TO_OPEN, slug);
+  } catch {
+    // Without storage the first organization opens.
+  }
+}
+
+/** The organization to open (read only: a render may run twice), forgotten by `forgetOrgToOpen` once the app is up. */
+export function orgToOpen(): string | null {
+  try {
+    return sessionStorage.getItem(ORG_TO_OPEN);
+  } catch {
+    return null;
+  }
+}
+
+export function forgetOrgToOpen(): void {
+  try {
+    sessionStorage.removeItem(ORG_TO_OPEN);
+  } catch {
+    // Nothing kept then.
+  }
 }

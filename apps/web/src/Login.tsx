@@ -7,7 +7,7 @@ import { DarkModeIcon, LightModeIcon, LoginIcon, PersonAddIcon, MailIcon, KeyIco
 import { infoUrl } from './infoUrl';
 import { ProductMark } from './ProductMark';
 import { useThemeMode } from './theme';
-import { demoLabel, loadDemoAccounts } from './demoAccounts';
+import { loadDemoAccounts } from './demoAccounts';
 import { takeSessionEnded } from './sessionWatch';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -80,7 +80,7 @@ export function clearSession() {
   localStorage.removeItem(SESSION_KEY);
 }
 
-/** A demo account of the login screen: the demo instance's people (roles, department), else global static data (`login` / `demo_accounts`). */
+/** A demo account of the login screen: global static data (`login` / `demo_accounts`). */
 interface DemoAccount {
   user: string;
   password: string;
@@ -147,7 +147,8 @@ function ssoCallbackOnce() {
   return ssoCallback;
 }
 
-export default function Login({ onLoggedIn }: { onLoggedIn: (s: Session) => void }) {
+/** The login page; `embedded`: only its card's content, for the demo instance's start page (DemoStart.tsx, first tab). */
+export default function Login({ onLoggedIn, embedded = false }: { onLoggedIn: (s: Session) => void; embedded?: boolean }) {
   const { t, locale, setLocale } = useI18n();
   const { mode: themeMode, toggleMode } = useThemeMode();
   const [mode, setMode] = useState<Mode>(() => {
@@ -185,18 +186,12 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (s: Session) => void
   useEffect(() => {
     if (!SHOW_DEMO_ACCOUNTS) return;
     let cancelled = false;
-    void loadDemoAccounts().then(({ accounts, people }) => {
+    void loadDemoAccounts().then(({ accounts }) => {
       if (cancelled) return;
-      // The demo organization's people first, then the listed accounts of other organizations (e.g. the club's),
-      // told apart by the address's domain.
-      const domain = (user: string) => user.toLowerCase().split('@')[1] ?? '';
-      const covered = new Set(people.map((p) => domain(p.user)));
-      setDemoAccounts([
-        ...people.map((p) => ({ user: p.user, password: p.password, primary: p.name, secondary: demoLabel(p, t) })),
-        ...accounts
-          .filter((a) => !covered.has(domain(a.user)))
-          .map((a) => ({ user: a.user, password: a.password, primary: a.name, secondary: a.user })),
-      ]);
+      // The seed's demo accounts of every organization (an address listed twice, for another of its organizations, once).
+      setDemoAccounts(accounts
+        .filter((a, i, all) => all.findIndex((b) => b.user === a.user) === i)
+        .map((a) => ({ user: a.user, password: a.password, primary: a.name, secondary: a.user })));
     });
     return () => {
       cancelled = true;
@@ -270,6 +265,216 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (s: Session) => void
     });
   }
 
+  // The card's content: the page around it, or the demo start page's first tab (`embedded`).
+  const card = (
+    <>
+          <Tabs
+            value={mode}
+            onChange={(_, v) => {
+              setMode(v);
+              setError(null);
+              setNotice(null);
+            }}
+            variant="fullWidth"
+            sx={{ mb: 3 }}
+          >
+            <Tab value="login" icon={embedded ? undefined : <LoginIcon />} label={t('login.tab.login')} />
+            <Tab value="register" icon={embedded ? undefined : <PersonAddIcon />} label={t('login.tab.register')} />
+            <Tab value="invite" icon={embedded ? undefined : <MailIcon />} label={t('login.tab.invite')} />
+            <Tab value="reset" icon={embedded ? undefined : <KeyIcon />} label={t('login.tab.reset')} />
+          </Tabs>
+          {error && <Alert severity="error" sx={{ mb: 2 }} action={unverified ? (
+            <Button color="inherit" size="small" disabled={busy} onClick={() => void run(async () => {
+              await post('/auth/verify/resend', { email: unverified });
+              setUnverified(null);
+              setNotice(t('login.verifySent', { email: unverified }));
+            })}>{t('login.verifyResend')}</Button>
+          ) : undefined}>{error}</Alert>}
+          {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
+
+          {mode === 'login' && challenge && (
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  const data = await post('/auth/login/two-factor', { challenge, code });
+                  if (!data.ok) {
+                    if (data.error === 'two-factor-expired') setChallenge(null);
+                    fail(data.error ?? 'two-factor-invalid');
+                  }
+                  setChallenge(null);
+                  const session = { ...(data as Session), sso: true };
+                  saveSession(session);
+                  onLoggedIn(session);
+                });
+              }}
+              sx={{ display: 'grid', gap: 2 }}
+            >
+              <Typography variant="body2" color="text.secondary">{t('login.twoFactorHint')}</Typography>
+              <TextField
+                label={t('twoFactor.codeOrRecovery')}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                size="small"
+                autoFocus
+                autoComplete="one-time-code"
+                inputProps={{ inputMode: /^[0-9 ]*$/.test(code) ? 'numeric' : 'text' }}
+              />
+              <Button type="submit" variant="contained" disabled={busy || !code.trim()}>{t('login.twoFactorSubmit')}</Button>
+              <Button size="small" onClick={() => { setChallenge(null); setError(null); }}>{t('login.twoFactorBack')}</Button>
+            </Box>
+          )}
+
+          {mode === 'login' && !challenge && (
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitLogin(email, password);
+              }}
+              sx={{ display: 'grid', gap: 2 }}
+            >
+              {(ssoOffered || ssoChecking) && (
+                <>
+                  <Button
+                    variant="outlined"
+                    disabled={busy || ssoChecking}
+                    onClick={() => void startSsoLogin().catch(() => setError(t('login.error.sso-failed')))}
+                  >
+                    {ssoChecking ? t('login.ssoChecking') : t('login.ssoButton')}
+                  </Button>
+                  <Divider sx={{ '&::before, &::after': { borderColor: 'divider' } }}>
+                    <Typography variant="caption" color="text.secondary">{t('login.orLocal')}</Typography>
+                  </Divider>
+                </>
+              )}
+              <TextField label={t('common.email')} value={email} onChange={(e) => setEmail(e.target.value)} size="small" autoComplete="email" />
+              <TextField label={t('login.password')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} size="small" autoComplete="current-password" />
+              <Button type="submit" variant="contained" disabled={busy}>{t('login.submit')}</Button>
+              {/* Embedded in the demo start page, whose own tab lists the demo accounts. */}
+            {SHOW_DEMO_ACCOUNTS && !embedded && demoAccounts.length > 0 && (
+                <>
+                  <Divider />
+                  {/* Picking an account signs in right away. */}
+                  <TextField
+                    select
+                    size="small"
+                    label={t('login.demoAccounts')}
+                    value=""
+                    disabled={busy}
+                    onChange={(e) => {
+                      const account = demoAccounts.find((a) => a.user === e.target.value);
+                      if (account) void submitLogin(account.user, account.password);
+                    }}
+                  >
+                    {demoAccounts.map((a) => (
+                      <MenuItem key={a.user} value={a.user}>
+                        {a.primary}
+                        <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>{a.secondary}</Typography>
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                </>
+              )}
+            </Box>
+          )}
+
+          {mode === 'register' && (
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  const data = await post('/auth/register', { email, displayName, password });
+                  if (!data.ok) fail(data.error ?? 'request-failed');
+                  // The address is proven by the link mailed to it, which signs in.
+                  if (data.verify) {
+                    setMode('login');
+                    setNotice(t('login.verifySent', { email }));
+                    return;
+                  }
+                  const session = { ...(data as Session), sso: true };
+                  saveSession(session);
+                  onLoggedIn(session);
+                });
+              }}
+              sx={{ display: 'grid', gap: 2 }}
+            >
+              <Typography variant="body2" color="text.secondary">
+                {t('login.registerHint')}
+              </Typography>
+              <TextField label={t('login.displayName')} value={displayName} onChange={(e) => setDisplayName(e.target.value)} size="small" autoComplete="name" />
+              <TextField label={t('common.email')} value={email} onChange={(e) => setEmail(e.target.value)} size="small" autoComplete="email" />
+              <TextField label={t('login.newPasswordMin')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} size="small" autoComplete="new-password" />
+              <Button type="submit" variant="contained" disabled={busy}>
+                {t('login.registerSubmit')}
+              </Button>
+            </Box>
+          )}
+
+          {mode === 'invite' && (
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  const data = await post('/auth/invitations/accept', { token, displayName, password });
+                  if (!data.ok) fail(data.error ?? 'request-failed');
+                  // A new account: its address is proven by the link mailed to it, which signs in.
+                  if (data.verify) {
+                    setMode('login');
+                    setNotice(t('login.verifySent', { email: String(data.email ?? '') }));
+                    return;
+                  }
+                  // Accepted with an account that has two-step login: it signs in with its code.
+                  if (data.signInRequired) {
+                    setMode('login');
+                    setNotice(t('login.inviteSignIn'));
+                    return;
+                  }
+                  const session = { ...(data as Session), sso: true };
+                  saveSession(session);
+                  onLoggedIn(session);
+                });
+              }}
+              sx={{ display: 'grid', gap: 2 }}
+            >
+              <Typography variant="body2" color="text.secondary">
+                {t('login.inviteHint')}
+                {SHOW_DEMO_ACCOUNTS && <> {t('login.inviteDemo', { token: DEMO_INVITE_TOKEN, email: 'invited@acme.com' })}</>}
+              </Typography>
+              <TextField label={t('login.inviteToken')} value={token} onChange={(e) => setToken(e.target.value)} size="small" />
+              <TextField label={t('login.displayName')} value={displayName} onChange={(e) => setDisplayName(e.target.value)} size="small" autoComplete="name" />
+              <TextField label={t('login.newPasswordMin')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} size="small" autoComplete="new-password" />
+              <Button type="submit" variant="contained" disabled={busy}>
+                {t('login.inviteSubmit')}
+              </Button>
+            </Box>
+          )}
+
+          {mode === 'reset' && (
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  await post('/auth/reset', { email });
+                  setNotice(t('login.resetSent'));
+                });
+              }}
+              sx={{ display: 'grid', gap: 2 }}
+            >
+              <TextField label={t('common.email')} value={email} onChange={(e) => setEmail(e.target.value)} size="small" autoComplete="email" />
+              <Button type="submit" variant="contained" disabled={busy}>
+                {t('login.resetSubmit')}
+              </Button>
+            </Box>
+          )}
+    </>
+  );
+  if (embedded) return card;
+
   return (
     <Box
       sx={{
@@ -292,208 +497,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (s: Session) => void
       {/* Wider than "xs" (444px): the four tabs with icons need room in every language. */}
       <Container maxWidth={false} disableGutters sx={{ maxWidth: 540 }}>
       <Paper elevation={2} sx={{ p: 4, borderRadius: 3 }}>
-        <Tabs
-          value={mode}
-          onChange={(_, v) => {
-            setMode(v);
-            setError(null);
-            setNotice(null);
-          }}
-          variant="fullWidth"
-          sx={{ mb: 3 }}
-        >
-          <Tab value="login" icon={<LoginIcon />} label={t('login.tab.login')} />
-          <Tab value="register" icon={<PersonAddIcon />} label={t('login.tab.register')} />
-          <Tab value="invite" icon={<MailIcon />} label={t('login.tab.invite')} />
-          <Tab value="reset" icon={<KeyIcon />} label={t('login.tab.reset')} />
-        </Tabs>
-        {error && <Alert severity="error" sx={{ mb: 2 }} action={unverified ? (
-          <Button color="inherit" size="small" disabled={busy} onClick={() => void run(async () => {
-            await post('/auth/verify/resend', { email: unverified });
-            setUnverified(null);
-            setNotice(t('login.verifySent', { email: unverified }));
-          })}>{t('login.verifyResend')}</Button>
-        ) : undefined}>{error}</Alert>}
-        {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
-
-        {mode === 'login' && challenge && (
-          <Box
-            component="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                const data = await post('/auth/login/two-factor', { challenge, code });
-                if (!data.ok) {
-                  if (data.error === 'two-factor-expired') setChallenge(null);
-                  fail(data.error ?? 'two-factor-invalid');
-                }
-                setChallenge(null);
-                const session = { ...(data as Session), sso: true };
-                saveSession(session);
-                onLoggedIn(session);
-              });
-            }}
-            sx={{ display: 'grid', gap: 2 }}
-          >
-            <Typography variant="body2" color="text.secondary">{t('login.twoFactorHint')}</Typography>
-            <TextField
-              label={t('twoFactor.codeOrRecovery')}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              size="small"
-              autoFocus
-              autoComplete="one-time-code"
-              inputProps={{ inputMode: /^[0-9 ]*$/.test(code) ? 'numeric' : 'text' }}
-            />
-            <Button type="submit" variant="contained" disabled={busy || !code.trim()}>{t('login.twoFactorSubmit')}</Button>
-            <Button size="small" onClick={() => { setChallenge(null); setError(null); }}>{t('login.twoFactorBack')}</Button>
-          </Box>
-        )}
-
-        {mode === 'login' && !challenge && (
-          <Box
-            component="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitLogin(email, password);
-            }}
-            sx={{ display: 'grid', gap: 2 }}
-          >
-            {(ssoOffered || ssoChecking) && (
-              <>
-                <Button
-                  variant="outlined"
-                  disabled={busy || ssoChecking}
-                  onClick={() => void startSsoLogin().catch(() => setError(t('login.error.sso-failed')))}
-                >
-                  {ssoChecking ? t('login.ssoChecking') : t('login.ssoButton')}
-                </Button>
-                <Divider sx={{ '&::before, &::after': { borderColor: 'divider' } }}>
-                  <Typography variant="caption" color="text.secondary">{t('login.orLocal')}</Typography>
-                </Divider>
-              </>
-            )}
-            <TextField label={t('common.email')} value={email} onChange={(e) => setEmail(e.target.value)} size="small" autoComplete="email" />
-            <TextField label={t('login.password')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} size="small" autoComplete="current-password" />
-            <Button type="submit" variant="contained" disabled={busy}>{t('login.submit')}</Button>
-            {SHOW_DEMO_ACCOUNTS && demoAccounts.length > 0 && (
-              <>
-                <Divider />
-                {/* Picking an account signs in right away. */}
-                <TextField
-                  select
-                  size="small"
-                  label={t('login.demoAccounts')}
-                  value=""
-                  disabled={busy}
-                  onChange={(e) => {
-                    const account = demoAccounts.find((a) => a.user === e.target.value);
-                    if (account) void submitLogin(account.user, account.password);
-                  }}
-                >
-                  {demoAccounts.map((a) => (
-                    <MenuItem key={a.user} value={a.user}>
-                      {a.primary}
-                      <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>{a.secondary}</Typography>
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </>
-            )}
-          </Box>
-        )}
-
-        {mode === 'register' && (
-          <Box
-            component="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                const data = await post('/auth/register', { email, displayName, password });
-                if (!data.ok) fail(data.error ?? 'request-failed');
-                // The address is proven by the link mailed to it, which signs in.
-                if (data.verify) {
-                  setMode('login');
-                  setNotice(t('login.verifySent', { email }));
-                  return;
-                }
-                const session = { ...(data as Session), sso: true };
-                saveSession(session);
-                onLoggedIn(session);
-              });
-            }}
-            sx={{ display: 'grid', gap: 2 }}
-          >
-            <Typography variant="body2" color="text.secondary">
-              {t('login.registerHint')}
-            </Typography>
-            <TextField label={t('login.displayName')} value={displayName} onChange={(e) => setDisplayName(e.target.value)} size="small" autoComplete="name" />
-            <TextField label={t('common.email')} value={email} onChange={(e) => setEmail(e.target.value)} size="small" autoComplete="email" />
-            <TextField label={t('login.newPasswordMin')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} size="small" autoComplete="new-password" />
-            <Button type="submit" variant="contained" disabled={busy}>
-              {t('login.registerSubmit')}
-            </Button>
-          </Box>
-        )}
-
-        {mode === 'invite' && (
-          <Box
-            component="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                const data = await post('/auth/invitations/accept', { token, displayName, password });
-                if (!data.ok) fail(data.error ?? 'request-failed');
-                // A new account: its address is proven by the link mailed to it, which signs in.
-                if (data.verify) {
-                  setMode('login');
-                  setNotice(t('login.verifySent', { email: String(data.email ?? '') }));
-                  return;
-                }
-                // Accepted with an account that has two-step login: it signs in with its code.
-                if (data.signInRequired) {
-                  setMode('login');
-                  setNotice(t('login.inviteSignIn'));
-                  return;
-                }
-                const session = { ...(data as Session), sso: true };
-                saveSession(session);
-                onLoggedIn(session);
-              });
-            }}
-            sx={{ display: 'grid', gap: 2 }}
-          >
-            <Typography variant="body2" color="text.secondary">
-              {t('login.inviteHint')}
-              {SHOW_DEMO_ACCOUNTS && <> {t('login.inviteDemo', { token: DEMO_INVITE_TOKEN, email: 'invited@acme.com' })}</>}
-            </Typography>
-            <TextField label={t('login.inviteToken')} value={token} onChange={(e) => setToken(e.target.value)} size="small" />
-            <TextField label={t('login.displayName')} value={displayName} onChange={(e) => setDisplayName(e.target.value)} size="small" autoComplete="name" />
-            <TextField label={t('login.newPasswordMin')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} size="small" autoComplete="new-password" />
-            <Button type="submit" variant="contained" disabled={busy}>
-              {t('login.inviteSubmit')}
-            </Button>
-          </Box>
-        )}
-
-        {mode === 'reset' && (
-          <Box
-            component="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                await post('/auth/reset', { email });
-                setNotice(t('login.resetSent'));
-              });
-            }}
-            sx={{ display: 'grid', gap: 2 }}
-          >
-            <TextField label={t('common.email')} value={email} onChange={(e) => setEmail(e.target.value)} size="small" autoComplete="email" />
-            <Button type="submit" variant="contained" disabled={busy}>
-              {t('login.resetSubmit')}
-            </Button>
-          </Box>
-        )}
+        {card}
       </Paper>
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1, mt: 2 }}>
         {LOCALES.map((l) => (

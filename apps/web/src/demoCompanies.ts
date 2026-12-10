@@ -2,22 +2,39 @@
 // company of one's own (BlueBird9) and signs in as its user Ueli; "Demo fortsetzen" (or the link #/demo/BlueBird9) finds
 // it again by its name; the user menu switches between its people and reads its mail (Demo-Postfach).
 import type { Session } from './Login';
-import { SHOW_DEMO_ACCOUNTS, type DemoPerson } from './demoAccounts';
+import type { DemoPerson } from './demoAccounts';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 const NAME_KEY = 'worktime.demoName';
 
-let status: Promise<boolean> | null = null;
+/** What the start page offers (GET demo/status). */
+export interface DemoStatus {
+  /** Demo companies of one's own (the pool): the tab "Eigene Demo". */
+  enabled: boolean;
+  /** The shared demo organizations are on this instance (the seed's demo accounts): the start page opens there. */
+  shared: boolean;
+  /** Else those of another instance (production: the demo's), its accounts without passwords. */
+  elsewhere: { url: string; accounts: { name: string; user: string; group?: string; org?: string }[] } | null;
+}
 
-/** Whether this instance hands out demo companies (asked once). */
-export function demoCompaniesEnabled(): Promise<boolean> {
-  if (!SHOW_DEMO_ACCOUNTS) return Promise.resolve(false);
-  status ??= fetch(`${API}/demo/status`).then((r) => r.json()).then((d) => d?.enabled === true).catch(() => {
+const NO_DEMO: DemoStatus = { enabled: false, shared: false, elsewhere: null };
+let status: Promise<DemoStatus> | null = null;
+
+/** What the start page offers (asked once); production asks too, for the demo's organizations elsewhere. */
+export function loadDemoStatus(): Promise<DemoStatus> {
+  status ??= fetch(`${API}/demo/status`).then((r) => r.json()).then((d) => ({
+    enabled: d?.enabled === true,
+    shared: d?.shared === true,
+    elsewhere: d?.elsewhere && typeof d.elsewhere.url === 'string' && Array.isArray(d.elsewhere.accounts) ? d.elsewhere : null,
+  })).catch(() => {
     status = null;
-    return false;
+    return NO_DEMO;
   });
   return status;
 }
+
+/** Whether the start page shows at all (else the plain login page). */
+export const demoStartPage = (s: DemoStatus): boolean => s.enabled || s.shared || (s.elsewhere?.accounts.length ?? 0) > 0;
 
 async function post(path: string, body?: unknown): Promise<{ ok: true; session: Session; name: string } | { ok: false; error: string }> {
   try {
@@ -63,12 +80,12 @@ export function demoNameOfHash(hash = window.location.hash): string | null {
 export const demoLink = (name: string) => `${window.location.origin}${window.location.pathname}#/demo/${name}`;
 
 /** The people of the signed-in person's demo company, to switch to; [] when it is not one. */
-export async function loadDemoPeopleOf(orgId: string, authHeaders: () => Promise<Record<string, string>>): Promise<{ name: string | null; people: DemoPerson[] }> {
+export async function loadDemoPeopleOf(orgId: string, authHeaders: () => Promise<Record<string, string>>): Promise<{ name: string | null; shared: boolean; people: DemoPerson[] }> {
   try {
     const res = await fetch(`${API}/organizations/${orgId}/demo-people`, { headers: await authHeaders() });
     const data = await res.json();
-    return { name: typeof data?.name === 'string' ? data.name : null, people: Array.isArray(data?.people) ? data.people : [] };
+    return { name: typeof data?.name === 'string' ? data.name : null, shared: data?.shared === true, people: Array.isArray(data?.people) ? data.people : [] };
   } catch {
-    return { name: null, people: [] };
+    return { name: null, shared: false, people: [] };
   }
 }

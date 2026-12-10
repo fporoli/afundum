@@ -5,12 +5,15 @@
  *
  * Usage: node apps/api/dist/cli/demo-company.js create [<Name>]   (default: a free random name, e.g. BlueBird9)
  *        node apps/api/dist/cli/demo-company.js drop <Name>
+ *        node apps/api/dist/cli/demo-company.js reset-shared   (drops the shared demo organizations, Acme, Social, ...,
+ *          for the seed to make them again: the demo instance's timer, infra/vps/remote.sh `scheduled-reset`; only where
+ *          DEMO_POOL is set or with --force, e.g. on dev)
  */
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { DbService } from '../db.service';
-import { canonicalDemoName, createDemoCompany, dropDemoCompany, randomDemoName } from '../demo-company';
+import { canonicalDemoName, createDemoCompany, dropDemoCompany, dropSharedDemoOrganizations, randomDemoName } from '../demo-company';
 
 async function main() {
   const [command, rawName] = process.argv.slice(2);
@@ -34,8 +37,13 @@ async function main() {
       const name = canonicalDemoName(rawName);
       if (!name) throw new Error('demo-company: drop <Name>');
       console.log(`demo-company: ${await dropDemoCompany(pool, name) ? `${name} removed` : `${name} not found`}`);
+    } else if (command === 'reset-shared') {
+      // Only on an instance of demo companies (or by hand with --force): it removes organizations and their people.
+      if (!(Number(process.env.DEMO_POOL) > 0) && rawName !== '--force') throw new Error('demo-company: reset-shared only where DEMO_POOL is set (else --force)');
+      const names = await dropSharedDemoOrganizations(pool);
+      console.log(`demo-company: dropped ${names.length ? names.join(', ') : 'nothing'}; the seed makes them again`);
     } else {
-      throw new Error('Usage: demo-company create [<Name>] | drop <Name>');
+      throw new Error('Usage: demo-company create [<Name>] | drop <Name> | reset-shared [--force]');
     }
   } finally {
     await app.close();
