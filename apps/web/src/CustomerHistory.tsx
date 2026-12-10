@@ -10,7 +10,7 @@ import { customerErrorText } from './CustomerDialog';
 import { useTermT } from './customerTerm';
 import { DateInput } from './ConfigField';
 import { todayDate } from './aggregate';
-import { ArticleIcon, DeleteIcon, EditIcon, EventIcon, MailIcon, PhoneIcon } from './icons';
+import { ArticleIcon, DeleteIcon, EditIcon, EventIcon, ForumIcon, MailIcon, PhoneIcon } from './icons';
 import { useI18n } from './i18n';
 import { formatLocaleDate } from './localeFormat';
 import { useApi } from './useApi';
@@ -23,10 +23,10 @@ interface Note {
 }
 interface Draft { id?: string; kind: string; happenedOn: string; happenedTime: string; subject: string; body: string; projectId: string }
 
-const KIND_ICON: Record<string, typeof ArticleIcon> = { note: ArticleIcon, call: PhoneIcon, meeting: EventIcon, mail: MailIcon };
+const KIND_ICON: Record<string, typeof ArticleIcon> = { note: ArticleIcon, call: PhoneIcon, meeting: EventIcon, mail: MailIcon, chat: ForumIcon };
 
 /**
- * A customer's history (its overview's tab, `customer_notes`, 143): notes, calls, meetings and mails, newest first, each
+ * A customer's history (its overview's tab, `customer_notes`, 143): notes, calls, meetings, mails and chats (188), newest first, each
  * on a day and optionally about one of its projects. Whoever sees customers reads and adds; one's own entries (all with
  * `nav.customers` edit) are changed and removed.
  */

@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import type { CustomerContact } from '@apensum/shared/customers';
+import type { CustomerContact, CustomerNoteKind } from '@apensum/shared/customers';
 import type { Db } from './db.service';
-import { TIME_OF_DAY, parseCustomerTerm } from '@apensum/shared/customers';
+import { CUSTOMER_NOTE_KINDS, TIME_OF_DAY, parseCustomerTerm } from '@apensum/shared/customers';
 
 /** The organization's term for its customers (organizations.settings.customers.term). */
 export async function customerTerm(db: Db, orgId: string) {
@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** An entry a module adds to a customer's history (`addNote`). */
 export interface CustomerNoteInput {
-  kind: 'note' | 'call' | 'meeting' | 'mail';
+  kind: CustomerNoteKind;
   /** The day it happened (YYYY-MM-DD, the organization's). */
   happenedOn: string;
   /** Its time of day (HH:MM, the organization's), e.g. when a mail went out; none: the day only. */
@@ -23,7 +23,7 @@ export interface CustomerNoteInput {
   body?: string | null;
   authorUserId: string | null;
 }
-const NOTE_KINDS = new Set(['note', 'call', 'meeting', 'mail']);
+const NOTE_KINDS = new Set<string>(CUSTOMER_NOTE_KINDS);
 
 /** A customer as plugins read it (127). */
 export interface CustomerRecord {

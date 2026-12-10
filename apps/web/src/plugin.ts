@@ -455,6 +455,8 @@ export { TestFileButton } from './TestFileButton';
 export { ProjectActions } from './ProjectActions';
 export { useCustomerTerm, useTermT, termKeyOf } from './customerTerm';
 export { CustomerDialog, EMPTY_CUSTOMER, loadCustomers, type Customer, type CustomerDraft } from './CustomerDialog';
+/** A customer's history (notes, calls, meetings, mails, chats), as its overview's tab shows it: a module's dialog may show it too. */
+export { default as CustomerHistory } from './CustomerHistory';
 export { DocumentPreviewDialog, previewKind } from './DocumentPreviewDialog';
 /** A PDF page by page (lazy: wrap in Suspense) with notes on passages: highlighted, labelled, and a selection handed over. */
 export { PdfView } from './DocumentPreviewDialog';

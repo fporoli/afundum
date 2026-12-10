@@ -83,7 +83,7 @@ export function cleanWebsite(raw: unknown): string | null | false {
 }
 
 /** What a history entry of a customer is (143). */
-export const CUSTOMER_NOTE_KINDS = ['note', 'call', 'meeting', 'mail'] as const;
+export const CUSTOMER_NOTE_KINDS = ['note', 'call', 'meeting', 'mail', 'chat'] as const;
 export type CustomerNoteKind = (typeof CUSTOMER_NOTE_KINDS)[number];
 
 export interface CustomerNoteInput { kind: CustomerNoteKind; happenedOn: string; happenedTime: string | null; subject: string; body: string | null; projectId: string | null }
