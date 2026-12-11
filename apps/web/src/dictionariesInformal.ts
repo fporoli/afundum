@@ -170,6 +170,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "twoFactor.requiredText": "Eine deiner Organisationen verlangt nach dem Passwort einen zweiten Schritt. Richte ihn jetzt ein, um weiterzumachen: Du brauchst eine Authenticator-App auf dem Handy.",
     "twoFactor.error.forbidden": "Das darfst du nicht ändern.",
     "login.error.email-taken": "Diese E-Mail ist bereits registriert. Versuch, dich anzumelden.",
+    "login.error.terms-required": "Bitte akzeptiere die Allgemeinen Geschäftsbedingungen, um dich zu registrieren.",
     "login.error.email-unconfirmed": "Deine E-Mail-Adresse ist noch nicht bestätigt: Öffne den Link, den wir dir gesendet haben.",
     "login.verifySent": "Wir haben einen Link an {{email}} gesendet. Öffne ihn, um deine Adresse zu bestätigen; er meldet dich gleich an.",
     "verify.signIn": "Deine Adresse ist bestätigt. Melde dich mit deinem Passwort an.",

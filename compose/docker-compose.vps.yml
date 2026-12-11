@@ -150,6 +150,7 @@ services:
       DEMO_POOL: ${DEMO_POOL:-}
       # A hosted instance's free test: active people per organization without the license `core` (apps/api/src/seats.ts); unset = no limit.
       HOSTED_SEAT_LIMIT: ${HOSTED_SEAT_LIMIT:-}
+      TERMS_URL: ${TERMS_URL:-}
       # The demo seeds' addresses get their mail here (mailer.ts redirectedAddress); unset = as addressed.
       MAIL_REDIRECT: ${MAIL_REDIRECT:-}
       MAILPIT_URL: http://${CONTAINER_PREFIX:?required}-mailpit:8025

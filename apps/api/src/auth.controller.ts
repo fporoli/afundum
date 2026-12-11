@@ -56,6 +56,16 @@ export function registrationRoleNames(): string[] {
  * because the instance's mail goes to its Mailpit and would never reach the person: a registration or a new invited
  * account signs in at once, and accounts not proven yet may sign in.
  */
+/**
+ * The terms a registration accepts (`TERMS_URL`, the operator's hosted production only, e.g. its website's AGB page):
+ * set, registering takes a tick on them, and the new organization keeps who accepted which terms when
+ * (`organizations.settings.terms`). Unset (self-hosted, demo, test, dev): no terms. Only an https address counts.
+ */
+export function termsUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  const url = (env.TERMS_URL ?? '').trim();
+  return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null;
+}
+
 export const emailVerifyOff = (): boolean => (process.env.EMAIL_VERIFY ?? '').trim().toLowerCase() === 'off';
 
 export function isValidEmail(email: unknown): boolean {
@@ -238,7 +248,7 @@ export class AuthController {
    */
   @Public()
   @Post('register')
-  async register(@Body() body: { email: string; displayName: string; password: string }, @Req() req?: { headers?: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }) {
+  async register(@Body() body: { email: string; displayName: string; password: string; acceptTerms?: unknown }, @Req() req?: { headers?: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
     if (req && !this.registrationsPerIp.allow(clientIp(req), Date.now())) return { ok: false, error: 'too-many-attempts' }; // real time: rate limits, tokens, invitation expiry
@@ -246,6 +256,9 @@ export class AuthController {
     if (!isValidEmail(email)) return { ok: false, error: 'invalid-email' };
     if (!body.displayName?.trim()) return { ok: false, error: 'display-name-required' };
     if (!isValidPassword(body.password)) return { ok: false, error: 'password-too-short' };
+    // The instance's terms, where it has some: accepted with a tick, kept with the organization.
+    const terms = termsUrl();
+    if (terms && body.acceptTerms !== true) return { ok: false, error: 'terms-required' };
     // An address that has a person already signs in (and is invited to further organizations), it does not register.
     const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing) return { ok: false, error: 'email-taken' };
@@ -265,7 +278,10 @@ export class AuthController {
       }
       const [org] = await tx
         .insert(organizations)
-        .values({ slug: workspaceSlug, name: `${body.displayName.trim()}'s workspace`, type: 'personal', created_by_user_id: uid })
+        .values({
+          slug: workspaceSlug, name: `${body.displayName.trim()}'s workspace`, type: 'personal', created_by_user_id: uid,
+          ...(terms ? { settings: { terms: { url: terms, acceptedAt: new Date().toISOString(), userId: uid } } } : {}), // real time: a contract's acceptance
+        })
         .returning({ id: organizations.id });
       await tx.update(users).set({ organization_id: org.id }).where(eq(users.id, uid));
       const [membership] = await tx
@@ -283,7 +299,7 @@ export class AuthController {
 
     const userId = user.id;
     void this.versions.record('users', userId, 'insert', userId, user).catch(() => {});
-    void this.versions.record('organizations', orgId, 'insert', userId, { id: orgId, slug, name: `${body.displayName.trim()}'s workspace`, type: 'personal' }).catch(() => {});
+    void this.versions.record('organizations', orgId, 'insert', userId, { id: orgId, slug, name: `${body.displayName.trim()}'s workspace`, type: 'personal', ...(terms ? { terms_accepted: terms } : {}) }).catch(() => {});
     void this.versions.record('organization_memberships', membershipId, 'insert', userId, { id: membershipId, organization_id: orgId, user_id: userId, status: 'active' }).catch(() => {});
     await this.events?.emit(db, { type: 'member.joined', organizationId: orgId, recordId: membershipId, userId, actorUserId: userId });
 
@@ -638,6 +654,13 @@ export class AuthController {
     // A person with two-step login: joined, but they sign in themselves (password and code).
     if (existingUser && !twoFactorOff() && (await twoFactorRow(db, userId))?.enabled) return { ok: true, signInRequired: true };
     return { ok: true, ...(await issueSession(db, { id: userId, email, display_name: displayName })) };
+  }
+
+  /** Public: the terms a registration accepts here (`termsUrl`), null where there are none. */
+  @Public()
+  @Get('terms')
+  terms() {
+    return { url: termsUrl() };
   }
 
   /** Public: whether this instance offers SSO, and where the login page sends people for it. */

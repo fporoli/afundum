@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Box, Container, Divider, IconButton, MenuItem, Paper, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Checkbox, Container, Divider, FormControlLabel, IconButton, Link, MenuItem, Paper, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
 import { Button } from './Button';
 import { completeSsoLogin, isSsoCallback, ssoConfig, startSsoLogin, takeSsoLinkTicket } from './auth';
 import { LOCALES, useI18n } from './i18n';
@@ -92,7 +92,7 @@ interface DemoAccount {
 const DEMO_INVITE_TOKEN = 'dev-invite-0001';
 
 /** API error codes with their own message; the text is `login.error.<code>` in the dictionaries. */
-const KNOWN_ERRORS = new Set(['email-unconfirmed', 
+const KNOWN_ERRORS = new Set(['email-unconfirmed', 'terms-required', 
   'invalid-credentials',
   'two-factor-invalid',
   'two-factor-expired',
@@ -181,6 +181,16 @@ export default function Login({ onLoggedIn, embedded = false }: { onLoggedIn: (s
   const [ssoChecking, setSsoChecking] = useState(() => isSsoCallback());
   const [ssoOffered, setSsoOffered] = useState(false);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
+  // The instance's terms (TERMS_URL, the hosted production only): registering takes a tick on them.
+  const [termsUrl, setTermsUrl] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`${API}/auth/terms`).then((r) => r.json()).then((d: { url?: unknown }) => {
+      if (!cancelled && typeof d?.url === 'string' && d.url.startsWith('https://')) setTermsUrl(d.url);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   // Demo accounts come from the API (seeded databases only); none configured -> no section.
   useEffect(() => {
@@ -386,7 +396,7 @@ export default function Login({ onLoggedIn, embedded = false }: { onLoggedIn: (s
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  const data = await post('/auth/register', { email, displayName, password });
+                  const data = await post('/auth/register', { email, displayName, password, ...(termsUrl ? { acceptTerms: termsAccepted } : {}) });
                   if (!data.ok) fail(data.error ?? 'request-failed');
                   // The address is proven by the link mailed to it, which signs in.
                   if (data.verify) {
@@ -407,7 +417,13 @@ export default function Login({ onLoggedIn, embedded = false }: { onLoggedIn: (s
               <TextField label={t('login.displayName')} value={displayName} onChange={(e) => setDisplayName(e.target.value)} size="small" autoComplete="name" />
               <TextField label={t('common.email')} value={email} onChange={(e) => setEmail(e.target.value)} size="small" autoComplete="email" />
               <TextField label={t('login.newPasswordMin')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} size="small" autoComplete="new-password" />
-              <Button type="submit" variant="contained" disabled={busy}>
+              {termsUrl && (
+                <FormControlLabel
+                  control={<Checkbox checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} size="small" />}
+                  label={<Typography variant="body2">{t('login.acceptTerms')}{' '}<Link href={termsUrl} target="_blank" rel="noopener">{t('login.termsLink')}</Link></Typography>}
+                />
+              )}
+              <Button type="submit" variant="contained" disabled={busy || (!!termsUrl && !termsAccepted)}>
                 {t('login.registerSubmit')}
               </Button>
             </Box>
