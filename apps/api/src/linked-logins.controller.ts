@@ -116,10 +116,10 @@ export class LinkedLoginsController {
     if (principal.emailVerified !== true || typeof principal.email !== 'string') return { ok: false, error: 'email-not-verified' };
     const email = principal.email.trim().toLowerCase();
     const own = (await db.execute(sql`SELECT lower(email::text) AS email FROM users WHERE id = ${me}::uuid`)).rows[0] as { email: string } | undefined;
-    // One login opens one person: rows of another address that have it already keep it (the person's own rows may).
-    const holders = (await db.execute(sql`SELECT id, lower(email::text) AS email FROM users WHERE ${ssoMatch(principal.sub)}`)).rows as { id: string; email: string }[];
+    // A login may open the accounts of several addresses (e.g. fporoli+crm@ and fporoli+club@ beside fporoli@): each
+    // was linked by someone who signed in to that login and gave the account's password (and second step) here.
+    const holders = (await db.execute(sql`SELECT id FROM users WHERE ${ssoMatch(principal.sub)}`)).rows as { id: string }[];
     if (holders.some((h) => h.id === me)) return { ok: true, already: true };
-    if (holders.some((h) => h.email !== own?.email)) return { ok: false, error: 'login-taken' };
     // Whoever signed in there holds that address; an account of it (if any) keeps its password, not this login.
     const linked = own?.email !== email;
     await addSso(db, me, { sub: principal.sub, email, connector: dexConnectorOf(principal.sub), ...(linked ? { linked: true } : {}) });

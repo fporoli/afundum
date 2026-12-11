@@ -23,7 +23,7 @@ import {
   verifyMail,
 } from './password-reset';
 import { dexConnectorOf, linkedLoginsAllowed } from './linked-logins';
-import { addSso, dropPassword, notePasswordSignIn, noteSsoSignIn, parseLogin, reachableRows, setPassword, ssoMatch } from './logins';
+import { addSso, dropPassword, notePasswordSignIn, noteSsoSignIn, parseLogin, reachableRows, setPassword, ssoMatch, switchLogin } from './logins';
 import { TWO_FACTOR_CHALLENGE_SEC, twoFactorChallengeKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
 import { clock, sqlNow } from './clock';
 import { seedDefaultExchangeRates } from './exchange-rates';
@@ -665,7 +665,9 @@ export class AuthController {
     const resolved = await this.resolveSsoUserId(db, principal);
     if (!resolved) return { ok: false, error: 'email-not-verified' };
     if (!resolved.length) return { ok: false, error: 'linked-logins-off' };
-    const { userId, linkedId } = resolved[0];
+    // The own address's row first; the session names the login it came through (`lk`), so it may switch to every
+    // row that login opens (logins.ts `reachableRows`).
+    const { userId, entryId } = resolved[0];
     const [user] = await db
       .select({ id: users.id, email: users.email, display_name: users.display_name })
       .from(users)
@@ -676,8 +678,8 @@ export class AuthController {
       userId: user.id,
       email: user.email,
       displayName: user.display_name,
-      token: await mintSessionToken(db, user.id, user.email, undefined, undefined, linkedId ?? undefined),
-      memberships: await membershipsOf(db, user.id, linkedId ?? undefined),
+      token: await mintSessionToken(db, user.id, user.email, undefined, undefined, entryId),
+      memberships: await membershipsOf(db, user.id, entryId),
     };
   }
 
@@ -701,17 +703,17 @@ export class AuthController {
       .from(users)
       .where(eq(users.id, target.userId));
     if (!user || user.status !== 'active') return { ok: false, error: 'account-inactive' };
-    // Through a linked login: that row's entry of the same login, while its organization allows linked logins.
+    // Through an SSO login: that row's entry of the same login (a linked one while its organization allows linked
+    // logins), else a row of the own address (logins.ts `switchLogin`).
     let lk: string | undefined;
     if (principal.lk) {
       const [from] = (await db.execute(sql`
-        SELECT e->>'sub' AS sub FROM users u, jsonb_array_elements(u.login->'sso') e WHERE u.id = ${callerId}::uuid AND e->>'id' = ${principal.lk}`)).rows as { sub: string }[];
-      const entry = from ? parseLogin(user.login).sso?.find((e) => e.sub === from.sub) : undefined;
-      if (!entry) return { ok: false, error: 'forbidden' };
-      if (entry.linked) {
-        if (!(await linkedLoginsAllowed(db, user.id))) return { ok: false, error: 'linked-logins-off' };
-        lk = entry.id;
-      }
+        SELECT e->>'sub' AS sub, COALESCE(e->>'linked', 'false') = 'true' AS linked, u.email::text AS email
+        FROM users u, jsonb_array_elements(u.login->'sso') e WHERE u.id = ${callerId}::uuid AND e->>'id' = ${principal.lk}`)).rows as { sub: string; linked: boolean; email: string }[];
+      const to = from ? switchLogin(from, { email: user.email, login: user.login }) : null;
+      if (!to) return { ok: false, error: 'forbidden' };
+      if (to.checkLinked && !(await linkedLoginsAllowed(db, user.id))) return { ok: false, error: 'linked-logins-off' };
+      lk = to.lk;
     }
     return { ok: true, ...(await issueSession(db, user, lk)) };
   }
@@ -719,12 +721,12 @@ export class AuthController {
   /**
    * The account of an SSO login: the one it is linked to, else the one of the token's verified e-mail
    * (created if there is none). Nothing in the request body picks the account. Null = no verified e-mail.
-   * `linkedId`: the login is a linked one (linked-logins.ts), its identity's id.
+   * `entryId`: the row's entry of the login (logins.ts); `linked`: a linked one (linked-logins.ts). Own rows first.
    */
   private async resolveSsoUserId(
     db: Db,
     principal: { sub: string; email?: string; emailVerified?: boolean; name?: string },
-  ): Promise<{ userId: string; linkedId: string | null }[] | null> {
+  ): Promise<{ userId: string; entryId: string; linked: boolean }[] | null> {
     // The rows that have this login (logins.ts); a linked one only where its organization allows it.
     const found = (await db
       .select({ id: users.id, login: users.login })
@@ -733,14 +735,14 @@ export class AuthController {
       .orderBy(asc(users.id)))
       .map((r) => ({ id: r.id, entry: parseLogin(r.login).sso?.find((e) => e.sub === principal.sub) }));
     if (found.length) {
-      const open: { userId: string; linkedId: string | null }[] = [];
+      const open: { userId: string; entryId: string; linked: boolean }[] = [];
       for (const r of found) {
         if (!r.entry) continue;
         if (r.entry.linked && !(await linkedLoginsAllowed(db, r.id))) continue;
         await noteSsoSignIn(db, r.id, principal.sub);
-        open.push({ userId: r.id, linkedId: r.entry.linked ? r.entry.id : null });
+        open.push({ userId: r.id, entryId: r.entry.id, linked: r.entry.linked === true });
       }
-      return open;
+      return open.sort((a, b) => Number(a.linked) - Number(b.linked));
     }
     if (principal.emailVerified !== true || !isValidEmail(principal.email)) return null;
     const email = (principal.email as string).toLowerCase();
@@ -757,10 +759,12 @@ export class AuthController {
       for (const id of await dropPassword(db, rows[0].id)) forgetSessions(id);
       await db.update(users).set({ email_verified_at: clock.now().toISOString() }).where(and(eq(users.email, email), isNull(users.email_verified_at)));
     }
+    const out: { userId: string; entryId: string; linked: boolean }[] = [];
     for (const r of rows) {
-      await addSso(db, r.id, { sub: principal.sub, email, connector: dexConnectorOf(principal.sub), lastSignInAt: new Date().toISOString() }); // real time: the last sign-in
+      const entryId = await addSso(db, r.id, { sub: principal.sub, email, connector: dexConnectorOf(principal.sub), lastSignInAt: new Date().toISOString() }); // real time: the last sign-in
+      if (entryId) out.push({ userId: r.id, entryId, linked: false });
     }
-    return rows.map((r) => ({ userId: r.id, linkedId: null }));
+    return out;
   }
 
   @Public()

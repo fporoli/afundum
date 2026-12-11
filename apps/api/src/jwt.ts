@@ -29,8 +29,9 @@ export interface AuthenticatedPrincipal {
    */
   scope?: 'two-factor-setup';
   /**
-   * A local token from a linked login (linked-logins.ts: a Google or Microsoft login of another address, linked in
-   * Security): that identity's id. The session ends when the link is removed (session-state.ts `sessionHolds`).
+   * A local token from an SSO login: the id of the row's entry of that login (logins.ts), the own address's or a linked
+   * one (linked-logins.ts: a Google or Microsoft login of another address, linked in Security). The session may switch
+   * to every row the login opens (`reachableRows`) and ends when the entry is removed (session-state.ts `sessionHolds`).
    */
   lk?: string;
 }

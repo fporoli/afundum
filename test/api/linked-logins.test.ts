@@ -99,3 +99,21 @@ test('the mail about a linked login goes in the account\'s language and names th
   assert.match(linkedMail('fr', 'X', 'microsoft').text, /Microsoft/);
   assert.match(linkedMail(null, 'X', null).text, /SSO/);
 });
+
+test('one login may open the accounts of several addresses, and a session switches only to the rows it opens', async () => {
+  const { switchLogin } = await import('../../apps/api/src/logins');
+  const google = { sub: 'g-1' };
+  const own = { ...google, linked: false, email: 'fporoli@gmail.com' };
+  const crm = { email: 'fporoli+crm@gmail.com', login: { sso: [{ id: 'e-crm', sub: 'g-1', linked: true }] } };
+  // Through the own address's login: the linked rows of other addresses (their organization's rule checked) ...
+  assert.deepEqual(switchLogin(own, crm), { lk: 'e-crm', checkLinked: true });
+  // ... a row of the same address with the login, and one without it (no lk then).
+  assert.deepEqual(switchLogin(own, { email: 'FPoroli@gmail.com', login: { sso: [{ id: 'e-2', sub: 'g-1' }] } }), { lk: 'e-2', checkLinked: false });
+  assert.deepEqual(switchLogin(own, { email: 'fporoli@gmail.com', login: {} }), { checkLinked: false });
+  // Through a linked login: never the rows of the account's address the login was not linked to.
+  const linked = { ...google, linked: true, email: 'fporoli+crm@gmail.com' };
+  assert.equal(switchLogin(linked, { email: 'fporoli+crm@gmail.com', login: {} }), null);
+  assert.deepEqual(switchLogin(linked, { email: 'fporoli@gmail.com', login: { sso: [{ id: 'e-own', sub: 'g-1' }] } }), { lk: 'e-own', checkLinked: false });
+  // Another login, another address: nothing.
+  assert.equal(switchLogin(own, { email: 'ueli@acme.com', login: { sso: [{ id: 'e-u', sub: 'g-2', linked: true }] } }), null);
+});

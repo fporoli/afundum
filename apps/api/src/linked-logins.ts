@@ -6,7 +6,8 @@ import { PRODUCT } from '@apensum/shared/product';
 /**
  * Linked logins (Security, docs/dev/ACCESS.md "Linked logins"): a Google or Microsoft login of another address that
  * opens an account, e.g. a private fporoli@gmail.com for ueli@acme.com. Linked by the account's own person, signed in
- * and with their password (and second step) again; one login opens one person. An SSO login of the row's
+ * and with their password (and second step) again; one login may open the accounts of several addresses (e.g.
+ * fporoli+crm@gmail.com and fporoli+club@gmail.com beside fporoli@gmail.com), each linked this way. An SSO login of the row's
  * `users.login` (logins.ts) with `linked` true; a login of the account's own address is no linked login.
  *
  * An organization decides whether its members may use them (`organizations.settings.linkedLogins` `on` / `off`, unset =

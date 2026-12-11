@@ -64,7 +64,6 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "security.logins.confirm": "Bestätige mit deinem Passwort, dass du es bist; danach fragt Google oder Microsoft nach der Anmeldung, die du verknüpfst.",
     "security.logins.signInAgain": "Deine Sitzung ist beim Verknüpfen abgelaufen. Melde dich an und verknüpfe die Anmeldung noch einmal.",
     "errors.linked-logins-off": "Eine Organisation dieses Kontos erlaubt keine Anmeldungen einer anderen Adresse. Melde dich mit dem Passwort an.",
-    "errors.login-taken": "Diese Anmeldung öffnet schon ein anderes Konto. Entferne sie zuerst dort.",
     "errors.link-expired": "Das Verknüpfen hat zu lange gedauert, oder das Passwort hat sich geändert. Beginne noch einmal.",
     "errors.password-required": "Setze zuerst ein Passwort.",
     "errors.sso-invalid": "Die Anmeldung liess sich nicht prüfen. Versuch es noch einmal.",

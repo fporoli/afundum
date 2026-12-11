@@ -135,16 +135,36 @@ export async function removeSso(db: Executor, userId: string, keep: (s: SsoLogin
 export const ssoMatch = (sub: string): SQL => sql`(login->'sso') @> ${JSON.stringify([{ sub }])}::jsonb`;
 
 /**
- * The rows a session of `userId` may switch to (itself included): the rows of its address; a session through a
- * linked login (`lk`) only the rows that login opens, its own address's or linked (each organization's rule is checked
- * when the session is taken).
+ * The rows a session of `userId` may switch to (itself included): the rows of its address; a session through an SSO
+ * login (`lk`, the row's entry it came through) also every row that login opens, its own address's or linked (one
+ * login may be linked to the accounts of several addresses, e.g. fporoli+crm@ and fporoli+club@ beside fporoli@).
+ * Through a linked login only the rows that login opens, never the other rows of the account's address. Each
+ * organization's rule is checked when the session is taken (`switchLogin`).
  */
 export function reachableRows(userId: string, lk?: string): SQL {
   if (lk && /^[0-9a-f-]{36}$/i.test(lk)) {
     return sql`(SELECT r.id FROM users u, jsonb_array_elements(u.login->'sso') e, users r
-               WHERE u.id = ${userId}::uuid AND e->>'id' = ${lk} AND (r.login->'sso') @> jsonb_build_array(jsonb_build_object('sub', e->>'sub')))`;
+               WHERE u.id = ${userId}::uuid AND e->>'id' = ${lk}
+                 AND ((r.login->'sso') @> jsonb_build_array(jsonb_build_object('sub', e->>'sub'))
+                   OR (COALESCE(e->>'linked', 'false') <> 'true' AND r.email = u.email)))`;
   }
   return sql`(SELECT r.id FROM users u JOIN users r ON r.email = u.email WHERE u.id = ${userId}::uuid)`;
+}
+
+/**
+ * Switching a session that came through an SSO login (`from`: the caller's entry of it, and the caller's address) to
+ * another row: that row's entry of the same login (`lk` its id; a linked one only while the row's organization allows
+ * linked logins, checked by the caller), else, through a login of the own address, a row of the same address
+ * without it (a session without `lk`). Anything else is no row of this session's.
+ */
+export function switchLogin(
+  from: { sub: string; linked: boolean; email: string },
+  target: { email: string; login: unknown },
+): { lk?: string; checkLinked: boolean } | null {
+  const entry = parseLogin(target.login).sso?.find((e) => e.sub === from.sub);
+  if (entry) return { lk: entry.id, checkLinked: entry.linked === true };
+  if (!from.linked && from.email.toLowerCase() === target.email.toLowerCase()) return { checkLinked: false };
+  return null;
 }
 
 /** The SSO login of `sub` on a row, if any. */
