@@ -220,3 +220,36 @@ export function staticAttributes(row: { values?: Record<string, unknown> | null 
   const value = row?.values?.[key];
   return isObject(value) ? value : {};
 }
+
+/**
+ * The functions a person holds (static data `users`/`job_functions`), offered next to the assignment's free text
+ * «Funktion» (EmploymentPanel): one may hold several, written into the text separated by commas.
+ */
+export const JOB_FUNCTIONS_LIST = { entity: 'users', enumName: 'job_functions' } as const;
+
+/** A club's functions (its board and coaches), the list a club starts with while it has no own copy. */
+export const CLUB_JOB_FUNCTIONS: Record<string, Record<'en' | 'de' | 'fr' | 'it', string>> = {
+  board: { en: 'Board member', de: 'Vorstand', fr: 'Comité', it: 'Comitato' },
+  treasurer: { en: 'Treasurer', de: 'Kassier', fr: 'Caissier', it: 'Cassiere' },
+  president: { en: 'President', de: 'Präsident', fr: 'Président', it: 'Presidente' },
+  secretary: { en: 'Secretary', de: 'Aktuar', fr: 'Secrétaire', it: 'Attuario' },
+  auditor: { en: 'Auditor', de: 'Revisor', fr: 'Vérificateur des comptes', it: 'Revisore' },
+  coach: { en: 'Coach', de: 'Trainer', fr: 'Entraîneur', it: 'Allenatore' },
+  assessor: { en: 'Committee member', de: 'Beisitzer', fr: 'Membre adjoint', it: 'Membro aggiunto' },
+};
+
+/** The parts of a function text: split at commas, trimmed, empty ones dropped. */
+export function functionParts(text: string | null | undefined): string[] {
+  return (text ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * The function text after picking from the list: the parts not in the list stay first as written, then the chosen
+ * labels in the list's order; a part matches a label case aside.
+ */
+export function withFunctions(text: string | null | undefined, listed: readonly string[], chosen: ReadonlySet<string>): string {
+  const lower = new Set(listed.map((l) => l.toLowerCase()));
+  const own = functionParts(text).filter((p) => !lower.has(p.toLowerCase()));
+  const picked = listed.filter((l) => chosen.has(l));
+  return [...own, ...picked].join(', ');
+}

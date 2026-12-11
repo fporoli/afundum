@@ -442,6 +442,9 @@ export {
   orgTimeZone, regionalLocale, swissLocale,
 } from './localeFormat';
 export { ConfigFieldGroup, DateInput, useGroupTitle, type FieldOption } from './ConfigField';
+// Roles as the pickers show them (a club's names where it has them), e.g. a module inviting a person to the app with the core's invitation.
+export { assignableRoles, roleLabel, type OrgRole } from './roleLabel';
+export { useOrgKind } from './orgKind';
 export { DocumentLockIcon, EncryptedFieldMark } from './ConfidentialMarks';
 export type { EncryptedField, EncryptionLevel } from './encryption';
 export { FieldDesignScope, useFormTemplate, type FormTemplate } from './designMode';

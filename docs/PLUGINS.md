@@ -486,6 +486,7 @@ Without such a module, or with it off in the organization, `available` is false 
   (`rowsOf`, `read`; `store`/`upload` with the `person` a document is about, so it gets that person's key), `VersionsService` (histories), `BillablesService`, `VaultService` (encrypted objects' keys); the queries are the same, they run in the core.
   `test/api/plugin-boundaries.test.ts` fails on any SQL of a plugin on a core table and on any import of the core's
   generated schema. A service a plugin needs is added to the core.
+  A plugin's page may call the core's own endpoints, which check the caller as for the core's pages: e.g. the core's invitation (`POST organizations/:orgId/invite` `{email, roleId}`, with `GET organizations/:orgId/roles` and `assignableRoles`/`roleLabel` from `@apensum/web/plugin`), so an invitation's rules (who gives which role, the seats, the link only by mail) stay the core's.
 - **No dependencies of its own.** Plugins are not npm workspaces. React, MUI, Nest, drizzle and so on
   resolve from the repository's `node_modules`, so there is exactly one copy of each: two Reacts break
   hooks, two Nests break dependency injection. A cloned plugin therefore changes neither

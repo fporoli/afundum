@@ -10,6 +10,7 @@ import {
   DialogTitle,
   FormControlLabel,
   IconButton,
+  InputAdornment,
   MenuItem,
   Paper,
   Table,
@@ -28,6 +29,7 @@ import { formatLocaleDate } from './localeFormat';
 import { ConfirmDialog } from './components';
 import { AddIcon, DeleteIcon, EditIcon } from './icons';
 import { EncryptedFieldMark } from './ConfidentialMarks';
+import { JobFunctionPicker } from './JobFunctionPicker';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -91,6 +93,9 @@ interface Draft {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** An assignment's function text at most (the API's limit). */
+const FUNCTION_MAX = 120;
 
 /**
  * A person's employment in the organization: start date and the dated assignments (department,
@@ -459,7 +464,17 @@ export default function EmploymentPanel({
                 label={t('employment.function')}
                 value={draft.jobFunction}
                 onChange={(e) => setDraft({ ...draft, jobFunction: e.target.value })}
-                slotProps={{ htmlInput: { maxLength: 120 } }}
+                slotProps={{
+                  htmlInput: { maxLength: FUNCTION_MAX },
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <JobFunctionPicker orgId={orgId} authHeaders={authHeaders} value={draft.jobFunction} maxLength={FUNCTION_MAX}
+                          onChange={(jobFunction) => setDraft({ ...draft, jobFunction })} />
+                      </InputAdornment>
+                    ),
+                  },
+                }}
               />
               <Box>
                 <FormControlLabel

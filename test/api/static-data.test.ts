@@ -193,3 +193,16 @@ test("residence permits are the country pack's list, with 'other'; a country wit
   for (const l of ['en', 'de', 'fr', 'it']) assert.equal(Object.keys(ch.translation[l]).length, Object.keys(ch.values).length, l);
   assert.deepEqual(packStaticRows('US'), []);
 });
+
+test('a club starts with its functions (users/job_functions), translated; a company with none', async () => {
+  const { kindStaticRows } = await import('../../apps/api/src/static-data.controller');
+  const [club] = kindStaticRows('club');
+  assert.equal(club.organization_id, null);
+  assert.equal(club.entity, 'users');
+  assert.equal(club.enum_name, 'job_functions');
+  assert.equal(club.translation.de.treasurer, 'Kassier');
+  assert.equal(club.translation.fr.president, 'Président');
+  assert.deepEqual(Object.keys(club.values), Object.keys(club.translation.it));
+  assert.deepEqual(kindStaticRows('company'), []);
+  assert.deepEqual(kindStaticRows(null), []);
+});

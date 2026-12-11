@@ -4,8 +4,8 @@ import { DbService, runInOrg } from './db.service';
 import { VersionsService } from './versions.service';
 import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
-import { static_data } from './db/schema';
-import { cleanDescription, cleanDialogWidth } from '@apensum/shared/staticData';
+import { organizations, static_data } from './db/schema';
+import { CLUB_JOB_FUNCTIONS, JOB_FUNCTIONS_LIST, cleanDescription, cleanDialogWidth } from '@apensum/shared/staticData';
 import { residencePermits, type Lang } from '@apensum/shared/country';
 import { orgCountry } from './country';
 import {
@@ -62,6 +62,37 @@ export function packStaticRows(country: string) {
   }];
 }
 
+/**
+ * The lists a kind of organization starts with, when it has not customized its own row yet: a club's functions
+ * (`users`/`job_functions`, `CLUB_JOB_FUNCTIONS`), offered next to an assignment's «Funktion».
+ */
+export function kindStaticRows(kind: string | null | undefined) {
+  if (kind !== 'club') return [];
+  return [{
+    id: `kind:club:${JOB_FUNCTIONS_LIST.entity}:${JOB_FUNCTIONS_LIST.enumName}`,
+    organization_id: null,
+    entity: JOB_FUNCTIONS_LIST.entity,
+    entity_uuid: null,
+    enum_name: JOB_FUNCTIONS_LIST.enumName,
+    values: Object.fromEntries(Object.entries(CLUB_JOB_FUNCTIONS).map(([k, v]) => [k, v.en])),
+    translation: Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(Object.entries(CLUB_JOB_FUNCTIONS).map(([k, v]) => [k, v[l]]))])),
+    operator_keys: [] as string[],
+    description: {
+      de: 'Die Funktionen, die man in der Anstellung beim Feld «Funktion» mit «…» auswählt; eine Person kann mehrere haben.',
+      en: 'The functions picked with «…» next to an assignment\'s «Function»; a person may hold several.',
+      fr: 'Les fonctions choisies avec «…» à côté de la «Fonction» d’une affectation ; une personne peut en avoir plusieurs.',
+      it: 'Le funzioni scelte con «…» accanto alla «Funzione» di un’assegnazione; una persona può averne diverse.',
+    },
+    dialog_width: null,
+  }];
+}
+
+/** The lists the organization starts with from its country pack and its kind (`packStaticRows`, `kindStaticRows`). */
+async function startingRows(tx: Parameters<typeof orgCountry>[0], orgId: string) {
+  const [org] = await tx.select({ type: organizations.type }).from(organizations).where(eq(organizations.id, orgId));
+  return [...packStaticRows(await orgCountry(tx, orgId)), ...kindStaticRows(org?.type)];
+}
+
 function isUniqueViolation(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as { code?: unknown; cause?: { code?: unknown } };
@@ -75,7 +106,7 @@ export class StaticDataController {
     private readonly versions: VersionsService,
   ) {}
 
-  /** All enum definitions owned by this org (+ virtual country-pack fallback if not copied yet). */
+  /** All enum definitions owned by this org (+ virtual country-pack and kind fallbacks if not copied yet). */
   @Get()
   async listAll(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
     const out = await runInOrg(this.db, orgId, async (tx) => {
@@ -87,7 +118,7 @@ export class StaticDataController {
         .where(eq(static_data.organization_id, orgId))
         .orderBy(asc(static_data.entity), asc(static_data.enum_name));
       const stored = new Set(rows.map((r) => `${r.entity}\0${r.enum_name}`));
-      const fromPack = packStaticRows(await orgCountry(tx, orgId)).filter((r) => !stored.has(`${r.entity}\0${r.enum_name}`));
+      const fromPack = (await startingRows(tx, orgId)).filter((r) => !stored.has(`${r.entity}\0${r.enum_name}`));
       return [...rows, ...fromPack];
     });
     return out ?? [];
@@ -148,7 +179,7 @@ export class StaticDataController {
         .from(static_data)
         .where(and(eq(static_data.organization_id, orgId), eq(static_data.entity, category)))
         .orderBy(asc(static_data.enum_name));
-      const fromPack = packStaticRows(await orgCountry(tx, orgId)).filter((r) => r.entity === category);
+      const fromPack = (await startingRows(tx, orgId)).filter((r) => r.entity === category);
       return resolveEffectiveStaticData([...rows, ...fromPack], orgId);
     });
     return out ?? [];
