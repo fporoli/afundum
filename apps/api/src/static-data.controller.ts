@@ -5,7 +5,7 @@ import { VersionsService } from './versions.service';
 import { callerUserId, can, isOrgMember } from './access';
 import type { AuthenticatedRequest } from './jwt.guard';
 import { organizations, static_data } from './db/schema';
-import { CLUB_JOB_FUNCTIONS, JOB_FUNCTIONS_LIST, cleanDescription, cleanDialogWidth } from '@apensum/shared/staticData';
+import { JOB_FUNCTIONS_LIST, jobFunctionsOf, cleanDescription, cleanDialogWidth } from '@apensum/shared/staticData';
 import { residencePermits, type Lang } from '@apensum/shared/country';
 import { orgCountry } from './country';
 import {
@@ -63,19 +63,20 @@ export function packStaticRows(country: string) {
 }
 
 /**
- * The lists a kind of organization starts with, when it has not customized its own row yet: a club's functions
- * (`users`/`job_functions`, `CLUB_JOB_FUNCTIONS`), offered next to an assignment's «Funktion».
+ * The lists a kind of organization starts with, when it has not customized its own row yet: its functions
+ * (`users`/`job_functions`, `jobFunctionsOf`: a club's board and coaches, a company's levels and side tasks),
+ * offered next to an assignment's «Funktion».
  */
 export function kindStaticRows(kind: string | null | undefined) {
-  if (kind !== 'club') return [];
+  const functions = jobFunctionsOf(kind);
   return [{
-    id: `kind:club:${JOB_FUNCTIONS_LIST.entity}:${JOB_FUNCTIONS_LIST.enumName}`,
+    id: `kind:${kind === 'club' ? 'club' : 'company'}:${JOB_FUNCTIONS_LIST.entity}:${JOB_FUNCTIONS_LIST.enumName}`,
     organization_id: null,
     entity: JOB_FUNCTIONS_LIST.entity,
     entity_uuid: null,
     enum_name: JOB_FUNCTIONS_LIST.enumName,
-    values: Object.fromEntries(Object.entries(CLUB_JOB_FUNCTIONS).map(([k, v]) => [k, v.en])),
-    translation: Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(Object.entries(CLUB_JOB_FUNCTIONS).map(([k, v]) => [k, v[l]]))])),
+    values: Object.fromEntries(Object.entries(functions).map(([k, v]) => [k, v.en])),
+    translation: Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(Object.entries(functions).map(([k, v]) => [k, v[l]]))])),
     operator_keys: [] as string[],
     description: {
       de: 'Die Funktionen, die man in der Anstellung beim Feld «Funktion» mit «…» auswählt; eine Person kann mehrere haben.',

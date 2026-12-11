@@ -227,8 +227,10 @@ export function staticAttributes(row: { values?: Record<string, unknown> | null 
  */
 export const JOB_FUNCTIONS_LIST = { entity: 'users', enumName: 'job_functions' } as const;
 
+type FunctionLabels = Record<'en' | 'de' | 'fr' | 'it', string>;
+
 /** A club's functions (its board and coaches), the list a club starts with while it has no own copy. */
-export const CLUB_JOB_FUNCTIONS: Record<string, Record<'en' | 'de' | 'fr' | 'it', string>> = {
+export const CLUB_JOB_FUNCTIONS: Record<string, FunctionLabels> = {
   board: { en: 'Board member', de: 'Vorstand', fr: 'Comité', it: 'Comitato' },
   treasurer: { en: 'Treasurer', de: 'Kassier', fr: 'Caissier', it: 'Cassiere' },
   president: { en: 'President', de: 'Präsident', fr: 'Président', it: 'Presidente' },
@@ -237,6 +239,34 @@ export const CLUB_JOB_FUNCTIONS: Record<string, Record<'en' | 'de' | 'fr' | 'it'
   coach: { en: 'Coach', de: 'Trainer', fr: 'Entraîneur', it: 'Allenatore' },
   assessor: { en: 'Committee member', de: 'Beisitzer', fr: 'Membre adjoint', it: 'Membro aggiunto' },
 };
+
+/**
+ * A company's functions, the list a company starts with while it has no own copy: the levels of a small or
+ * medium-sized company and the tasks one takes on beside one's job (first aid, safety, data protection), which make
+ * a person's function a combination.
+ */
+export const COMPANY_JOB_FUNCTIONS: Record<string, FunctionLabels> = {
+  ceo: { en: 'Managing director', de: 'Geschäftsführer', fr: 'Directeur général', it: 'Direttore generale' },
+  management: { en: 'Member of the management', de: 'Geschäftsleitung', fr: 'Membre de la direction', it: 'Membro della direzione' },
+  head: { en: 'Head of department', de: 'Abteilungsleiter', fr: 'Chef de département', it: 'Capo reparto' },
+  teamLead: { en: 'Team lead', de: 'Teamleiter', fr: 'Chef d’équipe', it: 'Capo team' },
+  projectManager: { en: 'Project manager', de: 'Projektleiter', fr: 'Chef de projet', it: 'Capoprogetto' },
+  specialist: { en: 'Specialist', de: 'Fachspezialist', fr: 'Spécialiste', it: 'Specialista' },
+  clerk: { en: 'Administrative clerk', de: 'Sachbearbeiter', fr: 'Collaborateur administratif', it: 'Impiegato amministrativo' },
+  sales: { en: 'Sales representative', de: 'Verkaufsberater', fr: 'Conseiller de vente', it: 'Consulente di vendita' },
+  finance: { en: 'Head of finance', de: 'Leiter Finanzen', fr: 'Responsable des finances', it: 'Responsabile finanze' },
+  hr: { en: 'HR manager', de: 'Personalverantwortlicher', fr: 'Responsable RH', it: 'Responsabile del personale' },
+  apprentice: { en: 'Apprentice', de: 'Lernender', fr: 'Apprenti', it: 'Apprendista' },
+  intern: { en: 'Intern', de: 'Praktikant', fr: 'Stagiaire', it: 'Stagista' },
+  firstAid: { en: 'First aider', de: 'Ersthelfer', fr: 'Secouriste', it: 'Soccorritore' },
+  safety: { en: 'Safety officer', de: 'Sicherheitsbeauftragter', fr: 'Chargé de sécurité', it: 'Incaricato della sicurezza' },
+  privacy: { en: 'Data protection advisor', de: 'Datenschutzberater', fr: 'Conseiller à la protection des données', it: 'Consulente per la protezione dei dati' },
+};
+
+/** The functions a kind of organization starts with (`organizations.type`): a club's, else a company's. */
+export function jobFunctionsOf(kind: string | null | undefined): Record<string, FunctionLabels> {
+  return kind === 'club' ? CLUB_JOB_FUNCTIONS : COMPANY_JOB_FUNCTIONS;
+}
 
 /** The parts of a function text: split at commas, trimmed, empty ones dropped. */
 export function functionParts(text: string | null | undefined): string[] {

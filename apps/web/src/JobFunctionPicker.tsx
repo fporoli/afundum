@@ -18,7 +18,7 @@ interface ListRow {
 
 /**
  * «…» next to an assignment's «Funktion» (EmploymentPanel): the organization's functions (static data
- * `users`/`job_functions`; a club starts with its board's and coaches', `CLUB_JOB_FUNCTIONS`) as checkboxes, those in
+ * `users`/`job_functions`; each kind of organization starts with its own, `jobFunctionsOf`) as checkboxes, those in
  * the text ticked; what is ticked is written into the text, separated by commas, and the text's other parts stay.
  */
 export function JobFunctionPicker({ orgId, authHeaders, value, maxLength, onChange }: {

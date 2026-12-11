@@ -139,12 +139,17 @@ test('orderedKeys: by position, those without one after them, then by label', ()
 });
 
 test('functionParts and withFunctions keep own text and add the chosen in the list order', async () => {
-  const { functionParts, withFunctions, CLUB_JOB_FUNCTIONS } = await import('./staticData.ts');
+  const { functionParts, withFunctions, CLUB_JOB_FUNCTIONS, COMPANY_JOB_FUNCTIONS, jobFunctionsOf } = await import('./staticData.ts');
   assert.deepEqual(functionParts(' Kassier, ,Webmaster '), ['Kassier', 'Webmaster']);
   assert.deepEqual(functionParts(null), []);
   const list = ['Vorstand', 'Kassier', 'Präsident'];
   assert.equal(withFunctions('webmaster, kassier', list, new Set(['Präsident', 'Vorstand'])), 'webmaster, Vorstand, Präsident');
   assert.equal(withFunctions('Kassier', list, new Set()), '');
   assert.equal(Object.keys(CLUB_JOB_FUNCTIONS).length, 7);
-  for (const labels of Object.values(CLUB_JOB_FUNCTIONS)) assert.ok(labels.en && labels.de && labels.fr && labels.it && !labels.de.includes('ß'));
+  assert.equal(jobFunctionsOf('club'), CLUB_JOB_FUNCTIONS);
+  assert.equal(jobFunctionsOf('company'), COMPANY_JOB_FUNCTIONS);
+  assert.equal(jobFunctionsOf(null), COMPANY_JOB_FUNCTIONS);
+  for (const list of [CLUB_JOB_FUNCTIONS, COMPANY_JOB_FUNCTIONS]) {
+    for (const labels of Object.values(list)) assert.ok(labels.en && labels.de && labels.fr && labels.it && !labels.de.includes('ß') && !labels.de.includes(','));
+  }
 });
