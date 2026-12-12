@@ -19,6 +19,8 @@ export const CORE_EVENT_TYPES = {
   'timesheet.rejected': 'timesheet_periods',
   /** A submitted or approved working-time month was opened again. Record: the period. */
   'timesheet.reopened': 'timesheet_periods',
+  /** An absence was approved, or recorded without approval (sickness, ...): the person is away those days. Record: the absence. */
+  'absence.approved': 'absences',
 } as const;
 
 export type CoreEventType = keyof typeof CORE_EVENT_TYPES;

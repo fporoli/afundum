@@ -582,7 +582,7 @@ export const welcomeNewMember: CoreEventHandler = async (db, event, core) => {
 coreEvents: { 'member.joined': welcomeNewMember },
 ```
 
-The events (`CORE_EVENT_TYPES` in `apps/api/src/core-events.ts`, in the contract): `member.joined`, `member.exit-set`, `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened`; an unknown name stops the start.\
+The events (`CORE_EVENT_TYPES` in `apps/api/src/core-events.ts`, in the contract): `member.joined`, `member.exit-set`, `timesheet.submitted`, `timesheet.approved`, `timesheet.rejected`, `timesheet.reopened`, `absence.approved` (also one recorded without approval; read it with `AbsencesReadService`); an unknown name stops the start.\
 An event carries ids only, never what the record says: the handler reads it through the core's services, as any other code of the plugin.\
 The core writes the event in the same transaction as the change (table `core_events`, 155), so a change rolled back announces nothing, and the job `core.events` delivers it within a second or so, at the latest at its next pass (30 seconds).\
 A handler runs in the background, not in the request; it gets the database (no transaction: open one if it needs one) and `PluginCore` (versions, audit, notifications, people).\

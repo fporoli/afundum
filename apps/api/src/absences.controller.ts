@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, OnModuleInit, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, OnModuleInit, Optional, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { and, desc, eq, gte, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ import { documentLocks } from './vault-groups.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
 import { clock, sqlToday } from './clock';
 import { blocksFor, strictestMode } from './absence-blocks';
+import { CoreEventsService } from './core-events.service';
 
 const STATUSES = ['pending', 'approved', 'rejected'] as const;
 type Status = (typeof STATUSES)[number];
@@ -79,7 +80,14 @@ export class AbsencesController implements OnModuleInit {
     private readonly workflowsSvc: WorkflowsService,
     private readonly documents: DocumentsService,
     private readonly notifications?: NotificationsService,
+    @Optional() private readonly events?: CoreEventsService,
   ) {}
+
+  /** Tells the plugins that an absence is approved (core-events.ts), in `db` (a workflow action's transaction, if any). */
+  private async approvedEvent(db: Db, id: string, actorUserId: string | null): Promise<void> {
+    const [a] = await db.select({ org: absences.organization_id, user: absences.user_id }).from(absences).where(and(eq(absences.id, id), eq(absences.status, 'approved')));
+    if (a) await this.events?.emit(db, { type: 'absence.approved', organizationId: a.org, recordId: id, userId: a.user, actorUserId });
+  }
 
   /** Absences own what "absence.*" workflow actions actually do, and how to resolve an absences row's organization. */
   onModuleInit() {
@@ -87,6 +95,7 @@ export class AbsencesController implements OnModuleInit {
       const patch = { status: 'approved' as const, reviewed_by_user_id: ctx.actorUserId, reviewed_at: clock.now().toISOString(), review_note: null };
       await db.update(absences).set(patch).where(eq(absences.id, ctx.sourceTableUuid));
       void this.versions.record('absences', ctx.sourceTableUuid, 'update_delta', ctx.actorUserId, patch).catch(() => {});
+      await this.approvedEvent(db, ctx.sourceTableUuid, ctx.actorUserId);
     });
 
     // An approval with more to come changes nothing yet; the last one approves the absence (onFinished).
@@ -99,8 +108,9 @@ export class AbsencesController implements OnModuleInit {
       alwaysSteps: ABSENCE_ALWAYS_STEPS,
       onFinished: async (db, id, actorUserId) => {
         const patch = { status: 'approved' as const, reviewed_by_user_id: actorUserId, reviewed_at: clock.now().toISOString(), review_note: null };
-        await db.update(absences).set(patch).where(and(eq(absences.id, id), eq(absences.status, 'pending')));
+        const changed = await db.update(absences).set(patch).where(and(eq(absences.id, id), eq(absences.status, 'pending'))).returning({ id: absences.id });
         void this.versions.record('absences', id, 'update_delta', actorUserId, patch).catch(() => {});
+        if (changed.length) await this.approvedEvent(db, id, actorUserId);
       },
     });
 
@@ -203,6 +213,7 @@ export class AbsencesController implements OnModuleInit {
     void this.versions.record('absences', created.id, 'insert', callerId, { id: created.id, ...values }).catch(() => {});
     // One action for every type: "recorded without approval" alone would tell that it is sickness.
     void this.audit.record(orgId, callerId, 'absence.submit', 'absence', created.id).catch(() => {});
+    if (recordedAtOnce) await this.events?.emit(db, { type: 'absence.approved', organizationId: orgId, recordId: created.id, userId: callerId, actorUserId: callerId });
 
     let autoApproved = recordedAtOnce;
     if (!recordedAtOnce) {
