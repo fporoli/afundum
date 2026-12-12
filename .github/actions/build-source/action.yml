@@ -1,0 +1,45 @@
+name: Build source
+description: >
+  After the core's checkout, what build-push builds from: a product's files over the core's when a product calls the
+  workflow (scripts/product.mjs, docs/dev/PRODUCT.md), and the private plugins (PRIVATE_PLUGINS, docs/PLUGINS.md).
+inputs:
+  core_ref:
+    description: The core commit a product builds (empty when the core builds itself)
+    required: false
+    default: ''
+  plugins:
+    description: The private plugins (the action private-plugins), pinned to commits in every job after the first
+    required: false
+    default: ''
+  token:
+    description: Token with read access to the plugins' repositories
+    required: false
+    default: ''
+  history:
+    description: The product's whole history (the release's description needs its tags)
+    required: false
+    default: 'false'
+outputs:
+  ids:
+    description: The private plugin ids cloned
+    value: ${{ steps.plugins.outputs.ids }}
+  pinned:
+    description: The private plugins at the commits cloned
+    value: ${{ steps.plugins.outputs.pinned }}
+runs:
+  using: composite
+  steps:
+    - name: The product
+      if: inputs.core_ref != ''
+      uses: actions/checkout@v7
+      with: { path: .product, fetch-depth: "${{ inputs.history == 'true' && '0' || '1' }}" }
+    - name: The product's files
+      if: inputs.core_ref != ''
+      shell: bash
+      run: node scripts/product.mjs apply .product/product
+    - name: Private plugins
+      id: plugins
+      uses: ./.github/actions/private-plugins
+      with:
+        plugins: ${{ inputs.plugins }}
+        token: ${{ inputs.token }}

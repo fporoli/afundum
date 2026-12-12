@@ -197,7 +197,8 @@ The `vps` and `azure` workflows are manual (`workflow_dispatch`) and take all th
 
 What guards a deploy:
 - **Green CI:** `vps.yml` `deploy` and `deploy-reset` wait (up to 25 minutes) for the `ci` run of the commit they ship and refuse one that failed or never started; `skip_ci` (`npm run stack -- <env> start --skip-ci`) is for emergencies only and says so in the run's summary.\
-  The private plugins, which the public CI never sees, are tested in `build-push` before their images are built: a failing test leaves nothing new to deploy.
+  The private plugins, which the public CI never sees, are tested in `build-push` before their images get their real tags: a failing test leaves nothing new to deploy.
+- **`build-push` in four jobs** (`.github/workflows/build-push.yml`), so the slow parts run side by side: `prepare` clones the private plugins and pins their commits (the other jobs fetch exactly those, `.github/actions/build-source`); `test` builds the API and the plugins, type-checks the web's pages and runs the plugins' tests while `images` builds the api and web images, each under a tag of the run only (`build-<run>-<attempt>`, its own build cache); `publish` tags them `sha-<commit>` and the image tag (`latest`) once the tests passed, without building again; the Azure-only images (`azure`) come after the tests.
 - **One job at a time per server:** each workflow has its own GitHub queue (`worktime3-vps-<environment>`, `worktime3-site-<domain>`), since GitHub keeps one waiting run per group and a newer one cancels it; on the server `infra/vps/remote.sh` and `infra/site/remote.sh` take a lock (`flock`, `/tmp/apensum-server.lock`, up to 20 minutes) before they touch the edge Caddy or an instance, as does the demo's scheduled reset.\
   Each run ships its files to a directory of its own (`/tmp/<slug>-release-<run id>`), so one waiting for the lock is not overwritten.
 

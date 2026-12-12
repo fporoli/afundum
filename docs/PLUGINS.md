@@ -616,7 +616,8 @@ What `run` resolves to is shown as its result when it is a number, a short text 
   (a fine-grained token with read access to their contents) lets `.github/actions/private-plugins`
   clone them into `plugins/<id>`:
   - `build-push` before building, so they are in the api and web images and, when Azure image
-    generation is enabled, the migrate and seed images;
+    generation is enabled, the migrate and seed images (its first job pins their commits, so every job of a run
+    builds and tests the same ones);
   - `vps` before staging, so their changelogs and seeds reach the server.
 
   CI (`ci.yml`) leaves them out: the core's CI tests the core and the bundled example plugin, and its logs

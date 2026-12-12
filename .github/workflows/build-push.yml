@@ -16,12 +16,23 @@ on:
       core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
 env:
   REGISTRY: ghcr.io
+# Four jobs, so the slow parts run side by side (docs/OPERATIONS.md "Deploys"): `prepare` clones the private plugins
+# once and pins their commits for the others; `test` tests the private plugins while `images` builds the api and web
+# images under a tag of this run only; `publish` gives them their real tags (sha-<commit> and the image tag) once the
+# tests passed, so a failing test still leaves nothing new to deploy. The Azure-only images come after the tests.
 jobs:
-  build-push:
+  prepare:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+      packages: read
+    outputs:
+      plugins: ${{ steps.source.outputs.pinned }}
+      ids: ${{ steps.source.outputs.ids }}
+      image_tag: ${{ steps.release.outputs.image_tag }}
+      release: ${{ steps.release.outputs.release }}
+      commit: ${{ steps.release.outputs.commit }}
+      date: ${{ steps.release.outputs.date }}
     steps:
       # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
       # product's own files over the core's (scripts/product.mjs, docs/dev/PRODUCT.md).
@@ -30,24 +41,19 @@ jobs:
           repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
           ref: ${{ inputs.core_ref }}
           fetch-depth: 0 # git describe below needs the history and tags
-      - name: The product
-        if: inputs.core_ref
-        uses: actions/checkout@v7
-        with: { path: .product, fetch-depth: 0 }
-      - name: The product's files
-        if: inputs.core_ref
-        run: node scripts/product.mjs apply .product/product
       # Private plugins (repository variable PRIVATE_PLUGINS, secret PLUGINS_TOKEN) go into the
       # api, web, migrate and seed images like the bundled ones (docs/PLUGINS.md).
-      - name: Private plugins
-        id: plugins
-        uses: ./.github/actions/private-plugins
+      - name: Product and private plugins
+        id: source
+        uses: ./.github/actions/build-source
         with:
+          core_ref: ${{ inputs.core_ref }}
           plugins: ${{ vars.PRIVATE_PLUGINS }}
           token: ${{ secrets.PLUGINS_TOKEN }}
+          history: 'true'
       # Their code must not end up in a public image: refuse while anyone can pull one of them.
       - name: Images with private plugins are private
-        if: steps.plugins.outputs.ids != ''
+        if: steps.source.outputs.ids != ''
         env:
           AZURE_IMAGES_ENABLED: ${{ vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images) }}
           AZURE_API_URL: ${{ vars.AZURE_API_URL }}
@@ -70,18 +76,6 @@ jobs:
             echo "::error::Public images:$public. Make these GHCR packages private (package settings -> Danger Zone) before building with private plugins."
             exit 1
           fi
-      # The public CI never sees the private plugins: their tests run here, and a failing one builds no image (so
-      # vps.yml has nothing new to deploy). The core's own tests are CI's (ci.yml), which vps.yml waits for.
-      - uses: actions/setup-node@v7
-        if: steps.plugins.outputs.ids != ''
-        with: { node-version: 24 }
-      - name: Test the private plugins
-        if: steps.plugins.outputs.ids != ''
-        run: |
-          npm install --workspaces || npm install
-          npm run build --workspaces
-          node scripts/plugins.mjs build
-          node scripts/plugins.mjs test
       # What the Information screen reports. A tag names its own image and leaves `latest` alone,
       # so tagging an older commit can't roll `latest` back.
       - name: Release metadata
@@ -107,6 +101,64 @@ jobs:
             echo "commit=$(git -C "$src" rev-parse HEAD)"
             echo "date=$(git -C "$src" log -1 --format=%cI)"
           } >> "$GITHUB_OUTPUT"
+
+  # The public CI never sees the private plugins: their tests run here (the API's and the plugins' builds, the web's
+  # type check of their pages, their tests), and a failing one publishes no image (so vps.yml has nothing new to
+  # deploy). The core's own tests are CI's (ci.yml), which vps.yml waits for.
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.ids != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
+      - name: Product and private plugins
+        uses: ./.github/actions/build-source
+        with:
+          core_ref: ${{ inputs.core_ref }}
+          plugins: ${{ needs.prepare.outputs.plugins }}
+          token: ${{ secrets.PLUGINS_TOKEN }}
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - name: Test the private plugins
+        run: |
+          npm ci || npm install
+          npm run build --workspace=@apensum/api
+          npx tsc --noEmit -p apps/web
+          node scripts/plugins.mjs test
+
+  # The api and web images side by side, under this run's tag only (build-<run>-<attempt>): `publish` tags them.
+  images:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: api
+            file: apps/api/Dockerfile
+          # The web's VITE_API_URL and VITE_SHOW_DEMO_ACCOUNTS are placeholders on purpose (see apps/web/Dockerfile):
+          # the container swaps in its own WT_API_URL / WT_SHOW_DEMO_ACCOUNTS at start (apps/web/docker-entrypoint.d),
+          # so one image serves every VPS instance. The web-azure image below still bakes real URLs.
+          - image: web
+            file: apps/web/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
+      - name: Product and private plugins
+        uses: ./.github/actions/build-source
+        with:
+          core_ref: ${{ inputs.core_ref }}
+          plugins: ${{ needs.prepare.outputs.plugins }}
+          token: ${{ secrets.PLUGINS_TOKEN }}
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -114,75 +166,110 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: API metadata
-        id: api-meta
+      - name: Metadata
+        id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.REGISTRY }}/${{ github.repository }}/api
-          tags: |
-            type=raw,value=${{ steps.release.outputs.image_tag }}
-            type=sha
-      - name: Web metadata
-        id: web-meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.REGISTRY }}/${{ github.repository }}/web
-          tags: |
-            type=raw,value=${{ steps.release.outputs.image_tag }}
-            type=sha
-      - name: Build and push API
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ matrix.image }}
+          tags: type=raw,value=build-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build and push ${{ matrix.image }}
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: apps/api/Dockerfile
+          file: ${{ matrix.file }}
           push: true
-          tags: ${{ steps.api-meta.outputs.tags }}
-          labels: ${{ steps.api-meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # Each Dockerfile uses its own (BUILD_* the API's, VITE_* the web's); an unused one is ignored.
           build-args: |
-            BUILD_RELEASE=${{ steps.release.outputs.release }}
-            BUILD_COMMIT=${{ steps.release.outputs.commit }}
-            BUILD_DATE=${{ steps.release.outputs.date }}
-      - name: Build and push Web
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: apps/web/Dockerfile
-          push: true
-          tags: ${{ steps.web-meta.outputs.tags }}
-          labels: ${{ steps.web-meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          # Vite inlines these at build time (see apps/web/Dockerfile). They are placeholders on
-          # purpose: the container swaps in its own WT_API_URL /
-          # WT_SHOW_DEMO_ACCOUNTS at start (apps/web/docker-entrypoint.d), so one image serves
-          # every VPS instance. The web-azure image below still bakes real URLs.
-          build-args: |
+            BUILD_RELEASE=${{ needs.prepare.outputs.release }}
+            BUILD_COMMIT=${{ needs.prepare.outputs.commit }}
+            BUILD_DATE=${{ needs.prepare.outputs.date }}
             VITE_API_URL=__WT_API_URL__
             VITE_SHOW_DEMO_ACCOUNTS=__WT_SHOW_DEMO_ACCOUNTS__
-            VITE_BUILD_RELEASE=${{ steps.release.outputs.release }}
-            VITE_BUILD_COMMIT=${{ steps.release.outputs.commit }}
-            VITE_BUILD_DATE=${{ steps.release.outputs.date }}
-      # Azure Container Apps can't mount repo files, so migrations and the demo seed ship as
-      # images there (see infra/azure/provision.sh). Compose environments build migrate locally.
-      # Set AZURE_GITHUB_GENERATION_ENABLED=no to skip Azure-only images on normal pushes;
-      # workflow_dispatch can opt in with include_azure_images=true.
+            VITE_BUILD_RELEASE=${{ needs.prepare.outputs.release }}
+            VITE_BUILD_COMMIT=${{ needs.prepare.outputs.commit }}
+            VITE_BUILD_DATE=${{ needs.prepare.outputs.date }}
+
+  # The real tags, once the images are built and the private plugins' tests passed (or there are none): the same
+  # images, tagged again in the registry (no build).
+  publish:
+    needs: [prepare, test, images]
+    if: ${{ !cancelled() && needs.images.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    strategy:
+      matrix:
+        image: [api, web]
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ matrix.image }}
+          tags: |
+            type=raw,value=${{ needs.prepare.outputs.image_tag }}
+            type=sha
+      - name: Tag ${{ matrix.image }}
+        env:
+          SOURCE: ${{ env.REGISTRY }}/${{ github.repository }}/${{ matrix.image }}:build-${{ github.run_id }}-${{ github.run_attempt }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          args=()
+          while read -r tag; do [ -n "$tag" ] && args+=(-t "$tag"); done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$SOURCE"
+          echo "$TAGS" >> "$GITHUB_STEP_SUMMARY"
+
+  # Azure Container Apps can't mount repo files, so migrations and the demo seed ship as images there (see
+  # infra/azure/provision.sh). Compose environments build migrate locally. Set AZURE_GITHUB_GENERATION_ENABLED=no to
+  # skip Azure-only images on normal pushes; workflow_dispatch can opt in with include_azure_images=true.
+  azure:
+    needs: [prepare, test]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') && (vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.core_ref && inputs.core_repository || github.repository }}
+          ref: ${{ inputs.core_ref }}
+      - name: Product and private plugins
+        uses: ./.github/actions/build-source
+        with:
+          core_ref: ${{ inputs.core_ref }}
+          plugins: ${{ needs.prepare.outputs.plugins }}
+          token: ${{ secrets.PLUGINS_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Migrate metadata
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         id: migrate-meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}/migrate
           tags: |
-            type=raw,value=${{ steps.release.outputs.image_tag }}
+            type=raw,value=${{ needs.prepare.outputs.image_tag }}
             type=sha
       # The image carries the plugins' changelogs (plugins/<id>/changelog) next to the core's.
       - name: Stage plugin changelogs
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         run: node scripts/plugins.mjs stage-changelogs
       - name: Build and push migrate
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         uses: docker/build-push-action@v7
         with:
           context: infra/liquibase
@@ -192,20 +279,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Seed metadata
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         id: seed-meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}/seed
           tags: |
-            type=raw,value=${{ steps.release.outputs.image_tag }}
+            type=raw,value=${{ needs.prepare.outputs.image_tag }}
             type=sha
       # The seed image carries the plugins' seeds (plugins/<id>/seed.sql) next to the core's.
       - name: Stage plugin seeds
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         run: node scripts/plugins.mjs stage-seeds
       - name: Build and push seed
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         uses: docker/build-push-action@v7
         with:
           context: infra/postgres
@@ -216,16 +300,14 @@ jobs:
       # Same web app with the Azure Container Apps hostnames baked in. Skipped until the repo
       # variables exist (`infra/azure/provision.sh base` prints the commands to set them).
       - name: DB tools metadata
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         id: dbtools-meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}/dbtools
           tags: |
-            type=raw,value=${{ steps.release.outputs.image_tag }}
+            type=raw,value=${{ needs.prepare.outputs.image_tag }}
             type=sha
       - name: Build and push DB tools
-        if: vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)
         uses: docker/build-push-action@v7
         with:
           context: infra/postgres
@@ -237,15 +319,15 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Web (Azure) metadata
         id: web-azure-meta
-        if: (vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)) && vars.AZURE_API_URL != ''
+        if: vars.AZURE_API_URL != ''
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}/web-azure
           tags: |
-            type=raw,value=${{ steps.release.outputs.image_tag }}
+            type=raw,value=${{ needs.prepare.outputs.image_tag }}
             type=sha
       - name: Build and push Web (Azure)
-        if: (vars.AZURE_GITHUB_GENERATION_ENABLED != 'no' || (github.event_name == 'workflow_dispatch' && inputs.include_azure_images)) && vars.AZURE_API_URL != ''
+        if: vars.AZURE_API_URL != ''
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -258,6 +340,6 @@ jobs:
           build-args: |
             VITE_API_URL=${{ vars.AZURE_API_URL }}
             VITE_SHOW_DEMO_ACCOUNTS=true
-            VITE_BUILD_RELEASE=${{ steps.release.outputs.release }}
-            VITE_BUILD_COMMIT=${{ steps.release.outputs.commit }}
-            VITE_BUILD_DATE=${{ steps.release.outputs.date }}
+            VITE_BUILD_RELEASE=${{ needs.prepare.outputs.release }}
+            VITE_BUILD_COMMIT=${{ needs.prepare.outputs.commit }}
+            VITE_BUILD_DATE=${{ needs.prepare.outputs.date }}
