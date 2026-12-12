@@ -37,7 +37,7 @@ import { SettingsSection } from './SettingsSection';
 import { useI18n } from './i18n';
 import { assignableRoles, roleLabel, type OrgRole } from './roleLabel';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
-import { AccountBalanceWalletIcon, BusinessIcon, CloseIcon, DescriptionIcon, MailIcon, PeopleIcon, PersonIcon, ScheduleIcon, VisibilityIcon } from './icons';
+import { AccountBalanceWalletIcon, BusinessIcon, CloseIcon, DescriptionIcon, KeyIcon, MailIcon, PeopleIcon, PersonIcon, ScheduleIcon, VisibilityIcon } from './icons';
 import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
 import { errorText } from './errorText';
 import { kindKeyOf, useOrgKind } from './orgKind';
@@ -103,6 +103,9 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
   const [ownerRoleId, setOwnerRoleId] = useState<string | null>(null);
   const [callerIsOwner, setCallerIsOwner] = useState(false);
   const [makeOwnerFor, setMakeOwnerFor] = useState<Member | null>(null);
+  // The person whose roles the roles' dialog shows (adding one, making them an owner).
+  const [rolesForId, setRolesForId] = useState<string | null>(null);
+  const rolesFor = members.find((m) => m.id === rolesForId) ?? null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [basicDataFor, setBasicDataFor] = useState<Member | null>(null);
@@ -310,13 +313,11 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                 <SortHeader view={view} column="department">{t('users.col.department')}</SortHeader>
                 <SortHeader view={view} column="manager">{t('users.col.manager')}</SortHeader>
                 <SortHeader view={view} column="roles">{t('users.col.roles')}</SortHeader>
-                {isAdmin && <TableCell>{t('users.col.addRole')}</TableCell>}
-                {(canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || canSeeEmployment || canSeePersonnelDocs) && <TableCell align="right">{t('common.actions')}</TableCell>}
+                {(isAdmin || canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || canSeeEmployment || canSeePersonnelDocs) && <TableCell align="right">{t('common.actions')}</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
               {filteredMembers.map((m) => {
-                const availableRoles = roles.filter((r) => !m.role_ids.includes(r.id));
                 return (
                   <TableRow key={m.id} hover>
                     <TableCell sx={{ fontWeight: 600 }}>{m.display_name}</TableCell>
@@ -348,40 +349,12 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                         ))}
                       </Box>
                     </TableCell>
-                    {isAdmin && (
-                      <TableCell>
-                        <Box sx={{ display: 'flex', gap: 1 }}>
-                          <TextField
-                            select
-                            size="small"
-                            value={addRoleFor[m.id] ?? ''}
-                            onChange={(e) => setAddRoleFor((p) => ({ ...p, [m.id]: e.target.value }))}
-                            sx={{ minWidth: 140 }}
-                            disabled={availableRoles.length === 0}
-                          >
-                            <MenuItem value=""><em>{t('common.select')}</em></MenuItem>
-                            {availableRoles.map((r) => {
-                              const blocked = r.ownerOnly === true && !callerIsOwner;
-                              return (
-                                <MenuItem key={r.id} value={r.id} disabled={blocked}>
-                                  {blocked ? t('roles.byOwners', { role: roleLabel(r, locale, orgKind) }) : roleLabel(r, locale, orgKind)}
-                                </MenuItem>
-                              );
-                            })}
-                          </TextField>
-                          <Button size="small" onClick={() => void grantRole(m.id)} disabled={!addRoleFor[m.id]}>{t('common.add')}</Button>
-                          {callerIsOwner && ownerRoleId && m.status === 'active' && !m.role_ids.includes(ownerRoleId) && (
-                            <Button size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => setMakeOwnerFor(m)}>{t('users.makeOwner')}</Button>
-                          )}
-                        </Box>
-                      </TableCell>
-                    )}
-                    {(canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || canSeeEmployment || canSeePersonnelDocs) && (
+                    {(isAdmin || canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || canSeeEmployment || canSeePersonnelDocs) && (
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        {canAskScreen && m.status === 'active' && (
-                          <Tooltip title={t('screenShare.ask')}>
-                            <IconButton size="small" aria-label={t('screenShare.ask')} onClick={() => void askScreen(m)}>
-                              <VisibilityIcon fontSize="small" />
+                        {isAdmin && (
+                          <Tooltip title={t('users.roles')}>
+                            <IconButton size="small" aria-label={t('users.roles')} onClick={() => setRolesForId(m.id)}>
+                              <KeyIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
                         )}
@@ -418,13 +391,20 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                             {t('users.basicData')}
                           </Button>
                         )}
+                        {canAskScreen && m.status === 'active' && (
+                          <Tooltip title={t('screenShare.ask')}>
+                            <IconButton size="small" aria-label={t('screenShare.ask')} onClick={() => void askScreen(m)}>
+                              <VisibilityIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
                       </TableCell>
                     )}
                   </TableRow>
                 );
               })}
               {filteredMembers.length === 0 && !loading && (
-                <TableEmptyRow colSpan={isAdmin ? 8 : 7} icon={<PeopleIcon fontSize="inherit" />} title={t(members.length ? 'table.noMatch' : 'users.empty')} />
+                <TableEmptyRow colSpan={8} icon={<PeopleIcon fontSize="inherit" />} title={t(members.length ? 'table.noMatch' : 'users.empty')} />
               )}
             </TableBody>
           </Table>
@@ -499,6 +479,66 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setBalancesFor(null)}>{t('common.close')}</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={!!rolesFor} onClose={() => setRolesForId(null)} fullWidth maxWidth="xs">
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          {t('users.rolesOf', { name: rolesFor?.display_name ?? '' })}
+          <IconButton size="small" aria-label={t('common.close')} onClick={() => setRolesForId(null)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ display: 'grid', gap: 2 }}>
+          {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+          {rolesFor && (() => {
+            const m = rolesFor;
+            const availableRoles = roles.filter((r) => !m.role_ids.includes(r.id));
+            return (
+              <>
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                  {m.role_ids.map((rid, i) => (
+                    <Chip
+                      key={rid}
+                      label={m.role_names[i] ?? rid}
+                      size="small"
+                      onDelete={m.role_ids.length > 1 && (callerIsOwner || roles.some((r) => r.id === rid && !r.ownerOnly)) ? () => void revokeRole(m.id, rid) : undefined}
+                    />
+                  ))}
+                </Box>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                  <TextField
+                    select
+                    size="small"
+                    fullWidth
+                    label={t('users.col.addRole')}
+                    value={addRoleFor[m.id] ?? ''}
+                    onChange={(e) => setAddRoleFor((p) => ({ ...p, [m.id]: e.target.value }))}
+                    disabled={availableRoles.length === 0}
+                  >
+                    <MenuItem value=""><em>{t('common.select')}</em></MenuItem>
+                    {availableRoles.map((r) => {
+                      const blocked = r.ownerOnly === true && !callerIsOwner;
+                      return (
+                        <MenuItem key={r.id} value={r.id} disabled={blocked}>
+                          {blocked ? t('roles.byOwners', { role: roleLabel(r, locale, orgKind) }) : roleLabel(r, locale, orgKind)}
+                        </MenuItem>
+                      );
+                    })}
+                  </TextField>
+                  <Button size="small" onClick={() => void grantRole(m.id)} disabled={!addRoleFor[m.id]}>{t('common.add')}</Button>
+                </Box>
+                {callerIsOwner && ownerRoleId && m.status === 'active' && !m.role_ids.includes(ownerRoleId) && (
+                  <Box>
+                    <Button size="small" onClick={() => setMakeOwnerFor(m)}>{t('users.makeOwner')}</Button>
+                  </Box>
+                )}
+              </>
+            );
+          })()}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRolesForId(null)}>{t('common.close')}</Button>
         </DialogActions>
       </Dialog>
 
