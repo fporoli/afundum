@@ -102,6 +102,8 @@ services:
       # The Swiss commercial register (Zefix PublicREST) for modules that look companies up; off without them.
       ZEFIX_USER: ${ZEFIX_USER:-}
       ZEFIX_PASSWORD: ${ZEFIX_PASSWORD:-}
+      # An OSRM server for modules that plan routes (infra/osrm); estimates without it.
+      ROUTING_URL: ${ROUTING_URL:-}
       AI_USER_CALLS_PER_HOUR: ${AI_USER_CALLS_PER_HOUR:-}
       AI_AZURE_ENABLED: ${AI_AZURE_ENABLED:-}
       AZURE_TRANSCRIBE_CHF_PER_HOUR: ${AZURE_TRANSCRIBE_CHF_PER_HOUR:-}

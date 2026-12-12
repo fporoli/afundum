@@ -15,6 +15,8 @@
 #                           folder seeds/): additive, with no known passwords and no deliverable addresses, so also on prod
 #   remote.sh scheduled-reset  reset-seed from the files and images already on the server (the demo's timer, below)
 #   remote.sh portainer     (re)deploys Portainer, one per server, in its own stack
+#   remote.sh routing       (re)deploys the routing server (OSRM), one per server, its instances' ROUTING_URL
+#                           http://osrm:5000; OSRM_REGION (default europe/switzerland), OSRM_REFRESH=1 prepares anew
 #   remote.sh destroy       removes this instance entirely (a final dump is kept in $HOME)
 #
 # One GitHub Environment = one instance. Everything instance-specific derives from its name
@@ -140,7 +142,7 @@ write_app_env() {
     for name in POSTGRES_PASSWORD KEYCLOAK_ADMIN KEYCLOAK_ADMIN_PASSWORD API_JWT_SECRET DOCUMENTS_KEY DOCUMENTS_KEY_PREVIOUS \
       KEY_VAULT_URL KEY_VAULT_TENANT_ID KEY_VAULT_CLIENT_ID KEY_VAULT_CLIENT_SECRET \
       SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_PASSWORD SMTP_SECURE SHOW_DEMO_ACCOUNTS DEMO_RESET_EVERY_HOURS DEMO_INSTANCE_WEB DEMO_INSTANCE_API WORKFLOW_RECALL_DAYS TWO_FACTOR ORG_SCOPE EMAIL_VERIFY DEMO_POOL HOSTED_SEAT_LIMIT TERMS_URL MAIL_REDIRECT \
-      CONTACT_SITE_ORIGINS CONTACT_EMAIL NTFY_TOPIC_URL INSTANCE DEPLOYED_AT \
+      CONTACT_SITE_ORIGINS CONTACT_EMAIL NTFY_TOPIC_URL INSTANCE DEPLOYED_AT ROUTING_URL \
       EVENTS_MAILBOX EVENTS_INBOX IMAP_HOST IMAP_PORT IMAP_SECURE IMAP_USER IMAP_PASSWORD IMAP_FOLDER IMAP_DONE_FOLDER \
       BULK_SMTP_HOST BULK_SMTP_PORT BULK_SMTP_FROM BULK_SMTP_USER BULK_SMTP_PASSWORD BULK_SMTP_SECURE MAIL_BULK_PER_DAY_ORG MAIL_BULK_PER_DAY MAIL_BULK_PER_RUN MAIL_OUTBOX MAIL_PRIVATE_HOSTS \
       REALM_FILE DEX_CONFIG CONTAINER_PREFIX PG_PORT WEB_HOST API_HOST AUTH_HOST SITES_DOMAIN SSO_PROVIDER SSO_ISSUER SSO_JWKS_URL COMPOSE_PROFILES; do
@@ -242,6 +244,35 @@ portainer_remove() {
   rm -rf "$dir"
   if docker inspect edge-caddy >/dev/null 2>&1; then caddy_reload; fi
   echo "Portainer removed (its data volume edge_portainer_data is kept)."
+}
+
+# Routing: one OSRM server per server, its own stack in $EDGE/osrm (infra/osrm/docker-compose.yml), on the edge
+# network as `osrm`. The first run downloads and prepares OSRM_REGION (some minutes; `prepare` stays in the logs);
+# later runs find it prepared and only (re)start the server. Instances use it by their ROUTING_URL.
+osrm_up() {
+  local dir="$EDGE/osrm"
+  docker network inspect edge >/dev/null 2>&1 || docker network create edge
+  mkdir -p "$dir"
+  cp "$SRC/infra/osrm/docker-compose.yml" "$dir/docker-compose.yml"
+  ( umask 077; printf "OSRM_REGION='%s'\nOSRM_REFRESH='%s'\n" "${OSRM_REGION:-europe/switzerland}" "${OSRM_REFRESH:-}" > "$dir/.env" )
+  (cd "$dir" && docker compose up -d --force-recreate)
+  (cd "$dir" && docker compose logs --no-color --tail 5 prepare) || true
+  # The server answers once it has loaded the data.
+  for _ in $(seq 1 60); do
+    if docker exec osrm sh -c 'wget -q -O /dev/null "http://localhost:5000/route/v1/driving/8.5417,47.3769;8.6895,47.3926"' 2>/dev/null; then
+      echo "Routing server up (http://osrm:5000 on the edge network)."; return 0
+    fi
+    sleep 5
+  done
+  echo "Routing server did not answer; see: cd $dir && docker compose logs" >&2
+  return 1
+}
+
+osrm_remove() {
+  local dir="$EDGE/osrm"
+  if [ -f "$dir/docker-compose.yml" ]; then (cd "$dir" && docker compose down); fi
+  rm -rf "$EDGE/osrm"
+  echo "Routing server removed (its data volume osrm_data is kept)."
 }
 
 # Starts this instance's Postgres and waits until it accepts connections.
@@ -698,6 +729,8 @@ case "${1:-}" in
   destroy) destroy ;;
   portainer) portainer_up ;;
   portainer-remove) portainer_remove ;;
+  routing) osrm_up ;;
+  routing-remove) osrm_remove ;;
   deploy) deploy ;;
   seed) seed ;;
   showcase) showcase ;;
@@ -705,5 +738,5 @@ case "${1:-}" in
   reset-seed) reset_seed ;;
   scheduled-reset) scheduled_reset ;;
   deploy-reset) deploy_reset ;;
-  *) echo "usage: remote.sh deploy|seed|showcase|drop-seed-demo|reset-seed|deploy-reset|scheduled-reset|destroy|portainer|portainer-remove" >&2; exit 2 ;;
+  *) echo "usage: remote.sh deploy|seed|showcase|drop-seed-demo|reset-seed|deploy-reset|scheduled-reset|destroy|portainer|portainer-remove|routing|routing-remove" >&2; exit 2 ;;
 esac

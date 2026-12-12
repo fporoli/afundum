@@ -1,0 +1,47 @@
+# Routing: one OSRM server per server (infra/vps/remote.sh routing), shared by its instances over the edge network
+# at http://osrm:5000 (an instance's API gets it as ROUTING_URL). OpenStreetMap's data of OSRM_REGION (a Geofabrik
+# path, default europe/switzerland) is downloaded and prepared once into the volume (`prepare`, some minutes); a
+# refresh (OSRM_REFRESH=1) prepares it anew. Only the instances reach it: no host port, no site at the edge Caddy.
+name: osrm
+services:
+  prepare:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    volumes: [data:/data]
+    environment:
+      OSRM_REGION: ${OSRM_REGION:-europe/switzerland}
+      OSRM_REFRESH: ${OSRM_REFRESH:-}
+    # Extracting a country takes memory; a limit keeps the instances beside it safe (it fails instead).
+    mem_limit: ${OSRM_PREPARE_MEMORY:-4g}
+    entrypoint: ["/bin/sh", "-ec"]
+    # Prepared in /data/next, then moved over the old files: the server keeps answering until it restarts.
+    command:
+      - |
+        cd /data
+        if [ -f region.osrm.mldgr ] && [ "$$(cat region.name 2>/dev/null)" = "$$OSRM_REGION" ] && [ -z "$$OSRM_REFRESH" ]; then
+          echo "osrm: $$OSRM_REGION is prepared"; exit 0
+        fi
+        mkdir -p next
+        cd next
+        wget -q -O region.osm.pbf "https://download.geofabrik.de/$$OSRM_REGION-latest.osm.pbf"
+        osrm-extract -p /opt/car.lua region.osm.pbf
+        osrm-partition region.osrm
+        osrm-customize region.osrm
+        rm -f region.osm.pbf
+        echo "$$OSRM_REGION" > region.name
+        mv -f region.* /data/
+        echo "osrm: $$OSRM_REGION prepared"
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    container_name: osrm
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+    volumes: [data:/data]
+    command: ["osrm-routed", "--algorithm", "mld", "--max-table-size", "500", "/data/region.osrm"]
+    mem_limit: ${OSRM_MEMORY:-1500m}
+    restart: unless-stopped
+    networks: [edge]
+networks:
+  edge:
+    external: true
+volumes:
+  data:

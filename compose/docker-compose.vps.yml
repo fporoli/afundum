@@ -222,6 +222,8 @@ services:
       # The Swiss commercial register (Zefix PublicREST) for modules that look companies up; off without them.
       ZEFIX_USER: ${ZEFIX_USER:-}
       ZEFIX_PASSWORD: ${ZEFIX_PASSWORD:-}
+      # An OSRM server for modules that plan routes (the server's own: http://osrm:5000, infra/osrm); estimates without it.
+      ROUTING_URL: ${ROUTING_URL:-}
     depends_on:
       migrate: { condition: service_completed_successfully }
       mailpit: { condition: service_started }
