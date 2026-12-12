@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { CustomerContact, CustomerNoteKind } from '@apensum/shared/customers';
 import type { Db } from './db.service';
-import { CUSTOMER_NOTE_KINDS, TIME_OF_DAY, parseCustomerTerm } from '@apensum/shared/customers';
+import { CUSTOMER_NOTE_KINDS, TIME_OF_DAY, cleanCustomer, parseCustomerTerm } from '@apensum/shared/customers';
 
 /** The organization's term for its customers (organizations.settings.customers.term). */
 export async function customerTerm(db: Db, orgId: string) {
@@ -82,6 +82,35 @@ export class CustomersService {
       FROM customers c WHERE c.id = ${customerId}::uuid AND c.organization_id = ${orgId}::uuid
       RETURNING id`)).rows as { id: string }[];
     return rows[0]?.id ?? null;
+  }
+
+  /**
+   * A new customer for a module, e.g. one it imports or generates: checked as the customers page checks one
+   * (`cleanCustomer`; an owner must be a member), numbered on from the organization's last, without contacts. The
+   * module has checked the caller (it may edit the customers) and records the history (`VersionsService`, table
+   * `customers`). Answers its id, or what is wrong with it.
+   */
+  async create(db: Db, orgId: string, input: unknown): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    const c = cleanCustomer(input);
+    if (!c.ok) return c;
+    const v = c.value;
+    return db.transaction(async (tx) => {
+      if (v.ownerUserId) {
+        const member = (await tx.execute(sql`SELECT 1 FROM organization_memberships WHERE organization_id = ${orgId}::uuid AND user_id = ${v.ownerUserId}::uuid`)).rows.length > 0;
+        if (!member) return { ok: false as const, error: 'unknown-user' };
+      }
+      // The next free number of the organization (one at a time), as the customers page numbers them.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`customer-number:${orgId}`}))`);
+      const rows = (await tx.execute(sql`
+        INSERT INTO customers (organization_id, name, street, house_number, zip, city, country, email, phone, language, active,
+          number, category, website, vat_number, register_number, owner_user_id, notes)
+        VALUES (${orgId}::uuid, ${v.name}, ${v.street}, ${v.houseNumber}, ${v.zip}, ${v.city}, ${v.country}, ${v.email}, ${v.phone}, ${v.language}, ${v.active},
+          (SELECT COALESCE(max(number), 0) + 1 FROM customers WHERE organization_id = ${orgId}::uuid),
+          ${v.category}, ${v.website}, ${v.vatNumber}, ${v.registerNumber}, ${v.ownerUserId}, ${v.notes})
+        RETURNING id`)).rows as { id: string }[];
+      return { ok: true as const, id: rows[0].id };
+    });
   }
 
   /** What the organization calls its customers (Kunde, Auftraggeber, Mandant). */

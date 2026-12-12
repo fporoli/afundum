@@ -476,7 +476,7 @@ Without such a module, or with it off in the organization, `available` is false 
   categories, reports, the web's slots (`projectDialog`, `projectActions`, `customerCards`). A module then works without the other.
 - **The core's data through its services.** A plugin reads and writes the core's data through the services of the
   contract, not its tables: `PeopleService` (names, members, profiles, a member's proven e-mail address, basic data), `CustomersService` (customers,
-  contacts, the term, `addNote` for an entry in a customer's history such as a mail sent, with its day and optionally its time `happenedTime`, e.g. `timeIn(zone)`), `ProjectsService` (projects with their owner and cost item, subprojects, names, those matching a
+  contacts, the term, `create` for a new customer a module imports or generates, checked and numbered as the customers page does (the module records its history), `addNote` for an entry in a customer's history such as a mail sent, with its day and optionally its time `happenedTime`, e.g. `timeIn(zone)`), `ProjectsService` (projects with their owner and cost item, subprojects, names, those matching a
   word, "Ihre Referenz"/"z. H.", who booked, project time with its approval), `OrganizationsService` (the organization,
   its modules and settings), `StructureService` (departments, teams, leaders, management), `EmploymentService` (start,
   probation and exit, assignments and managers, workloads, work permits), `AbsencesReadService` (`approved`, `list`),
