@@ -259,7 +259,7 @@ osrm_up() {
   (cd "$dir" && docker compose logs --no-color --tail 5 prepare) || true
   # The server answers once it has loaded the data.
   for _ in $(seq 1 60); do
-    if docker exec osrm sh -c 'wget -q -O /dev/null "http://localhost:5000/route/v1/driving/8.5417,47.3769;8.6895,47.3926"' 2>/dev/null; then
+    if docker exec osrm sh -c 'wget -q -O /dev/null "http://127.0.0.1:5000/route/v1/driving/8.5417,47.3769;8.6895,47.3926"' 2>/dev/null; then
       echo "Routing server up (http://osrm:5000 on the edge network)."; return 0
     fi
     sleep 5
