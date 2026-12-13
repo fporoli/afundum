@@ -40,6 +40,7 @@ import { FlowsController } from './flows.controller';
 import { NewsController } from './news.controller';
 import { EventsController } from './events.controller';
 import { LibraryController } from './library.controller';
+import { ListsController } from './lists.controller';
 import { PublicLibraryController } from './public-library.controller';
 import { OrgMoveController } from './org-move.controller';
 import { OrgMoveService } from './org-move.service';
@@ -172,6 +173,7 @@ const plugins = loadApiPlugins();
     NewsController,
     EventsController,
     LibraryController,
+    ListsController,
     PublicLibraryController,
     OrgMoveController,
     WebsiteController,

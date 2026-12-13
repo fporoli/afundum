@@ -1,0 +1,425 @@
+import { Body, Controller, Delete, Get, Param, Post, Put, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { sql } from 'drizzle-orm';
+import type { Response } from 'express';
+import {
+  cleanEntry, cleanListSettings, mayAddEntries, mayChangeEntry, mayChangeList, maySeeList, LIST_TEMPLATES, MAX_ENTRIES, MAX_ENTRY_PHOTOS, MAX_LISTS,
+  type ListAccessRow, type ListEntriesBy, type ListField, type ListFunctions, type ListRights, type ListValue,
+} from '@apensum/shared/lists';
+import { grantedScopes } from '@apensum/shared/permissions';
+import { DbService, runInOrg, type Db } from './db.service';
+import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
+import { callerUserId, isOrgMember, permissionIdsOf } from './access';
+import type { AuthenticatedRequest } from './jwt.guard';
+import { VersionsService } from './versions.service';
+import { AuditService } from './audit.service';
+import { NotificationsService } from './notifications.service';
+import { NEWS_IMAGE_TYPES } from './news.controller';
+import { clock, sqlToday } from './clock';
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** The rights of these permission ids (nav.lists). */
+export function listRights(held: ReadonlySet<string>): ListRights {
+  return {
+    see: grantedScopes(held, 'nav.lists', 'see').size > 0,
+    use: grantedScopes(held, 'nav.lists', 'edit').size > 0,
+    manage: grantedScopes(held, 'nav.lists', 'edit').has('all'),
+  };
+}
+
+/** Whether a list's audience (its departments; none = everyone) takes in one who is in or leads `mine`. */
+export function inListAudience(departmentIds: readonly string[], mine: ReadonlySet<string>): boolean {
+  return departmentIds.length === 0 || departmentIds.some((d) => mine.has(d));
+}
+
+interface ListRow {
+  id: string; owner_user_id: string | null; name: string; description: string; icon: string; department_ids: string[];
+  entries_by: ListEntriesBy; fields: ListField[]; categories: string[]; functions: ListFunctions; template: string | null;
+}
+interface EntryRow {
+  id: string; title: string; body: string; category: string | null; values: Record<string, ListValue>; done: boolean;
+  added_by: string | null; added_by_name: string | null; added_at: string; photos: string[] | null;
+}
+
+const LIST_COLUMNS = sql`id, owner_user_id, name, description, icon, department_ids, entries_by, fields, categories, functions, template`;
+
+const access = (l: ListRow): ListAccessRow => ({ ownerUserId: l.owner_user_id, departmentIds: l.department_ids ?? [], entriesBy: l.entries_by });
+
+/**
+ * Lists (module "lists", changesets 190/191, docs/dev/FEATURES.md "Lists"): shared lists for everyone or some
+ * departments, managed by who holds `nav.lists:edit:all`, and private lists of one person. The rules are in
+ * packages/shared/src/lists.ts; every handler finds the caller and their rights itself. An entry's photos are core
+ * documents (encrypted at rest) of the entry.
+ */
+@Controller('organizations/:orgId/lists')
+export class ListsController {
+  constructor(
+    private readonly db: DbService,
+    private readonly documents: DocumentsService,
+    private readonly versions: VersionsService,
+    private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The audit log's line: what happened to which list or entry, never a name or a value. */
+  private log(orgId: string, callerId: string, action: string, targetType: string, targetId: string): void {
+    void this.audit.record(orgId, callerId, action, targetType, targetId, {}).catch(() => {});
+  }
+
+  /** The caller, their rights and the departments they are in or lead; null when not a member. */
+  private async caller(db: Db, orgId: string, req: AuthenticatedRequest): Promise<{ callerId: string; r: ListRights; mine: Set<string> } | null> {
+    if (!UUID.test(orgId)) return null;
+    const callerId = req.user ? await callerUserId(db, req.user) : null;
+    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return null;
+    const r = listRights(await permissionIdsOf(db, orgId, callerId));
+    const rows = (await db.execute(sql`
+      SELECT id FROM departments WHERE organization_id = ${orgId}::uuid AND leader_user_id = ${callerId}::uuid
+      UNION
+      SELECT department_id FROM (
+        SELECT DISTINCT ON (user_id) department_id FROM employee_assignments
+        WHERE organization_id = ${orgId}::uuid AND user_id = ${callerId}::uuid AND valid_from <= ${sqlToday(orgId)}
+        ORDER BY user_id, valid_from DESC) a WHERE department_id IS NOT NULL`)).rows as { id: string }[];
+    return { callerId, r, mine: new Set(rows.map((x) => x.id)) };
+  }
+
+  private async list(db: Db, orgId: string, id: unknown): Promise<ListRow | null> {
+    if (typeof id !== 'string' || !UUID.test(id)) return null;
+    const [row] = (await db.execute(sql`SELECT ${LIST_COLUMNS} FROM lists WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as unknown as ListRow[];
+    return row ?? null;
+  }
+
+  /** A list the caller sees, with what they may do in it; null when they do not see it. */
+  private async seen(db: Db, orgId: string, req: AuthenticatedRequest, id: unknown) {
+    const a = await this.caller(db, orgId, req);
+    const row = a ? await this.list(db, orgId, id) : null;
+    if (!a || !row) return null;
+    const l = access(row);
+    const aud = inListAudience(l.departmentIds, a.mine);
+    if (!maySeeList(a.r, l, a.callerId, aud)) return null;
+    return {
+      ...a, row, aud,
+      canChange: mayChangeList(a.r, l, a.callerId),
+      canAdd: mayAddEntries(a.r, l, a.callerId, aud),
+      mayChangeEntry: (addedBy: string | null) => mayChangeEntry(a.r, l, a.callerId, aud, addedBy),
+    };
+  }
+
+  private async entry(db: Db, listId: string, id: string): Promise<{ id: string; added_by: string | null; title: string } | null> {
+    if (!UUID.test(id)) return null;
+    const [row] = (await db.execute(sql`SELECT id, added_by, title FROM list_entries WHERE list_id = ${listId}::uuid AND id = ${id}::uuid`)).rows as { id: string; added_by: string | null; title: string }[];
+    return row ?? null;
+  }
+
+  /** Those whose open lists load again: the owner of a private list, else the organization's people. */
+  private async changed(orgId: string, list: { owner_user_id: string | null }, table: 'lists' | 'list_entries', id: string): Promise<void> {
+    if (list.owner_user_id) {
+      this.notifications.changed([list.owner_user_id], table, id);
+      return;
+    }
+    const db = this.db.getDb();
+    if (!db) return;
+    const rows = (await db.execute(sql`SELECT user_id FROM organization_memberships WHERE organization_id = ${orgId}::uuid AND status = 'active'`)).rows as { user_id: string }[];
+    this.notifications.changed(rows.map((r) => r.user_id), table, id);
+  }
+
+  /** The lists the caller sees (shared first, then their private ones), with counts, and what they may do. */
+  @Get()
+  async lists(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const empty = { ok: true as const, lists: [], canManage: false, canPrivate: false, templates: LIST_TEMPLATES };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const a = await this.caller(tx, orgId, req);
+      if (!a || (!a.r.see && !a.r.use)) return empty;
+      const rows = (await tx.execute(sql`
+        SELECT ${LIST_COLUMNS},
+               (SELECT count(*)::int FROM list_entries e WHERE e.list_id = l.id) AS entries,
+               (SELECT count(*)::int FROM list_entries e WHERE e.list_id = l.id AND NOT e.done) AS open
+        FROM lists l
+        WHERE l.organization_id = ${orgId}::uuid AND (l.owner_user_id IS NULL OR l.owner_user_id = ${a.callerId}::uuid)
+        ORDER BY l.owner_user_id NULLS FIRST, lower(l.name)`)).rows as unknown as (ListRow & { entries: number; open: number })[];
+      const lists = rows
+        .filter((l) => maySeeList(a.r, access(l), a.callerId, inListAudience(l.department_ids ?? [], a.mine)))
+        .map((l) => ({
+          id: l.id, name: l.name, description: l.description, icon: l.icon, private: l.owner_user_id !== null,
+          departmentIds: l.department_ids ?? [], entriesBy: l.entries_by, functions: l.functions, template: l.template,
+          entries: l.entries, open: l.open, canChange: mayChangeList(a.r, access(l), a.callerId),
+        }));
+      return { ok: true as const, lists, canManage: a.r.manage, canPrivate: a.r.use, templates: LIST_TEMPLATES };
+    });
+    return result ?? { ...empty, offline: true };
+  }
+
+  /** A list with its entries (each with its photos and who added it), and what the caller may do. */
+  @Get(':id')
+  async one(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s) return { ok: false as const, error: 'not-found' };
+      const entries = (await tx.execute(sql`
+        SELECT e.id, e.title, e.body, e.category, e."values", e.done, e.added_by,
+               to_char(e.added_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at,
+               COALESCE(NULLIF(u.display_name, ''), NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email) AS added_by_name,
+               (SELECT array_agg(d.id ORDER BY d.id) FROM documents d
+                 WHERE d.organization_id = e.organization_id AND d.source_table = 'list_entries' AND d.source_table_id = e.id) AS photos
+        FROM list_entries e LEFT JOIN users u ON u.id = e.added_by
+        WHERE e.list_id = ${s.row.id}::uuid
+        ORDER BY e.added_at DESC`)).rows as unknown as EntryRow[];
+      const l = s.row;
+      return {
+        ok: true as const,
+        list: {
+          id: l.id, name: l.name, description: l.description, icon: l.icon, private: l.owner_user_id !== null, departmentIds: l.department_ids ?? [],
+          entriesBy: l.entries_by, fields: l.fields, categories: l.categories, functions: l.functions, template: l.template,
+        },
+        canChange: s.canChange,
+        canAdd: s.canAdd,
+        entries: entries.map((e) => ({
+          id: e.id, title: e.title, body: e.body, category: e.category, values: e.values ?? {}, done: e.done,
+          addedBy: e.added_by_name, addedAt: e.added_at, photos: e.photos ?? [], canChange: s.mayChangeEntry(e.added_by),
+        })),
+      };
+    });
+    return result ?? { ok: true, offline: true, list: null, entries: [] };
+  }
+
+  /** Departments of this organization only; null when one is not. */
+  private async departments(db: Db, orgId: string, raw: unknown): Promise<string[] | null> {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw) || raw.length > 100 || raw.some((d) => typeof d !== 'string' || !UUID.test(d))) return null;
+    const ids = [...new Set((raw as string[]).map((d) => d.toLowerCase()))];
+    if (!ids.length) return [];
+    const [n] = (await db.execute(sql`SELECT count(*)::int AS n FROM departments WHERE organization_id = ${orgId}::uuid AND id = ANY(${`{${ids.join(',')}}`}::uuid[])`)).rows as { n: number }[];
+    return n.n === ids.length ? ids : null;
+  }
+
+  /** A new list: a private one (`private: true`, whoever uses lists) or a shared one (who manages lists). */
+  @Post()
+  async create(@Param('orgId') orgId: string, @Body() body: Record<string, unknown>, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const a = await this.caller(tx, orgId, req);
+      if (!a) return { ok: false as const, error: 'forbidden' };
+      const priv = body?.private === true;
+      if (priv ? !a.r.use : !a.r.manage) return { ok: false as const, error: 'forbidden' };
+      const c = cleanListSettings(body);
+      if (!c.ok) return c;
+      const departments = priv ? [] : await this.departments(tx, orgId, body?.departmentIds);
+      if (!departments) return { ok: false as const, error: 'invalid-departments' };
+      const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM lists WHERE organization_id = ${orgId}::uuid`)).rows as { n: number }[];
+      if (count.n >= MAX_LISTS) return { ok: false as const, error: 'too-many-lists' };
+      const template = typeof body?.template === 'string' && LIST_TEMPLATES.some((t) => t.id === body.template) ? body.template : null;
+      const v = c.value;
+      const [row] = (await tx.execute(sql`
+        INSERT INTO lists (organization_id, owner_user_id, name, description, icon, department_ids, entries_by, fields, categories, functions, template)
+        VALUES (${orgId}::uuid, ${priv ? a.callerId : null}::uuid, ${v.name}, ${v.description}, ${v.icon}, ${`{${departments.join(',')}}`}::uuid[],
+                ${v.entriesBy}, ${JSON.stringify(v.fields)}::jsonb, ${JSON.stringify(v.categories)}::jsonb, ${JSON.stringify(v.functions)}::jsonb, ${template})
+        RETURNING id, owner_user_id`)).rows as { id: string; owner_user_id: string | null }[];
+      return { ok: true as const, row, callerId: a.callerId, v: { ...v, departmentIds: departments, private: priv, template } };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('lists', result.row.id, 'insert', result.callerId, result.v).catch(() => {});
+    this.log(orgId, result.callerId, 'list.create', 'list', result.row.id);
+    void this.changed(orgId, result.row, 'lists', result.row.id).catch(() => {});
+    return { ok: true, id: result.row.id };
+  }
+
+  /** Changes a list's settings; a field taken away keeps its values in the entries (they show again when it is back). */
+  @Put(':id')
+  async update(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s || !s.canChange) return { ok: false as const, error: 'not-found' };
+      const c = cleanListSettings(body);
+      if (!c.ok) return c;
+      const departments = s.row.owner_user_id ? [] : await this.departments(tx, orgId, body?.departmentIds);
+      if (!departments) return { ok: false as const, error: 'invalid-departments' };
+      const v = c.value;
+      await tx.execute(sql`
+        UPDATE lists SET name = ${v.name}, description = ${v.description}, icon = ${v.icon}, department_ids = ${`{${departments.join(',')}}`}::uuid[],
+          entries_by = ${v.entriesBy}, fields = ${JSON.stringify(v.fields)}::jsonb, categories = ${JSON.stringify(v.categories)}::jsonb,
+          functions = ${JSON.stringify(v.functions)}::jsonb
+        WHERE id = ${s.row.id}::uuid`);
+      return { ok: true as const, row: s.row, callerId: s.callerId, v: { ...v, departmentIds: departments } };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('lists', id, 'update', result.callerId, result.v).catch(() => {});
+    this.log(orgId, result.callerId, 'list.update', 'list', id);
+    void this.changed(orgId, result.row, 'lists', id).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Deletes a list with its entries and their photos. */
+  @Delete(':id')
+  async remove(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s || !s.canChange) return { ok: false as const, error: 'not-found' };
+      const photos = (await tx.execute(sql`
+        SELECT d.id FROM documents d JOIN list_entries e ON e.id = d.source_table_id
+        WHERE d.organization_id = ${orgId}::uuid AND d.source_table = 'list_entries' AND e.list_id = ${s.row.id}::uuid`)).rows as { id: string }[];
+      await tx.execute(sql`DELETE FROM list_entries WHERE list_id = ${s.row.id}::uuid`);
+      await tx.execute(sql`DELETE FROM lists WHERE id = ${s.row.id}::uuid`);
+      for (const p of photos) await this.documents.remove(tx, p.id);
+      return { ok: true as const, row: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('lists', id, 'delete', result.callerId, { name: result.row.name }).catch(() => {});
+    this.log(orgId, result.callerId, 'list.delete', 'list', id);
+    void this.changed(orgId, result.row, 'lists', id).catch(() => {});
+    return { ok: true };
+  }
+
+  /** A new entry in a list the caller may add to. */
+  @Post(':id/entries')
+  async addEntry(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s) return { ok: false as const, error: 'not-found' };
+      if (!s.canAdd) return { ok: false as const, error: 'forbidden' };
+      const c = cleanEntry(s.row, body);
+      if (!c.ok) return c;
+      const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM list_entries WHERE list_id = ${s.row.id}::uuid`)).rows as { n: number }[];
+      if (count.n >= MAX_ENTRIES) return { ok: false as const, error: 'too-many-entries' };
+      const v = c.value;
+      const [row] = (await tx.execute(sql`
+        INSERT INTO list_entries (organization_id, list_id, title, body, category, "values", added_by, added_at)
+        VALUES (${orgId}::uuid, ${s.row.id}::uuid, ${v.title}, ${v.body}, ${v.category}, ${JSON.stringify(v.values)}::jsonb, ${s.callerId}::uuid,
+                ${clock.now().toISOString()}::timestamptz)
+        RETURNING id`)).rows as { id: string }[];
+      return { ok: true as const, id: row.id, list: s.row, callerId: s.callerId, v };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('list_entries', result.id, 'insert', result.callerId, { listId: id, ...result.v }).catch(() => {});
+    this.log(orgId, result.callerId, 'list.entry.create', 'list_entry', result.id);
+    void this.changed(orgId, result.list, 'list_entries', result.id).catch(() => {});
+    return { ok: true, id: result.id };
+  }
+
+  /** Changes an entry (whoever may change the list, or its author). */
+  @Put(':id/entries/:entryId')
+  async updateEntry(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
+      const c = cleanEntry(s.row, body);
+      if (!c.ok) return c;
+      const v = c.value;
+      await tx.execute(sql`UPDATE list_entries SET title = ${v.title}, body = ${v.body}, category = ${v.category}, "values" = ${JSON.stringify(v.values)}::jsonb
+        WHERE id = ${e.id}::uuid`);
+      return { ok: true as const, list: s.row, callerId: s.callerId, v };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('list_entries', entryId, 'update', result.callerId, { listId: id, ...result.v }).catch(() => {});
+    this.log(orgId, result.callerId, 'list.entry.update', 'list_entry', entryId);
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Checks an entry off or on again (a list with the function `check`; whoever may add entries). */
+  @Put(':id/entries/:entryId/done')
+  async done(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Body() body: { done?: unknown }, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      if (!s.row.functions?.check) return { ok: false as const, error: 'list-no-check' };
+      if (!s.canAdd) return { ok: false as const, error: 'forbidden' };
+      const done = body?.done === true;
+      await tx.execute(sql`UPDATE list_entries SET done = ${done} WHERE id = ${e.id}::uuid`);
+      return { ok: true as const, list: s.row, callerId: s.callerId, done };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('list_entries', entryId, 'update', result.callerId, { done: result.done }).catch(() => {});
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Deletes an entry with its photos. */
+  @Delete(':id/entries/:entryId')
+  async removeEntry(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
+      const photos = (await tx.execute(sql`SELECT id FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'list_entries' AND source_table_id = ${e.id}`)).rows as { id: string }[];
+      await tx.execute(sql`DELETE FROM list_entries WHERE id = ${e.id}::uuid`);
+      for (const p of photos) await this.documents.remove(tx, p.id);
+      return { ok: true as const, list: s.row, callerId: s.callerId, title: e.title };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('list_entries', entryId, 'delete', result.callerId, { listId: id, title: result.title }).catch(() => {});
+    this.log(orgId, result.callerId, 'list.entry.delete', 'list_entry', entryId);
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true };
+  }
+
+  /** A photo for an entry (png, jpeg, gif, webp; at most MAX_ENTRY_PHOTOS). */
+  @Post(':id/entries/:entryId/photos')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1 } }))
+  async addPhoto(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
+      if (!file?.buffer?.length) return { ok: false as const, error: 'file-required' };
+      if (!NEWS_IMAGE_TYPES.includes(file.mimetype)) return { ok: false as const, error: 'list-image-type' };
+      const [n] = (await tx.execute(sql`SELECT count(*)::int AS n FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'list_entries' AND source_table_id = ${e.id}`)).rows as { n: number }[];
+      if (n.n >= MAX_ENTRY_PHOTOS) return { ok: false as const, error: 'list-too-many-photos' };
+      const documentId = await this.documents.upload(tx, orgId, s.callerId, file, { table: 'list_entries', id: e.id });
+      return { ok: true as const, documentId, list: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'list.photo.add', 'list_entry', entryId);
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true, documentId: result.documentId };
+  }
+
+  private async photoOf(db: Db, orgId: string, entryId: string, documentId: string): Promise<boolean> {
+    return UUID.test(documentId)
+      && (await db.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'list_entries' AND source_table_id = ${entryId} AND id = ${documentId}::uuid`)).rows.length > 0;
+  }
+
+  /** Removes a photo from an entry. */
+  @Delete(':id/entries/:entryId/photos/:documentId')
+  async removePhoto(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      if (!s || !e || !(await this.photoOf(tx, orgId, e.id, documentId))) return { ok: false as const, error: 'not-found' };
+      if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
+      await this.documents.remove(tx, documentId);
+      return { ok: true as const, list: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'list.photo.remove', 'list_entry', entryId);
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true };
+  }
+
+  /** An entry's photo, for whoever sees the list. */
+  @Get(':id/entries/:entryId/photos/:documentId')
+  async photo(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
+    const doc = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      return s && e && (await this.photoOf(tx, orgId, e.id, documentId)) ? this.documents.get(tx, documentId) : undefined;
+    });
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'not-found' });
+      return;
+    }
+    await this.documents.send(res, doc);
+  }
+}

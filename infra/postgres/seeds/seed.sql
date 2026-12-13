@@ -1249,6 +1249,42 @@ VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c
         true, 1)
 ON CONFLICT DO NOTHING;
 
+-- Lists (190, module "lists"): Acme's office library and its shared shopping list (checked off), Social's material
+-- (who manages lists adds to it: the board). Fixed ids; a list seeded before keeps what its people changed since.
+INSERT INTO lists (id, organization_id, owner_user_id, name, description, icon, entries_by, fields, categories, functions, template)
+VALUES
+  (pg_temp.seed_id('acme:list:books'), 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', NULL, 'Office library',
+   'Books anyone may borrow: take one, put it back when you are done.', 'book', 'viewers',
+   '[{"key":"author","label":"Author","type":"text"},{"key":"year","label":"Year","type":"number"},{"key":"isbn","label":"ISBN","type":"text"},{"key":"language","label":"Language","type":"text"}]',
+   '["Novel","Non-fiction","Professional"]', '{}', 'books'),
+  (pg_temp.seed_id('acme:list:shopping'), 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', NULL, 'Office shopping',
+   'What the kitchen and the printer need; check it off once bought.', 'cart', 'viewers',
+   '[{"key":"quantity","label":"Quantity","type":"text"},{"key":"shop","label":"Shop","type":"text"}]',
+   '[]', '{"check":true}', 'shopping'),
+  (pg_temp.seed_id('social:list:material'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', NULL, 'Material',
+   'Was der Verein hat und wo es ist.', 'inventory', 'managers',
+   '[{"key":"count","label":"Anzahl","type":"number"},{"key":"state","label":"Zustand","type":"choice","options":["neu","gut","gebraucht","defekt"]},{"key":"place","label":"Standort","type":"text"}]',
+   '["Bälle","Trainingsmaterial","Festmaterial"]', '{}', 'empty')
+ON CONFLICT DO NOTHING;
+INSERT INTO list_entries (id, organization_id, list_id, title, body, category, "values", done, added_by, added_at)
+SELECT pg_temp.seed_id(e.key || ':' || e.title), e.org::uuid, pg_temp.seed_id(e.key), e.title, e.body, e.category, e.vals::jsonb, e.done, e.by::uuid,
+       now() - make_interval(days => e.ago)
+FROM (VALUES
+  ('acme:list:books', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'Clean Code', 'Short functions, good names, tests first.', 'Professional', '{"author":"Robert C. Martin","year":2008,"language":"English"}', false, 40),
+  ('acme:list:books', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'The Pragmatic Programmer', '', 'Professional', '{"author":"Andrew Hunt, David Thomas","year":1999,"language":"English"}', false, 38),
+  ('acme:list:books', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222226', 'Sapiens', 'A brief history of humankind.', 'Non-fiction', '{"author":"Yuval Noah Harari","year":2011,"language":"Deutsch"}', false, 20),
+  ('acme:list:books', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222225', 'Momo', '', 'Novel', '{"author":"Michael Ende","year":1973,"language":"Deutsch"}', false, 5),
+  ('acme:list:shopping', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222227', 'Coffee beans', '', NULL, '{"quantity":"2 kg","shop":"Migros"}', false, 2),
+  ('acme:list:shopping', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222228', 'Printer paper A4', '', NULL, '{"quantity":"5 packs","shop":"Office supplies"}', false, 1),
+  ('acme:list:shopping', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222226', 'Oat milk', '', NULL, '{"quantity":"6 l","shop":"Coop"}', true, 3),
+  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333301', 'Fussbälle Grösse 5', '', 'Bälle', '{"count":12,"state":"gut","place":"Materialraum"}', false, 60),
+  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333301', 'Hütchen', 'Orange und gelb, im blauen Sack.', 'Trainingsmaterial', '{"count":40,"state":"gut","place":"Materialraum"}', false, 60),
+  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333301', 'Festbank-Garnituren', 'Tisch und zwei Bänke je Garnitur.', 'Festmaterial', '{"count":6,"state":"gebraucht","place":"Clubhaus"}', false, 45),
+  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333303', 'Pavillon 3 × 6 m', '', 'Festmaterial', '{"count":1,"state":"neu","place":"Clubhaus"}', false, 10)
+) AS e(key, org, by, title, body, category, vals, done, ago)
+WHERE EXISTS (SELECT 1 FROM lists WHERE id = pg_temp.seed_id(e.key))
+ON CONFLICT DO NOTHING;
+
 -- The club on the login screen's demo-account dropdown.
 UPDATE instance_settings SET "values" = "values" || jsonb_build_object('08', '{"name":"Verein (Social, owner)","user":"admin@social.com","password":"admin"}')
 WHERE key = 'login.demo_accounts' AND NOT ("values" ? '08');

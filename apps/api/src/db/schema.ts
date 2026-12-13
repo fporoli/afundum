@@ -2123,6 +2123,73 @@ export const websites = pgTable("websites", {
 	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text])`),
 ]);
 
+export const lists = pgTable("lists", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	owner_user_id: uuid(),
+	name: text().notNull(),
+	description: text().default('').notNull(),
+	icon: text().default('checklist').notNull(),
+	department_ids: uuid().array().default(sql`'{}'`).notNull(),
+	entries_by: text().default('viewers').notNull(),
+	fields: jsonb().default([]).notNull(),
+	categories: jsonb().default([]).notNull(),
+	functions: jsonb().default({}).notNull(),
+	template: text(),
+}, (table) => [
+	index("idx_lists_org").using("btree", table.organization_id.asc().nullsLast(), table.owner_user_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "lists_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.owner_user_id],
+			foreignColumns: [users.id],
+			name: "lists_owner_user_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("lists_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("lists_categories_check", sql`jsonb_typeof(categories) = 'array'::text`),
+	check("lists_entries_by_check", sql`entries_by = ANY (ARRAY['viewers'::text, 'managers'::text])`),
+	check("lists_fields_check", sql`jsonb_typeof(fields) = 'array'::text`),
+	check("lists_functions_check", sql`jsonb_typeof(functions) = 'object'::text`),
+	check("lists_name_check", sql`(length(name) >= 1) AND (length(name) <= 120)`),
+]);
+
+export const list_entries = pgTable("list_entries", {
+	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	list_id: uuid().notNull(),
+	title: text().notNull(),
+	body: text().default('').notNull(),
+	category: text(),
+	values: jsonb().default({}).notNull(),
+	done: boolean().default(false).notNull(),
+	added_by: uuid(),
+	added_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	index("idx_list_entries_list").using("btree", table.list_id.asc().nullsLast(), table.added_at.desc().nullsFirst()),
+	index("idx_list_entries_org").using("btree", table.organization_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.added_by],
+			foreignColumns: [users.id],
+			name: "list_entries_added_by_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.list_id],
+			foreignColumns: [lists.id],
+			name: "list_entries_list_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "list_entries_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("list_entries_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("list_entries_title_check", sql`(length(title) >= 1) AND (length(title) <= 200)`),
+	check("list_entries_values_check", sql`jsonb_typeof("values") = 'object'::text`),
+]);
+
 export const role_permissions = pgTable("role_permissions", {
 	role_id: uuid().notNull(),
 	permission_id: varchar({ length: 64 }).notNull(),

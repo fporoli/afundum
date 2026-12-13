@@ -70,6 +70,9 @@ export const NAV_OBJECTS: PermissionObject[] = [
   // Library (module "library", library.controller.ts, library.ts): `see:all` reads the public and the members' folders,
   // `edit:all` makes folders and adds, renames and removes files; the board's folders need section.library.board too.
   { id: 'nav.library', kind: 'nav', scopes: ['all'], caption: 'nav.library' },
+  // Lists (module "lists", lists.controller.ts, lists.ts): `see` sees the shared lists meant for one, `edit:own` also keeps
+  // private lists and adds entries where a list lets everyone who sees it, `edit:all` manages the shared lists.
+  { id: 'nav.lists', kind: 'nav', scopes: ['own', 'all'], caption: 'nav.lists' },
   // Website (module "website", website.controller.ts, website.ts): `edit:all` makes and publishes the organization's website.
   { id: 'nav.website', kind: 'nav', scopes: ['all'], caption: 'nav.website' },
   { id: 'nav.documents', kind: 'nav', scopes: ['own'], caption: 'nav.documents' },
@@ -142,6 +145,7 @@ export const OWNER_PERMISSIONS: readonly string[] = [
   'nav.events:edit:all',
   'nav.library:edit:all',
   'section.library.board:see:all',
+  'nav.lists:edit:all',
   'nav.website:edit:all',
 ];
 

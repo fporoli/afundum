@@ -33,6 +33,7 @@ import {
   ForumIcon,
   FolderSharedIcon,
   WebIcon,
+  ChecklistIcon,
 } from './icons';
 import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
@@ -40,6 +41,7 @@ import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 const Home = lazy(() => import('./Home'));
 const Events = lazy(() => import('./Events'));
 const Library = lazy(() => import('./Library'));
+const Lists = lazy(() => import('./Lists'));
 const Website = lazy(() => import('./Website'));
 const MyData = lazy(() => import('./MyData'));
 const ProjectTime = lazy(() => import('./ProjectTime'));
@@ -280,6 +282,13 @@ export const CORE_PAGES: AppPage[] = [
     object: 'nav.library',
     nav: { group: 'organization', after: 'news', label: 'nav.library', icon: <FolderSharedIcon fontSize="small" /> },
     render: (c) => <Library orgId={c.orgId} authHeaders={c.authHeaders} />,
+  },
+  {
+    section: 'lists',
+    hash: '#/lists',
+    object: 'nav.lists',
+    nav: { group: 'organization', after: 'news', label: 'nav.lists', icon: <ChecklistIcon fontSize="small" /> },
+    render: (c) => <Lists orgId={c.orgId} authHeaders={c.authHeaders} />,
   },
   {
     section: 'website',

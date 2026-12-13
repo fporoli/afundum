@@ -890,6 +890,47 @@ The library (181, module `library`, `library.controller.ts`): folders at a level
 members, the board) and their files, each a core document (encrypted at rest). A folder with files cannot be removed
 (`ON DELETE RESTRICT`); removing a file removes its document.
 
+## Lists (2 tables)
+
+```mermaid
+erDiagram
+    organizations ||--o{ lists : "has"
+    users ||--o{ lists : "owns"
+    lists ||--o{ list_entries : "holds"
+    users ||--o{ list_entries : "added"
+    list_entries ||--o{ documents : "photos"
+
+    lists {
+        uuid id PK
+        uuid organization_id FK
+        uuid owner_user_id FK "set: a private list"
+        text name
+        text description
+        text icon
+        uuid_array department_ids "empty: everyone"
+        text entries_by "viewers | managers"
+        jsonb fields "the list's own fields"
+        jsonb categories
+        jsonb functions "check"
+        text template
+    }
+    list_entries {
+        uuid id PK
+        uuid organization_id FK
+        uuid list_id FK
+        text title
+        text body "Markdown"
+        text category
+        jsonb values "by field key"
+        boolean done
+        uuid added_by FK
+        timestamptz added_at
+    }
+```
+
+Lists (190, module `lists`, `lists.controller.ts`): shared lists (no owner, seen by everyone or the departments named) and private ones (`owner_user_id`, removed with the person), with their entries (`ON DELETE CASCADE`).\
+An entry's photos are core documents (`source_table` `list_entries`); the API removes them with the entry or its list.
+
 ## Website (3 tables)
 
 ```mermaid

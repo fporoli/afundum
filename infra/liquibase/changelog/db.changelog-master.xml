@@ -204,6 +204,8 @@
     <include file="187-website-custom.sql" relativeToChangelogFile="true"/>
     <include file="188-customer-note-chat.sql" relativeToChangelogFile="true"/>
     <include file="189-mail-outbox.sql" relativeToChangelogFile="true"/>
+    <include file="190-lists.sql" relativeToChangelogFile="true"/>
+    <include file="191-permission-lists.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

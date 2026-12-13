@@ -11,6 +11,17 @@ import type { Locale } from './dictionaries';
 // prettier-ignore
 export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
   de: {
+    "lists.subtitle": "Geteilte Listen für alle oder einige Abteilungen, und deine privaten.",
+    "lists.empty": "Für dich gibt es noch keine Liste.",
+    "lists.emptyCreate": "Beginne mit einer Vorlage: Bücher, Einkaufsliste oder eine leere Liste mit eigenen Feldern.",
+    "lists.kind.sharedHint": "Eine geteilte Liste sehen alle oder die Abteilungen, die du wählst; du bestimmst, wer Einträge erfasst.",
+    "lists.kind.privateHint": "Eine private Liste siehst nur du.",
+    "lists.privateHint": "Privat: Nur du siehst diese Liste.",
+    "lists.template.emptyHint": "Titel, Text und Fotos; eigene Felder fügst du hinzu.",
+    "lists.fieldsHint": "Jeder Eintrag hat Titel, Text, Fotos und Kategorie; ergänze, was er sonst braucht.",
+    "lists.noEntriesAdd": "Erfasse den ersten.",
+    "errors.invalid-departments": "Wähle Abteilungen dieser Organisation.",
+    "errors.invalid-list-category": "Wähle eine Kategorie der Liste.",
     "errors.move-needs-access": "Um ein Modul umzuziehen, müssen deine Rollen alle seine Daten erreichen (sehen zum Exportieren, bearbeiten zum Importieren); die Rolle Inhaber allein zeigt keine.",
     "move.intro": "Die Datei enthält die Personen mit ihren Rollen und Teams (ohne Passwörter: alle setzen über eine Einladung ein neues) und die Daten der Module, die mitkommen, mit ihren Dokumenten. Verschlüsselt ist sie mit einer Passphrase, die du wählst: Bewahre die Passphrase getrennt von der Datei auf. Was nicht mitkommt (Verlauf, Audit-Log, die Module, die bleiben), bleibt hier.",
     "move.importIntro": "Eine Datei, die aus einer anderen Organisation exportiert wurde, in diese hier. Die Module, die sie mitbringt, müssen hier eingeschaltet und lizenziert und noch leer sein. Prüfe die Datei zuerst: Bis du importierst, ändert sich nichts.",
