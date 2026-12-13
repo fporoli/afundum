@@ -2167,6 +2167,8 @@ export const list_entries = pgTable("list_entries", {
 	done: boolean().default(false).notNull(),
 	added_by: uuid(),
 	added_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	status: text(),
+	expires_at: timestamp({ withTimezone: true, mode: 'string' }),
 }, (table) => [
 	index("idx_list_entries_list").using("btree", table.list_id.asc().nullsLast(), table.added_at.desc().nullsFirst()),
 	index("idx_list_entries_org").using("btree", table.organization_id.asc().nullsLast()),
@@ -2500,6 +2502,34 @@ export const event_responses = pgTable("event_responses", {
    FROM events p
   WHERE (p.id = event_responses.event_id)))`  }),
 	check("event_responses_answer_check", sql`answer = ANY (ARRAY['yes'::text, 'no'::text, 'maybe'::text])`),
+]);
+
+export const list_entry_interests = pgTable("list_entry_interests", {
+	organization_id: uuid().notNull(),
+	entry_id: uuid().notNull(),
+	user_id: uuid().notNull(),
+	message: text().default('').notNull(),
+	at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	index("idx_list_entry_interests_org").using("btree", table.organization_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.entry_id],
+			foreignColumns: [list_entries.id],
+			name: "list_entry_interests_entry_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "list_entry_interests_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "list_entry_interests_user_id_fkey"
+		}).onDelete("cascade"),
+	primaryKey({ columns: [table.entry_id, table.user_id], name: "list_entry_interests_pkey"}),
+	pgPolicy("list_entry_interests_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("list_entry_interests_message_check", sql`length(message) <= 1000`),
 ]);
 
 export const vault_object_keys = pgTable("vault_object_keys", {

@@ -53,7 +53,7 @@ test('an entry: a title, a known category, its fields\' values; a required field
   assert.deepEqual(cleanEntry(books, { title: 'Momo', category: 'Krimi', values: { author: 'Ende' } }), { ok: false, error: 'invalid-list-category' });
   assert.deepEqual(cleanEntry(books, { title: 'Momo', values: { author: 'Ende', year: 'x' } }), { ok: false, error: 'invalid-list-value', field: 'year' });
   const ok = cleanEntry(books, { title: ' Momo ', category: 'Roman', values: { author: 'Michael Ende', year: 1973, read: false, other: 'dropped' } });
-  assert.deepEqual(ok, { ok: true, value: { title: 'Momo', body: '', category: 'Roman', values: { author: 'Michael Ende', year: 1973 } } });
+  assert.deepEqual(ok, { ok: true, value: { title: 'Momo', body: '', category: 'Roman', values: { author: 'Michael Ende', year: 1973 }, status: null } });
 });
 
 test('who sees and changes: a private list only its owner; a shared one its audience and who manages lists', () => {
@@ -85,3 +85,34 @@ test('every template is a valid list', () => {
     assert.equal(r.value.icon, tpl.icon);
   }
 });
+
+test('functions: statuses, expiry and contact are checked (no lending: that is HR\'s)', async () => {
+  const { cleanFunctions } = await import('./lists.ts');
+  assert.deepEqual(cleanFunctions({ contact: true, lending: true, statuses: ['frei', 'Frei', 'weg'], expiryDays: 30, x: 1 }), { contact: true, statuses: ['frei', 'weg'], expiryDays: 30 });
+  assert.equal(cleanFunctions({ expiryDays: 0 }), null);
+  assert.equal(cleanFunctions({ expiryDays: 1.5 }), null);
+  assert.equal(cleanFunctions({ statuses: [''] }), null);
+  assert.deepEqual(cleanFunctions({ statuses: [] }), {});
+  assert.deepEqual(cleanListSettings({ name: 'x', functions: { expiryDays: 999 } }), { ok: false, error: 'invalid-list-functions' });
+});
+
+test('an entry takes one of the list\'s statuses, the first when none is given', () => {
+  const market = { fields: [], categories: [], functions: { statuses: ['frei', 'reserviert'] } };
+  assert.equal(cleanEntry(market, { title: 'Velo' }).value.status, 'frei');
+  assert.equal(cleanEntry(market, { title: 'Velo', status: 'reserviert' }).value.status, 'reserviert');
+  assert.deepEqual(cleanEntry(market, { title: 'Velo', status: 'weg' }), { ok: false, error: 'invalid-list-status' });
+  assert.equal(cleanEntry({ fields: [], categories: [] }, { title: 'Velo', status: 'frei' }).value.status, null);
+});
+
+test('interest follows the list and the entry', async () => {
+  const { mayShowInterest } = await import('./lists.ts');
+  const member = { see: true, use: true, manage: false };
+  const guest = { see: true, use: false, manage: false };
+  const market = { ownerUserId: null, departmentIds: [], entriesBy: 'viewers', functions: { contact: true } };
+  assert.equal(mayShowInterest(member, market, 'u1', true, 'u2'), true);
+  assert.equal(mayShowInterest(member, market, 'u1', true, 'u1'), false, 'not on one\'s own entry');
+  assert.equal(mayShowInterest(member, market, 'u1', true, null), false, 'not without an author');
+  assert.equal(mayShowInterest(guest, market, 'u1', true, 'u2'), false);
+  assert.equal(mayShowInterest(member, { ...market, functions: {} }, 'u1', true, 'u2'), false);
+});
+

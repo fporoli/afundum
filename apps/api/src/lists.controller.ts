@@ -3,7 +3,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import {
-  cleanEntry, cleanListSettings, mayAddEntries, mayChangeEntry, mayChangeList, maySeeList, LIST_TEMPLATES, MAX_ENTRIES, MAX_ENTRY_PHOTOS, MAX_LISTS,
+  cleanEntry, cleanListSettings, mayAddEntries, mayChangeEntry, mayChangeList, maySeeList, mayShowInterest,
+  LIST_TEMPLATES, MAX_ENTRIES, MAX_ENTRY_PHOTOS, MAX_INTEREST_MESSAGE, MAX_LISTS,
   type ListAccessRow, type ListEntriesBy, type ListField, type ListFunctions, type ListRights, type ListValue,
 } from '@apensum/shared/lists';
 import { grantedScopes } from '@apensum/shared/permissions';
@@ -15,7 +16,7 @@ import { VersionsService } from './versions.service';
 import { AuditService } from './audit.service';
 import { NotificationsService } from './notifications.service';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { clock, sqlToday } from './clock';
+import { clock, sqlNow, sqlToday } from './clock';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -40,11 +41,14 @@ interface ListRow {
 interface EntryRow {
   id: string; title: string; body: string; category: string | null; values: Record<string, ListValue>; done: boolean;
   added_by: string | null; added_by_name: string | null; added_at: string; photos: string[] | null;
+  status: string | null; expires_at: string | null; expired: boolean; interests: number; my_interest: boolean;
 }
 
 const LIST_COLUMNS = sql`id, owner_user_id, name, description, icon, department_ids, entries_by, fields, categories, functions, template`;
 
-const access = (l: ListRow): ListAccessRow => ({ ownerUserId: l.owner_user_id, departmentIds: l.department_ids ?? [], entriesBy: l.entries_by });
+const access = (l: ListRow): ListAccessRow & { functions: ListFunctions } => ({
+  ownerUserId: l.owner_user_id, departmentIds: l.department_ids ?? [], entriesBy: l.entries_by, functions: l.functions ?? {},
+});
 
 /**
  * Lists (module "lists", changesets 190/191, docs/dev/FEATURES.md "Lists"): shared lists for everyone or some
@@ -102,13 +106,18 @@ export class ListsController {
       canChange: mayChangeList(a.r, l, a.callerId),
       canAdd: mayAddEntries(a.r, l, a.callerId, aud),
       mayChangeEntry: (addedBy: string | null) => mayChangeEntry(a.r, l, a.callerId, aud, addedBy),
+      mayInterest: (addedBy: string | null) => mayShowInterest(a.r, l, a.callerId, aud, addedBy),
     };
   }
 
-  private async entry(db: Db, listId: string, id: string): Promise<{ id: string; added_by: string | null; title: string } | null> {
+  /** An entry of the list; an expired one only for who may change it (`mayChange`), as if it were not there for others. */
+  private async entry(db: Db, listId: string, id: string, mayChange?: (addedBy: string | null) => boolean): Promise<{ id: string; added_by: string | null; title: string } | null> {
     if (!UUID.test(id)) return null;
-    const [row] = (await db.execute(sql`SELECT id, added_by, title FROM list_entries WHERE list_id = ${listId}::uuid AND id = ${id}::uuid`)).rows as { id: string; added_by: string | null; title: string }[];
-    return row ?? null;
+    const [row] = (await db.execute(sql`
+      SELECT id, added_by, title, (expires_at IS NOT NULL AND expires_at <= ${sqlNow()}) AS expired
+      FROM list_entries WHERE list_id = ${listId}::uuid AND id = ${id}::uuid`)).rows as { id: string; added_by: string | null; title: string; expired: boolean }[];
+    if (!row || (row.expired && mayChange && !mayChange(row.added_by))) return null;
+    return row;
   }
 
   /** Those whose open lists load again: the owner of a private list, else the organization's people. */
@@ -132,8 +141,8 @@ export class ListsController {
       if (!a || (!a.r.see && !a.r.use)) return empty;
       const rows = (await tx.execute(sql`
         SELECT ${LIST_COLUMNS},
-               (SELECT count(*)::int FROM list_entries e WHERE e.list_id = l.id) AS entries,
-               (SELECT count(*)::int FROM list_entries e WHERE e.list_id = l.id AND NOT e.done) AS open
+               (SELECT count(*)::int FROM list_entries e WHERE e.list_id = l.id AND (e.expires_at IS NULL OR e.expires_at > ${sqlNow()})) AS entries,
+               (SELECT count(*)::int FROM list_entries e WHERE e.list_id = l.id AND NOT e.done AND (e.expires_at IS NULL OR e.expires_at > ${sqlNow()})) AS open
         FROM lists l
         WHERE l.organization_id = ${orgId}::uuid AND (l.owner_user_id IS NULL OR l.owner_user_id = ${a.callerId}::uuid)
         ORDER BY l.owner_user_id NULLS FIRST, lower(l.name)`)).rows as unknown as (ListRow & { entries: number; open: number })[];
@@ -155,15 +164,21 @@ export class ListsController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
       if (!s) return { ok: false as const, error: 'not-found' };
-      const entries = (await tx.execute(sql`
-        SELECT e.id, e.title, e.body, e.category, e."values", e.done, e.added_by,
+      const rows = (await tx.execute(sql`
+        SELECT e.id, e.title, e.body, e.category, e."values", e.done, e.added_by, e.status,
                to_char(e.added_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS added_at,
+               to_char(e.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS expires_at,
+               (e.expires_at IS NOT NULL AND e.expires_at <= ${sqlNow()}) AS expired,
                COALESCE(NULLIF(u.display_name, ''), NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email) AS added_by_name,
                (SELECT array_agg(d.id ORDER BY d.id) FROM documents d
-                 WHERE d.organization_id = e.organization_id AND d.source_table = 'list_entries' AND d.source_table_id = e.id) AS photos
+                 WHERE d.organization_id = e.organization_id AND d.source_table = 'list_entries' AND d.source_table_id = e.id) AS photos,
+               (SELECT count(*)::int FROM list_entry_interests i WHERE i.entry_id = e.id) AS interests,
+               EXISTS (SELECT 1 FROM list_entry_interests i WHERE i.entry_id = e.id AND i.user_id = ${s.callerId}::uuid) AS my_interest
         FROM list_entries e LEFT JOIN users u ON u.id = e.added_by
         WHERE e.list_id = ${s.row.id}::uuid
         ORDER BY e.added_at DESC`)).rows as unknown as EntryRow[];
+      // An expired entry is gone for everyone but who may change it (they extend it or delete it).
+      const entries = rows.filter((e) => !e.expired || s.mayChangeEntry(e.added_by));
       const l = s.row;
       return {
         ok: true as const,
@@ -176,6 +191,8 @@ export class ListsController {
         entries: entries.map((e) => ({
           id: e.id, title: e.title, body: e.body, category: e.category, values: e.values ?? {}, done: e.done,
           addedBy: e.added_by_name, addedAt: e.added_at, photos: e.photos ?? [], canChange: s.mayChangeEntry(e.added_by),
+          status: e.status, expiresAt: e.expires_at, expired: e.expired,
+          interests: e.interests, myInterest: e.my_interest, canInterest: s.mayInterest(e.added_by), mine: e.added_by === s.callerId,
         })),
       };
     });
@@ -283,10 +300,11 @@ export class ListsController {
       const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM list_entries WHERE list_id = ${s.row.id}::uuid`)).rows as { n: number }[];
       if (count.n >= MAX_ENTRIES) return { ok: false as const, error: 'too-many-entries' };
       const v = c.value;
+      const days = s.row.functions?.expiryDays ?? null;
       const [row] = (await tx.execute(sql`
-        INSERT INTO list_entries (organization_id, list_id, title, body, category, "values", added_by, added_at)
-        VALUES (${orgId}::uuid, ${s.row.id}::uuid, ${v.title}, ${v.body}, ${v.category}, ${JSON.stringify(v.values)}::jsonb, ${s.callerId}::uuid,
-                ${clock.now().toISOString()}::timestamptz)
+        INSERT INTO list_entries (organization_id, list_id, title, body, category, "values", status, added_by, added_at, expires_at)
+        VALUES (${orgId}::uuid, ${s.row.id}::uuid, ${v.title}, ${v.body}, ${v.category}, ${JSON.stringify(v.values)}::jsonb, ${v.status}, ${s.callerId}::uuid,
+                ${sqlNow()}, ${days ? sql`${sqlNow()} + make_interval(days => ${days}::int)` : null})
         RETURNING id`)).rows as { id: string }[];
       return { ok: true as const, id: row.id, list: s.row, callerId: s.callerId, v };
     });
@@ -303,13 +321,14 @@ export class ListsController {
   async updateEntry(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
-      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
       if (!s || !e) return { ok: false as const, error: 'not-found' };
       if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
       const c = cleanEntry(s.row, body);
       if (!c.ok) return c;
       const v = c.value;
-      await tx.execute(sql`UPDATE list_entries SET title = ${v.title}, body = ${v.body}, category = ${v.category}, "values" = ${JSON.stringify(v.values)}::jsonb
+      await tx.execute(sql`UPDATE list_entries SET title = ${v.title}, body = ${v.body}, category = ${v.category}, "values" = ${JSON.stringify(v.values)}::jsonb,
+          status = ${v.status}
         WHERE id = ${e.id}::uuid`);
       return { ok: true as const, list: s.row, callerId: s.callerId, v };
     });
@@ -326,7 +345,7 @@ export class ListsController {
   async done(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Body() body: { done?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
-      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
       if (!s || !e) return { ok: false as const, error: 'not-found' };
       if (!s.row.functions?.check) return { ok: false as const, error: 'list-no-check' };
       if (!s.canAdd) return { ok: false as const, error: 'forbidden' };
@@ -346,7 +365,7 @@ export class ListsController {
   async removeEntry(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
-      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
       if (!s || !e) return { ok: false as const, error: 'not-found' };
       if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
       const photos = (await tx.execute(sql`SELECT id FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'list_entries' AND source_table_id = ${e.id}`)).rows as { id: string }[];
@@ -368,7 +387,7 @@ export class ListsController {
   async addPhoto(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
-      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
       if (!s || !e) return { ok: false as const, error: 'not-found' };
       if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
       if (!file?.buffer?.length) return { ok: false as const, error: 'file-required' };
@@ -395,7 +414,7 @@ export class ListsController {
   async removePhoto(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
-      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
       if (!s || !e || !(await this.photoOf(tx, orgId, e.id, documentId))) return { ok: false as const, error: 'not-found' };
       if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
       await this.documents.remove(tx, documentId);
@@ -413,7 +432,7 @@ export class ListsController {
   async photo(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
     const doc = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
-      const e = s ? await this.entry(tx, s.row.id, entryId) : null;
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
       return s && e && (await this.photoOf(tx, orgId, e.id, documentId)) ? this.documents.get(tx, documentId) : undefined;
     });
     if (!doc) {
@@ -422,4 +441,111 @@ export class ListsController {
     }
     await this.documents.send(res, doc);
   }
+
+  /** A name of a user, or null. */
+  private async nameOf(db: Db, userId: string): Promise<string | null> {
+    const [u] = (await db.execute(sql`
+      SELECT COALESCE(NULLIF(display_name, ''), NULLIF(trim(concat_ws(' ', first_name, last_name)), ''), email) AS name
+      FROM users WHERE id = ${userId}::uuid`)).rows as { name: string }[];
+    return u?.name ?? null;
+  }
+
+  /** Lets an entry run another `expiryDays` from now (a list with expiry; whoever may change the entry). */
+  @Put(':id/entries/:entryId/extend')
+  async extend(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      const days = s.row.functions?.expiryDays;
+      if (!days) return { ok: false as const, error: 'list-no-expiry' };
+      if (!s.mayChangeEntry(e.added_by)) return { ok: false as const, error: 'forbidden' };
+      await tx.execute(sql`UPDATE list_entries SET expires_at = ${sqlNow()} + make_interval(days => ${days}::int) WHERE id = ${e.id}::uuid`);
+      return { ok: true as const, list: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('list_entries', entryId, 'update', result.callerId, { extended: true }).catch(() => {});
+    this.log(orgId, result.callerId, 'list.entry.extend', 'list_entry', entryId);
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true };
+  }
+
+  /**
+   * "I am interested": tells the one who added the entry, with a short message (a shared list with `contact`). Once
+   * per person and entry; a second time changes the message without telling again.
+   */
+  @Post(':id/entries/:entryId/interest')
+  async interest(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Body() body: { message?: unknown }, @Req() req: AuthenticatedRequest) {
+    const message = typeof body?.message === 'string' ? body.message.trim() : '';
+    if (message.length > MAX_INTEREST_MESSAGE) return { ok: false, error: 'list-text-too-long' };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      if (!s.row.functions?.contact) return { ok: false as const, error: 'list-no-contact' };
+      if (!s.mayInterest(e.added_by)) return { ok: false as const, error: 'forbidden' };
+      const [row] = (await tx.execute(sql`
+        INSERT INTO list_entry_interests (organization_id, entry_id, user_id, message, at)
+        VALUES (${orgId}::uuid, ${e.id}::uuid, ${s.callerId}::uuid, ${message}, ${sqlNow()})
+        ON CONFLICT (entry_id, user_id) DO UPDATE SET message = EXCLUDED.message
+        RETURNING (xmax = 0) AS fresh`)).rows as { fresh: boolean }[];
+      // Taken back and shown again: the author is told once a day at most.
+      const toldLately = row.fresh && (await tx.execute(sql`
+        SELECT 1 FROM notifications
+        WHERE organization_id = ${orgId}::uuid AND type = 'list.interest' AND source_table = 'list_entries' AND source_table_uuid = ${e.id}::uuid
+          AND data ->> 'from' = ${s.callerId} AND created_at > ${sqlNow()} - interval '1 day'
+        LIMIT 1`)).rows.length > 0;
+      return { ok: true as const, list: s.row, callerId: s.callerId, entry: e, tell: row.fresh && !toldLately, who: await this.nameOf(tx, s.callerId) };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'list.entry.interest', 'list_entry', entryId);
+    if (result.tell && result.entry.added_by) {
+      const who = result.who ?? '—';
+      void this.notifications.notifyMany({
+        organizationId: orgId, recipientUserIds: [result.entry.added_by], type: 'list.interest',
+        title: `${who} is interested in "${result.entry.title}"`, body: message || undefined,
+        sourceTable: 'list_entries', sourceTableUuid: entryId, data: { listId: id, from: result.callerId },
+        text: { key: 'notice.list.interest', vars: { who, title: result.entry.title } },
+      }).catch(() => {});
+    }
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Takes one's interest in an entry back. */
+  @Delete(':id/entries/:entryId/interest')
+  async withdrawInterest(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      await tx.execute(sql`DELETE FROM list_entry_interests WHERE entry_id = ${e.id}::uuid AND user_id = ${s.callerId}::uuid`);
+      return { ok: true as const, list: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.changed(orgId, result.list, 'list_entries', entryId).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Who is interested in an entry, with their messages: for the one who added it. */
+  @Get(':id/entries/:entryId/interests')
+  async interests(@Param('orgId') orgId: string, @Param('id') id: string, @Param('entryId') entryId: string, @Req() req: AuthenticatedRequest) {
+    const empty = { ok: true as const, interests: [] };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
+      if (!s || !e) return { ok: false as const, error: 'not-found' };
+      const interests = e.added_by === s.callerId ? (await tx.execute(sql`
+        SELECT COALESCE(NULLIF(u.display_name, ''), NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email) AS name, u.email, i.message,
+               to_char(i.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at
+        FROM list_entry_interests i JOIN users u ON u.id = i.user_id
+        WHERE i.entry_id = ${e.id}::uuid ORDER BY i.at`)).rows : [];
+      return { ok: true as const, interests };
+    });
+    return result ?? { ...empty, offline: true };
+  }
+
 }

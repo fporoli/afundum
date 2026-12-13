@@ -1249,8 +1249,8 @@ VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c
         true, 1)
 ON CONFLICT DO NOTHING;
 
--- Lists (190, module "lists"): Acme's office library and its shared shopping list (checked off), Social's material
--- (who manages lists adds to it: the board). Fixed ids; a list seeded before keeps what its people changed since.
+-- Lists (190, module "lists"): Acme's office library, its shared shopping list (checked off) and its staff market,
+-- Social's material (who manages lists adds to it: the board). Fixed ids; a list seeded before keeps what its people changed since.
 INSERT INTO lists (id, organization_id, owner_user_id, name, description, icon, entries_by, fields, categories, functions, template)
 VALUES
   (pg_temp.seed_id('acme:list:books'), 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', NULL, 'Office library',
@@ -1264,7 +1264,11 @@ VALUES
   (pg_temp.seed_id('social:list:material'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', NULL, 'Material',
    'Was der Verein hat und wo es ist.', 'inventory', 'managers',
    '[{"key":"count","label":"Anzahl","type":"number"},{"key":"state","label":"Zustand","type":"choice","options":["neu","gut","gebraucht","defekt"]},{"key":"place","label":"Standort","type":"text"}]',
-   '["Bälle","Trainingsmaterial","Festmaterial"]', '{}', 'empty')
+   '["Bälle","Trainingsmaterial","Festmaterial"]', '{}', 'empty'),
+  (pg_temp.seed_id('acme:list:market'), 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', NULL, 'Staff market',
+   'Offer and look for things among colleagues; an entry ends after 30 days.', 'store', 'viewers',
+   '[{"key":"price","label":"Price (CHF)","type":"number"},{"key":"condition","label":"Condition","type":"choice","options":["new","good","used"]}]',
+   '["Offer","Wanted","Free"]', '{"contact":true,"statuses":["available","reserved","gone"],"expiryDays":30}', 'market')
 ON CONFLICT DO NOTHING;
 INSERT INTO list_entries (id, organization_id, list_id, title, body, category, "values", done, added_by, added_at)
 SELECT pg_temp.seed_id(e.key || ':' || e.title), e.org::uuid, pg_temp.seed_id(e.key), e.title, e.body, e.category, e.vals::jsonb, e.done, e.by::uuid,
@@ -1283,6 +1287,24 @@ FROM (VALUES
   ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333303', 'Pavillon 3 × 6 m', '', 'Festmaterial', '{"count":1,"state":"neu","place":"Clubhaus"}', false, 10)
 ) AS e(key, org, by, title, body, category, vals, done, ago)
 WHERE EXISTS (SELECT 1 FROM lists WHERE id = pg_temp.seed_id(e.key))
+ON CONFLICT DO NOTHING;
+-- Acme's staff market (192): a status per entry, each ending 30 days after it was added; Marco is interested in Admin's
+-- standing desk (Admin sees it on the entry and had the notification).
+INSERT INTO list_entries (id, organization_id, list_id, title, body, category, "values", status, added_by, added_at, expires_at)
+SELECT pg_temp.seed_id('acme:list:market:' || e.title), 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', pg_temp.seed_id('acme:list:market'), e.title, e.body, e.category,
+       e.vals::jsonb, e.status, e.by::uuid, now() - make_interval(days => e.ago), now() - make_interval(days => e.ago) + interval '30 days'
+FROM (VALUES
+  ('Standing desk', 'Electric, 140 × 70 cm; pick it up in Zurich.', 'Offer', '{"price":150,"condition":"good"}', 'available', '11111111-1111-1111-1111-111111111111', 6),
+  ('Kids'' bike 20"', '', 'Offer', '{"price":60,"condition":"used"}', 'reserved', '22222222-2222-2222-2222-222222222227', 12),
+  ('Moving boxes', 'About 30, free for anyone moving.', 'Free', '{"condition":"used"}', 'available', '22222222-2222-2222-2222-222222222228', 3),
+  ('Tent for 4', 'For a weekend in May; I would borrow or buy one.', 'Wanted', '{}', 'available', '22222222-2222-2222-2222-222222222226', 9)
+) AS e(title, body, category, vals, status, by, ago)
+WHERE EXISTS (SELECT 1 FROM lists WHERE id = pg_temp.seed_id('acme:list:market'))
+ON CONFLICT DO NOTHING;
+INSERT INTO list_entry_interests (organization_id, entry_id, user_id, message, at)
+SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', pg_temp.seed_id('acme:list:market:Standing desk'), '22222222-2222-2222-2222-222222222225',
+       'Could I have a look on Friday?', now() - interval '2 days'
+WHERE EXISTS (SELECT 1 FROM list_entries WHERE id = pg_temp.seed_id('acme:list:market:Standing desk'))
 ON CONFLICT DO NOTHING;
 
 -- The club on the login screen's demo-account dropdown.

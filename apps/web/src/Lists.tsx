@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Autocomplete,
@@ -37,8 +37,8 @@ import {
   useTheme,
 } from '@mui/material';
 import {
-  LIST_FIELD_TYPES, LIST_ICONS, LIST_TEMPLATES, MAX_ENTRY_BODY, MAX_ENTRY_PHOTOS, MAX_ENTRY_TITLE, MAX_FIELD_LABEL, MAX_LIST_DESCRIPTION, MAX_LIST_FIELDS,
-  MAX_LIST_NAME, newFieldKey,
+  LIST_FIELD_TYPES, LIST_ICONS, MAX_ENTRY_BODY, MAX_ENTRY_PHOTOS, MAX_ENTRY_TITLE, MAX_EXPIRY_DAYS, MAX_FIELD_LABEL, MAX_INTEREST_MESSAGE,
+  MAX_LIST_DESCRIPTION, MAX_LIST_FIELDS, MAX_LIST_NAME, MAX_LIST_STATUSES, newFieldKey,
   type ListEntriesBy, type ListField, type ListFieldType, type ListFunctions, type ListIcon, type ListTemplate, type ListValue,
 } from '@apensum/shared/lists';
 import { buildCsv } from '@apensum/shared/xlsx';
@@ -47,7 +47,7 @@ import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
 import {
   AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, AssignmentIcon, ChecklistIcon, DeleteIcon, DownloadIcon, EditIcon, ImageIcon, InventoryIcon, KeyIcon,
-  LockIcon, MenuBookIcon, PhotoCameraIcon, PlaceIcon, SettingsIcon, ShoppingCartIcon, StarIcon, StorefrontIcon,
+  LockIcon, MenuBookIcon, PhotoCameraIcon, PlaceIcon, RefreshIcon, SendIcon, SettingsIcon, ShoppingCartIcon, StarIcon, StorefrontIcon, ThumbUpIcon,
 } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { SortHeader, TableSearch, useTableView } from './TableView';
@@ -79,7 +79,10 @@ interface ListDetail {
 interface Entry {
   id: string; title: string; body: string; category: string | null; values: Record<string, ListValue>; done: boolean;
   addedBy: string | null; addedAt: string; photos: string[]; canChange: boolean;
+  status: string | null; expiresAt: string | null; expired: boolean;
+  interests: number; myInterest: boolean; canInterest: boolean; mine: boolean;
 }
+interface Interest { name: string; email: string; message: string; at: string }
 interface ListData { ok: true; list: ListDetail; canChange: boolean; canAdd: boolean; entries: Entry[] }
 interface Department { id: string; name: string }
 
@@ -130,6 +133,18 @@ function AuthImage({ url, authHeaders, alt, sx }: { url: string; authHeaders: He
   return src ? <Box component="img" src={src} alt={alt} sx={sx} /> : <Box sx={{ ...sx, bgcolor: 'action.hover' }} />;
 }
 
+/** The query of a link to the page (`#/lists?list=...&entry=...`). */
+function linkParams(): URLSearchParams {
+  return new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+}
+
+/** A status's colour by its place: the first (e.g. available) green, the last of three or more (e.g. gone) grey, any between orange. */
+function statusColor(statuses: readonly string[], s: string): 'success' | 'warning' | 'default' {
+  const i = statuses.indexOf(s);
+  if (i <= 0) return 'success';
+  return i === statuses.length - 1 && statuses.length > 2 ? 'default' : 'warning';
+}
+
 /** A value as the list shows it, in the organization's format. */
 function valueText(field: ListField, v: ListValue | undefined, locale: string, yes: string): string {
   if (v === undefined || v === null || v === '') return '';
@@ -148,7 +163,22 @@ export default function Lists({ orgId, authHeaders }: { orgId: string; authHeade
   const base = `${API}/organizations/${orgId}/lists`;
   const index = useApi<ListsData>(base, authHeaders, { live: ['lists', 'list_entries'] });
   const storeKey = `lists.selected.${orgId}`;
-  const [selected, setSelected] = useState<string | null>(() => localStorage.getItem(storeKey));
+  const [selected, setSelected] = useState<string | null>(() => linkParams().get('list') || localStorage.getItem(storeKey));
+  // A link to an entry (`#/lists?list=...&entry=...`, from a notification) opens its list and the entry.
+  const [linkedEntry, setLinkedEntry] = useState<string | null>(() => linkParams().get('entry'));
+  useEffect(() => {
+    const onHash = () => {
+      const q = linkParams();
+      if (q.get('list')) setSelected(q.get('list'));
+      if (q.get('entry')) setLinkedEntry(q.get('entry'));
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const linkedOpened = useCallback(() => {
+    setLinkedEntry(null);
+    if (window.location.hash.includes('?')) window.history.replaceState(null, '', '#/lists');
+  }, []);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [choosing, setChoosing] = useState(false);
   const lists = index.data?.lists ?? [];
@@ -201,7 +231,7 @@ export default function Lists({ orgId, authHeaders }: { orgId: string; authHeade
             </List>
           </Paper>
           <Box sx={{ flex: 1, minWidth: 0, width: '100%' }}>
-            <ListView key={current.id} base={base} orgId={orgId} id={current.id} authHeaders={authHeaders}
+            <ListView key={current.id} base={base} orgId={orgId} id={current.id} authHeaders={authHeaders} linkedEntry={linkedEntry} onLinkedOpened={linkedOpened}
               onSettings={(l) => setDraft({ id: l.id, private: l.private, template: l.template, name: l.name, description: l.description, icon: l.icon, departmentIds: l.departmentIds, entriesBy: l.entriesBy, fields: l.fields, categories: l.categories, functions: l.functions })} />
           </Box>
         </Stack>
@@ -219,23 +249,37 @@ export default function Lists({ orgId, authHeaders }: { orgId: string; authHeade
 }
 
 /** One list: its entries in a table with search, sort, a category filter, done ones hidden; export, settings. */
-function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; orgId: string; id: string; authHeaders: Headers; onSettings: (l: ListDetail) => void }) {
+function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLinkedOpened }: {
+  base: string; orgId: string; id: string; authHeaders: Headers; onSettings: (l: ListDetail) => void; linkedEntry: string | null; onLinkedOpened: () => void;
+}) {
   const { t, locale } = useI18n();
   const detail = useApi<ListData>(`${base}/${id}`, authHeaders, { live: ['lists', 'list_entries'] });
   const [category, setCategory] = useState('');
+  const [status, setStatus] = useState('');
   const [hideDone, setHideDone] = useState(false);
-  const [open, setOpen] = useState<Entry | 'new' | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // The entry open in the dialog, as the list last loaded it (an interest or an extension shows at once).
+  const open: Entry | 'new' | null = openId === 'new' ? 'new' : (detail.data?.entries.find((e) => e.id === openId) ?? null);
+
+  useEffect(() => {
+    if (!linkedEntry || !detail.data) return;
+    if (detail.data.entries.some((e) => e.id === linkedEntry)) setOpenId(linkedEntry);
+    onLinkedOpened();
+  }, [linkedEntry, detail.data, onLinkedOpened]);
   const [failure, setFailure] = useState<string | null>(null);
   const data = detail.data;
   const list = data?.list ?? null;
   const fields = list?.fields ?? [];
   const yes = t('lists.yes');
+  const statuses = list?.functions?.statuses ?? [];
 
-  const rows = useMemo(() => (data?.entries ?? []).filter((e) => (!category || e.category === category) && (!hideDone || !e.done)), [data, category, hideDone]);
+  const rows = useMemo(() => (data?.entries ?? []).filter((e) => (!category || e.category === category) && (!status || e.status === status) && (!hideDone || !e.done)),
+    [data, category, status, hideDone]);
   const view = useTableView(`list.${id}`, rows, [
     { key: 'title', value: (e: Entry) => e.title },
     { key: 'body', value: (e: Entry) => e.body },
     { key: 'category', value: (e: Entry) => e.category ?? '' },
+    { key: 'status', value: (e: Entry) => (e.status ? statuses.indexOf(e.status) : null) },
     ...fields.map((f) => ({ key: `f.${f.key}`, value: (e: Entry) => (f.type === 'number' ? ((e.values[f.key] as number) ?? null) : valueText(f, e.values[f.key], locale, yes)) })),
     { key: 'added', value: (e: Entry) => e.addedAt },
   ]);
@@ -251,10 +295,14 @@ function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; 
     if (!list || !data) return;
     const header = [t('lists.entry.title'), t('lists.entry.category'), ...fields.map((f) => f.label), t('lists.entry.text'), t('lists.entry.addedBy'), t('lists.entry.added')];
     if (list.functions?.check) header.unshift(t('lists.entry.done'));
+    if (statuses.length) header.push(t('lists.entry.status'));
+    if (list.functions?.expiryDays) header.push(t('lists.expiry.until'));
     const cells = data.entries.map((e) => {
       const row: (string | number | null)[] = [e.title, e.category ?? '', ...fields.map((f) => (f.type === 'number' && typeof e.values[f.key] === 'number' ? (e.values[f.key] as number) : valueText(f, e.values[f.key], locale, yes))),
         e.body, e.addedBy ?? '', formatLocaleDateTime(e.addedAt, locale)];
       if (list.functions?.check) row.unshift(e.done ? yes : '');
+      if (statuses.length) row.push(e.status ?? '');
+      if (list.functions?.expiryDays) row.push(e.expiresAt ? formatLocaleDate(e.expiresAt.slice(0, 10), locale) : '');
       return row;
     });
     const blob = new Blob([buildCsv(header, cells)], { type: 'text/csv;charset=utf-8' });
@@ -286,7 +334,7 @@ function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; 
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }} useFlexGap>
           {data.canChange && <Button startIcon={<SettingsIcon />} onClick={() => onSettings(list)}>{t('lists.settings')}</Button>}
           <Button startIcon={<DownloadIcon />} onClick={exportCsv} disabled={!data.entries.length}>{t('lists.export')}</Button>
-          {data.canAdd && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen('new')}>{t('lists.entry.add')}</Button>}
+          {data.canAdd && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpenId('new')}>{t('lists.entry.add')}</Button>}
         </Stack>
       </Stack>
       {failure && <Alert severity="error" onClose={() => setFailure(null)} sx={{ mb: 1 }}>{failure}</Alert>}
@@ -296,6 +344,12 @@ function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; 
           <TextField select size="small" label={t('lists.entry.category')} value={category} onChange={(e) => setCategory(e.target.value)} sx={{ minWidth: 180 }}>
             <MenuItem value="">{t('lists.allCategories')}</MenuItem>
             {list.categories.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+          </TextField>
+        )}
+        {statuses.length > 0 && (
+          <TextField select size="small" label={t('lists.entry.status')} value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
+            <MenuItem value="">{t('lists.allStatuses')}</MenuItem>
+            {statuses.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
           </TextField>
         )}
         {check && <FormControlLabel control={<Switch checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />} label={t('lists.hideDone')} />}
@@ -310,6 +364,7 @@ function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; 
                 {check && <TableCell padding="checkbox" />}
                 <SortHeader view={view} column="title">{t('lists.entry.title')}</SortHeader>
                 {list.categories.length > 0 && <SortHeader view={view} column="category">{t('lists.entry.category')}</SortHeader>}
+                {statuses.length > 0 && <SortHeader view={view} column="status">{t('lists.entry.status')}</SortHeader>}
                 {fields.filter((f) => f.type !== 'longText').map((f) => (
                   <SortHeader key={f.key} view={view} column={`f.${f.key}`} align={f.type === 'number' ? 'right' : undefined}>{f.label}</SortHeader>
                 ))}
@@ -318,7 +373,7 @@ function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; 
             </TableHead>
             <TableBody>
               {view.rows.map((e) => (
-                <TableRow key={e.id} hover sx={{ cursor: 'pointer', opacity: e.done ? 0.55 : 1 }} onClick={() => setOpen(e)}>
+                <TableRow key={e.id} hover sx={{ cursor: 'pointer', opacity: e.done || e.expired ? 0.55 : 1 }} onClick={() => setOpenId(e.id)}>
                   {check && (
                     <TableCell padding="checkbox" onClick={(ev) => ev.stopPropagation()}>
                       <Checkbox checked={e.done} disabled={!data.canAdd} onChange={() => void toggleDone(e)} inputProps={{ 'aria-label': t('lists.entry.done') }} />
@@ -329,9 +384,13 @@ function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; 
                       {e.photos[0] && <AuthImage url={`${base}/${id}/entries/${e.id}/photos/${e.photos[0]}`} authHeaders={authHeaders} alt=""
                         sx={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 1, flexShrink: 0 }} />}
                       <Typography variant="body2" sx={{ fontWeight: 500, textDecoration: e.done ? 'line-through' : undefined }}>{e.title}</Typography>
+                      {e.expired && <Chip size="small" color="warning" variant="outlined" label={t('lists.expiry.expired')} />}
+                      {e.mine && e.interests > 0 && <Chip size="small" color="primary" variant="outlined" label={t('lists.contact.count', { n: String(e.interests) })} />}
+                      {e.myInterest && <Chip size="small" variant="outlined" label={t('lists.contact.mine')} />}
                     </Stack>
                   </TableCell>
                   {list.categories.length > 0 && <TableCell>{e.category && <Chip size="small" label={e.category} />}</TableCell>}
+                  {statuses.length > 0 && <TableCell>{e.status && <Chip size="small" variant="outlined" color={statusColor(statuses, e.status)} label={e.status} />}</TableCell>}
                   {fields.filter((f) => f.type !== 'longText').map((f) => (
                     <TableCell key={f.key} align={f.type === 'number' ? 'right' : undefined}>
                       {f.type === 'link' && typeof e.values[f.key] === 'string'
@@ -348,8 +407,8 @@ function ListView({ base, orgId, id, authHeaders, onSettings }: { base: string; 
         </TableContainer>
       )}
       {open && (
-        <EntryDialog base={`${base}/${id}`} list={list} entry={open === 'new' ? null : open} canChange={open === 'new' ? data.canAdd : open.canChange}
-          authHeaders={authHeaders} orgId={orgId} onClose={() => { setOpen(null); void detail.reload(); }} />
+        <EntryDialog key={openId ?? 'new'} base={`${base}/${id}`} list={list} entry={open === 'new' ? null : open} canChange={open === 'new' ? data.canAdd : open.canChange}
+          authHeaders={authHeaders} orgId={orgId} onChanged={() => void detail.reload()} onClose={() => { setOpenId(null); void detail.reload(); }} />
       )}
     </Paper>
   );
@@ -412,6 +471,11 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
     return () => { cancelled = true; };
   }, [d.private, orgId, authHeaders]);
 
+  const setFn = (f: Partial<ListFunctions>) => setD((x) => {
+    const functions: ListFunctions = { ...x.functions, ...f };
+    for (const k of Object.keys(functions) as (keyof ListFunctions)[]) if (functions[k] === undefined) delete functions[k];
+    return { ...x, functions };
+  });
   const setField = (i: number, f: Partial<ListField>) => setD((x) => ({ ...x, fields: x.fields.map((y, k) => (k === i ? { ...y, ...f } : y)) }));
   const move = (i: number, by: number) => setD((x) => {
     const fields = [...x.fields];
@@ -446,6 +510,8 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
   }
 
   const fieldsOk = d.fields.every((f) => f.label.trim() && (f.type !== 'choice' || (f.options ?? []).length > 0));
+  const expiryOk = d.functions.expiryDays === undefined || (Number.isInteger(d.functions.expiryDays) && d.functions.expiryDays >= 1 && d.functions.expiryDays <= MAX_EXPIRY_DAYS);
+  const statusesOk = d.functions.statuses === undefined || d.functions.statuses.length > 0;
 
   return (
     <Dialog open onClose={busy ? undefined : () => onClose()} maxWidth="md" fullWidth fullScreen={narrow}>
@@ -477,8 +543,25 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
         <Autocomplete multiple freeSolo options={[]} value={d.categories}
           onChange={(_, v) => setD({ ...d, categories: [...new Set(v.map((x) => String(x).trim().slice(0, MAX_FIELD_LABEL)).filter(Boolean))] })}
           renderInput={(p) => <TextField {...p} label={t('lists.categories')} helperText={t('lists.categoriesHint')} />} />
-        <FormControlLabel control={<Switch checked={d.functions.check === true} onChange={(e) => setD({ ...d, functions: { ...d.functions, check: e.target.checked || undefined } })} />}
-          label={<Box><Typography variant="body2">{t('lists.function.check')}</Typography><Typography variant="caption" color="text.secondary">{t('lists.function.checkHint')}</Typography></Box>} />
+        <Typography variant="subtitle2">{t('lists.functions')}</Typography>
+        <FunctionSwitch on={d.functions.check === true} onChange={(on) => setFn({ check: on || undefined })} label={t('lists.function.check')} hint={t('lists.function.checkHint')} />
+        {!d.private && (
+          <FunctionSwitch on={d.functions.contact === true} onChange={(on) => setFn({ contact: on || undefined })} label={t('lists.function.contact')} hint={t('lists.function.contactHint')} />
+        )}
+        <FunctionSwitch on={d.functions.statuses !== undefined} label={t('lists.function.statuses')} hint={t('lists.function.statusesHint')}
+          onChange={(on) => setFn({ statuses: on ? [t('lists.status.available'), t('lists.status.reserved'), t('lists.status.gone')] : undefined })} />
+        {d.functions.statuses !== undefined && (
+          <Autocomplete multiple freeSolo options={[]} value={d.functions.statuses} sx={{ ml: { sm: 6 } }}
+            onChange={(_, v) => setFn({ statuses: [...new Set(v.map((x) => String(x).trim().slice(0, MAX_FIELD_LABEL)).filter(Boolean))].slice(0, MAX_LIST_STATUSES) })}
+            renderInput={(p) => <TextField {...p} size="small" label={t('lists.function.statusList')} helperText={t('lists.function.statusListHint')} error={!statusesOk} />} />
+        )}
+        <FunctionSwitch on={d.functions.expiryDays !== undefined} label={t('lists.function.expiry')} hint={t('lists.function.expiryHint')}
+          onChange={(on) => setFn({ expiryDays: on ? 30 : undefined })} />
+        {d.functions.expiryDays !== undefined && (
+          <TextField size="small" type="number" label={t('lists.function.expiryDays')} value={d.functions.expiryDays || ''} sx={{ ml: { sm: 6 }, width: 200 }}
+            error={!expiryOk} slotProps={{ htmlInput: { min: 1, max: MAX_EXPIRY_DAYS, step: 1 } }}
+            onChange={(e) => setFn({ expiryDays: e.target.value === '' ? 0 : Math.round(Number(e.target.value)) })} />
+        )}
         <Box>
           <Typography variant="subtitle2">{t('lists.fields')}</Typography>
           <Typography variant="caption" color="text.secondary">{t('lists.fieldsHint')}</Typography>
@@ -514,9 +597,17 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
       <DialogActions>
         {d.id && <Button color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => void remove()} sx={{ mr: 'auto' }}>{t('lists.delete')}</Button>}
         <Button onClick={() => onClose()} disabled={busy}>{t('common.cancel')}</Button>
-        <Button variant="contained" disabled={busy || !d.name.trim() || !fieldsOk} onClick={() => void save()}>{t('common.save')}</Button>
+        <Button variant="contained" disabled={busy || !d.name.trim() || !fieldsOk || !expiryOk || !statusesOk} onClick={() => void save()}>{t('common.save')}</Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** A function of a list, switched on or off, with what it does. */
+function FunctionSwitch({ on, onChange, label, hint }: { on: boolean; onChange: (on: boolean) => void; label: string; hint: string }) {
+  return (
+    <FormControlLabel control={<Switch checked={on} onChange={(e) => onChange(e.target.checked)} />}
+      label={<Box><Typography variant="body2">{label}</Typography><Typography variant="caption" color="text.secondary">{hint}</Typography></Box>} />
   );
 }
 
@@ -553,8 +644,8 @@ function FieldInput({ field, value, onChange }: { field: ListField; value: ListV
 }
 
 /** An entry: shown to whoever sees the list, changed by whoever may (its photos after it is saved). */
-function EntryDialog({ base, list, entry, canChange, authHeaders, onClose }: {
-  base: string; list: ListDetail; entry: Entry | null; canChange: boolean; authHeaders: Headers; orgId: string; onClose: () => void;
+function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onClose }: {
+  base: string; list: ListDetail; entry: Entry | null; canChange: boolean; authHeaders: Headers; orgId: string; onChanged: () => void; onClose: () => void;
 }) {
   const { t, locale } = useI18n();
   const theme = useTheme();
@@ -565,6 +656,8 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onClose }: {
   const [body, setBody] = useState(entry?.body ?? '');
   const [category, setCategory] = useState(entry?.category ?? '');
   const [values, setValues] = useState<Record<string, ListValue>>(entry?.values ?? {});
+  const statuses = list.functions?.statuses ?? [];
+  const [status, setStatus] = useState(entry?.status ?? statuses[0] ?? '');
   const [photos, setPhotos] = useState<string[]>(entry?.photos ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -583,7 +676,7 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onClose }: {
     setError(null);
     try {
       const res = await apiRequest<{ id?: string }>(id ? `${base}/entries/${id}` : `${base}/entries`, {
-        method: id ? 'PUT' : 'POST', headers: await authHeaders(), body: { title, body, category: category || null, values },
+        method: id ? 'PUT' : 'POST', headers: await authHeaders(), body: { title, body, category: category || null, values, status: status || null },
       });
       if (!res.ok) { fail(res as { error: string; field?: string }); return null; }
       const saved = id ?? res.data.id ?? null;
@@ -655,6 +748,11 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onClose }: {
                 {list.categories.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
               </TextField>
             )}
+            {statuses.length > 0 && (
+              <TextField select label={t('lists.entry.status')} value={status} onChange={(e) => setStatus(e.target.value)}>
+                {statuses.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+              </TextField>
+            )}
             {list.fields.map((f) => (
               <FieldInput key={f.key} field={f} value={values[f.key]}
                 onChange={(v) => setValues((x) => { const next = { ...x }; if (v === undefined) delete next[f.key]; else next[f.key] = v; return next; })} />
@@ -664,7 +762,12 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onClose }: {
           </>
         ) : (
           <>
-            {entry?.category && <Box><Chip size="small" label={entry.category} /></Box>}
+            {(entry?.category || entry?.status) && (
+              <Stack direction="row" spacing={1}>
+                {entry.status && <Chip size="small" variant="outlined" color={statusColor(statuses, entry.status)} label={entry.status} />}
+                {entry.category && <Chip size="small" label={entry.category} />}
+              </Stack>
+            )}
             {list.fields.some((f) => values[f.key] !== undefined) && (
               <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(120px, max-content) 1fr', columnGap: 2, rowGap: 0.5 }}>
                 {list.fields.filter((f) => values[f.key] !== undefined).map((f) => (
@@ -679,6 +782,7 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onClose }: {
             )}
             {body && <MarkdownView text={body} />}
             {entry && <Typography variant="caption" color="text.secondary">{t('lists.entry.addedLine', { name: entry.addedBy ?? '—', when: formatLocaleDateTime(entry.addedAt, locale) })}</Typography>}
+            {entry && <EntryExtras base={base} list={list} entry={entry} authHeaders={authHeaders} onChanged={onChanged} />}
           </>
         )}
         {(photos.length > 0 || (editing && canChange)) && (
@@ -728,5 +832,94 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onClose }: {
         </Dialog>
       )}
     </Dialog>
+  );
+}
+
+/**
+ * What an entry offers beyond its fields: when it ends and its extension (expiry), "I am interested" with a message,
+ * and for the one who added it, who is interested (contact).
+ */
+function EntryExtras({ base, list, entry, authHeaders, onChanged }: { base: string; list: ListDetail; entry: Entry; authHeaders: Headers; onChanged: () => void }) {
+  const { t, locale } = useI18n();
+  const [writing, setWriting] = useState(false);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [interests, setInterests] = useState<Interest[] | null>(null);
+  const contact = list.functions?.contact === true && !list.private;
+  const days = list.functions?.expiryDays;
+
+  useEffect(() => {
+    if (!contact || !entry.mine || entry.interests === 0) { setInterests(null); return; }
+    let cancelled = false;
+    void (async () => {
+      const res = await apiRequest<{ interests?: Interest[] }>(`${base}/entries/${entry.id}/interests`, { headers: await authHeaders() });
+      if (!cancelled && res.ok) setInterests(res.data.interests ?? []);
+    })();
+    return () => { cancelled = true; };
+  }, [contact, entry.mine, entry.interests, entry.id, base, authHeaders]);
+
+  async function send(method: 'POST' | 'DELETE' | 'PUT', path: string, body?: unknown) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiRequest(`${base}/entries/${entry.id}/${path}`, { method, headers: await authHeaders(), body });
+      if (!res.ok) { setError(errorText(t, res)); return false; }
+      onChanged();
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const showExpiry = !!days && !!entry.expiresAt && entry.canChange;
+  if (!showExpiry && !contact) return null;
+  return (
+    <Stack spacing={1.5}>
+      {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+      {showExpiry && entry.expiresAt && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }} useFlexGap>
+          <Typography variant="body2" color={entry.expired ? 'warning.main' : 'text.secondary'} sx={{ flex: 1 }}>
+            {entry.expired ? t('lists.expiry.expiredOn', { day: formatLocaleDate(entry.expiresAt.slice(0, 10), locale) }) : t('lists.expiry.endsOn', { day: formatLocaleDate(entry.expiresAt.slice(0, 10), locale) })}
+          </Typography>
+          <Button size="small" startIcon={<RefreshIcon />} disabled={busy} onClick={() => void send('PUT', 'extend')}>{t('lists.expiry.extend', { n: String(days) })}</Button>
+        </Stack>
+      )}
+      {contact && entry.canInterest && !entry.myInterest && !writing && (
+        <Box><Button variant="outlined" startIcon={<ThumbUpIcon />} onClick={() => setWriting(true)}>{t('lists.contact.interested')}</Button></Box>
+      )}
+      {contact && writing && (
+        <Paper variant="outlined" sx={{ p: 1.5 }}>
+          <Typography variant="body2" sx={{ mb: 1 }}>{t('lists.contact.writeHint', { name: entry.addedBy ?? '—' })}</Typography>
+          <TextField fullWidth multiline minRows={2} size="small" autoFocus label={t('lists.contact.message')} value={message} onChange={(e) => setMessage(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: MAX_INTEREST_MESSAGE } }} />
+          <Stack direction="row" spacing={1} sx={{ mt: 1, justifyContent: 'flex-end' }}>
+            <Button onClick={() => setWriting(false)} disabled={busy}>{t('common.cancel')}</Button>
+            <Button variant="contained" startIcon={<SendIcon />} disabled={busy}
+              onClick={() => void send('POST', 'interest', { message }).then((ok) => { if (ok) { setWriting(false); setMessage(''); } })}>{t('lists.contact.send')}</Button>
+          </Stack>
+        </Paper>
+      )}
+      {contact && entry.myInterest && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Typography variant="body2" color="success.main" sx={{ flex: 1 }}>{t('lists.contact.sent', { name: entry.addedBy ?? '—' })}</Typography>
+          <Button size="small" disabled={busy} onClick={() => void send('DELETE', 'interest')}>{t('lists.contact.withdraw')}</Button>
+        </Stack>
+      )}
+      {contact && entry.mine && interests && interests.length > 0 && (
+        <Box>
+          <Typography variant="subtitle2">{t('lists.contact.who', { n: String(interests.length) })}</Typography>
+          {interests.map((i) => (
+            <Box key={`${i.email}-${i.at}`} sx={{ mt: 1 }}>
+              <Typography variant="body2">
+                <Link href={`mailto:${i.email}`}>{i.name}</Link>
+                <Typography component="span" variant="caption" color="text.secondary"> · {formatLocaleDateTime(i.at, locale)}</Typography>
+              </Typography>
+              {i.message && <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>{i.message}</Typography>}
+            </Box>
+          ))}
+        </Box>
+      )}
+    </Stack>
   );
 }

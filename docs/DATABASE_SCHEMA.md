@@ -890,7 +890,7 @@ The library (181, module `library`, `library.controller.ts`): folders at a level
 members, the board) and their files, each a core document (encrypted at rest). A folder with files cannot be removed
 (`ON DELETE RESTRICT`); removing a file removes its document.
 
-## Lists (2 tables)
+## Lists (3 tables)
 
 ```mermaid
 erDiagram
@@ -899,6 +899,8 @@ erDiagram
     lists ||--o{ list_entries : "holds"
     users ||--o{ list_entries : "added"
     list_entries ||--o{ documents : "photos"
+    list_entries ||--o{ list_entry_interests : "interests"
+    users ||--o{ list_entry_interests : "is interested"
 
     lists {
         uuid id PK
@@ -911,7 +913,7 @@ erDiagram
         text entries_by "viewers | managers"
         jsonb fields "the list's own fields"
         jsonb categories
-        jsonb functions "check"
+        jsonb functions "check, contact, statuses, expiryDays"
         text template
     }
     list_entries {
@@ -923,13 +925,23 @@ erDiagram
         text category
         jsonb values "by field key"
         boolean done
+        text status "one of the list's statuses"
         uuid added_by FK
         timestamptz added_at
+        timestamptz expires_at "with expiry"
+    }
+    list_entry_interests {
+        uuid organization_id FK
+        uuid entry_id PK
+        uuid user_id PK
+        text message
+        timestamptz at
     }
 ```
 
 Lists (190, module `lists`, `lists.controller.ts`): shared lists (no owner, seen by everyone or the departments named) and private ones (`owner_user_id`, removed with the person), with their entries (`ON DELETE CASCADE`).\
-An entry's photos are core documents (`source_table` `list_entries`); the API removes them with the entry or its list.
+An entry's photos are core documents (`source_table` `list_entries`); the API removes them with the entry or its list.\
+192 adds an entry's status and end (`status`, `expires_at`) and who is interested in it (`list_entry_interests`, one per person and entry, with a message for its author).
 
 ## Website (3 tables)
 

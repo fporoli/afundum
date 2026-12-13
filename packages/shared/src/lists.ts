@@ -16,11 +16,21 @@ export interface ListField {
   required?: boolean;
 }
 
-/** What a list can do besides its entries (more come: contact, status, expiry, lending, stock). */
+/** What a list can do besides its entries (more come: stock, stocktaking); lending stays HR's (hrplus). */
 export interface ListFunctions {
   /** Entries are checked off (a shopping list); the done ones can be hidden. */
   check?: boolean;
+  /** Who sees an entry tells the one who added it they are interested ("I am interested"; a shared list's). */
+  contact?: boolean;
+  /** An entry has one of these states (the first for a new one), e.g. available, reserved, gone. */
+  statuses?: string[];
+  /** An entry ends this many days after it was added or extended; others no longer see it then. */
+  expiryDays?: number;
 }
+
+export const MAX_LIST_STATUSES = 10;
+export const MAX_EXPIRY_DAYS = 365;
+export const MAX_INTEREST_MESSAGE = 1000;
 
 /** The icons a list may show (the web maps them). */
 export const LIST_ICONS = ['checklist', 'book', 'cart', 'store', 'inventory', 'key', 'star', 'place', 'image', 'assignment'] as const;
@@ -84,6 +94,16 @@ export const LIST_TEMPLATES: readonly ListTemplate[] = [
     functions: {}, entriesBy: 'viewers',
   },
   {
+    id: 'market', icon: 'store', name: 'lists.template.market', hint: 'lists.template.marketHint',
+    fields: [
+      { key: 'price', label: 'lists.template.market.price', type: 'number' },
+      { key: 'condition', label: 'lists.template.market.condition', type: 'choice', options: ['lists.template.market.new', 'lists.template.market.good', 'lists.template.market.used'] },
+    ],
+    categories: ['lists.template.market.offer', 'lists.template.market.wanted', 'lists.template.market.free'],
+    functions: { contact: true, statuses: ['lists.template.market.available', 'lists.template.market.reserved', 'lists.template.market.gone'], expiryDays: 30 },
+    entriesBy: 'viewers',
+  },
+  {
     id: 'shopping', icon: 'cart', name: 'lists.template.shopping', hint: 'lists.template.shoppingHint',
     fields: [
       { key: 'quantity', label: 'lists.template.shopping.quantity', type: 'text' },
@@ -113,10 +133,29 @@ export function cleanListSettings(raw: unknown): { ok: true; value: ListSettings
   if (!fields) return { ok: false, error: 'invalid-list-fields' };
   const categories = cleanCategories(r.categories ?? []);
   if (!categories) return { ok: false, error: 'invalid-list-categories' };
-  const f = (r.functions && typeof r.functions === 'object' ? r.functions : {}) as Record<string, unknown>;
-  const functions: ListFunctions = f.check === true ? { check: true } : {};
+  const functions = cleanFunctions(r.functions);
+  if (!functions) return { ok: false, error: 'invalid-list-functions' };
   const entriesBy = (LIST_ENTRIES_BY as readonly string[]).includes(r.entriesBy as string) ? (r.entriesBy as ListEntriesBy) : 'viewers';
   return { ok: true, value: { name, description, icon, fields, categories, functions, entriesBy } };
+}
+
+/** A list's functions from a request, checked; null when a status list or the expiry is not valid. */
+export function cleanFunctions(raw: unknown): ListFunctions | null {
+  const f = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: ListFunctions = {};
+  if (f.check === true) out.check = true;
+  if (f.contact === true) out.contact = true;
+  if (f.statuses !== undefined && f.statuses !== null) {
+    const statuses = cleanCategories(f.statuses, MAX_LIST_STATUSES);
+    if (!statuses) return null;
+    if (statuses.length) out.statuses = statuses;
+  }
+  if (f.expiryDays !== undefined && f.expiryDays !== null) {
+    const d = f.expiryDays;
+    if (typeof d !== 'number' || !Number.isInteger(d) || d < 1 || d > MAX_EXPIRY_DAYS) return null;
+    out.expiryDays = d;
+  }
+  return out;
 }
 
 /** A list's fields, checked: unique keys, a label, a known type, a choice's options; null when not. */
@@ -168,6 +207,8 @@ export interface EntryInput {
   body: string;
   category: string | null;
   values: Record<string, ListValue>;
+  /** One of the list's statuses (the first when none is given), null in a list without them. */
+  status: string | null;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -192,7 +233,7 @@ export function cleanValue(field: ListField, v: unknown): ListValue | undefined 
   }
 }
 
-export function cleanEntry(list: Pick<ListSettings, 'fields' | 'categories'>, raw: unknown):
+export function cleanEntry(list: Pick<ListSettings, 'fields' | 'categories'> & { functions?: ListFunctions | null }, raw: unknown):
   { ok: true; value: EntryInput } | { ok: false; error: string; field?: string } {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const title = text(r.title, MAX_ENTRY_TITLE);
@@ -215,7 +256,13 @@ export function cleanEntry(list: Pick<ListSettings, 'fields' | 'categories'>, ra
     }
     values[field.key] = v;
   }
-  return { ok: true, value: { title, body, category, values } };
+  const statuses = list.functions?.statuses ?? [];
+  let status: string | null = statuses[0] ?? null;
+  if (statuses.length && typeof r.status === 'string' && r.status.trim()) {
+    status = statuses.find((x) => x === r.status) ?? null;
+    if (!status) return { ok: false, error: 'invalid-list-status' };
+  }
+  return { ok: true, value: { title, body, category, values, status } };
 }
 
 /** What the caller may do with lists: use them (see the shared ones meant for them, keep private ones), manage the shared ones. */
@@ -261,3 +308,12 @@ export function mayChangeEntry(r: ListRights, list: ListAccessRow, callerId: str
   if (mayChangeList(r, list, callerId)) return true;
   return addedBy === callerId && mayAddEntries(r, list, callerId, inAudience);
 }
+
+/**
+ * Whether the caller tells an entry's author they are interested: a shared list with `contact`, an entry someone with
+ * an account added, not the caller; whoever sees the list and may use lists (not the guest, who only reads).
+ */
+export function mayShowInterest(r: ListRights, list: ListAccessRow & { functions?: ListFunctions }, callerId: string, inAudience: boolean, addedBy: string | null): boolean {
+  return !list.ownerUserId && list.functions?.contact === true && !!addedBy && addedBy !== callerId && r.use && maySeeList(r, list, callerId, inAudience);
+}
+

@@ -458,6 +458,11 @@ export default function App() {
       setShareRequest({ orgId: n.organization_id, viewerId: n.source_table_uuid });
       return;
     }
+    if (n.source_table === 'list_entries') {
+      const listId = typeof n.data?.listId === 'string' ? n.data.listId : '';
+      window.location.hash = `#/lists?list=${listId}&entry=${n.source_table_uuid}`;
+      return;
+    }
     if (n.source_table === 'news_posts') {
       window.location.hash = `#/news?id=${n.source_table_uuid}`;
       return;

@@ -206,6 +206,7 @@
     <include file="189-mail-outbox.sql" relativeToChangelogFile="true"/>
     <include file="190-lists.sql" relativeToChangelogFile="true"/>
     <include file="191-permission-lists.sql" relativeToChangelogFile="true"/>
+    <include file="192-list-functions.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 
