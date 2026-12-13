@@ -21,8 +21,9 @@ run-name: 'backup: ${{ inputs.action || (github.event.schedule == ''30 4 1 * *''
 on:
   schedule:
     - cron: '30 1 * * *'
-    # hourly through the working day (04-19 UTC = 05-20 or 06-21 in Zurich), so at most an hour of work is lost
-    - cron: '0 4-19 * * *'
+    # hourly from early morning to midnight (04-23 UTC = 05-24 or 06-01 in Zurich: clubs work in the evening), so at
+    # most an hour of work is lost
+    - cron: '0 4-23 * * *'
     - cron: '30 4 1 * *'
   workflow_dispatch:
     inputs:
