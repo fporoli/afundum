@@ -51,3 +51,9 @@ test('buildCsv: BOM, semicolons, quoting, two decimals at most', () => {
     '﻿Name;Stunden\r\n"Muster; Anna";1.01\r\n"Ueli ""U""";\r\nZoë;2\r\n',
   );
 });
+
+test('parseCsv: the separator of the first line, quotes as Excel writes them, empty lines left out', async () => {
+  const { parseCsv } = await import('./xlsx.ts');
+  assert.deepEqual(parseCsv('﻿Name;Anzahl\r\n"Ball; gross";12\r\n\r\n"Sag ""hallo""";3\n'), [['Name', 'Anzahl'], ['Ball; gross', '12'], ['Sag "hallo"', '3']]);
+  assert.deepEqual(parseCsv('a,b\n1,"x\ny"'), [['a', 'b'], ['1', 'x\ny']]);
+});

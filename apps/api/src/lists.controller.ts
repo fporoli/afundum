@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import {
-  cleanEntry, cleanListSettings, mayAddEntries, mayChangeEntry, mayChangeList, maySeeList, mayShowInterest,
-  LIST_TEMPLATES, MAX_ENTRIES, MAX_ENTRY_PHOTOS, MAX_INTEREST_MESSAGE, MAX_LISTS,
+  cleanCategories, cleanEntry, cleanListSettings, entryNumber, mayAddEntries, mayChangeEntry, mayChangeList, maySeeList, mayShowInterest,
+  LIST_TEMPLATES, MAX_ENTRIES, MAX_ENTRY_PHOTOS, MAX_IMPORT_ROWS, MAX_INTEREST_MESSAGE, MAX_LIST_CATEGORIES, MAX_LIST_PLACES, MAX_LISTS, MAX_QUANTITY,
+  stockOf, type CountLine, type EntryInput, type EntryStock,
   type ListAccessRow, type ListEntriesBy, type ListField, type ListFunctions, type ListRights, type ListValue,
 } from '@apensum/shared/lists';
 import { grantedScopes } from '@apensum/shared/permissions';
@@ -17,6 +18,8 @@ import { AuditService } from './audit.service';
 import { NotificationsService } from './notifications.service';
 import { NEWS_IMAGE_TYPES } from './news.controller';
 import { clock, sqlNow, sqlToday } from './clock';
+import { appBaseUrl } from './app-url';
+import { listLabelsPdf } from './list-labels-pdf';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -42,7 +45,14 @@ interface EntryRow {
   id: string; title: string; body: string; category: string | null; values: Record<string, ListValue>; done: boolean;
   added_by: string | null; added_by_name: string | null; added_at: string; photos: string[] | null;
   status: string | null; expires_at: string | null; expired: boolean; interests: number; my_interest: boolean;
+  number: number | null; stock: EntryStock | null; keeper: string | null; counted_by: string | null;
 }
+
+/** The name SQL gives a user row (`u`): their display name, else first and last name, else their address. */
+const USER_NAME = (u: 'u' | 'k' | 'c') =>
+  u === 'u' ? sql`COALESCE(NULLIF(u.display_name, ''), NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.email)`
+    : u === 'k' ? sql`COALESCE(NULLIF(k.display_name, ''), NULLIF(trim(concat_ws(' ', k.first_name, k.last_name)), ''), k.email)`
+      : sql`COALESCE(NULLIF(c.display_name, ''), NULLIF(trim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email)`;
 
 const LIST_COLUMNS = sql`id, owner_user_id, name, description, icon, department_ids, entries_by, fields, categories, functions, template`;
 
@@ -173,8 +183,10 @@ export class ListsController {
                (SELECT array_agg(d.id ORDER BY d.id) FROM documents d
                  WHERE d.organization_id = e.organization_id AND d.source_table = 'list_entries' AND d.source_table_id = e.id) AS photos,
                (SELECT count(*)::int FROM list_entry_interests i WHERE i.entry_id = e.id) AS interests,
-               EXISTS (SELECT 1 FROM list_entry_interests i WHERE i.entry_id = e.id AND i.user_id = ${s.callerId}::uuid) AS my_interest
+               EXISTS (SELECT 1 FROM list_entry_interests i WHERE i.entry_id = e.id AND i.user_id = ${s.callerId}::uuid) AS my_interest,
+               e.number, e.stock, COALESCE(${USER_NAME('k')}, e.stock ->> 'keeperName') AS keeper, ${USER_NAME('c')} AS counted_by
         FROM list_entries e LEFT JOIN users u ON u.id = e.added_by
+          LEFT JOIN users k ON k.id = (e.stock ->> 'keeperUserId')::uuid LEFT JOIN users c ON c.id = (e.stock ->> 'countedBy')::uuid
         WHERE e.list_id = ${s.row.id}::uuid
         ORDER BY e.added_at DESC`)).rows as unknown as EntryRow[];
       // An expired entry is gone for everyone but who may change it (they extend it or delete it).
@@ -186,6 +198,7 @@ export class ListsController {
           id: l.id, name: l.name, description: l.description, icon: l.icon, private: l.owner_user_id !== null, departmentIds: l.department_ids ?? [],
           entriesBy: l.entries_by, fields: l.fields, categories: l.categories, functions: l.functions, template: l.template,
         },
+        openCount: l.functions?.stock ? await this.openCount(tx, l.id) : null,
         canChange: s.canChange,
         canAdd: s.canAdd,
         entries: entries.map((e) => ({
@@ -193,6 +206,8 @@ export class ListsController {
           addedBy: e.added_by_name, addedAt: e.added_at, photos: e.photos ?? [], canChange: s.mayChangeEntry(e.added_by),
           status: e.status, expiresAt: e.expires_at, expired: e.expired,
           interests: e.interests, myInterest: e.my_interest, canInterest: s.mayInterest(e.added_by), mine: e.added_by === s.callerId,
+          number: e.number, numberText: entryNumber(l.functions, e.number), quantity: e.stock?.quantity ?? null, place: e.stock?.place ?? null,
+          keeperUserId: e.stock?.keeperUserId ?? null, keeper: e.keeper, countedOn: e.stock?.countedOn ?? null, countedBy: e.stock?.countedOn ? e.counted_by : null,
         })),
       };
     });
@@ -256,6 +271,7 @@ export class ListsController {
           entries_by = ${v.entriesBy}, fields = ${JSON.stringify(v.fields)}::jsonb, categories = ${JSON.stringify(v.categories)}::jsonb,
           functions = ${JSON.stringify(v.functions)}::jsonb
         WHERE id = ${s.row.id}::uuid`);
+      if (v.functions.numbering) await this.numberMissing(tx, s.row.id);
       return { ok: true as const, row: s.row, callerId: s.callerId, v: { ...v, departmentIds: departments } };
     });
     if (!result) return { ok: true, offline: true };
@@ -300,12 +316,8 @@ export class ListsController {
       const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM list_entries WHERE list_id = ${s.row.id}::uuid`)).rows as { n: number }[];
       if (count.n >= MAX_ENTRIES) return { ok: false as const, error: 'too-many-entries' };
       const v = c.value;
-      const days = s.row.functions?.expiryDays ?? null;
-      const [row] = (await tx.execute(sql`
-        INSERT INTO list_entries (organization_id, list_id, title, body, category, "values", status, added_by, added_at, expires_at)
-        VALUES (${orgId}::uuid, ${s.row.id}::uuid, ${v.title}, ${v.body}, ${v.category}, ${JSON.stringify(v.values)}::jsonb, ${v.status}, ${s.callerId}::uuid,
-                ${sqlNow()}, ${days ? sql`${sqlNow()} + make_interval(days => ${days}::int)` : null})
-        RETURNING id`)).rows as { id: string }[];
+      if (!(await this.keeperOk(tx, orgId, v))) return { ok: false as const, error: 'invalid-list-keeper' };
+      const [row] = await this.insertEntries(tx, orgId, s.row, s.callerId, [v]);
       return { ok: true as const, id: row.id, list: s.row, callerId: s.callerId, v };
     });
     if (!result) return { ok: true, offline: true };
@@ -327,8 +339,14 @@ export class ListsController {
       const c = cleanEntry(s.row, body);
       if (!c.ok) return c;
       const v = c.value;
+      if (!(await this.keeperOk(tx, orgId, v))) return { ok: false as const, error: 'invalid-list-keeper' };
+      // Stock stays as it was in a list without it (switched off for a while).
+      // The stock's own parts are replaced; when it was last counted stays.
+      const stock = s.row.functions?.stock
+        ? sql`, stock = NULLIF((COALESCE(stock, '{}'::jsonb) - 'quantity' - 'place' - 'keeperUserId' - 'keeperName') || ${JSON.stringify(stockOf(v) ?? {})}::jsonb, '{}'::jsonb)`
+        : sql``;
       await tx.execute(sql`UPDATE list_entries SET title = ${v.title}, body = ${v.body}, category = ${v.category}, "values" = ${JSON.stringify(v.values)}::jsonb,
-          status = ${v.status}
+          status = ${v.status} ${stock}
         WHERE id = ${e.id}::uuid`);
       return { ok: true as const, list: s.row, callerId: s.callerId, v };
     });
@@ -548,4 +566,277 @@ export class ListsController {
     return result ?? { ...empty, offline: true };
   }
 
+  /** A keeper who is a person must be one of the organization's (active) people. */
+  private async keeperOk(db: Db, orgId: string, v: EntryInput): Promise<boolean> {
+    if (!v.keeperUserId) return true;
+    return (await db.execute(sql`
+      SELECT 1 FROM organization_memberships WHERE organization_id = ${orgId}::uuid AND user_id = ${v.keeperUserId}::uuid AND status = 'active'`)).rows.length > 0;
+  }
+
+  /** Gives the entries without a number the next ones, oldest first (a list that numbers its entries). */
+  private async numberMissing(db: Db, listId: string): Promise<void> {
+    await db.execute(sql`SELECT id FROM lists WHERE id = ${listId}::uuid FOR UPDATE`);
+    await db.execute(sql`
+      UPDATE list_entries e SET number = n.base + n.rn
+      FROM (SELECT x.id, row_number() OVER (ORDER BY x.added_at, x.id) AS rn,
+                   (SELECT COALESCE(max(y.number), 0) FROM list_entries y WHERE y.list_id = ${listId}::uuid) AS base
+            FROM list_entries x WHERE x.list_id = ${listId}::uuid AND x.number IS NULL) n
+      WHERE e.id = n.id`);
+  }
+
+  /** Adds checked entries to a list (their end with expiry, their numbers with numbering); returns their ids. */
+  private async insertEntries(db: Db, orgId: string, list: ListRow, callerId: string, entries: readonly EntryInput[]): Promise<{ id: string }[]> {
+    const days = list.functions?.expiryDays ?? null;
+    const numbering = list.functions?.numbering === true;
+    let next = 0;
+    if (numbering) {
+      await db.execute(sql`SELECT id FROM lists WHERE id = ${list.id}::uuid FOR UPDATE`);
+      const [m] = (await db.execute(sql`SELECT COALESCE(max(number), 0)::int AS n FROM list_entries WHERE list_id = ${list.id}::uuid`)).rows as { n: number }[];
+      next = m.n;
+    }
+    const out: { id: string }[] = [];
+    for (const v of entries) {
+      const [row] = (await db.execute(sql`
+        INSERT INTO list_entries (organization_id, list_id, title, body, category, "values", status, added_by, added_at, expires_at,
+                                  number, stock)
+        VALUES (${orgId}::uuid, ${list.id}::uuid, ${v.title}, ${v.body}, ${v.category}, ${JSON.stringify(v.values)}::jsonb, ${v.status}, ${callerId}::uuid,
+                ${sqlNow()}, ${days ? sql`${sqlNow()} + make_interval(days => ${days}::int)` : null},
+                ${numbering ? ++next : null}, ${list.functions?.stock && stockOf(v) ? JSON.stringify(stockOf(v)) : null}::jsonb)
+        RETURNING id`)).rows as { id: string }[];
+      out.push(row);
+    }
+    return out;
+  }
+
+  /** The list's open stocktaking: when and by whom it started, how many entries are counted. */
+  private async openCount(db: Db, listId: string) {
+    const [c] = (await db.execute(sql`
+      SELECT c.id, to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startedAt", ${USER_NAME('u')} AS "startedBy",
+             (SELECT count(*)::int FROM jsonb_object_keys(c.lines)) AS counted
+      FROM list_counts c LEFT JOIN users u ON u.id = c.started_by
+      WHERE c.list_id = ${listId}::uuid AND c.closed_at IS NULL`)).rows as { id: string; startedAt: string; startedBy: string | null; counted: number }[];
+    return c ?? null;
+  }
+
+  /**
+   * Imports entries (a CSV file the page read and mapped, `importEntries`): all or none. Categories and places the list
+   * lacks are added when the caller may change the list; each row is checked like a new entry, the failures named by row.
+   */
+  @Post(':id/entries/import')
+  async importRows(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: { entries?: unknown; newCategories?: unknown; newPlaces?: unknown }, @Req() req: AuthenticatedRequest) {
+    const raw = Array.isArray(body?.entries) ? body.entries : null;
+    if (!raw || !raw.length) return { ok: false, error: 'list-import-empty' };
+    if (raw.length > MAX_IMPORT_ROWS) return { ok: false, error: 'list-import-too-many' };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s) return { ok: false as const, error: 'not-found' };
+      if (!s.canAdd) return { ok: false as const, error: 'forbidden' };
+      const addCategories = cleanCategories(body?.newCategories ?? []) ?? [];
+      const addPlaces = s.row.functions?.stock ? cleanCategories(body?.newPlaces ?? [], MAX_LIST_PLACES) ?? [] : [];
+      const categories = [...s.row.categories];
+      const places = [...(s.row.functions?.places ?? [])];
+      if (addCategories.length || addPlaces.length) {
+        if (!s.canChange) return { ok: false as const, error: 'list-import-new-names' };
+        for (const c of addCategories) if (!categories.some((x) => x.toLowerCase() === c.toLowerCase())) categories.push(c);
+        for (const p of addPlaces) if (!places.some((x) => x.toLowerCase() === p.toLowerCase())) places.push(p);
+        if (categories.length > MAX_LIST_CATEGORIES) return { ok: false as const, error: 'invalid-list-categories' };
+        if (places.length > MAX_LIST_PLACES) return { ok: false as const, error: 'invalid-list-places' };
+      }
+      const list = { ...s.row, categories, functions: { ...s.row.functions, ...(s.row.functions?.stock ? { places } : {}) } };
+      const clean: EntryInput[] = [];
+      const errors: { row: number; error: string; field?: string }[] = [];
+      raw.forEach((r, i) => {
+        const c = cleanEntry(list, r);
+        if (c.ok) clean.push(c.value);
+        else if (errors.length < 50) errors.push({ row: i + 1, error: c.error, ...(c.field ? { field: c.field } : {}) });
+      });
+      if (errors.length) return { ok: false as const, error: 'list-import-rows', rows: errors };
+      const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM list_entries WHERE list_id = ${s.row.id}::uuid`)).rows as { n: number }[];
+      if (count.n + clean.length > MAX_ENTRIES) return { ok: false as const, error: 'too-many-entries' };
+      if (categories.length !== s.row.categories.length || places.length !== (s.row.functions?.places ?? []).length) {
+        await tx.execute(sql`UPDATE lists SET categories = ${JSON.stringify(categories)}::jsonb, functions = ${JSON.stringify(list.functions)}::jsonb WHERE id = ${s.row.id}::uuid`);
+      }
+      const rows = await this.insertEntries(tx, orgId, list, s.callerId, clean);
+      return { ok: true as const, n: rows.length, list: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('lists', id, 'update', result.callerId, { imported: result.n }).catch(() => {});
+    this.log(orgId, result.callerId, 'list.import', 'list', id);
+    void this.changed(orgId, result.list, 'list_entries', id).catch(() => {});
+    return { ok: true, imported: result.n };
+  }
+
+  /** The organization's people (id and name only), as who keeps a thing, for who adds to a list with stock. */
+  @Get(':id/people')
+  async people(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s || !s.row.functions?.stock || !s.canAdd) return { ok: true as const, people: [] };
+      const people = (await tx.execute(sql`
+        SELECT u.id, ${USER_NAME('u')} AS name
+        FROM organization_memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active'
+        ORDER BY 2`)).rows as { id: string; name: string }[];
+      return { ok: true as const, people };
+    });
+    return result ?? { ok: true, offline: true, people: [] };
+  }
+
+  /** Labels with QR codes (A4, 3 × 8) for these entries (`entries`: ids, comma-separated; none: all), for who sees the list. */
+  @Get(':id/labels')
+  async labels(@Param('orgId') orgId: string, @Param('id') id: string, @Query('entries') entries: string | undefined, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
+    const ids = (entries ?? '').split(',').map((x) => x.trim()).filter((x) => UUID.test(x)).slice(0, MAX_ENTRIES);
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s) return null;
+      const rows = (await tx.execute(sql`
+        SELECT id, title, number, added_by, (expires_at IS NOT NULL AND expires_at <= ${sqlNow()}) AS expired FROM list_entries
+        WHERE list_id = ${s.row.id}::uuid ${ids.length ? sql`AND id = ANY(${`{${ids.join(',')}}`}::uuid[])` : sql``}
+        ORDER BY number NULLS LAST, lower(title)`)).rows as { id: string; title: string; number: number | null; added_by: string | null; expired: boolean }[];
+      return { s, rows: rows.filter((r) => !r.expired || s.mayChangeEntry(r.added_by)) };
+    });
+    if (!result) {
+      res.status(404).json({ ok: false, error: 'not-found' });
+      return;
+    }
+    const { s, rows } = result;
+    const base = appBaseUrl();
+    const pdf = await listLabelsPdf(rows.map((r) => ({
+      title: r.title, number: entryNumber(s.row.functions, r.number), list: s.row.name, url: `${base}/#/lists?list=${s.row.id}&entry=${r.id}`,
+    })), s.row.name);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="labels.pdf"`);
+    res.send(pdf);
+  }
+
+  /** A list's stocktakings, newest first: when, by whom, how many entries counted, not found, changed. */
+  @Get(':id/counts')
+  async counts(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s || !s.row.functions?.stock) return { ok: true as const, counts: [] };
+      const counts = (await tx.execute(sql`
+        SELECT c.id, to_char(c.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startedAt",
+               to_char(c.closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "closedAt", ${USER_NAME('u')} AS "startedBy",
+               (SELECT count(*)::int FROM jsonb_each(c.lines)) AS counted,
+               (SELECT count(*)::int FROM jsonb_each(c.lines) l WHERE (l.value ->> 'found') = 'false') AS missing,
+               (SELECT count(*)::int FROM jsonb_each(c.lines) l WHERE (l.value ->> 'found') = 'true' AND (l.value -> 'quantity') IS DISTINCT FROM (l.value -> 'before')) AS changed
+        FROM list_counts c LEFT JOIN users u ON u.id = c.started_by
+        WHERE c.list_id = ${s.row.id}::uuid ORDER BY c.started_at DESC LIMIT 50`)).rows;
+      return { ok: true as const, counts };
+    });
+    return result ?? { ok: true, offline: true, counts: [] };
+  }
+
+  /** A stocktaking's lines: each counted entry with its count, whether it was found, the quantity before, who counted. */
+  @Get(':id/counts/:countId')
+  async countLines(@Param('orgId') orgId: string, @Param('id') id: string, @Param('countId') countId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s || !UUID.test(countId)) return { ok: false as const, error: 'not-found' };
+      const lines = (await tx.execute(sql`
+        SELECT l.key AS "entryId", (l.value ->> 'quantity')::float8 AS quantity, (l.value ->> 'found') = 'true' AS found,
+               (l.value ->> 'before')::float8 AS before, ${USER_NAME('u')} AS "countedBy", l.value ->> 'at' AS "countedAt"
+        FROM list_counts c CROSS JOIN LATERAL jsonb_each(c.lines) l LEFT JOIN users u ON u.id = (l.value ->> 'by')::uuid
+        WHERE c.id = ${countId}::uuid AND c.list_id = ${s.row.id}::uuid`)).rows;
+      return { ok: true as const, lines };
+    });
+    return result ?? { ok: true, offline: true, lines: [] };
+  }
+
+  /** Starts a stocktaking (a list with stock; who may change the list; one open at a time). */
+  @Post(':id/counts')
+  async startCount(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s) return { ok: false as const, error: 'not-found' };
+      if (!s.row.functions?.stock) return { ok: false as const, error: 'list-no-stock' };
+      if (!s.canChange) return { ok: false as const, error: 'forbidden' };
+      if (await this.openCount(tx, s.row.id)) return { ok: false as const, error: 'list-count-open' };
+      const [row] = (await tx.execute(sql`
+        INSERT INTO list_counts (organization_id, list_id, started_at, started_by) VALUES (${orgId}::uuid, ${s.row.id}::uuid, ${sqlNow()}, ${s.callerId}::uuid)
+        RETURNING id`)).rows as { id: string }[];
+      return { ok: true as const, id: row.id, list: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'list.count.start', 'list', id);
+    void this.changed(orgId, result.list, 'lists', id).catch(() => {});
+    return { ok: true, id: result.id };
+  }
+
+  /** Counts one entry in the open stocktaking: its quantity, or not found (`found: false`); whoever may add entries. */
+  @Put(':id/counts/:countId/lines/:entryId')
+  async countLine(@Param('orgId') orgId: string, @Param('id') id: string, @Param('countId') countId: string, @Param('entryId') entryId: string,
+    @Body() body: { quantity?: unknown; found?: unknown }, @Req() req: AuthenticatedRequest) {
+    const found = body?.found !== false;
+    const q = found ? (typeof body?.quantity === 'number' ? body.quantity : NaN) : null;
+    if (found && (q === null || !Number.isFinite(q) || q < 0 || q > MAX_QUANTITY)) return { ok: false, error: 'invalid-list-quantity' };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      const e = s ? await this.entry(tx, s.row.id, entryId, s.mayChangeEntry) : null;
+      if (!s || !e || !UUID.test(countId)) return { ok: false as const, error: 'not-found' };
+      if (!s.canAdd) return { ok: false as const, error: 'forbidden' };
+      const open = await this.openCount(tx, s.row.id);
+      if (!open || open.id !== countId) return { ok: false as const, error: 'list-count-closed' };
+      // One key per entry: two people counting at once each write only their entry's line; the quantity before stays the first one seen.
+      const [before] = (await tx.execute(sql`SELECT (stock ->> 'quantity')::float8 AS q FROM list_entries WHERE id = ${e.id}::uuid`)).rows as { q: number | null }[];
+      const line: CountLine = { quantity: q, found, before: before?.q ?? null, by: s.callerId, at: clock.now().toISOString() };
+      await tx.execute(sql`
+        UPDATE list_counts SET lines = jsonb_set(lines, ARRAY[${e.id}::text],
+          ${JSON.stringify(line)}::jsonb || jsonb_build_object('before', COALESCE(lines -> ${e.id}::text -> 'before', ${JSON.stringify(line.before)}::jsonb)))
+        WHERE id = ${countId}::uuid`);
+      return { ok: true as const, list: s.row };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.changed(orgId, result.list, 'lists', id).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Closes the open stocktaking: every counted entry takes its count (one not found: 0) and the day and who counted it. */
+  @Put(':id/counts/:countId/close')
+  async closeCount(@Param('orgId') orgId: string, @Param('id') id: string, @Param('countId') countId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s || !UUID.test(countId)) return { ok: false as const, error: 'not-found' };
+      if (!s.canChange) return { ok: false as const, error: 'forbidden' };
+      const open = await this.openCount(tx, s.row.id);
+      if (!open || open.id !== countId) return { ok: false as const, error: 'list-count-closed' };
+      await tx.execute(sql`
+        UPDATE list_entries e SET stock = COALESCE(e.stock, '{}'::jsonb) || jsonb_build_object(
+               'quantity', CASE WHEN (l.value ->> 'found') = 'true' THEN l.value -> 'quantity' ELSE to_jsonb(0) END,
+               'countedOn', ${sqlToday(orgId)}::text, 'countedBy', l.value ->> 'by')
+        FROM list_counts c CROSS JOIN LATERAL jsonb_each(c.lines) l
+        WHERE c.id = ${countId}::uuid AND e.list_id = c.list_id AND e.id = l.key::uuid`);
+      await tx.execute(sql`UPDATE list_counts SET closed_at = ${sqlNow()}, closed_by = ${s.callerId}::uuid WHERE id = ${countId}::uuid`);
+      return { ok: true as const, list: s.row, callerId: s.callerId, counted: open.counted };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('lists', id, 'update', result.callerId, { stocktaking: countId, counted: result.counted }).catch(() => {});
+    this.log(orgId, result.callerId, 'list.count.close', 'list', id);
+    void this.changed(orgId, result.list, 'list_entries', id).catch(() => {});
+    return { ok: true };
+  }
+
+  /** Drops the open stocktaking without changing any entry. */
+  @Delete(':id/counts/:countId')
+  async cancelCount(@Param('orgId') orgId: string, @Param('id') id: string, @Param('countId') countId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      if (!s || !UUID.test(countId)) return { ok: false as const, error: 'not-found' };
+      if (!s.canChange) return { ok: false as const, error: 'forbidden' };
+      const open = await this.openCount(tx, s.row.id);
+      if (!open || open.id !== countId) return { ok: false as const, error: 'list-count-closed' };
+      await tx.execute(sql`DELETE FROM list_counts WHERE id = ${countId}::uuid`);
+      return { ok: true as const, list: s.row, callerId: s.callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'list.count.cancel', 'list', id);
+    void this.changed(orgId, result.list, 'lists', id).catch(() => {});
+    return { ok: true };
+  }
 }

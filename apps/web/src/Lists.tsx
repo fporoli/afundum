@@ -18,6 +18,7 @@ import {
   ListItemIcon,
   ListItemText,
   ListSubheader,
+  Menu,
   MenuItem,
   Paper,
   Radio,
@@ -38,16 +39,17 @@ import {
 } from '@mui/material';
 import {
   LIST_FIELD_TYPES, LIST_ICONS, MAX_ENTRY_BODY, MAX_ENTRY_PHOTOS, MAX_ENTRY_TITLE, MAX_EXPIRY_DAYS, MAX_FIELD_LABEL, MAX_INTEREST_MESSAGE,
-  MAX_LIST_DESCRIPTION, MAX_LIST_FIELDS, MAX_LIST_NAME, MAX_LIST_STATUSES, newFieldKey,
+  MAX_IMPORT_ROWS, MAX_KEEPER_NAME, MAX_LIST_DESCRIPTION, MAX_LIST_FIELDS, MAX_LIST_NAME, MAX_LIST_PLACES, MAX_LIST_STATUSES, MAX_NUMBER_PREFIX,
+  guessImportTarget, importEntries, listTotals, newFieldKey, type ImportTarget,
   type ListEntriesBy, type ListField, type ListFieldType, type ListFunctions, type ListIcon, type ListTemplate, type ListValue,
 } from '@apensum/shared/lists';
-import { buildCsv } from '@apensum/shared/xlsx';
+import { buildCsv, buildXlsx, parseCsv } from '@apensum/shared/xlsx';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
 import {
   AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, AssignmentIcon, ChecklistIcon, DeleteIcon, DownloadIcon, EditIcon, ImageIcon, InventoryIcon, KeyIcon,
-  LockIcon, MenuBookIcon, PhotoCameraIcon, PlaceIcon, RefreshIcon, SendIcon, SettingsIcon, ShoppingCartIcon, StarIcon, StorefrontIcon, ThumbUpIcon,
+  FactCheckIcon, LockIcon, MenuBookIcon, MoreVertIcon, QrCodeIcon, UploadIcon, BarChartIcon, PhotoCameraIcon, PlaceIcon, RefreshIcon, SendIcon, SettingsIcon, ShoppingCartIcon, StarIcon, StorefrontIcon, ThumbUpIcon,
 } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { SortHeader, TableSearch, useTableView } from './TableView';
@@ -81,9 +83,13 @@ interface Entry {
   addedBy: string | null; addedAt: string; photos: string[]; canChange: boolean;
   status: string | null; expiresAt: string | null; expired: boolean;
   interests: number; myInterest: boolean; canInterest: boolean; mine: boolean;
+  number: number | null; numberText: string; quantity: number | null; place: string | null; keeperUserId: string | null; keeper: string | null;
+  countedOn: string | null; countedBy: string | null;
 }
+interface OpenCount { id: string; startedAt: string; startedBy: string | null; counted: number }
+interface Person { id: string; name: string }
 interface Interest { name: string; email: string; message: string; at: string }
-interface ListData { ok: true; list: ListDetail; canChange: boolean; canAdd: boolean; entries: Entry[] }
+interface ListData { ok: true; list: ListDetail; canChange: boolean; canAdd: boolean; entries: Entry[]; openCount: OpenCount | null }
 interface Department { id: string; name: string }
 
 /** A list's settings as the dialog edits them. */
@@ -131,6 +137,20 @@ function AuthImage({ url, authHeaders, alt, sx }: { url: string; authHeaders: He
     };
   }, [url, authHeaders]);
   return src ? <Box component="img" src={src} alt={alt} sx={sx} /> : <Box sx={{ ...sx, bgcolor: 'action.hover' }} />;
+}
+
+/** Saves a file the page made. */
+function download(blob: Blob, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** A list's name as a file name. */
+function fileName(name: string): string {
+  return name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'list';
 }
 
 /** The query of a link to the page (`#/lists?list=...&entry=...`). */
@@ -196,8 +216,11 @@ export default function Lists({ orgId, authHeaders }: { orgId: string; authHeade
     setChoosing(false);
     setDraft({
       id: null, private: priv, template: tpl.id, name: tpl.id === 'empty' ? '' : t(tpl.name), description: '', icon: tpl.icon, departmentIds: [],
-      entriesBy: tpl.entriesBy, functions: { ...tpl.functions }, categories: tpl.categories.map((c) => t(c)),
-      fields: tpl.fields.map((f) => ({ key: f.key, label: t(f.label), type: f.type, ...(f.options ? { options: f.options.map((o) => t(o)) } : {}), ...(f.required ? { required: true } : {}) })),
+      entriesBy: tpl.entriesBy, categories: tpl.categories.map((c) => t(c)),
+      functions: { ...tpl.functions, ...(tpl.functions.places ? { places: tpl.functions.places.map((c) => t(c)) } : {}), ...(tpl.functions.statuses ? { statuses: tpl.functions.statuses.map((c) => t(c)) } : {}) },
+      fields: tpl.fields.map((f) => ({
+        key: f.key, label: t(f.label), type: f.type, ...(f.options ? { options: f.options.map((o) => t(o)) } : {}), ...(f.required ? { required: true } : {}), ...(f.perPiece ? { perPiece: true } : {}),
+      })),
     });
   }
 
@@ -256,8 +279,11 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
   const detail = useApi<ListData>(`${base}/${id}`, authHeaders, { live: ['lists', 'list_entries'] });
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
+  const [place, setPlace] = useState('');
   const [hideDone, setHideDone] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [dialog, setDialog] = useState<'totals' | 'import' | 'count' | null>(null);
   // The entry open in the dialog, as the list last loaded it (an interest or an extension shows at once).
   const open: Entry | 'new' | null = openId === 'new' ? 'new' : (detail.data?.entries.find((e) => e.id === openId) ?? null);
 
@@ -272,14 +298,22 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
   const fields = list?.fields ?? [];
   const yes = t('lists.yes');
   const statuses = list?.functions?.statuses ?? [];
+  const stock = list?.functions?.stock === true;
+  const places = list?.functions?.places ?? [];
+  const numbering = list?.functions?.numbering === true;
 
-  const rows = useMemo(() => (data?.entries ?? []).filter((e) => (!category || e.category === category) && (!status || e.status === status) && (!hideDone || !e.done)),
-    [data, category, status, hideDone]);
+  const rows = useMemo(() => (data?.entries ?? []).filter((e) => (!category || e.category === category) && (!status || e.status === status)
+    && (!place || e.place === place) && (!hideDone || !e.done)), [data, category, status, place, hideDone]);
   const view = useTableView(`list.${id}`, rows, [
     { key: 'title', value: (e: Entry) => e.title },
     { key: 'body', value: (e: Entry) => e.body },
     { key: 'category', value: (e: Entry) => e.category ?? '' },
     { key: 'status', value: (e: Entry) => (e.status ? statuses.indexOf(e.status) : null) },
+    { key: 'number', value: (e: Entry) => e.number, search: false },
+    { key: 'numberText', value: (e: Entry) => e.numberText },
+    { key: 'quantity', value: (e: Entry) => e.quantity, search: false },
+    { key: 'place', value: (e: Entry) => e.place ?? '' },
+    { key: 'keeper', value: (e: Entry) => e.keeper ?? '' },
     ...fields.map((f) => ({ key: `f.${f.key}`, value: (e: Entry) => (f.type === 'number' ? ((e.values[f.key] as number) ?? null) : valueText(f, e.values[f.key], locale, yes)) })),
     { key: 'added', value: (e: Entry) => e.addedAt },
   ]);
@@ -297,20 +331,35 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
     if (list.functions?.check) header.unshift(t('lists.entry.done'));
     if (statuses.length) header.push(t('lists.entry.status'));
     if (list.functions?.expiryDays) header.push(t('lists.expiry.until'));
+    if (numbering) header.unshift(t('lists.entry.number'));
+    if (stock) header.push(t('lists.stock.quantity'), t('lists.stock.place'), t('lists.stock.keeper'), t('lists.stock.countedOn'));
     const cells = data.entries.map((e) => {
       const row: (string | number | null)[] = [e.title, e.category ?? '', ...fields.map((f) => (f.type === 'number' && typeof e.values[f.key] === 'number' ? (e.values[f.key] as number) : valueText(f, e.values[f.key], locale, yes))),
         e.body, e.addedBy ?? '', formatLocaleDateTime(e.addedAt, locale)];
       if (list.functions?.check) row.unshift(e.done ? yes : '');
       if (statuses.length) row.push(e.status ?? '');
       if (list.functions?.expiryDays) row.push(e.expiresAt ? formatLocaleDate(e.expiresAt.slice(0, 10), locale) : '');
+      if (numbering) row.unshift(e.numberText);
+      if (stock) row.push(e.quantity, e.place ?? '', e.keeper ?? '', e.countedOn ? formatLocaleDate(e.countedOn, locale) : '');
       return row;
     });
-    const blob = new Blob([buildCsv(header, cells)], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${list.name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'list'}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    download(new Blob([buildCsv(header, cells)], { type: 'text/csv;charset=utf-8' }), `${fileName(list.name)}.csv`);
+  }
+
+  /** Labels with QR codes for the entries shown (search and filters apply), as a PDF in a new tab. */
+  async function labels() {
+    setFailure(null);
+    const ids = view.rows.map((e) => e.id);
+    const all = data && ids.length === data.entries.length;
+    try {
+      const res = await fetch(`${base}/${id}/labels${all ? '' : `?entries=${ids.join(',')}`}`, { headers: await authHeaders() });
+      if (!res.ok) { setFailure(t('common.cannotReachApi')); return; }
+      const url = URL.createObjectURL(await res.blob());
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setFailure(t('common.cannotReachApi'));
+    }
   }
 
   if (!data || !list) {
@@ -333,11 +382,37 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }} useFlexGap>
           {data.canChange && <Button startIcon={<SettingsIcon />} onClick={() => onSettings(list)}>{t('lists.settings')}</Button>}
-          <Button startIcon={<DownloadIcon />} onClick={exportCsv} disabled={!data.entries.length}>{t('lists.export')}</Button>
+          {stock && (data.canChange || data.openCount) && (
+            <Button startIcon={<FactCheckIcon />} color={data.openCount ? 'warning' : undefined} onClick={() => setDialog('count')}>
+              {data.openCount ? t('lists.count.continue') : t('lists.count.title')}
+            </Button>
+          )}
           {data.canAdd && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpenId('new')}>{t('lists.entry.add')}</Button>}
+          <IconButton aria-label={t('lists.more')} onClick={(e) => setMenu(e.currentTarget)}><MoreVertIcon /></IconButton>
+          <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+            <MenuItem disabled={!data.entries.length} onClick={() => { setMenu(null); exportCsv(); }}>
+              <ListItemIcon><DownloadIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.export')}</ListItemText>
+            </MenuItem>
+            {data.canAdd && (
+              <MenuItem onClick={() => { setMenu(null); setDialog('import'); }}>
+                <ListItemIcon><UploadIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.import.title')}</ListItemText>
+              </MenuItem>
+            )}
+            <MenuItem disabled={!data.entries.length} onClick={() => { setMenu(null); setDialog('totals'); }}>
+              <ListItemIcon><BarChartIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.totals.title')}</ListItemText>
+            </MenuItem>
+            <MenuItem disabled={!view.rows.length} onClick={() => { setMenu(null); void labels(); }}>
+              <ListItemIcon><QrCodeIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.labels', { n: String(view.rows.length) })}</ListItemText>
+            </MenuItem>
+          </Menu>
         </Stack>
       </Stack>
       {failure && <Alert severity="error" onClose={() => setFailure(null)} sx={{ mb: 1 }}>{failure}</Alert>}
+      {data.openCount && (
+        <Alert severity="info" sx={{ mb: 1 }} action={<Button size="small" onClick={() => setDialog('count')}>{t('lists.count.continue')}</Button>}>
+          {t('lists.count.openLine', { who: data.openCount.startedBy ?? '—', when: formatLocaleDateTime(data.openCount.startedAt, locale), n: String(data.openCount.counted) })}
+        </Alert>
+      )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, mb: 1 }}>
         <TableSearch view={view} placeholder={t('lists.search')} sx={{ flex: 1 }} />
         {list.categories.length > 0 && (
@@ -352,6 +427,12 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
             {statuses.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
           </TextField>
         )}
+        {stock && places.length > 0 && (
+          <TextField select size="small" label={t('lists.stock.place')} value={place} onChange={(e) => setPlace(e.target.value)} sx={{ minWidth: 160 }}>
+            <MenuItem value="">{t('lists.allPlaces')}</MenuItem>
+            {places.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+          </TextField>
+        )}
         {check && <FormControlLabel control={<Switch checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />} label={t('lists.hideDone')} />}
       </Stack>
       {data.entries.length === 0 ? (
@@ -362,9 +443,13 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
             <TableHead>
               <TableRow>
                 {check && <TableCell padding="checkbox" />}
+                {numbering && <SortHeader view={view} column="number">{t('lists.entry.number')}</SortHeader>}
                 <SortHeader view={view} column="title">{t('lists.entry.title')}</SortHeader>
                 {list.categories.length > 0 && <SortHeader view={view} column="category">{t('lists.entry.category')}</SortHeader>}
                 {statuses.length > 0 && <SortHeader view={view} column="status">{t('lists.entry.status')}</SortHeader>}
+                {stock && <SortHeader view={view} column="quantity" align="right">{t('lists.stock.quantity')}</SortHeader>}
+                {stock && <SortHeader view={view} column="place">{t('lists.stock.place')}</SortHeader>}
+                {stock && <SortHeader view={view} column="keeper">{t('lists.stock.keeper')}</SortHeader>}
                 {fields.filter((f) => f.type !== 'longText').map((f) => (
                   <SortHeader key={f.key} view={view} column={`f.${f.key}`} align={f.type === 'number' ? 'right' : undefined}>{f.label}</SortHeader>
                 ))}
@@ -379,6 +464,7 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
                       <Checkbox checked={e.done} disabled={!data.canAdd} onChange={() => void toggleDone(e)} inputProps={{ 'aria-label': t('lists.entry.done') }} />
                     </TableCell>
                   )}
+                  {numbering && <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{e.numberText}</TableCell>}
                   <TableCell>
                     <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
                       {e.photos[0] && <AuthImage url={`${base}/${id}/entries/${e.id}/photos/${e.photos[0]}`} authHeaders={authHeaders} alt=""
@@ -391,6 +477,9 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
                   </TableCell>
                   {list.categories.length > 0 && <TableCell>{e.category && <Chip size="small" label={e.category} />}</TableCell>}
                   {statuses.length > 0 && <TableCell>{e.status && <Chip size="small" variant="outlined" color={statusColor(statuses, e.status)} label={e.status} />}</TableCell>}
+                  {stock && <TableCell align="right">{e.quantity !== null ? listNumber(e.quantity, locale) : ''}</TableCell>}
+                  {stock && <TableCell>{e.place ?? ''}</TableCell>}
+                  {stock && <TableCell>{e.keeper ?? ''}</TableCell>}
                   {fields.filter((f) => f.type !== 'longText').map((f) => (
                     <TableCell key={f.key} align={f.type === 'number' ? 'right' : undefined}>
                       {f.type === 'link' && typeof e.values[f.key] === 'string'
@@ -405,6 +494,14 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
           </Table>
           {view.rows.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>{t('lists.noMatch')}</Typography>}
         </TableContainer>
+      )}
+      {dialog === 'totals' && <TotalsDialog list={list} entries={view.rows} onClose={() => setDialog(null)} />}
+      {dialog === 'import' && (
+        <ImportDialog base={`${base}/${id}`} list={list} canChange={data.canChange} authHeaders={authHeaders} onClose={(done) => { setDialog(null); if (done) void detail.reload(); }} />
+      )}
+      {dialog === 'count' && (
+        <CountDialog base={`${base}/${id}`} list={list} entries={data.entries} openCount={data.openCount} canChange={data.canChange} authHeaders={authHeaders}
+          onChanged={() => void detail.reload()} onClose={() => { setDialog(null); void detail.reload(); }} />
       )}
       {open && (
         <EntryDialog key={openId ?? 'new'} base={`${base}/${id}`} list={list} entry={open === 'new' ? null : open} canChange={open === 'new' ? data.canAdd : open.canChange}
@@ -488,7 +585,7 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
     setBusy(true);
     setError(null);
     try {
-      const body = { ...d, fields: d.fields.map((f) => ({ ...f, options: f.type === 'choice' ? f.options ?? [] : undefined })) };
+      const body = { ...d, fields: d.fields.map((f) => ({ ...f, options: f.type === 'choice' ? f.options ?? [] : undefined, perPiece: f.type === 'number' && d.functions.stock ? f.perPiece : undefined })) };
       const res = await apiRequest<{ id?: string }>(d.id ? `${base}/${d.id}` : base, { method: d.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
       if (!res.ok) { setError(errorText(t, res)); return; }
       onClose(d.id ?? res.data.id ?? undefined);
@@ -555,6 +652,20 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
             onChange={(_, v) => setFn({ statuses: [...new Set(v.map((x) => String(x).trim().slice(0, MAX_FIELD_LABEL)).filter(Boolean))].slice(0, MAX_LIST_STATUSES) })}
             renderInput={(p) => <TextField {...p} size="small" label={t('lists.function.statusList')} helperText={t('lists.function.statusListHint')} error={!statusesOk} />} />
         )}
+        <FunctionSwitch on={d.functions.stock === true} label={t('lists.function.stock')} hint={t('lists.function.stockHint')}
+          onChange={(on) => setFn({ stock: on || undefined, places: on ? d.functions.places : undefined })} />
+        {d.functions.stock && (
+          <Autocomplete multiple freeSolo options={[]} value={d.functions.places ?? []} sx={{ ml: { sm: 6 } }}
+            onChange={(_, v) => setFn({ places: [...new Set(v.map((x) => String(x).trim().slice(0, MAX_FIELD_LABEL)).filter(Boolean))].slice(0, MAX_LIST_PLACES) })}
+            renderInput={(p) => <TextField {...p} size="small" label={t('lists.function.places')} helperText={t('lists.categoriesHint')} />} />
+        )}
+        <FunctionSwitch on={d.functions.numbering === true} label={t('lists.function.numbering')} hint={t('lists.function.numberingHint')}
+          onChange={(on) => setFn({ numbering: on || undefined, numberPrefix: on ? d.functions.numberPrefix : undefined })} />
+        {d.functions.numbering && (
+          <TextField size="small" label={t('lists.function.numberPrefix')} value={d.functions.numberPrefix ?? ''} sx={{ ml: { sm: 6 }, width: 200 }}
+            helperText={t('lists.function.numberPrefixHint')} slotProps={{ htmlInput: { maxLength: MAX_NUMBER_PREFIX } }}
+            onChange={(e) => setFn({ numberPrefix: e.target.value || undefined })} />
+        )}
         <FunctionSwitch on={d.functions.expiryDays !== undefined} label={t('lists.function.expiry')} hint={t('lists.function.expiryHint')}
           onChange={(on) => setFn({ expiryDays: on ? 30 : undefined })} />
         {d.functions.expiryDays !== undefined && (
@@ -575,6 +686,11 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
                 {LIST_FIELD_TYPES.map((ty) => <MenuItem key={ty} value={ty}>{t(`lists.fieldType.${ty}`)}</MenuItem>)}
               </TextField>
               <FormControlLabel control={<Checkbox size="small" checked={f.required === true} onChange={(e) => setField(i, { required: e.target.checked || undefined })} />} label={t('lists.field.required')} />
+              {f.type === 'number' && d.functions.stock && (
+                <Tooltip title={t('lists.field.perPieceHint')}>
+                  <FormControlLabel control={<Checkbox size="small" checked={f.perPiece === true} onChange={(e) => setField(i, { perPiece: e.target.checked || undefined })} />} label={t('lists.field.perPiece')} />
+                </Tooltip>
+              )}
               <Stack direction="row">
                 <IconButton size="small" aria-label={t('lists.field.up')} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUpwardIcon fontSize="small" /></IconButton>
                 <IconButton size="small" aria-label={t('lists.field.down')} disabled={i === d.fields.length - 1} onClick={() => move(i, 1)}><ArrowDownwardIcon fontSize="small" /></IconButton>
@@ -658,6 +774,23 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
   const [values, setValues] = useState<Record<string, ListValue>>(entry?.values ?? {});
   const statuses = list.functions?.statuses ?? [];
   const [status, setStatus] = useState(entry?.status ?? statuses[0] ?? '');
+  const stock = list.functions?.stock === true;
+  const places = list.functions?.places ?? [];
+  const [quantityText, setQuantityText] = useState(entry?.quantity != null ? listNumber(entry.quantity, locale) : '');
+  const [place, setPlace] = useState(entry?.place ?? '');
+  const [keeper, setKeeper] = useState<Person | string | null>(entry?.keeperUserId ? { id: entry.keeperUserId, name: entry.keeper ?? '' } : (entry?.keeper ?? null));
+  const [people, setPeople] = useState<Person[]>([]);
+  useEffect(() => {
+    if (!stock || !editing) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await apiRequest<{ people?: Person[] }>(`${base}/people`, { headers: await authHeaders() });
+      if (!cancelled && res.ok) setPeople(res.data.people ?? []);
+    })();
+    return () => { cancelled = true; };
+  }, [stock, editing, base, authHeaders]);
+  const quantity = quantityText.trim() ? parseLocaleNumber(quantityText, locale) : null;
+  const quantityBad = quantityText.trim() !== '' && (quantity == null || quantity < 0);
   const [photos, setPhotos] = useState<string[]>(entry?.photos ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -676,7 +809,11 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
     setError(null);
     try {
       const res = await apiRequest<{ id?: string }>(id ? `${base}/entries/${id}` : `${base}/entries`, {
-        method: id ? 'PUT' : 'POST', headers: await authHeaders(), body: { title, body, category: category || null, values, status: status || null },
+        method: id ? 'PUT' : 'POST', headers: await authHeaders(),
+        body: {
+          title, body, category: category || null, values, status: status || null,
+          ...(stock ? { quantity, place: place || null, keeperUserId: keeper && typeof keeper === 'object' ? keeper.id : null, keeperName: typeof keeper === 'string' ? keeper : null } : {}),
+        },
       });
       if (!res.ok) { fail(res as { error: string; field?: string }); return null; }
       const saved = id ?? res.data.id ?? null;
@@ -753,6 +890,20 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
                 {statuses.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
               </TextField>
             )}
+            {stock && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <TextField label={t('lists.stock.quantity')} value={quantityText} inputMode="decimal" error={quantityBad} sx={{ width: { sm: 140 } }}
+                  onChange={(e) => setQuantityText(e.target.value)} />
+                <TextField select label={t('lists.stock.place')} value={place} onChange={(e) => setPlace(e.target.value)} sx={{ flex: 1 }}>
+                  <MenuItem value="">—</MenuItem>
+                  {[...places, ...(place && !places.includes(place) ? [place] : [])].map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                </TextField>
+                <Autocomplete freeSolo options={people} value={keeper} sx={{ flex: 1 }}
+                  getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)} isOptionEqualToValue={(a, b) => typeof a !== 'string' && typeof b !== 'string' && a.id === b.id}
+                  onChange={(_, v) => setKeeper(v ?? null)} onInputChange={(_, v, reason) => { if (reason === 'input') setKeeper(v ? v.slice(0, MAX_KEEPER_NAME) : null); }}
+                  renderInput={(p) => <TextField {...p} label={t('lists.stock.keeper')} helperText={t('lists.stock.keeperHint')} />} />
+              </Stack>
+            )}
             {list.fields.map((f) => (
               <FieldInput key={f.key} field={f} value={values[f.key]}
                 onChange={(v) => setValues((x) => { const next = { ...x }; if (v === undefined) delete next[f.key]; else next[f.key] = v; return next; })} />
@@ -768,6 +919,14 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
                 {entry.category && <Chip size="small" label={entry.category} />}
               </Stack>
             )}
+            {entry && (entry.numberText || (stock && (entry.quantity !== null || entry.place || entry.keeper))) && (
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(120px, max-content) 1fr', columnGap: 2, rowGap: 0.5 }}>
+                {entry.numberText && <><Typography variant="body2" color="text.secondary">{t('lists.entry.number')}</Typography><Typography variant="body2">{entry.numberText}</Typography></>}
+                {stock && entry.quantity !== null && <><Typography variant="body2" color="text.secondary">{t('lists.stock.quantity')}</Typography><Typography variant="body2">{listNumber(entry.quantity, locale)}</Typography></>}
+                {stock && entry.place && <><Typography variant="body2" color="text.secondary">{t('lists.stock.place')}</Typography><Typography variant="body2">{entry.place}</Typography></>}
+                {stock && entry.keeper && <><Typography variant="body2" color="text.secondary">{t('lists.stock.keeper')}</Typography><Typography variant="body2">{entry.keeper}</Typography></>}
+              </Box>
+            )}
             {list.fields.some((f) => values[f.key] !== undefined) && (
               <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(120px, max-content) 1fr', columnGap: 2, rowGap: 0.5 }}>
                 {list.fields.filter((f) => values[f.key] !== undefined).map((f) => (
@@ -781,6 +940,9 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
               </Box>
             )}
             {body && <MarkdownView text={body} />}
+            {entry && stock && entry.countedOn && (
+              <Typography variant="caption" color="text.secondary">{t('lists.stock.countedLine', { day: formatLocaleDate(entry.countedOn, locale), name: entry.countedBy ?? '—' })}</Typography>
+            )}
             {entry && <Typography variant="caption" color="text.secondary">{t('lists.entry.addedLine', { name: entry.addedBy ?? '—', when: formatLocaleDateTime(entry.addedAt, locale) })}</Typography>}
             {entry && <EntryExtras base={base} list={list} entry={entry} authHeaders={authHeaders} onChanged={onChanged} />}
           </>
@@ -824,7 +986,7 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
         {editing && id && canChange && <Button color="error" startIcon={<DeleteIcon />} disabled={busy} onClick={() => void remove()} sx={{ mr: 'auto' }}>{t('lists.entry.delete')}</Button>}
         <Button onClick={onClose} disabled={busy}>{t('common.close')}</Button>
         {!editing && canChange && <Button variant="contained" startIcon={<EditIcon />} onClick={() => setEditing(true)}>{t('lists.entry.edit')}</Button>}
-        {editing && <Button variant="contained" disabled={busy || !title.trim() || missing} onClick={() => void save().then((saved) => { if (saved) onClose(); })}>{t('common.save')}</Button>}
+        {editing && <Button variant="contained" disabled={busy || !title.trim() || missing || quantityBad} onClick={() => void save().then((saved) => { if (saved) onClose(); })}>{t('common.save')}</Button>}
       </DialogActions>
       {big && id && (
         <Dialog open onClose={() => setBig(null)} maxWidth="lg">
@@ -921,5 +1083,370 @@ function EntryExtras({ base, list, entry, authHeaders, onChanged }: { base: stri
         </Box>
       )}
     </Stack>
+  );
+}
+
+/** The totals of the entries shown by category (entries, pieces, number fields; per piece times the quantity), as a table and an Excel file. */
+function TotalsDialog({ list, entries, onClose }: { list: ListDetail; entries: readonly Entry[]; onClose: () => void }) {
+  const { t, locale } = useI18n();
+  const stock = list.functions?.stock === true;
+  const numberFields = list.fields.filter((f) => f.type === 'number');
+  const rows = listTotals(list, entries);
+  const label = (r: { category: string | null; total?: boolean }) => (r.total ? t('lists.totals.all') : r.category ?? t('lists.totals.none'));
+
+  function exportXlsx() {
+    const columns = [
+      { header: t('lists.entry.category'), kind: 'text' as const, width: 28 },
+      { header: t('lists.totals.entries'), kind: 'number' as const, width: 12 },
+      ...(stock ? [{ header: t('lists.stock.quantity'), kind: 'number' as const, width: 12 }] : []),
+      ...numberFields.map((f) => ({ header: f.label, kind: 'number' as const, width: 16 })),
+    ];
+    const line = (r: (typeof rows)[number]) => [label(r), r.entries, ...(stock ? [r.quantity] : []), ...numberFields.map((f) => r.sums[f.key])];
+    const body = rows.filter((r) => !r.total).map(line);
+    const totals = line(rows[rows.length - 1]);
+    download(new Blob([buildXlsx(t('lists.totals.title').slice(0, 31), columns, body, totals)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      `${fileName(list.name)} – ${fileName(t('lists.totals.title'))}.xlsx`);
+  }
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>{t('lists.totals.title')}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>{t('lists.totals.hint')}</Typography>
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>{t('lists.entry.category')}</TableCell>
+                <TableCell align="right">{t('lists.totals.entries')}</TableCell>
+                {stock && <TableCell align="right">{t('lists.stock.quantity')}</TableCell>}
+                {numberFields.map((f) => <TableCell key={f.key} align="right">{f.label}{f.perPiece && stock ? ` (${t('lists.totals.timesQuantity')})` : ''}</TableCell>)}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.total ? '*' : r.category ?? ''} sx={r.total ? { '& td': { fontWeight: 600, borderTop: 2, borderColor: 'divider' } } : undefined}>
+                  <TableCell>{label(r)}</TableCell>
+                  <TableCell align="right">{r.entries}</TableCell>
+                  {stock && <TableCell align="right">{listNumber(r.quantity, locale)}</TableCell>}
+                  {numberFields.map((f) => <TableCell key={f.key} align="right">{formatLocaleNumber(r.sums[f.key], locale)}</TableCell>)}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </DialogContent>
+      <DialogActions>
+        <Button startIcon={<DownloadIcon />} onClick={exportXlsx} sx={{ mr: 'auto' }}>{t('lists.totals.export')}</Button>
+        <Button onClick={onClose}>{t('common.close')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/**
+ * Imports a CSV file (as Excel saves it): each column goes to the title, the text, the category, the stock's parts or a
+ * field (suggested by its header), a preview, then all rows or none; failures are named by row.
+ */
+function ImportDialog({ base, list, canChange, authHeaders, onClose }: {
+  base: string; list: ListDetail; canChange: boolean; authHeaders: Headers; onClose: (done?: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const [rows, setRows] = useState<string[][] | null>(null);
+  const [targets, setTargets] = useState<ImportTarget[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rowErrors, setRowErrors] = useState<{ row: number; error: string; field?: string }[]>([]);
+  const [done, setDone] = useState<number | null>(null);
+  const stock = list.functions?.stock === true;
+  const header = rows?.[0] ?? [];
+  const data = rows ? rows.slice(1) : [];
+
+  const words: Partial<Record<ImportTarget, string[]>> = {
+    title: [t('lists.entry.title'), 'Titel', 'Title', 'Titre', 'Titolo', 'Bezeichnung', 'Name'],
+    body: [t('lists.entry.text'), 'Beschreibung', 'Description', 'Descrizione', 'Text'],
+    category: [t('lists.entry.category'), 'Kategorie', 'Category', 'Catégorie', 'Categoria'],
+    status: [t('lists.entry.status'), 'Status', 'Statut', 'Stato'],
+    quantity: [t('lists.stock.quantity'), 'Anzahl', 'Menge', 'Stück', 'Quantity', 'Quantité', 'Quantità'],
+    place: [t('lists.stock.place'), 'Standort', 'Ort', 'Place', 'Location', 'Lieu', 'Luogo'],
+    keeper: [t('lists.stock.keeper'), 'Aufbewahrt bei', 'Verantwortlich', 'Keeper'],
+  };
+
+  async function read(file: File) {
+    setError(null);
+    setRowErrors([]);
+    const text = await file.text();
+    const parsed = parseCsv(text);
+    if (parsed.length < 2) { setError(t('lists.import.emptyFile')); return; }
+    if (parsed.length - 1 > MAX_IMPORT_ROWS) { setError(t('errors.list-import-too-many')); return; }
+    setRows(parsed);
+    const guessed = parsed[0].map((h) => guessImportTarget(h, list, words));
+    if (!guessed.includes('title') && guessed.length) guessed[guessed.findIndex((g) => g === '') >= 0 ? guessed.findIndex((g) => g === '') : 0] = 'title';
+    setTargets(guessed);
+  }
+
+  const mapped = rows ? importEntries(list, data, targets) : null;
+  const needsNames = !!mapped && (mapped.newCategories.length > 0 || (stock && mapped.newPlaces.length > 0));
+
+  async function run() {
+    if (!mapped) return;
+    setBusy(true);
+    setError(null);
+    setRowErrors([]);
+    try {
+      const res = await apiRequest<{ imported?: number }>(`${base}/entries/import`, {
+        method: 'POST', headers: await authHeaders(), body: { entries: mapped.entries, newCategories: mapped.newCategories, newPlaces: stock ? mapped.newPlaces : [] },
+      });
+      if (!res.ok) {
+        const answer = res as { error?: string; rows?: { row: number; error: string; field?: string }[] };
+        setError(errorText(t, res));
+        setRowErrors(answer.rows ?? []);
+        return;
+      }
+      setDone(res.data.imported ?? mapped.entries.length);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const options: { value: ImportTarget; label: string }[] = [
+    { value: '', label: t('lists.import.skip') },
+    { value: 'title', label: t('lists.entry.title') },
+    { value: 'body', label: t('lists.entry.text') },
+    ...(list.categories.length || canChange ? [{ value: 'category' as const, label: t('lists.entry.category') }] : []),
+    ...(list.functions?.statuses?.length ? [{ value: 'status' as const, label: t('lists.entry.status') }] : []),
+    ...(stock ? [{ value: 'quantity' as const, label: t('lists.stock.quantity') }, { value: 'place' as const, label: t('lists.stock.place') }, { value: 'keeper' as const, label: t('lists.stock.keeper') }] : []),
+    ...list.fields.map((f) => ({ value: `f.${f.key}` as ImportTarget, label: f.label })),
+  ];
+  const fieldLabel = (key?: string) => list.fields.find((f) => f.key === key)?.label;
+
+  return (
+    <Dialog open onClose={busy ? undefined : () => onClose(done !== null)} maxWidth="md" fullWidth>
+      <DialogTitle>{t('lists.import.title')}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {done !== null ? (
+          <Alert severity="success">{t('lists.import.done', { n: String(done) })}</Alert>
+        ) : (
+          <>
+            <Typography variant="body2" color="text.secondary">{t('lists.import.hint')}</Typography>
+            <Box>
+              <Button component="label" variant="outlined" startIcon={<UploadIcon />} disabled={busy}>
+                {t('lists.import.choose')}
+                <input type="file" hidden accept=".csv,text/csv,text/plain" onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); e.target.value = ''; }} />
+              </Button>
+            </Box>
+            {error && <Alert severity="error">{error}{rowErrors.length > 0 && (
+              <Box component="ul" sx={{ m: 0, pl: 2 }}>
+                {rowErrors.map((r) => <li key={`${r.row}-${r.error}`}>{t('lists.import.rowError', { row: String(r.row), error: `${fieldLabel(r.field) ? `${fieldLabel(r.field)}: ` : ''}${errorText(t, { error: r.error })}` })}</li>)}
+              </Box>
+            )}</Alert>}
+            {rows && (
+              <>
+                <Typography variant="subtitle2">{t('lists.import.columns', { n: String(data.length) })}</Typography>
+                <TableContainer sx={{ maxHeight: 360 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        {header.map((h, i) => (
+                          <TableCell key={i} sx={{ minWidth: 150, verticalAlign: 'top' }}>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>{h || '—'}</Typography>
+                            <TextField select size="small" fullWidth value={targets[i] ?? ''} onChange={(e) => setTargets((x) => x.map((v, k) => (k === i ? (e.target.value as ImportTarget) : v)))}>
+                              {options.map((o) => <MenuItem key={o.value || 'skip'} value={o.value}>{o.label}</MenuItem>)}
+                            </TextField>
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {data.slice(0, 5).map((r, k) => (
+                        <TableRow key={k}>{header.map((_, i) => <TableCell key={i} sx={{ color: targets[i] ? 'text.primary' : 'text.disabled' }}>{r[i] ?? ''}</TableCell>)}</TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+                {needsNames && mapped && (
+                  <Alert severity={canChange ? 'info' : 'warning'}>
+                    {canChange
+                      ? t('lists.import.newNames', { names: [...mapped.newCategories, ...(stock ? mapped.newPlaces : [])].join(', ') })
+                      : t('errors.list-import-new-names')}
+                  </Alert>
+                )}
+              </>
+            )}
+          </>
+        )}
+        {busy && <LinearProgress />}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => onClose(done !== null)} disabled={busy}>{done !== null ? t('common.close') : t('common.cancel')}</Button>
+        {done === null && (
+          <Button variant="contained" startIcon={<UploadIcon />} disabled={busy || !mapped || !mapped.entries.length || !targets.includes('title') || (needsNames && !canChange)}
+            onClick={() => void run()}>{t('lists.import.run', { n: String(mapped?.entries.length ?? 0) })}</Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+interface CountLineView { entryId: string; quantity: number | null; found: boolean; before: number | null; countedBy: string | null; countedAt: string }
+interface CountSummary { id: string; startedAt: string; closedAt: string | null; startedBy: string | null; counted: number; missing: number; changed: number }
+
+/**
+ * A stocktaking: place by place, each entry confirmed ("right"), counted anew or not found; closing it writes the counts
+ * to the entries (one not found: 0). Without an open one: start one (who may change the list) and the past ones.
+ */
+function CountDialog({ base, list, entries, openCount, canChange, authHeaders, onChanged, onClose }: {
+  base: string; list: ListDetail; entries: readonly Entry[]; openCount: OpenCount | null; canChange: boolean; authHeaders: Headers; onChanged: () => void; onClose: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('sm'));
+  const [lines, setLines] = useState<Record<string, CountLineView>>({});
+  const [past, setPast] = useState<CountSummary[] | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [placeFilter, setPlaceFilter] = useState('');
+  const [onlyOpen, setOnlyOpen] = useState(false);
+
+  const loadLines = useCallback(async () => {
+    if (!openCount) return;
+    const res = await apiRequest<{ lines?: CountLineView[] }>(`${base}/counts/${openCount.id}`, { headers: await authHeaders() });
+    if (res.ok) setLines(Object.fromEntries((res.data.lines ?? []).map((l) => [l.entryId, l])));
+  }, [openCount, base, authHeaders]);
+  useEffect(() => { void loadLines(); }, [loadLines]);
+  useEffect(() => {
+    if (openCount) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await apiRequest<{ counts?: CountSummary[] }>(`${base}/counts`, { headers: await authHeaders() });
+      if (!cancelled && res.ok) setPast(res.data.counts ?? []);
+    })();
+    return () => { cancelled = true; };
+  }, [openCount, base, authHeaders]);
+
+  async function call(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiRequest(`${base}/${path}`, { method, headers: await authHeaders(), body });
+      if (!res.ok) { setError(errorText(t, res)); return false; }
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function count(e: Entry, quantity: number | null, found = true) {
+    if (!openCount) return;
+    if (await call('PUT', `counts/${openCount.id}/lines/${e.id}`, found ? { quantity, found } : { found: false })) {
+      setLines((x) => ({ ...x, [e.id]: { entryId: e.id, quantity, found, before: x[e.id]?.before ?? e.quantity, countedBy: null, countedAt: '' } }));
+      setTyped((x) => { const n = { ...x }; delete n[e.id]; return n; });
+    }
+  }
+
+  const places = list.functions?.places ?? [];
+  const groups = [...places, ''].map((p) => ({
+    place: p,
+    entries: entries.filter((e) => (p ? e.place === p : !e.place || !places.includes(e.place)))
+      .filter((e) => !onlyOpen || !lines[e.id])
+      .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.title.localeCompare(b.title)),
+  })).filter((g) => g.entries.length && (!placeFilter || g.place === placeFilter || (placeFilter === '-' && !g.place)));
+  const countedN = Object.keys(lines).length;
+
+  if (!openCount) {
+    return (
+      <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+        <DialogTitle>{t('lists.count.title')}</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {error && <Alert severity="error">{error}</Alert>}
+          <Typography variant="body2" color="text.secondary">{t('lists.count.hint')}</Typography>
+          {past && past.length > 0 && (
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{t('lists.count.past')}</Typography>
+              {past.map((c) => (
+                <Typography key={c.id} variant="body2">
+                  {formatLocaleDate(c.startedAt.slice(0, 10), locale)} · {c.startedBy ?? '—'} · {t('lists.count.summary', { n: String(c.counted), changed: String(c.changed), missing: String(c.missing) })}
+                  {!c.closedAt && ` · ${t('lists.count.isOpen')}`}
+                </Typography>
+              ))}
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>{t('common.close')}</Button>
+          {canChange && (
+            <Button variant="contained" startIcon={<FactCheckIcon />} disabled={busy || !entries.length}
+              onClick={() => void call('POST', 'counts').then((ok) => { if (ok) onChanged(); })}>{t('lists.count.start')}</Button>
+          )}
+        </DialogActions>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow}>
+      <DialogTitle>{t('lists.count.title')} · {formatLocaleDate(openCount.startedAt.slice(0, 10), locale)}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
+          <Typography variant="body2" sx={{ flex: 1 }}>{t('lists.count.progress', { n: String(countedN), of: String(entries.length) })}</Typography>
+          {places.length > 0 && (
+            <TextField select size="small" label={t('lists.stock.place')} value={placeFilter} onChange={(e) => setPlaceFilter(e.target.value)} sx={{ minWidth: 160 }}>
+              <MenuItem value="">{t('lists.allPlaces')}</MenuItem>
+              {places.map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
+              <MenuItem value="-">{t('lists.count.noPlace')}</MenuItem>
+            </TextField>
+          )}
+          <FormControlLabel control={<Switch checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} />} label={t('lists.count.onlyOpen')} />
+        </Stack>
+        <LinearProgress variant="determinate" value={entries.length ? (countedN / entries.length) * 100 : 0} />
+        {groups.map((g) => (
+          <Box key={g.place || '-'}>
+            <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>{g.place || t('lists.count.noPlace')}</Typography>
+            {g.entries.map((e) => {
+              const line = lines[e.id];
+              const text = typed[e.id] ?? '';
+              const n = text.trim() ? parseLocaleNumber(text, locale) : null;
+              return (
+                <Stack key={e.id} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' }, py: 0.75, borderBottom: 1, borderColor: 'divider' }}>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 500 }}>{e.numberText ? `${e.numberText} · ` : ''}{e.title}</Typography>
+                    <Typography variant="caption" color={line ? (line.found ? 'success.main' : 'error.main') : 'text.secondary'}>
+                      {line
+                        ? (line.found ? t('lists.count.countedAs', { n: listNumber(line.quantity ?? 0, locale) }) : t('lists.count.notFound'))
+                        : t('lists.count.expected', { n: e.quantity !== null ? listNumber(e.quantity, locale) : '—' })}
+                    </Typography>
+                  </Box>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <Button size="small" variant={line?.found && line.quantity === e.quantity ? 'contained' : 'outlined'} disabled={busy || e.quantity === null}
+                      onClick={() => void count(e, e.quantity)}>{t('lists.count.right')}</Button>
+                    <TextField size="small" placeholder={t('lists.stock.quantity')} value={text} inputMode="decimal" sx={{ width: 110 }}
+                      error={text.trim() !== '' && (n == null || n < 0)} onChange={(ev) => setTyped((x) => ({ ...x, [e.id]: ev.target.value }))}
+                      onKeyDown={(ev) => { if (ev.key === 'Enter' && n != null && n >= 0) void count(e, n); }} />
+                    <Button size="small" disabled={busy || n == null || n < 0} onClick={() => n != null && void count(e, n)}>{t('lists.count.save')}</Button>
+                    <Button size="small" color="error" variant={line && !line.found ? 'contained' : 'text'} disabled={busy} onClick={() => void count(e, null, false)}>{t('lists.count.missing')}</Button>
+                  </Stack>
+                </Stack>
+              );
+            })}
+          </Box>
+        ))}
+        {!groups.length && <Typography variant="body2" color="text.secondary">{t('lists.count.allDone')}</Typography>}
+      </DialogContent>
+      <DialogActions>
+        {canChange && (
+          <Button color="error" startIcon={<DeleteIcon />} disabled={busy} sx={{ mr: 'auto' }}
+            onClick={() => { if (window.confirm(t('lists.count.confirmCancel'))) void call('DELETE', `counts/${openCount.id}`).then((ok) => { if (ok) onClose(); }); }}>{t('lists.count.cancel')}</Button>
+        )}
+        <Button onClick={onClose} disabled={busy}>{t('lists.count.later')}</Button>
+        {canChange && (
+          <Button variant="contained" startIcon={<FactCheckIcon />} disabled={busy || !countedN}
+            onClick={() => { if (window.confirm(t('lists.count.confirmClose', { n: String(countedN), of: String(entries.length) }))) void call('PUT', `counts/${openCount.id}/close`).then((ok) => { if (ok) onClose(); }); }}>
+            {t('lists.count.close')}
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
   );
 }

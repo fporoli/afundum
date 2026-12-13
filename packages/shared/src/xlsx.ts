@@ -159,3 +159,27 @@ export function buildCsv(header: readonly string[], rows: readonly (readonly Cel
   };
   return '﻿' + [header, ...rows].map((r) => r.map(field).join(';')).join('\r\n') + '\r\n';
 }
+
+/** The rows of a CSV text (semicolon, comma or tab, whichever the first line has most of; quotes as Excel writes them). */
+export function parseCsv(textIn: string): string[][] {
+  const t = textIn.replace(/^﻿/, '');
+  const firstLine = t.split(/\r?\n/, 1)[0] ?? '';
+  const sep = [';', ',', '\t'].map((s) => ({ s, n: firstLine.split(s).length })).sort((a, b) => b.n - a.n)[0].s;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (quoted) {
+      if (ch === '"' && t[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell === '') quoted = true;
+    else if (ch === sep) { row.push(cell); cell = ''; } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && t[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ''));
+}

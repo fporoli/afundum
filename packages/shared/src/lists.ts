@@ -14,9 +14,11 @@ export interface ListField {
   type: ListFieldType;
   options?: string[];
   required?: boolean;
+  /** A number per piece (a value): the totals take it times the entry's quantity (a list with `stock`). */
+  perPiece?: boolean;
 }
 
-/** What a list can do besides its entries (more come: stock, stocktaking); lending stays HR's (hrplus). */
+/** What a list can do besides its entries; lending stays HR's (hrplus). */
 export interface ListFunctions {
   /** Entries are checked off (a shopping list); the done ones can be hidden. */
   check?: boolean;
@@ -26,7 +28,20 @@ export interface ListFunctions {
   statuses?: string[];
   /** An entry ends this many days after it was added or extended; others no longer see it then. */
   expiryDays?: number;
+  /** Stock: an entry has a quantity, a place (one of `places`) and who keeps it (`list_entries.stock`); counted in a stocktaking. */
+  stock?: boolean;
+  /** Where things are (a list with `stock`), e.g. store room, club house. */
+  places?: string[];
+  /** Entries get a running number (an inventory number), shown with this prefix (e.g. "INV-"). */
+  numbering?: boolean;
+  numberPrefix?: string;
 }
+
+export const MAX_LIST_PLACES = 50;
+export const MAX_NUMBER_PREFIX = 10;
+export const MAX_QUANTITY = 1e9;
+export const MAX_KEEPER_NAME = 120;
+export const MAX_IMPORT_ROWS = 2000;
 
 export const MAX_LIST_STATUSES = 10;
 export const MAX_EXPIRY_DAYS = 365;
@@ -73,8 +88,9 @@ export interface ListTemplate {
   /** Text keys: the template's name and hint, each field's label, each category. */
   name: string;
   hint: string;
-  fields: { key: string; label: string; type: ListFieldType; options?: string[]; required?: boolean }[];
+  fields: { key: string; label: string; type: ListFieldType; options?: string[]; required?: boolean; perPiece?: boolean }[];
   categories: string[];
+  /** Its functions; `places` (with `stock`) are text keys, like the categories. */
   functions: ListFunctions;
   entriesBy: ListEntriesBy;
 }
@@ -102,6 +118,17 @@ export const LIST_TEMPLATES: readonly ListTemplate[] = [
     categories: ['lists.template.market.offer', 'lists.template.market.wanted', 'lists.template.market.free'],
     functions: { contact: true, statuses: ['lists.template.market.available', 'lists.template.market.reserved', 'lists.template.market.gone'], expiryDays: 30 },
     entriesBy: 'viewers',
+  },
+  {
+    id: 'inventory', icon: 'inventory', name: 'lists.template.inventory', hint: 'lists.template.inventoryHint',
+    fields: [
+      { key: 'condition', label: 'lists.template.inventory.condition', type: 'choice', options: ['lists.template.inventory.new', 'lists.template.inventory.good', 'lists.template.inventory.used', 'lists.template.inventory.broken'] },
+      { key: 'value', label: 'lists.template.inventory.value', type: 'number', perPiece: true },
+      { key: 'bought', label: 'lists.template.inventory.bought', type: 'date' },
+      { key: 'supplier', label: 'lists.template.inventory.supplier', type: 'text' },
+    ],
+    categories: [],
+    functions: { stock: true, places: ['lists.template.inventory.store'], numbering: true, numberPrefix: 'INV-' }, entriesBy: 'managers',
   },
   {
     id: 'shopping', icon: 'cart', name: 'lists.template.shopping', hint: 'lists.template.shoppingHint',
@@ -145,6 +172,20 @@ export function cleanFunctions(raw: unknown): ListFunctions | null {
   const out: ListFunctions = {};
   if (f.check === true) out.check = true;
   if (f.contact === true) out.contact = true;
+  if (f.stock === true) {
+    out.stock = true;
+    const places = cleanCategories(f.places ?? [], MAX_LIST_PLACES);
+    if (!places) return null;
+    if (places.length) out.places = places;
+  }
+  if (f.numbering === true) {
+    out.numbering = true;
+    if (f.numberPrefix !== undefined && f.numberPrefix !== null && f.numberPrefix !== '') {
+      const prefix = text(f.numberPrefix, MAX_NUMBER_PREFIX);
+      if (prefix === null || /[\r\n]/.test(prefix)) return null;
+      if (prefix) out.numberPrefix = prefix;
+    }
+  }
   if (f.statuses !== undefined && f.statuses !== null) {
     const statuses = cleanCategories(f.statuses, MAX_LIST_STATUSES);
     if (!statuses) return null;
@@ -177,6 +218,7 @@ export function cleanFields(raw: unknown): ListField[] | null {
       field.options = options;
     }
     if (r.required === true) field.required = true;
+    if (type === 'number' && r.perPiece === true) field.perPiece = true;
     out.push(field);
   }
   return out;
@@ -209,6 +251,11 @@ export interface EntryInput {
   values: Record<string, ListValue>;
   /** One of the list's statuses (the first when none is given), null in a list without them. */
   status: string | null;
+  /** Stock (a list with `stock`; else null): how many, where (one of the list's places), who keeps it (a person or a name). */
+  quantity: number | null;
+  place: string | null;
+  keeperUserId: string | null;
+  keeperName: string | null;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -262,7 +309,30 @@ export function cleanEntry(list: Pick<ListSettings, 'fields' | 'categories'> & {
     status = statuses.find((x) => x === r.status) ?? null;
     if (!status) return { ok: false, error: 'invalid-list-status' };
   }
-  return { ok: true, value: { title, body, category, values, status } };
+  let quantity: number | null = null;
+  let place: string | null = null;
+  let keeperUserId: string | null = null;
+  let keeperName: string | null = null;
+  if (list.functions?.stock) {
+    if (r.quantity !== undefined && r.quantity !== null && r.quantity !== '') {
+      const q = typeof r.quantity === 'number' ? r.quantity : Number(r.quantity);
+      if (!Number.isFinite(q) || q < 0 || q > MAX_QUANTITY) return { ok: false, error: 'invalid-list-quantity' };
+      quantity = Math.round(q * 1000) / 1000;
+    }
+    if (typeof r.place === 'string' && r.place.trim()) {
+      place = (list.functions?.places ?? []).find((x) => x === r.place) ?? null;
+      if (!place) return { ok: false, error: 'invalid-list-place' };
+    }
+    if (typeof r.keeperUserId === 'string' && r.keeperUserId) {
+      if (!/^[0-9a-f-]{36}$/i.test(r.keeperUserId)) return { ok: false, error: 'invalid-list-keeper' };
+      keeperUserId = r.keeperUserId.toLowerCase();
+    } else if (r.keeperName !== undefined && r.keeperName !== null && r.keeperName !== '') {
+      keeperName = text(r.keeperName, MAX_KEEPER_NAME);
+      if (keeperName === null) return { ok: false, error: 'invalid-list-keeper' };
+      if (!keeperName) keeperName = null;
+    }
+  }
+  return { ok: true, value: { title, body, category, values, status, quantity, place, keeperUserId, keeperName } };
 }
 
 /** What the caller may do with lists: use them (see the shared ones meant for them, keep private ones), manage the shared ones. */
@@ -317,3 +387,171 @@ export function mayShowInterest(r: ListRights, list: ListAccessRow & { functions
   return !list.ownerUserId && list.functions?.contact === true && !!addedBy && addedBy !== callerId && r.use && maySeeList(r, list, callerId, inAudience);
 }
 
+
+/** An entry's stock as `list_entries.stock` holds it (JSON): set parts only; `countedOn`/`countedBy` from the last stocktaking. */
+export interface EntryStock {
+  quantity?: number;
+  place?: string;
+  keeperUserId?: string;
+  keeperName?: string;
+  countedOn?: string;
+  countedBy?: string;
+}
+
+/** The stock part of a checked entry as stored (what it does not set left out); null when it sets nothing. */
+export function stockOf(v: Pick<EntryInput, 'quantity' | 'place' | 'keeperUserId' | 'keeperName'>): EntryStock | null {
+  const out: EntryStock = {};
+  if (v.quantity !== null) out.quantity = v.quantity;
+  if (v.place) out.place = v.place;
+  if (v.keeperUserId) out.keeperUserId = v.keeperUserId;
+  else if (v.keeperName) out.keeperName = v.keeperName;
+  return Object.keys(out).length ? out : null;
+}
+
+/** One entry's line in a stocktaking (`list_counts.lines`, by entry id): the count or not found, the quantity before, who and when. */
+export interface CountLine {
+  quantity: number | null;
+  found: boolean;
+  before: number | null;
+  by: string;
+  at: string;
+}
+
+/** An entry's number as the list shows it: its prefix and the number (e.g. "INV-0042" with a prefix, "42" without). */
+export function entryNumber(functions: ListFunctions | null | undefined, n: number | null | undefined): string {
+  if (n === null || n === undefined || !functions?.numbering) return '';
+  return functions.numberPrefix ? `${functions.numberPrefix}${String(n).padStart(4, '0')}` : String(n);
+}
+
+/** One line of the totals: a category (null: none; the last line, `total`, all), its entries, pieces and number fields. */
+export interface ListTotalsRow {
+  category: string | null;
+  total?: boolean;
+  entries: number;
+  quantity: number;
+  /** By field key: the sum of a number field (times the quantity for one `perPiece`). */
+  sums: Record<string, number>;
+}
+
+/** The totals of a list's entries by category, as a general assembly or an insurance wants them (the last line: all). */
+export function listTotals(
+  list: { fields: readonly ListField[]; categories: readonly string[]; functions?: ListFunctions | null },
+  entries: readonly { category: string | null; quantity?: number | null; values: Record<string, ListValue> }[],
+): ListTotalsRow[] {
+  const numberFields = list.fields.filter((f) => f.type === 'number');
+  const stock = list.functions?.stock === true;
+  const make = (category: string | null, total = false): ListTotalsRow => ({ category, ...(total ? { total } : {}), entries: 0, quantity: 0, sums: Object.fromEntries(numberFields.map((f) => [f.key, 0])) });
+  const rows = new Map<string | null, ListTotalsRow>();
+  for (const c of list.categories) rows.set(c, make(c));
+  const all = make(null, true);
+  for (const e of entries) {
+    const key = e.category && list.categories.includes(e.category) ? e.category : null;
+    if (!rows.has(key)) rows.set(key, make(key));
+    const pieces = stock ? (typeof e.quantity === 'number' ? e.quantity : 0) : 1;
+    for (const row of [rows.get(key)!, all]) {
+      row.entries += 1;
+      row.quantity += stock ? pieces : 0;
+      for (const f of numberFields) {
+        const v = e.values[f.key];
+        if (typeof v === 'number') row.sums[f.key] += stock && f.perPiece ? v * pieces : v;
+      }
+    }
+  }
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const out = [...rows.values()].filter((r) => r.entries > 0);
+  for (const r of [...out, all]) {
+    r.quantity = round(r.quantity);
+    for (const k of Object.keys(r.sums)) r.sums[k] = round(r.sums[k]);
+  }
+  return [...out, all];
+}
+
+/** Where a column of an imported file goes: nowhere, the title, the text, the category, the stock's parts or a field. */
+export type ImportTarget = '' | 'title' | 'body' | 'category' | 'status' | 'quantity' | 'place' | 'keeper' | `f.${string}`;
+
+/** The target a column's header suggests (its name is a field's label or a known word, any case). */
+export function guessImportTarget(header: string, list: { fields: readonly ListField[]; functions?: ListFunctions | null }, words: Partial<Record<ImportTarget, readonly string[]>>): ImportTarget {
+  // "Wert (CHF)" and "Wert" are the same column: a unit in brackets does not count.
+  const bare = (s: string) => s.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const h = header.trim().toLowerCase();
+  if (!h) return '';
+  const field = list.fields.find((f) => f.label.trim().toLowerCase() === h) ?? list.fields.find((f) => bare(f.label) === bare(h));
+  if (field) return `f.${field.key}`;
+  for (const [target, names] of Object.entries(words) as [ImportTarget, readonly string[]][]) {
+    if ((target === 'quantity' || target === 'place' || target === 'keeper') && !list.functions?.stock) continue;
+    if (target === 'status' && !list.functions?.statuses?.length) continue;
+    if (names.some((n) => n.toLowerCase() === h)) return target;
+  }
+  return '';
+}
+
+/** A number as a spreadsheet writes it in Switzerland or elsewhere: 1'234.50, 1 234,50, 1234.5; null when it is none. */
+export function importNumber(s: string): number | null {
+  let t = s.trim().replace(/[\s'’]/g, '');
+  if (!t) return null;
+  if (t.includes(',') && !t.includes('.')) t = t.replace(',', '.');
+  else if (t.includes(',') && t.includes('.')) t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** A day as a spreadsheet writes it (31.12.2026, 31.12.26, 2026-12-31); null when it is none. */
+export function importDay(s: string): string | null {
+  const t = s.trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+  let y: number, mo: number, d: number;
+  if (m) [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else if ((m = /^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/.exec(t))) [d, mo, y] = [Number(m[1]), Number(m[2]), m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])];
+  else return null;
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * The entries of an imported file (rows without their header), by the columns' targets, as the API takes them; a cell
+ * is read as its field wants it (numbers and days as spreadsheets write them, a checkbox by yes/x/1, a choice and a
+ * category by their name in any case). A category, place or status the list does not have is kept as written, so the
+ * API can add it (`newCategories`, `newPlaces`) or refuse it; empty rows are left out.
+ */
+export function importEntries(
+  list: { fields: readonly ListField[]; categories: readonly string[]; functions?: ListFunctions | null },
+  rows: readonly (readonly string[])[], targets: readonly ImportTarget[],
+): { entries: Record<string, unknown>[]; newCategories: string[]; newPlaces: string[] } {
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const pick = (options: readonly string[], v: string) => options.find((o) => same(o, v)) ?? v.trim();
+  const newCategories: string[] = [];
+  const newPlaces: string[] = [];
+  const entries: Record<string, unknown>[] = [];
+  for (const row of rows) {
+    if (!row.some((c) => c.trim())) continue;
+    const e: Record<string, unknown> = { values: {} as Record<string, unknown> };
+    const values = e.values as Record<string, unknown>;
+    targets.forEach((target, i) => {
+      const cell = (row[i] ?? '').trim();
+      if (!target || !cell) return;
+      if (target === 'title' || target === 'body') e[target] = e[target] ? `${e[target]}\n${cell}` : cell;
+      else if (target === 'category') {
+        e.category = pick(list.categories, cell);
+        if (!list.categories.some((c) => same(c, cell)) && !newCategories.some((c) => same(c, cell))) newCategories.push(cell);
+      } else if (target === 'place') {
+        const places = list.functions?.places ?? [];
+        e.place = pick(places, cell);
+        if (!places.some((c) => same(c, cell)) && !newPlaces.some((c) => same(c, cell))) newPlaces.push(cell);
+      } else if (target === 'status') e.status = pick(list.functions?.statuses ?? [], cell);
+      else if (target === 'quantity') e.quantity = importNumber(cell) ?? cell;
+      else if (target === 'keeper') e.keeperName = cell;
+      else if (target.startsWith('f.')) {
+        const field = list.fields.find((f) => f.key === target.slice(2));
+        if (!field) return;
+        if (field.type === 'number') values[field.key] = importNumber(cell) ?? cell;
+        else if (field.type === 'date') values[field.key] = importDay(cell) ?? cell;
+        else if (field.type === 'checkbox') values[field.key] = /^(1|x|yes|ja|oui|si|sì|true|wahr)$/i.test(cell) ? true : /^(0|no|nein|non|false|falsch)$/i.test(cell) ? false : cell;
+        else if (field.type === 'choice') values[field.key] = pick(field.options ?? [], cell);
+        else values[field.key] = cell;
+      }
+    });
+    entries.push(e);
+  }
+  return { entries, newCategories, newPlaces };
+}

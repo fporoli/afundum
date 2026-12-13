@@ -13,7 +13,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
   de: {
     "lists.subtitle": "Geteilte Listen für alle oder einige Abteilungen, und deine privaten.",
     "lists.empty": "Für dich gibt es noch keine Liste.",
-    "lists.emptyCreate": "Beginne mit einer Vorlage: Bücher, Mitarbeiter-Markt, Einkaufsliste oder eine leere Liste mit eigenen Feldern.",
+    "lists.emptyCreate": "Beginne mit einer Vorlage: Inventar, Bücher, Mitarbeiter-Markt, Einkaufsliste oder eine leere Liste mit eigenen Feldern.",
     "lists.expiry.expiredOn": "Abgelaufen am {{day}}: Nur du und wer die Liste verwaltet seht den Eintrag.",
     "lists.contact.writeHint": "{{name}} erhält eine Mitteilung mit deinem Namen und dieser Nachricht.",
     "lists.contact.sent": "{{name}} weiss, dass du Interesse hast.",
@@ -22,6 +22,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "lists.privateHint": "Privat: Nur du siehst diese Liste.",
     "lists.template.emptyHint": "Titel, Text und Fotos; eigene Felder fügst du hinzu.",
     "lists.fieldsHint": "Jeder Eintrag hat Titel, Text, Fotos und Kategorie; ergänze, was er sonst braucht.",
+    "lists.count.hint": "Zähle Standort für Standort, was da ist. Alle, die Einträge erfassen dürfen, können mithelfen; die Anzahlen ändern erst beim Abschliessen.",
     "lists.noEntriesAdd": "Erfasse den ersten.",
     "errors.invalid-departments": "Wähle Abteilungen dieser Organisation.",
     "errors.invalid-list-category": "Wähle eine Kategorie der Liste.",

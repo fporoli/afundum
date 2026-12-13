@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { documents, absences, organizations, users, news_posts, balance_years, mail_outbox, organization_mail, field_config, work_schedules, balance_adjustments, vacation_entitlements, locations, org_holidays, departments, work_time_months, timesheet_periods, timesheet_documents, flow_messages, flows, personnel_documents, saved_reports, report_schedules, organization_memberships, project_times, projects, subprojects, static_data, teams, workflows, workflow_definitions, versions, ai_usage, work_times, exchange_rates, flow_trigger_runs, flow_triggers, user_two_factor, organization_ai_keys, customer_contacts, customers, vault_user_keys, demo_companies, customer_notes, support_conversations, support_messages, assistant_prompts, employee_assignments, esign_requests, project_time_periods, customer_documents, organization_esign_keys, scim_tokens, audit_logs, vault_groups, report_runs, roles, core_events, notifications, organization_domains, organization_invitations, absence_blocks, library_folders, library_files, events, website_pages, website_albums, websites, lists, list_entries, permissions, role_permissions, event_teams, project_teams, newsletter_deliveries, newsletter_subscribers, team_members, news_post_reads, organization_licenses, membership_roles, vault_group_members, organization_module_trials, vault_object_group_keys, vault_object_escrow, event_responses, list_entry_interests, vault_object_keys } from "./schema";
+import { documents, absences, organizations, users, news_posts, balance_years, mail_outbox, organization_mail, field_config, work_schedules, balance_adjustments, vacation_entitlements, locations, org_holidays, departments, work_time_months, timesheet_periods, timesheet_documents, flow_messages, flows, personnel_documents, saved_reports, report_schedules, organization_memberships, project_times, projects, subprojects, static_data, teams, workflows, workflow_definitions, versions, ai_usage, work_times, exchange_rates, flow_trigger_runs, flow_triggers, user_two_factor, organization_ai_keys, customer_contacts, customers, vault_user_keys, demo_companies, customer_notes, support_conversations, support_messages, assistant_prompts, employee_assignments, esign_requests, project_time_periods, customer_documents, organization_esign_keys, scim_tokens, audit_logs, vault_groups, report_runs, roles, core_events, notifications, organization_domains, organization_invitations, absence_blocks, library_folders, library_files, events, website_pages, website_albums, websites, list_counts, lists, list_entries, permissions, role_permissions, event_teams, project_teams, newsletter_deliveries, newsletter_subscribers, team_members, news_post_reads, organization_licenses, membership_roles, vault_group_members, organization_module_trials, vault_object_group_keys, vault_object_escrow, event_responses, list_entry_interests, vault_object_keys } from "./schema";
 
 export const absencesRelations = relations(absences, ({one}) => ({
 	document: one(documents, {
@@ -120,6 +120,7 @@ export const organizationsRelations = relations(organizations, ({one, many}) => 
 	website_pages: many(website_pages),
 	website_albums: many(website_albums),
 	websites: many(websites),
+	list_counts: many(list_counts),
 	lists: many(lists),
 	list_entries: many(list_entries),
 	organization_licenses: many(organization_licenses),
@@ -248,6 +249,12 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	absence_blocks: many(absence_blocks),
 	library_files: many(library_files),
 	events: many(events),
+	list_counts_closed_by: many(list_counts, {
+		relationName: "list_counts_closed_by_users_id"
+	}),
+	list_counts_started_by: many(list_counts, {
+		relationName: "list_counts_started_by_users_id"
+	}),
 	lists: many(lists),
 	list_entries: many(list_entries),
 	news_post_reads: many(news_post_reads),
@@ -1151,7 +1158,29 @@ export const websitesRelations = relations(websites, ({one}) => ({
 	}),
 }));
 
+export const list_countsRelations = relations(list_counts, ({one}) => ({
+	user_closed_by: one(users, {
+		fields: [list_counts.closed_by],
+		references: [users.id],
+		relationName: "list_counts_closed_by_users_id"
+	}),
+	list: one(lists, {
+		fields: [list_counts.list_id],
+		references: [lists.id]
+	}),
+	organization: one(organizations, {
+		fields: [list_counts.organization_id],
+		references: [organizations.id]
+	}),
+	user_started_by: one(users, {
+		fields: [list_counts.started_by],
+		references: [users.id],
+		relationName: "list_counts_started_by_users_id"
+	}),
+}));
+
 export const listsRelations = relations(lists, ({one, many}) => ({
+	list_counts: many(list_counts),
 	organization: one(organizations, {
 		fields: [lists.organization_id],
 		references: [organizations.id]

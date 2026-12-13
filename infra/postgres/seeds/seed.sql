@@ -1263,8 +1263,8 @@ VALUES
    '[]', '{"check":true}', 'shopping'),
   (pg_temp.seed_id('social:list:material'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', NULL, 'Material',
    'Was der Verein hat und wo es ist.', 'inventory', 'managers',
-   '[{"key":"count","label":"Anzahl","type":"number"},{"key":"state","label":"Zustand","type":"choice","options":["neu","gut","gebraucht","defekt"]},{"key":"place","label":"Standort","type":"text"}]',
-   '["Bälle","Trainingsmaterial","Festmaterial"]', '{}', 'empty'),
+   '[{"key":"state","label":"Zustand","type":"choice","options":["neu","gut","gebraucht","defekt"]},{"key":"value","label":"Wert (CHF)","type":"number","perPiece":true},{"key":"bought","label":"Gekauft am","type":"date"}]',
+   '["Bälle","Trainingsmaterial","Festmaterial"]', '{"stock":true,"places":["Materialraum","Clubhaus"],"numbering":true,"numberPrefix":"M-"}', 'inventory'),
   (pg_temp.seed_id('acme:list:market'), 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', NULL, 'Staff market',
    'Offer and look for things among colleagues; an entry ends after 30 days.', 'store', 'viewers',
    '[{"key":"price","label":"Price (CHF)","type":"number"},{"key":"condition","label":"Condition","type":"choice","options":["new","good","used"]}]',
@@ -1280,14 +1280,38 @@ FROM (VALUES
   ('acme:list:books', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222225', 'Momo', '', 'Novel', '{"author":"Michael Ende","year":1973,"language":"Deutsch"}', false, 5),
   ('acme:list:shopping', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222227', 'Coffee beans', '', NULL, '{"quantity":"2 kg","shop":"Migros"}', false, 2),
   ('acme:list:shopping', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222228', 'Printer paper A4', '', NULL, '{"quantity":"5 packs","shop":"Office supplies"}', false, 1),
-  ('acme:list:shopping', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222226', 'Oat milk', '', NULL, '{"quantity":"6 l","shop":"Coop"}', true, 3),
-  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333301', 'Fussbälle Grösse 5', '', 'Bälle', '{"count":12,"state":"gut","place":"Materialraum"}', false, 60),
-  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333301', 'Hütchen', 'Orange und gelb, im blauen Sack.', 'Trainingsmaterial', '{"count":40,"state":"gut","place":"Materialraum"}', false, 60),
-  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333301', 'Festbank-Garnituren', 'Tisch und zwei Bänke je Garnitur.', 'Festmaterial', '{"count":6,"state":"gebraucht","place":"Clubhaus"}', false, 45),
-  ('social:list:material', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '33333333-3333-3333-3333-333333333303', 'Pavillon 3 × 6 m', '', 'Festmaterial', '{"count":1,"state":"neu","place":"Clubhaus"}', false, 10)
+  ('acme:list:shopping', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '22222222-2222-2222-2222-222222222226', 'Oat milk', '', NULL, '{"quantity":"6 l","shop":"Coop"}', true, 3)
 ) AS e(key, org, by, title, body, category, vals, done, ago)
 WHERE EXISTS (SELECT 1 FROM lists WHERE id = pg_temp.seed_id(e.key))
 ON CONFLICT DO NOTHING;
+-- Social's material (193): an inventory with a running number, quantity, place and who keeps what (a person or a name);
+-- the value is per piece, so the totals give what the club owns. A database seeded before 193 gets its material turned
+-- into the inventory once (while it still has its old fields), the same entries with their numbers and stock.
+UPDATE lists SET template = 'inventory',
+       fields = '[{"key":"state","label":"Zustand","type":"choice","options":["neu","gut","gebraucht","defekt"]},{"key":"value","label":"Wert (CHF)","type":"number","perPiece":true},{"key":"bought","label":"Gekauft am","type":"date"}]',
+       functions = functions || '{"stock":true,"places":["Materialraum","Clubhaus"],"numbering":true,"numberPrefix":"M-"}'
+WHERE id = pg_temp.seed_id('social:list:material') AND template = 'empty' AND NOT (functions ? 'stock');
+INSERT INTO list_entries (id, organization_id, list_id, title, body, category, "values", added_by, added_at, number, stock)
+SELECT pg_temp.seed_id('social:list:material:' || e.title), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', pg_temp.seed_id('social:list:material'), e.title, e.body,
+       e.category, e.vals::jsonb, e.by::uuid, now() - make_interval(days => e.ago), e.number, e.stock::jsonb
+FROM (VALUES
+  (1, 'Fussbälle Grösse 5', '', 'Bälle', '{"state":"gut","value":35}', '{"quantity":12,"place":"Materialraum"}', '33333333-3333-3333-3333-333333333301', 60),
+  (2, 'Hütchen', 'Orange und gelb, im blauen Sack.', 'Trainingsmaterial', '{"state":"gut","value":2.5}', '{"quantity":40,"place":"Materialraum"}', '33333333-3333-3333-3333-333333333301', 60),
+  (3, 'Leibchen', 'Zwei Farben, je 10.', 'Trainingsmaterial', '{"state":"gebraucht","value":8}', '{"quantity":20,"keeperUserId":"33333333-3333-3333-3333-333333333302"}', '33333333-3333-3333-3333-333333333301', 50),
+  (4, 'Festbank-Garnituren', 'Tisch und zwei Bänke je Garnitur.', 'Festmaterial', '{"state":"gebraucht","value":120}', '{"quantity":6,"place":"Clubhaus"}', '33333333-3333-3333-3333-333333333301', 45),
+  (5, 'Pavillon 3 × 6 m', '', 'Festmaterial', '{"state":"neu","value":450,"bought":"2026-04-18"}', '{"quantity":1,"place":"Clubhaus"}', '33333333-3333-3333-3333-333333333303', 10),
+  (6, 'Grill', 'Holzkohle, mit Abdeckung.', 'Festmaterial', '{"state":"gut","value":280}', '{"quantity":1,"keeperName":"Familie Brunner"}', '33333333-3333-3333-3333-333333333303', 30)
+) AS e(number, title, body, category, vals, stock, by, ago)
+WHERE EXISTS (SELECT 1 FROM lists WHERE id = pg_temp.seed_id('social:list:material') AND functions ? 'stock')
+ON CONFLICT DO NOTHING;
+UPDATE list_entries e SET number = n.number, stock = n.stock::jsonb, "values" = n.vals::jsonb
+FROM (VALUES
+  ('Fussbälle Grösse 5', 1, '{"state":"gut","value":35}', '{"quantity":12,"place":"Materialraum"}'),
+  ('Hütchen', 2, '{"state":"gut","value":2.5}', '{"quantity":40,"place":"Materialraum"}'),
+  ('Festbank-Garnituren', 4, '{"state":"gebraucht","value":120}', '{"quantity":6,"place":"Clubhaus"}'),
+  ('Pavillon 3 × 6 m', 5, '{"state":"neu","value":450,"bought":"2026-04-18"}', '{"quantity":1,"place":"Clubhaus"}')
+) AS n(title, number, vals, stock)
+WHERE e.id = pg_temp.seed_id('social:list:material:' || n.title) AND e.stock IS NULL AND e.number IS NULL AND e."values" ? 'count';
 -- Acme's staff market (192): a status per entry, each ending 30 days after it was added; Marco is interested in Admin's
 -- standing desk (Admin sees it on the entry and had the notification).
 INSERT INTO list_entries (id, organization_id, list_id, title, body, category, "values", status, added_by, added_at, expires_at)
