@@ -23,7 +23,7 @@ import { PRODUCT } from '@apensum/shared/product';
  */
 
 export interface AzurePrices {
-  /** Azure OpenAI Whisper, per hour of audio. */
+  /** Azure AI Speech batch transcription, per hour of audio. */
   transcribePerHour: number;
   /** Azure OpenAI deployment, per million input / output tokens. */
   inputPer1M: number;

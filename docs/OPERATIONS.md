@@ -228,6 +228,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `IMAP_PASSWORD` | Optional, prod: the password of the mailbox answers to Termine are read from (with the variables `IMAP_HOST`, `IMAP_USER`). |
 | `ZEFIX_PASSWORD` | Optional: the password for the Swiss commercial register (Zefix PublicREST), with the variable `ZEFIX_USER`; modules that look companies up (e.g. sales) answer `zefix-not-configured` without it. Free, asked for at zefix@bj.admin.ch. |
 | `AZURE_OPENAI_KEY` | Optional, Azure OpenAI in Switzerland (with the `AZURE_OPENAI_*` / `AI_*` variables) |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_UPLOAD_URL` | Optional, transcription (Cases) on Azure AI Speech in Switzerland: the Speech resource's key and the upload container's URL with its SAS (with the variable `AZURE_SPEECH_ENDPOINT`; `infra/azure/ai-provision.sh github`) |
 | `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_AGE_KEY` | Optional, S3 credentials and `age` private key for the nightly backup and restore workflows |
 | `NTFY_TOPIC_URL` | Optional, prod: the operator's phone gets a short hint through ntfy (`https://ntfy.sh/<long random topic>`, or the topic alone for one on ntfy.sh; the ntfy app subscribed to it; `apps/api/src/operator-push.ts`) on a message through the website's contact form, a registration, a module trial/expiring license, unusual review access, a finding of the API's monitor and a support conversation (tapped, it opens the conversation on Super Admin → Support). A secret: whoever knows a public topic reads and writes it. The push carries no personal data, only what happened (the public server is not in Switzerland). |
 | `PLUGINS_TOKEN` | Optional repository secret: token to clone private repositories named in `PRIVATE_PLUGINS` during `build-push` |
@@ -269,7 +270,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `ROUTING_URL` | Optional: the OSRM server of modules that plan routes, `http://osrm:5000` once the action `routing` ran on the instance's server; without it they estimate driving times from the distance. Only coordinates are sent to it. |
 | `OSRM_REGION` | Optional, for the action `routing`: the region of OpenStreetMap's data, a Geofabrik path (default `europe/switzerland`). |
 | `OSRM_REFRESH` | Optional, for the action `routing`: `1` downloads and prepares the region anew (fresher roads); unset it afterwards. |
-| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT`, `AI_MONTHLY_BUDGET_CHF`, `AI_AZURE_ENABLED`, `AZURE_TRANSCRIBE_CHF_PER_HOUR`, `AZURE_OPENAI_CHF_PER_1M_INPUT`, `AZURE_OPENAI_CHF_PER_1M_OUTPUT` | Optional, Azure OpenAI configuration, kill switch (`AI_AZURE_ENABLED`), monthly cap and unit prices |
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_SPEECH_ENDPOINT`, `AI_MONTHLY_BUDGET_CHF`, `AI_AZURE_ENABLED`, `AZURE_TRANSCRIBE_CHF_PER_HOUR`, `AZURE_OPENAI_CHF_PER_1M_INPUT`, `AZURE_OPENAI_CHF_PER_1M_OUTPUT` | Optional, Azure OpenAI and Azure AI Speech configuration, kill switch (`AI_AZURE_ENABLED`), monthly cap and unit prices (`AZURE_TRANSCRIBE_CHF_PER_HOUR`: Speech batch transcription per audio hour) |
 
 **Workflow actions.**\
 Run the `vps` workflow from `main`, naming the environment and an `image_tag` (prefer a `sha-` tag over `latest`):
@@ -430,7 +431,7 @@ In development `SITES_DOMAIN` defaults to `localhost`: `http://<name>.localhost:
 ### Azure environment
 
 The `azure` GitHub Environment uses the same names as `azure.yml` lists (`AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID`, `POSTGRES_PASSWORD`, …).\
-AI (the assistant) is Azure OpenAI in Switzerland only: its key is repo-level, the budget and prices are Environment variables (`infra/azure/ai-provision.sh github`); they reach the API when `azure.yml` provisions the apps (`azure-deploy` only swaps images, so rerun the apps phase after changing them).\
+AI (the assistant) is Azure OpenAI in Switzerland only, transcription Azure AI Speech in Switzerland: their keys are repo-level, the budget and prices are Environment variables (`infra/azure/ai-provision.sh github`); they reach the API when `azure.yml` provisions the apps (`azure-deploy` only swaps images, so rerun the apps phase after changing them).\
 Environment values override repo-level ones, so existing repo secrets keep working until you move them.
 
 ### Releases

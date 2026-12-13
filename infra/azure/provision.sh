@@ -331,6 +331,17 @@ EOF
     ai_env="${ai_env:+$ai_env
 }          - { name: AZURE_OPENAI_KEY, secretRef: azure-openai-key }"
   fi
+  # Transcription on Azure AI Speech, Switzerland: its key and the upload container's URL (with its SAS) as secrets.
+  if [ -n "${AZURE_SPEECH_KEY:-}" ] && [ -n "${AZURE_SPEECH_UPLOAD_URL:-}" ]; then
+    ai_secret="${ai_secret:+$ai_secret
+}      - name: azure-speech-key
+        value: \"$AZURE_SPEECH_KEY\"
+      - name: azure-speech-upload-url
+        value: \"$AZURE_SPEECH_UPLOAD_URL\""
+    ai_env="${ai_env:+$ai_env
+}          - { name: AZURE_SPEECH_KEY, secretRef: azure-speech-key }
+          - { name: AZURE_SPEECH_UPLOAD_URL, secretRef: azure-speech-upload-url }"
+  fi
   { spec_head; cat <<EOF
     activeRevisionsMode: Single
     secrets:
@@ -368,7 +379,7 @@ $ai_secret
           - { name: MAIL_REDIRECT, value: "${MAIL_REDIRECT:-}" }
           - { name: AZURE_OPENAI_ENDPOINT, value: "${AZURE_OPENAI_ENDPOINT:-}" }
           - { name: AZURE_OPENAI_DEPLOYMENT, value: "${AZURE_OPENAI_DEPLOYMENT:-}" }
-          - { name: AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT, value: "${AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT:-}" }
+          - { name: AZURE_SPEECH_ENDPOINT, value: "${AZURE_SPEECH_ENDPOINT:-}" }
           - { name: AI_MONTHLY_BUDGET_CHF, value: "${AI_MONTHLY_BUDGET_CHF:-5}" }
           - { name: AI_AZURE_ENABLED, value: "${AI_AZURE_ENABLED:-}" }
           - { name: AZURE_TRANSCRIBE_CHF_PER_HOUR, value: "${AZURE_TRANSCRIBE_CHF_PER_HOUR:-}" }
@@ -498,14 +509,14 @@ secrets() {
   # Config lives in the `azure` GitHub Environment (the workflows declare it). Creating it
   # is idempotent; the secrets and variables below are scoped to it, not the whole repo.
   gh api -X PUT "repos/$GITHUB_REPOSITORY/environments/azure" --silent
-  for name in GHCR_TOKEN POSTGRES_PASSWORD KEYCLOAK_ADMIN_PASSWORD API_JWT_SECRET DOCUMENTS_KEY DOCUMENTS_KEY_PREVIOUS SMTP_PASSWORD AZURE_OPENAI_KEY; do
+  for name in GHCR_TOKEN POSTGRES_PASSWORD KEYCLOAK_ADMIN_PASSWORD API_JWT_SECRET DOCUMENTS_KEY DOCUMENTS_KEY_PREVIOUS SMTP_PASSWORD AZURE_OPENAI_KEY AZURE_SPEECH_KEY AZURE_SPEECH_UPLOAD_URL; do
     [ -z "${!name:-}" ] || printf '%s' "${!name}" | gh secret set "$name" --repo "$GITHUB_REPOSITORY" --env azure
   done
   gh variable set AZURE_RESOURCE_GROUP --repo "$GITHUB_REPOSITORY" --env azure --body "$RESOURCE_GROUP"
   gh variable set AZURE_LOCATION --repo "$GITHUB_REPOSITORY" --env azure --body "$LOCATION"
   gh variable set AZURE_PG_SERVER_NAME --repo "$GITHUB_REPOSITORY" --env azure --body "$PG_SERVER_NAME"
   gh variable set AZURE_DOCS_STORAGE_ACCOUNT --repo "$GITHUB_REPOSITORY" --env azure --body "$DOCS_STORAGE_ACCOUNT"
-  for name in GHCR_USERNAME KEYCLOAK_ADMIN SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_SECURE MAIL_REDIRECT AZURE_OPENAI_ENDPOINT AZURE_OPENAI_DEPLOYMENT AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT AI_MONTHLY_BUDGET_CHF AI_AZURE_ENABLED AZURE_TRANSCRIBE_CHF_PER_HOUR AZURE_OPENAI_CHF_PER_1M_INPUT AZURE_OPENAI_CHF_PER_1M_OUTPUT; do
+  for name in GHCR_USERNAME KEYCLOAK_ADMIN SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_SECURE MAIL_REDIRECT AZURE_OPENAI_ENDPOINT AZURE_OPENAI_DEPLOYMENT AZURE_SPEECH_ENDPOINT AI_MONTHLY_BUDGET_CHF AI_AZURE_ENABLED AZURE_TRANSCRIBE_CHF_PER_HOUR AZURE_OPENAI_CHF_PER_1M_INPUT AZURE_OPENAI_CHF_PER_1M_OUTPUT; do
     [ -z "${!name:-}" ] || gh variable set "$name" --repo "$GITHUB_REPOSITORY" --env azure --body "${!name}"
   done
   echo "  GitHub secrets and variables set in environment azure"

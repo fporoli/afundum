@@ -42,7 +42,7 @@ export function isStaleConnectionError(error: unknown): boolean {
   const name = (error as { constructor?: { name?: string } } | null)?.constructor?.name;
   if (error instanceof OpenAI.APIConnectionTimeoutError || name === 'APIConnectionTimeoutError') return false;
   if (error instanceof OpenAI.APIConnectionError || name === 'APIConnectionError') return true;
-  // fetch() itself (Whisper upload): a TypeError "fetch failed", not an abort/timeout.
+  // fetch() itself (an audio upload): a TypeError "fetch failed", not an abort/timeout.
   return error instanceof TypeError && /fetch failed|socket|ECONNRESET|other side closed/i.test(`${error.message} ${(error as { cause?: { message?: string } }).cause?.message ?? ''}`);
 }
 

@@ -52,7 +52,7 @@ The code quality across all workspaces is notably high: typed throughout, modula
   Row history is recorded separately through the versioning system.
 
 ### 2.4 AI Transcription & Synthesis Pipeline
-- **Swiss Provider Only:** Azure OpenAI in Switzerland for audio transcription (Whisper) and LLM inference; no other AI provider receives data.
+- **Swiss Provider Only:** Azure in Switzerland: AI Speech for audio transcription (batch, de-CH) and OpenAI for LLM inference; no other AI provider receives data.
 - **Cost & Budget Control:** Azure calls reserve and settle usage through the shared AI budget service, with instance and organization CHF limits, configurable prices, and a global kill switch.
 
 ---
