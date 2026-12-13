@@ -50,7 +50,7 @@ import { EmptyState, PageHeader } from './components';
 import {
   AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, ChecklistIcon, DeleteIcon, DownloadIcon, EditIcon,
   FactCheckIcon, LockIcon, MoreVertIcon, QrCodeIcon, UploadIcon, BarChartIcon, PhotoCameraIcon, RefreshIcon, SendIcon, SettingsIcon, ThumbUpIcon,
-  PublicIcon,
+  PictureAsPdfIcon, PublicIcon,
 } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { SortHeader, TableSearch, useTableView } from './TableView';
@@ -86,11 +86,12 @@ interface Entry {
   addedBy: string | null; addedAt: string; photos: string[]; canChange: boolean;
   status: string | null; expiresAt: string | null; expired: boolean;
   interests: number; myInterest: boolean; canInterest: boolean; mine: boolean;
-  number: number | null; numberText: string; quantity: number | null; place: string | null; keeperUserId: string | null; keeper: string | null;
+  number: number | null; numberText: string; quantity: number | null; place: string | null; keeperUserId: string | null; keeperRef?: string | null; keeper: string | null;
   countedOn: string | null; countedBy: string | null;
 }
 interface OpenCount { id: string; startedAt: string; startedBy: string | null; counted: number }
-interface Person { id: string; name: string }
+/** Who keeps a thing: a person of the organization, or someone a module knows (`ref`, e.g. a club's register), shown under `group`. */
+interface Person { id: string; name: string; ref?: string; group?: string; hint?: string }
 interface Interest { name: string; email: string; message: string; at: string }
 interface ListData { ok: true; list: ListDetail; canChange: boolean; canAdd: boolean; entries: Entry[]; openCount: OpenCount | null }
 interface Department { id: string; name: string }
@@ -348,6 +349,18 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
     }
   }
 
+  /** The inventory as PDF (totals by category, every entry), downloaded. */
+  async function inventoryPdf() {
+    setFailure(null);
+    try {
+      const res = await fetch(`${base}/${id}/inventory.pdf`, { headers: await authHeaders() });
+      if (!res.ok) { setFailure(t('common.cannotReachApi')); return; }
+      download(await res.blob(), `${fileName(t('lists.inventoryPdf.file'))} ${fileName(list?.name ?? '')}.pdf`);
+    } catch {
+      setFailure(t('common.cannotReachApi'));
+    }
+  }
+
   if (!data || !list) {
     return (
       <Paper variant="outlined" sx={{ p: 2 }}>
@@ -391,6 +404,11 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
             <MenuItem disabled={!view.rows.length} onClick={() => { setMenu(null); void labels(); }}>
               <ListItemIcon><QrCodeIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.labels', { n: String(view.rows.length) })}</ListItemText>
             </MenuItem>
+            {stock && (
+              <MenuItem disabled={!data.entries.length} onClick={() => { setMenu(null); void inventoryPdf(); }}>
+                <ListItemIcon><PictureAsPdfIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.inventoryPdf.menu')}</ListItemText>
+              </MenuItem>
+            )}
           </Menu>
         </Stack>
       </Stack>
@@ -802,14 +820,21 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
   const places = list.functions?.places ?? [];
   const [quantityText, setQuantityText] = useState(entry?.quantity != null ? listNumber(entry.quantity, locale) : '');
   const [place, setPlace] = useState(entry?.place ?? '');
-  const [keeper, setKeeper] = useState<Person | string | null>(entry?.keeperUserId ? { id: entry.keeperUserId, name: entry.keeper ?? '' } : (entry?.keeper ?? null));
+  const [keeper, setKeeper] = useState<Person | string | null>(
+    entry?.keeperUserId ? { id: entry.keeperUserId, name: entry.keeper ?? '' }
+      : entry?.keeperRef ? { id: entry.keeperRef, ref: entry.keeperRef, name: entry.keeper ?? '' }
+        : (entry?.keeper ?? null));
   const [people, setPeople] = useState<Person[]>([]);
   useEffect(() => {
     if (!stock || !editing) return;
     let cancelled = false;
     void (async () => {
-      const res = await apiRequest<{ people?: Person[] }>(`${base}/people`, { headers: await authHeaders() });
-      if (!cancelled && res.ok) setPeople(res.data.people ?? []);
+      const res = await apiRequest<{ people?: Person[]; groups?: { group: string; people: { ref: string; name: string; hint?: string }[] }[] }>(`${base}/people`, { headers: await authHeaders() });
+      if (cancelled || !res.ok) return;
+      // A module's people (a club's register) under their heading, after the organization's people.
+      const groups = res.data.groups ?? [];
+      const own = (res.data.people ?? []).map((p) => (groups.length ? { ...p, group: t('lists.stock.keeperPeople') } : p));
+      setPeople([...own, ...groups.flatMap((g) => g.people.map((p) => ({ id: p.ref, ref: p.ref, name: p.name, hint: p.hint, group: g.group })))]);
     })();
     return () => { cancelled = true; };
   }, [stock, editing, base, authHeaders]);
@@ -836,7 +861,8 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
         method: id ? 'PUT' : 'POST', headers: await authHeaders(),
         body: {
           title, body, category: category || null, values, status: status || null,
-          ...(stock ? { quantity, place: place || null, keeperUserId: keeper && typeof keeper === 'object' ? keeper.id : null, keeperName: typeof keeper === 'string' ? keeper : null } : {}),
+          ...(stock ? { quantity, place: place || null, keeperUserId: keeper && typeof keeper === 'object' && !keeper.ref ? keeper.id : null,
+            keeperRef: keeper && typeof keeper === 'object' && keeper.ref ? keeper.ref : null, keeperName: typeof keeper === 'string' ? keeper : null } : {}),
         },
       });
       if (!res.ok) { fail(res as { error: string; field?: string }); return null; }
@@ -923,6 +949,12 @@ function EntryDialog({ base, list, entry, canChange, authHeaders, onChanged, onC
                   {[...places, ...(place && !places.includes(place) ? [place] : [])].map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
                 </TextField>
                 <Autocomplete freeSolo options={people} value={keeper} sx={{ flex: 1 }}
+                  groupBy={people.some((p) => p.group) ? (o) => o.group ?? '' : undefined}
+                  renderOption={(props, o) => (
+                    <li {...props} key={o.id}>
+                      <Box><Typography variant="body2">{o.name}</Typography>{o.hint && <Typography variant="caption" color="text.secondary">{o.hint}</Typography>}</Box>
+                    </li>
+                  )}
                   getOptionLabel={(o) => (typeof o === 'string' ? o : o.name)} isOptionEqualToValue={(a, b) => typeof a !== 'string' && typeof b !== 'string' && a.id === b.id}
                   onChange={(_, v) => setKeeper(v ?? null)} onInputChange={(_, v, reason) => { if (reason === 'input') setKeeper(v ? v.slice(0, MAX_KEEPER_NAME) : null); }}
                   renderInput={(p) => <TextField {...p} label={t('lists.stock.keeper')} helperText={t('lists.stock.keeperHint')} />} />

@@ -7,6 +7,7 @@ import { registerHistorySource } from './history';
 import { registerEventHandlers } from './core-events';
 import { registerPlannedMinutes } from './work-time-model.service';
 import { registerCalendarAnswers, registerCalendarPeople, registerCalendarItems } from './calendar-items';
+import { registerListKeepers } from './list-keepers';
 import { registerLibraryFolders } from './library';
 import { registerWebsiteBlocks } from './website';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -215,6 +216,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       if (plugin.calendarItems) registerCalendarItems(manifest.module?.id ?? manifest.id, plugin.calendarItems);
       if (plugin.calendarAnswers) registerCalendarAnswers(manifest.module?.id ?? manifest.id, plugin.calendarAnswers);
       if (plugin.calendarPeople) registerCalendarPeople(manifest.module?.id ?? manifest.id, plugin.calendarPeople);
+      if (plugin.listKeepers) registerListKeepers(manifest.module?.id ?? manifest.id, plugin.listKeepers);
       for (const source of plugin.billables ?? []) registerBillableSource(source);
       for (const source of plugin.returnables ?? []) registerReturnableSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       if (plugin.projectBilling) registerProjectBillingSource(plugin.projectBilling);

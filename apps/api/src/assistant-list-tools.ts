@@ -15,7 +15,7 @@ interface ListInfo { id: string; name: string; description: string; private: boo
 interface ListDetail { id: string; name: string; fields: ListField[]; categories: string[]; functions: ListFunctions | null }
 interface EntryView {
   id: string; title: string; body: string; category: string | null; values: Record<string, ListValue>; done: boolean; status: string | null;
-  numberText: string; quantity: number | null; place: string | null; keeperUserId: string | null; keeper: string | null; expired: boolean;
+  numberText: string; quantity: number | null; place: string | null; keeperUserId: string | null; keeperRef?: string | null; keeper: string | null; expired: boolean;
   canChange: boolean; addedBy: string | null;
 }
 interface OneAnswer { ok: boolean; error?: string; list?: ListDetail; entries?: EntryView[]; canAdd?: boolean; canChange?: boolean }
@@ -123,10 +123,12 @@ async function entryInput(args: Args, list: ListDetail, ctx: AssistantToolContex
   const values = fieldValues(args.fields, list, current?.values ?? {});
   if ('error' in values) return values;
   let keeperUserId = current?.keeperUserId ?? null;
+  let keeperRef = current?.keeperRef ?? null;
   let keeperName = current && !current.keeperUserId ? current.keeper : null;
   const keptBy = args.keptBy === null ? '' : str(args.keptBy);
   if (keptBy !== undefined) {
     keeperUserId = null;
+    keeperRef = null;
     keeperName = null;
     if (keptBy) {
       const person = await ctx.findPerson(keptBy);
@@ -145,6 +147,7 @@ async function entryInput(args: Args, list: ListDetail, ctx: AssistantToolContex
     quantity: typeof args.quantity === 'number' ? args.quantity : args.quantity === null ? null : current?.quantity ?? null,
     place: place === undefined ? current?.place ?? null : place === null ? null : named(list.functions?.places, place),
     keeperUserId,
+    keeperRef,
     keeperName,
   };
 }

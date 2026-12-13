@@ -64,7 +64,7 @@ test('adding: fields by label as the list stores them, category and place as the
   const { api, sent } = lists();
   const r = await tool('lists_add_entry').run({ list: 'Material', title: 'Pumpe', category: 'bälle', place: 'clubhaus', quantity: 2, keptBy: 'Ueli', fields: { wert: "1'250,5", Zustand: 'GUT' } }, context(api));
   assert.equal((r.data as { ok: boolean }).ok, true);
-  assert.deepEqual(sent[0].body, { title: 'Pumpe', body: '', category: 'Bälle', values: { v: 1250.5, z: 'gut' }, status: null, quantity: 2, place: 'Clubhaus', keeperUserId: 'u-ueli', keeperName: null });
+  assert.deepEqual(sent[0].body, { title: 'Pumpe', body: '', category: 'Bälle', values: { v: 1250.5, z: 'gut' }, status: null, quantity: 2, place: 'Clubhaus', keeperUserId: 'u-ueli', keeperRef: null, keeperName: null });
   const bad = await tool('lists_add_entry').run({ list: 'Material', title: 'X', fields: { Zustand: 'neu' } }, context(api)) as { data: { ok: boolean; error: string } };
   assert.equal(bad.data.ok, false);
   assert.match(bad.data.error, /gut, defekt/);
@@ -74,7 +74,7 @@ test('adding: fields by label as the list stores them, category and place as the
 test('changing keeps what is not given, clears what is null; checking off goes through its own endpoint', async () => {
   const { api, sent } = lists();
   await tool('lists_update_entry').run({ list: 'Material', entry: 'M-0006', quantity: 2, keptBy: null }, context(api));
-  assert.deepEqual(sent[0], { what: 'update', id: 'e-2', body: { title: 'Grill', body: '', category: 'Fest', values: { v: 280 }, status: null, quantity: 2, place: null, keeperUserId: null, keeperName: null } });
+  assert.deepEqual(sent[0], { what: 'update', id: 'e-2', body: { title: 'Grill', body: '', category: 'Fest', values: { v: 280 }, status: null, quantity: 2, place: null, keeperUserId: null, keeperRef: null, keeperName: null } });
   await tool('lists_update_entry').run({ list: 'Material', entry: 'fussb', done: true }, context(api));
   assert.deepEqual(sent[1], { what: 'done', id: 'e-1', body: { done: true } });
   const keep = lists();

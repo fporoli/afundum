@@ -4,8 +4,8 @@ import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import {
   cleanCategories, cleanEntry, cleanListSettings, entryNumber, mayAddEntries, mayChangeEntry, mayChangeList, maySeeList, mayShowInterest,
-  LIST_TEMPLATES, MAX_ENTRIES, MAX_ENTRY_PHOTOS, MAX_IMPORT_ROWS, MAX_INTEREST_MESSAGE, MAX_LIST_CATEGORIES, MAX_LIST_PLACES, MAX_LISTS, MAX_QUANTITY,
-  stockOf, type CountLine, type EntryInput, type EntryStock,
+  LIST_TEMPLATES, MAX_KEEPER_NAME, MAX_ENTRIES, MAX_ENTRY_PHOTOS, MAX_IMPORT_ROWS, MAX_INTEREST_MESSAGE, MAX_LIST_CATEGORIES, MAX_LIST_PLACES, MAX_LISTS, MAX_QUANTITY,
+  KEEPER_REF, stockOf, type CountLine, type EntryInput, type EntryStock,
   type ListAccessRow, type ListEntriesBy, type ListField, type ListFunctions, type ListRights, type ListValue,
 } from '@apensum/shared/lists';
 import { grantedScopes } from '@apensum/shared/permissions';
@@ -17,9 +17,13 @@ import { VersionsService } from './versions.service';
 import { AuditService } from './audit.service';
 import { NotificationsService } from './notifications.service';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { clock, sqlNow, sqlToday } from './clock';
+import { clock, sqlNow, sqlOrgZone, sqlToday } from './clock';
 import { appBaseUrl } from './app-url';
 import { listLabelsPdf } from './list-labels-pdf';
+import { listKeeperGroups, listKeeperNames } from './list-keepers';
+import { INVENTORY_TEXTS, inventoryLang, inventoryPdf } from './list-inventory-pdf';
+import { PeopleService } from './people.service';
+import { orgCountry } from './country';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -72,6 +76,75 @@ function offWebsite(functions: ListFunctions): void {
   delete functions.websiteShows;
 }
 
+/** A member's rights in lists and the departments they are in or lead; null when not a member. */
+export async function listCaller(db: Db, orgId: string, callerId: string | null): Promise<{ callerId: string; r: ListRights; mine: Set<string> } | null> {
+  if (!UUID.test(orgId) || !callerId || !(await isOrgMember(db, orgId, callerId))) return null;
+  const r = listRights(await permissionIdsOf(db, orgId, callerId));
+  const rows = (await db.execute(sql`
+    SELECT id FROM departments WHERE organization_id = ${orgId}::uuid AND leader_user_id = ${callerId}::uuid
+    UNION
+    SELECT department_id FROM (
+      SELECT DISTINCT ON (user_id) department_id FROM employee_assignments
+      WHERE organization_id = ${orgId}::uuid AND user_id = ${callerId}::uuid AND valid_from <= ${sqlToday(orgId)}
+      ORDER BY user_id, valid_from DESC) a WHERE department_id IS NOT NULL`)).rows as { id: string }[];
+  return { callerId, r, mine: new Set(rows.map((x) => x.id)) };
+}
+
+async function listRow(db: Db, orgId: string, id: unknown): Promise<ListRow | null> {
+  if (typeof id !== 'string' || !UUID.test(id)) return null;
+  const [row] = (await db.execute(sql`SELECT ${LIST_COLUMNS} FROM lists WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as unknown as ListRow[];
+  return row ?? null;
+}
+
+/** A list this member sees, with what they may do in it; null when they do not see it. */
+export async function listSeenBy(db: Db, orgId: string, callerId: string | null, id: unknown) {
+  const a = await listCaller(db, orgId, callerId);
+  const row = a ? await listRow(db, orgId, id) : null;
+  if (!a || !row) return null;
+  const l = access(row);
+  const aud = inListAudience(l.departmentIds, a.mine);
+  if (!maySeeList(a.r, l, a.callerId, aud)) return null;
+  return {
+    ...a, row, aud,
+    canChange: mayChangeList(a.r, l, a.callerId),
+    canAdd: mayAddEntries(a.r, l, a.callerId, aud),
+    mayChangeEntry: (addedBy: string | null) => mayChangeEntry(a.r, l, a.callerId, aud, addedBy),
+    mayInterest: (addedBy: string | null) => mayShowInterest(a.r, l, a.callerId, aud, addedBy),
+  };
+}
+type Seen = NonNullable<Awaited<ReturnType<typeof listSeenBy>>>;
+
+/** The caller's language for a PDF (their profile's). */
+async function pdfLanguageOf(db: Db, orgId: string, userId: string) {
+  return inventoryLang((await new PeopleService().profiles(db, orgId, [userId])).get(userId)?.locale);
+}
+
+/**
+ * A list's inventory as PDF (`inventoryPdf`) for a member who sees it (a list with stock): the entries they see; null
+ * when there is none to give. ListsReadService gives it to modules (a club's general assembly).
+ */
+export async function listInventoryPdf(db: Db, orgId: string, s: Seen, lang: ReturnType<typeof inventoryLang>): Promise<{ buffer: Buffer; fileName: string } | null> {
+  if (!s.row.functions?.stock) return null;
+  const rows = (await db.execute(sql`
+    SELECT title, category, "values", number, stock, added_by, (expires_at IS NOT NULL AND expires_at <= ${sqlNow()}) AS expired
+    FROM list_entries WHERE list_id = ${s.row.id}::uuid
+    ORDER BY number NULLS LAST, lower(title)`)).rows as { title: string; category: string | null; values: Record<string, ListValue> | null; number: number | null; stock: EntryStock | null; added_by: string | null; expired: boolean }[];
+  const [meta] = (await db.execute(sql`
+    SELECT o.name AS organization, to_char(${sqlToday(orgId)}, 'YYYY-MM-DD') AS today,
+           (SELECT to_char(max(c.closed_at) AT TIME ZONE ${sqlOrgZone(orgId)}, 'YYYY-MM-DD') FROM list_counts c WHERE c.list_id = ${s.row.id}::uuid AND c.closed_at IS NOT NULL) AS "lastCount"
+    FROM organizations o WHERE o.id = ${orgId}::uuid`)).rows as { organization: string; today: string; lastCount: string | null }[];
+  const l = s.row;
+  const buffer = await inventoryPdf({
+    organization: meta?.organization ?? '', today: meta?.today ?? '', lastCount: meta?.lastCount ?? null, country: await orgCountry(db, orgId),
+    list: { name: l.name, fields: l.fields, categories: l.categories, functions: l.functions ?? {} },
+    entries: rows.filter((e) => !e.expired || s.mayChangeEntry(e.added_by)).map((e) => ({
+      number: entryNumber(l.functions, e.number), title: e.title, category: e.category, values: e.values ?? {},
+      quantity: e.stock?.quantity ?? null, place: e.stock?.place ?? null,
+    })),
+  }, lang);
+  return { buffer, fileName: INVENTORY_TEXTS[lang].fileName.replace('{{list}}', l.name.replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80)) };
+}
+
 @Controller('organizations/:orgId/lists')
 export class ListsController {
   constructor(
@@ -90,40 +163,13 @@ export class ListsController {
   /** The caller, their rights and the departments they are in or lead; null when not a member. */
   private async caller(db: Db, orgId: string, req: AuthenticatedRequest): Promise<{ callerId: string; r: ListRights; mine: Set<string> } | null> {
     if (!UUID.test(orgId)) return null;
-    const callerId = req.user ? await callerUserId(db, req.user) : null;
-    if (!callerId || !(await isOrgMember(db, orgId, callerId))) return null;
-    const r = listRights(await permissionIdsOf(db, orgId, callerId));
-    const rows = (await db.execute(sql`
-      SELECT id FROM departments WHERE organization_id = ${orgId}::uuid AND leader_user_id = ${callerId}::uuid
-      UNION
-      SELECT department_id FROM (
-        SELECT DISTINCT ON (user_id) department_id FROM employee_assignments
-        WHERE organization_id = ${orgId}::uuid AND user_id = ${callerId}::uuid AND valid_from <= ${sqlToday(orgId)}
-        ORDER BY user_id, valid_from DESC) a WHERE department_id IS NOT NULL`)).rows as { id: string }[];
-    return { callerId, r, mine: new Set(rows.map((x) => x.id)) };
-  }
-
-  private async list(db: Db, orgId: string, id: unknown): Promise<ListRow | null> {
-    if (typeof id !== 'string' || !UUID.test(id)) return null;
-    const [row] = (await db.execute(sql`SELECT ${LIST_COLUMNS} FROM lists WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as unknown as ListRow[];
-    return row ?? null;
+    return listCaller(db, orgId, req.user ? await callerUserId(db, req.user) : null);
   }
 
   /** A list the caller sees, with what they may do in it; null when they do not see it. */
   private async seen(db: Db, orgId: string, req: AuthenticatedRequest, id: unknown) {
-    const a = await this.caller(db, orgId, req);
-    const row = a ? await this.list(db, orgId, id) : null;
-    if (!a || !row) return null;
-    const l = access(row);
-    const aud = inListAudience(l.departmentIds, a.mine);
-    if (!maySeeList(a.r, l, a.callerId, aud)) return null;
-    return {
-      ...a, row, aud,
-      canChange: mayChangeList(a.r, l, a.callerId),
-      canAdd: mayAddEntries(a.r, l, a.callerId, aud),
-      mayChangeEntry: (addedBy: string | null) => mayChangeEntry(a.r, l, a.callerId, aud, addedBy),
-      mayInterest: (addedBy: string | null) => mayShowInterest(a.r, l, a.callerId, aud, addedBy),
-    };
+    if (!UUID.test(orgId)) return null;
+    return listSeenBy(db, orgId, req.user ? await callerUserId(db, req.user) : null, id);
   }
 
   /** An entry of the list; an expired one only for who may change it (`mayChange`), as if it were not there for others. */
@@ -197,6 +243,9 @@ export class ListsController {
         ORDER BY e.added_at DESC`)).rows as unknown as EntryRow[];
       // An expired entry is gone for everyone but who may change it (they extend it or delete it).
       const entries = rows.filter((e) => !e.expired || s.mayChangeEntry(e.added_by));
+      // Keepers a module knows (a club's register): their name now, else as it was when set.
+      const keeperNames = await listKeeperNames(tx, orgId, entries.flatMap((e) => (e.stock?.keeperRef ? [e.stock.keeperRef] : [])));
+      const keeperOf = (e: EntryRow) => (e.stock?.keeperRef ? keeperNames.get(e.stock.keeperRef) ?? e.stock.keeperName ?? null : e.keeper);
       const l = s.row;
       return {
         ok: true as const,
@@ -213,7 +262,7 @@ export class ListsController {
           status: e.status, expiresAt: e.expires_at, expired: e.expired,
           interests: e.interests, myInterest: e.my_interest, canInterest: s.mayInterest(e.added_by), mine: e.added_by === s.callerId,
           number: e.number, numberText: entryNumber(l.functions, e.number), quantity: e.stock?.quantity ?? null, place: e.stock?.place ?? null,
-          keeperUserId: e.stock?.keeperUserId ?? null, keeper: e.keeper, countedOn: e.stock?.countedOn ?? null, countedBy: e.stock?.countedOn ? e.counted_by : null,
+          keeperUserId: e.stock?.keeperUserId ?? null, keeperRef: e.stock?.keeperRef ?? null, keeper: keeperOf(e), countedOn: e.stock?.countedOn ?? null, countedBy: e.stock?.countedOn ? e.counted_by : null,
         })),
       };
     });
@@ -324,7 +373,7 @@ export class ListsController {
       const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM list_entries WHERE list_id = ${s.row.id}::uuid`)).rows as { n: number }[];
       if (count.n >= MAX_ENTRIES) return { ok: false as const, error: 'too-many-entries' };
       const v = c.value;
-      if (!(await this.keeperOk(tx, orgId, v))) return { ok: false as const, error: 'invalid-list-keeper' };
+      if (!(await this.keeperOk(tx, orgId, v, null))) return { ok: false as const, error: 'invalid-list-keeper' };
       const [row] = await this.insertEntries(tx, orgId, s.row, s.callerId, [v]);
       return { ok: true as const, id: row.id, list: s.row, callerId: s.callerId, v };
     });
@@ -347,11 +396,12 @@ export class ListsController {
       const c = cleanEntry(s.row, body);
       if (!c.ok) return c;
       const v = c.value;
-      if (!(await this.keeperOk(tx, orgId, v))) return { ok: false as const, error: 'invalid-list-keeper' };
+      const [cur] = (await tx.execute(sql`SELECT stock FROM list_entries WHERE id = ${e.id}::uuid`)).rows as { stock: EntryStock | null }[];
+      if (!(await this.keeperOk(tx, orgId, v, cur?.stock ?? null))) return { ok: false as const, error: 'invalid-list-keeper' };
       // Stock stays as it was in a list without it (switched off for a while).
       // The stock's own parts are replaced; when it was last counted stays.
       const stock = s.row.functions?.stock
-        ? sql`, stock = NULLIF((COALESCE(stock, '{}'::jsonb) - 'quantity' - 'place' - 'keeperUserId' - 'keeperName') || ${JSON.stringify(stockOf(v) ?? {})}::jsonb, '{}'::jsonb)`
+        ? sql`, stock = NULLIF((COALESCE(stock, '{}'::jsonb) - 'quantity' - 'place' - 'keeperUserId' - 'keeperRef' - 'keeperName') || ${JSON.stringify(stockOf(v) ?? {})}::jsonb, '{}'::jsonb)`
         : sql``;
       await tx.execute(sql`UPDATE list_entries SET title = ${v.title}, body = ${v.body}, category = ${v.category}, "values" = ${JSON.stringify(v.values)}::jsonb,
           status = ${v.status} ${stock}
@@ -574,8 +624,19 @@ export class ListsController {
     return result ?? { ...empty, offline: true };
   }
 
-  /** A keeper who is a person must be one of the organization's (active) people. */
-  private async keeperOk(db: Db, orgId: string, v: EntryInput): Promise<boolean> {
+  /**
+   * A keeper who is a person must be one of the organization's (active) people; one a module knows (`keeperRef`) one it
+   * knows now, whose name it gives (`keeperName`). The entry's keeper as it was stays even when the module no longer knows them.
+   */
+  private async keeperOk(db: Db, orgId: string, v: EntryInput, current: EntryStock | null): Promise<boolean> {
+    if (v.keeperRef) {
+      if (!KEEPER_REF.test(v.keeperRef)) return false;
+      const name = (await listKeeperNames(db, orgId, [v.keeperRef])).get(v.keeperRef);
+      if (name) v.keeperName = name.slice(0, MAX_KEEPER_NAME);
+      else if (current?.keeperRef === v.keeperRef) v.keeperName = current.keeperName ?? null;
+      else return false;
+      return true;
+    }
     if (!v.keeperUserId) return true;
     return (await db.execute(sql`
       SELECT 1 FROM organization_memberships WHERE organization_id = ${orgId}::uuid AND user_id = ${v.keeperUserId}::uuid AND status = 'active'`)).rows.length > 0;
@@ -680,15 +741,32 @@ export class ListsController {
   async people(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
-      if (!s || !s.row.functions?.stock || !s.canAdd) return { ok: true as const, people: [] };
+      if (!s || !s.row.functions?.stock || !s.canAdd) return { ok: true as const, people: [], groups: [] };
+      const groups = await listKeeperGroups(tx, { orgId, callerId: s.callerId, language: await pdfLanguageOf(tx, orgId, s.callerId) });
       const people = (await tx.execute(sql`
         SELECT u.id, ${USER_NAME('u')} AS name
         FROM organization_memberships m JOIN users u ON u.id = m.user_id
         WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active'
         ORDER BY 2`)).rows as { id: string; name: string }[];
-      return { ok: true as const, people };
+      return { ok: true as const, people, groups };
     });
-    return result ?? { ok: true, offline: true, people: [] };
+    return result ?? { ok: true, offline: true, people: [], groups: [] };
+  }
+
+  /** The list's inventory as PDF (a list with stock), for who sees it: totals by category, then every entry (`listInventoryPdf`). */
+  @Get(':id/inventory.pdf')
+  async inventory(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
+    const pdf = await runInOrg(this.db, orgId, async (tx) => {
+      const s = await this.seen(tx, orgId, req, id);
+      return s ? listInventoryPdf(tx, orgId, s, await pdfLanguageOf(tx, orgId, s.callerId)) : null;
+    });
+    if (!pdf) {
+      res.status(404).json({ ok: false, error: 'not-found' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(pdf.fileName)}`);
+    res.send(pdf.buffer);
   }
 
   /** Labels with QR codes (A4, 3 × 8) for these entries (`entries`: ids, comma-separated; none: all), for who sees the list. */

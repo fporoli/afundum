@@ -53,7 +53,7 @@ test('an entry: a title, a known category, its fields\' values; a required field
   assert.deepEqual(cleanEntry(books, { title: 'Momo', category: 'Krimi', values: { author: 'Ende' } }), { ok: false, error: 'invalid-list-category' });
   assert.deepEqual(cleanEntry(books, { title: 'Momo', values: { author: 'Ende', year: 'x' } }), { ok: false, error: 'invalid-list-value', field: 'year' });
   const ok = cleanEntry(books, { title: ' Momo ', category: 'Roman', values: { author: 'Michael Ende', year: 1973, read: false, other: 'dropped' } });
-  assert.deepEqual(ok, { ok: true, value: { title: 'Momo', body: '', category: 'Roman', values: { author: 'Michael Ende', year: 1973 }, status: null, quantity: null, place: null, keeperUserId: null, keeperName: null } });
+  assert.deepEqual(ok, { ok: true, value: { title: 'Momo', body: '', category: 'Roman', values: { author: 'Michael Ende', year: 1973 }, status: null, quantity: null, place: null, keeperUserId: null, keeperRef: null, keeperName: null } });
 });
 
 test('who sees and changes: a private list only its owner; a shared one its audience and who manages lists', () => {
@@ -197,6 +197,19 @@ test('the stored stock: only what is set; a person as keeper wins over a name', 
   assert.equal(stockOf({ quantity: null, place: null, keeperUserId: null, keeperName: null }), null);
   assert.deepEqual(stockOf({ quantity: 0, place: 'Halle', keeperUserId: null, keeperName: 'Hans' }), { quantity: 0, place: 'Halle', keeperName: 'Hans' });
   assert.deepEqual(stockOf({ quantity: null, place: null, keeperUserId: 'u1', keeperName: 'Hans' }), { keeperUserId: 'u1' });
+  assert.deepEqual(stockOf({ quantity: 2, place: null, keeperUserId: null, keeperRef: 'club:p1', keeperName: 'Ueli S' }), { quantity: 2, keeperRef: 'club:p1', keeperName: 'Ueli S' });
+});
+
+test('a keeper a module knows: <module>:<uuid>, with the name as it was; anything else refused', () => {
+  const inv = { fields: [], categories: [], functions: { stock: true } };
+  const id = '11111111-2222-3333-4444-555555555555';
+  const ok = cleanEntry(inv, { title: 'Grill', keeperRef: `Club:${id.toUpperCase()}`, keeperName: 'Familie Brunner' });
+  assert.equal(ok.value.keeperRef, `club:${id}`);
+  assert.equal(ok.value.keeperName, 'Familie Brunner');
+  assert.equal(ok.value.keeperUserId, null);
+  for (const bad of ['club', `:${id}`, 'club:nope', `club:${id}x`, `a b:${id}`]) {
+    assert.deepEqual(cleanEntry(inv, { title: 'x', keeperRef: bad }), { ok: false, error: 'invalid-list-keeper' }, bad);
+  }
 });
 
 test('the website: on with what it shows, only parts the list has; nothing unknown', async () => {

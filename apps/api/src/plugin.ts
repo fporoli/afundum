@@ -25,6 +25,7 @@ import type { SourceOrgResolver, SourceRecordLoader, WorkflowActionContext, Work
 import type { AssistantTool } from './assistant-tools';
 import type { PlannedMinutesSource } from './work-time-model.service';
 import type { CalendarAnswerHandler, CalendarItemSource, CalendarPeopleSource } from './calendar-items';
+import type { ListKeeperSource } from './list-keepers';
 import type { TriggerSource } from './triggers';
 import type { BillableSource } from './billables.service';
 import type { ReturnableSource } from './returnables.service';
@@ -110,6 +111,11 @@ export interface ApiPlugin {
    * invitation (UID `<module>-<uid>@<product domain>`, packages/shared/src/product.ts); the module checks the entry is the person's and still open.
    */
   calendarAnswers?: CalendarAnswerHandler;
+  /**
+   * People it knows who may keep a list's things (e.g. a club's register): offered as "Kept by" in lists with stock,
+   * asked only while its module is on (docs/PLUGINS.md "List keepers").
+   */
+  listKeepers?: ListKeeperSource;
   /** Approvals: workflow actions, source tables and manager routing. */
   workflows?: ApiPluginWorkflows;
   /**
@@ -234,6 +240,7 @@ export type { ApiTeamView } from './team-overview.controller';
 export type { ApiPayrollItem } from './import-export.service';
 export type { PlannedMinutesSource } from './work-time-model.service';
 // The Termine calendar: a module's entries in it (ApiPlugin.calendarItems), and calendar mails (iTIP) to a person.
+export type { ListKeeperSource } from './list-keepers';
 export type { CalendarAnswer, CalendarAnswerHandler, CalendarItem, CalendarItemSource, CalendarPeopleSource } from './calendar-items';
 export { CalendarMailService, type CalendarMailEvent } from './calendar-mail.service';
 
@@ -326,6 +333,8 @@ export { CustomersService, type CustomerNoteInput, type CustomerRecord } from '.
 // Billables: what modules offer to bill (expenses), read by another module (billing) through the core only.
 export { BillablesService, type BillableItem, type BillableSource } from './billables.service';
 export { ReturnablesService, type ReturnableItem, type ReturnableSource } from './returnables.service';
+// The core's lists as a member sees them, e.g. a list's inventory as PDF (docs/PLUGINS.md "Lists").
+export { ListsReadService } from './lists-read.service';
 export { ProjectBillingService, PROJECT_BILLING_STATES, type ProjectBillingSource, type ProjectBillingState, type ProjectBillingStatus } from './project-billing.service';
 // The vault: end-to-end encryption for modules (docs/VAULT.md): key pairs, objects' keys, sharing and rotation.
 export { VaultService, type ObjectKey, type VaultObjectSource } from './vault.service';

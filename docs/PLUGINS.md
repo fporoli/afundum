@@ -458,6 +458,12 @@ and its receipt (a core `documents` id, read through `DocumentsService`).
 A plugin that lends people things (`returnables: ReturnableSource[]` in its API plugin; `apps/api/src/returnables.service.ts`) says what a person still has and takes it back: each source has a `kind` (named like the plugin), an optional `module` that must be on (the plugin's own when not given), `open` (what the person has not returned, with a title and the day it is due back) and `setReturned` (returned on a day, or out again with null).\
 Whoever handles a departure (the hr module's offboarding checklist) asks `ReturnablesService` (`open`, `setReturned`), never the lender's tables; a source of a module switched off offers nothing, one that fails is logged and left out.
 
+## Lists
+
+A plugin that knows people who may keep a list's things without an account (`listKeepers: ListKeeperSource` in its API plugin; `apps/api/src/list-keepers.ts`), e.g. a club's register, offers them as "Kept by" in lists with stock: `people` gives whom the caller may pick, under a heading in the caller's language (none when the caller may not see them), `names` their names now for whoever sees the list.\
+The entry stores `<module>:<id>` (`keeperRef`) with the name as it was then (`keeperName`), shown when the module is off or no longer knows them; asked only while the module is on, a source that fails is logged and left out.\
+A plugin reads the core's lists as a member sees them only through `ListsReadService`: `inventoryPdf` gives a list's inventory as PDF (totals by category and every entry, never who keeps a thing) when the member sees the list and it has stock, e.g. a club attaching it to the general assembly's invitation.
+
 ## Billing state
 
 The module that bills (one at most, `projectBilling: ProjectBillingSource` in its API plugin; `apps/api/src/project-billing.service.ts`) says how far each subproject's work is billed: `nothing`, `open`, `partly`, `billed` or `paid`, and whether someone reported it ready to bill.\

@@ -283,12 +283,20 @@ export interface EntryInput {
   values: Record<string, ListValue>;
   /** One of the list's statuses (the first when none is given), null in a list without them. */
   status: string | null;
-  /** Stock (a list with `stock`; else null): how many, where (one of the list's places), who keeps it (a person or a name). */
+  /**
+   * Stock (a list with `stock`; else null): how many, where (one of the list's places), who keeps it: a person of the
+   * organization, someone a module knows (`keeperRef`, e.g. a club's register: `club:<id>`, with their name as it was
+   * then in `keeperName`) or just a name.
+   */
   quantity: number | null;
   place: string | null;
   keeperUserId: string | null;
+  keeperRef: string | null;
   keeperName: string | null;
 }
+
+/** Someone a module knows as who keeps a thing (`ListKeeperSource`): `<module>:<uuid>`. */
+export const KEEPER_REF = /^[a-z][a-z0-9-]{0,39}:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -344,6 +352,7 @@ export function cleanEntry(list: Pick<ListSettings, 'fields' | 'categories'> & {
   let quantity: number | null = null;
   let place: string | null = null;
   let keeperUserId: string | null = null;
+  let keeperRef: string | null = null;
   let keeperName: string | null = null;
   if (list.functions?.stock) {
     if (r.quantity !== undefined && r.quantity !== null && r.quantity !== '') {
@@ -358,13 +367,18 @@ export function cleanEntry(list: Pick<ListSettings, 'fields' | 'categories'> & {
     if (typeof r.keeperUserId === 'string' && r.keeperUserId) {
       if (!/^[0-9a-f-]{36}$/i.test(r.keeperUserId)) return { ok: false, error: 'invalid-list-keeper' };
       keeperUserId = r.keeperUserId.toLowerCase();
+    } else if (typeof r.keeperRef === 'string' && r.keeperRef) {
+      if (!KEEPER_REF.test(r.keeperRef.toLowerCase())) return { ok: false, error: 'invalid-list-keeper' };
+      keeperRef = r.keeperRef.toLowerCase();
+      // The name as it is now (the API sets it from the module), kept for when the module no longer knows them.
+      keeperName = typeof r.keeperName === 'string' ? text(r.keeperName, MAX_KEEPER_NAME) || null : null;
     } else if (r.keeperName !== undefined && r.keeperName !== null && r.keeperName !== '') {
       keeperName = text(r.keeperName, MAX_KEEPER_NAME);
       if (keeperName === null) return { ok: false, error: 'invalid-list-keeper' };
       if (!keeperName) keeperName = null;
     }
   }
-  return { ok: true, value: { title, body, category, values, status, quantity, place, keeperUserId, keeperName } };
+  return { ok: true, value: { title, body, category, values, status, quantity, place, keeperUserId, keeperRef, keeperName } };
 }
 
 /** What the caller may do with lists: use them (see the shared ones meant for them, keep private ones), manage the shared ones. */
@@ -425,18 +439,23 @@ export interface EntryStock {
   quantity?: number;
   place?: string;
   keeperUserId?: string;
+  /** Someone a module knows (`KEEPER_REF`); `keeperName` then holds their name as it was when set. */
+  keeperRef?: string;
   keeperName?: string;
   countedOn?: string;
   countedBy?: string;
 }
 
 /** The stock part of a checked entry as stored (what it does not set left out); null when it sets nothing. */
-export function stockOf(v: Pick<EntryInput, 'quantity' | 'place' | 'keeperUserId' | 'keeperName'>): EntryStock | null {
+export function stockOf(v: Pick<EntryInput, 'quantity' | 'place' | 'keeperUserId' | 'keeperName'> & { keeperRef?: string | null }): EntryStock | null {
   const out: EntryStock = {};
   if (v.quantity !== null) out.quantity = v.quantity;
   if (v.place) out.place = v.place;
   if (v.keeperUserId) out.keeperUserId = v.keeperUserId;
-  else if (v.keeperName) out.keeperName = v.keeperName;
+  else if (v.keeperRef) {
+    out.keeperRef = v.keeperRef;
+    if (v.keeperName) out.keeperName = v.keeperName;
+  } else if (v.keeperName) out.keeperName = v.keeperName;
   return Object.keys(out).length ? out : null;
 }
 
