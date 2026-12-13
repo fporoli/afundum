@@ -198,3 +198,18 @@ test('the stored stock: only what is set; a person as keeper wins over a name', 
   assert.deepEqual(stockOf({ quantity: 0, place: 'Halle', keeperUserId: null, keeperName: 'Hans' }), { quantity: 0, place: 'Halle', keeperName: 'Hans' });
   assert.deepEqual(stockOf({ quantity: null, place: null, keeperUserId: 'u1', keeperName: 'Hans' }), { keeperUserId: 'u1' });
 });
+
+test('the website: on with what it shows, only parts the list has; nothing unknown', async () => {
+  const fields = [{ key: 'v', label: 'Wert', type: 'number' }, { key: 'z', label: 'Zustand', type: 'text' }];
+  const on = (functions, f = fields) => cleanListSettings({ name: 'Material', fields: f, functions });
+  let r = on({ website: true, websiteShows: ['text', 'photo', 'field:v', 'field:gone', 'quantity', 'number', 'status'] });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.value.functions, { website: true, websiteShows: ['text', 'photo', 'field:v'] });
+  r = on({ website: true, stock: true, numbering: true, statuses: ['frei'], websiteShows: ['quantity', 'place', 'number', 'status', 'quantity'] });
+  assert.deepEqual(r.value.functions.websiteShows, ['quantity', 'place', 'number', 'status']);
+  r = on({ website: true, websiteShows: ['field:z'] }, [{ key: 'v', label: 'Wert', type: 'number' }]);
+  assert.deepEqual(r.value.functions, { website: true });
+  assert.deepEqual(on({ websiteShows: ['text'] }).value.functions, {});
+  assert.equal(on({ website: true, websiteShows: ['keeper'] }).ok, false);
+  assert.equal(on({ website: true, websiteShows: 'text' }).ok, false);
+});

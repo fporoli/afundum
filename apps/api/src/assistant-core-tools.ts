@@ -16,10 +16,12 @@ import { TimesheetsController } from './timesheets.controller';
 import { ProjectTimesheetsController } from './project-timesheets.controller';
 import { TeamOverviewController } from './team-overview.controller';
 import { DirectoryController } from './directory.controller';
+import { LIST_ASSISTANT_TOOLS } from './assistant-list-tools';
 
 /**
  * The core's assistant tools (assistant-tools.ts): working time, project time, absences, balances,
- * approvals and requests, the monthly report and the project timesheet, the team calendar and the directory.
+ * approvals and requests, the monthly report and the project timesheet, the team calendar, the directory and the
+ * lists (assistant-list-tools.ts).
  * Each calls the page's controller method as the caller.
  */
 
@@ -698,6 +700,7 @@ export const CORE_ASSISTANT_TOOLS: AssistantTool[] = [
   flowsList, flowsGet, flowsCreate, flowsReply, flowsStatus,
   timesheetStatus, timesheetSubmit, projectTimesheetStatus, projectTimesheetSubmit,
   calendarAbsences, directoryFind,
+  ...LIST_ASSISTANT_TOOLS,
 ];
 
 /** Registers the core's tools (AssistantService does at start). */

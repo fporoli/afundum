@@ -17,6 +17,7 @@ import { spamReason } from './site-contact.controller';
 import { sitesDomain } from './website.controller';
 import { NotificationsService } from './notifications.service';
 import { can } from './access';
+import { isWebsiteListPhoto } from './list-website';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Nothing runs on a website page; it loads its stylesheet and pictures from itself, logos as data: URLs. */
@@ -115,14 +116,16 @@ export class PublicSiteController {
   async image(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
-    // The pictures of its pages and albums, and of its news posts shown on the website.
+    // The pictures of its pages and albums, of its news posts shown on the website and of its lists' entries there.
     const linked = db && site
       ? (await db.execute(sql`SELECT 1 FROM documents d WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND (
             d.source_table IN ('website_pages', 'website_albums')
             OR (d.source_table = 'news_posts' AND EXISTS (SELECT 1 FROM news_posts n WHERE n.id = d.source_table_id
               AND n.organization_id = ${site.orgId}::uuid AND n.on_website AND n.published_at IS NOT NULL)))`)).rows.length > 0
       : false;
-    const doc = db && linked ? await this.documents.get(db, id) : undefined;
+    // An entry's photo shown by the `lists` block (the module on).
+    const listPhoto = !linked && db && site && (await this.orgs.moduleOn(db, site.orgId, 'lists')) ? await isWebsiteListPhoto(db, site.orgId, id) : false;
+    const doc = db && (linked || listPhoto) ? await this.documents.get(db, id) : undefined;
     if (!doc) {
       res.status(404).type('text/plain').send('');
       return;

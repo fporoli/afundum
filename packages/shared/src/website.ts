@@ -108,8 +108,8 @@ export function pageParts(body: string): PagePart[] {
   return out;
 }
 
-/** The core's blocks: the dates and news posts marked for the website, the library's public documents, the albums, the contact form. */
-export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'news', 'library', 'gallery', 'contact'];
+/** The core's blocks: the dates and news posts marked for the website, the library's public documents, the albums, the contact form, the lists marked for it. */
+export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'news', 'library', 'gallery', 'contact', 'lists'];
 
 /**
  * Lines that lay a page out rather than show something: `[[columns]]` starts two columns, `[[next]]` goes on in the

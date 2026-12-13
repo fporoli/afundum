@@ -23,6 +23,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "lists.template.emptyHint": "Titel, Text und Fotos; eigene Felder fügst du hinzu.",
     "lists.fieldsHint": "Jeder Eintrag hat Titel, Text, Fotos und Kategorie; ergänze, was er sonst braucht.",
     "lists.count.hint": "Zähle Standort für Standort, was da ist. Alle, die Einträge erfassen dürfen, können mithelfen; die Anzahlen ändern erst beim Abschliessen.",
+    "lists.website.onHint": "Besucher sehen die Liste auf einer Seite der Website mit dem Block «Listen»: Titel und Kategorie immer, sonst nur, was du wählst; nie, wer einen Eintrag erfasst hat oder aufbewahrt.",
     "lists.noEntriesAdd": "Erfasse den ersten.",
     "errors.invalid-departments": "Wähle Abteilungen dieser Organisation.",
     "errors.invalid-list-category": "Wähle eine Kategorie der Liste.",

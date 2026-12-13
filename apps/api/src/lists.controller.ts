@@ -66,6 +66,12 @@ const access = (l: ListRow): ListAccessRow & { functions: ListFunctions } => ({
  * packages/shared/src/lists.ts; every handler finds the caller and their rights itself. An entry's photos are core
  * documents (encrypted at rest) of the entry.
  */
+/** A private list is never on the website. */
+function offWebsite(functions: ListFunctions): void {
+  delete functions.website;
+  delete functions.websiteShows;
+}
+
 @Controller('organizations/:orgId/lists')
 export class ListsController {
   constructor(
@@ -234,6 +240,7 @@ export class ListsController {
       if (priv ? !a.r.use : !a.r.manage) return { ok: false as const, error: 'forbidden' };
       const c = cleanListSettings(body);
       if (!c.ok) return c;
+      if (priv) offWebsite(c.value.functions);
       const departments = priv ? [] : await this.departments(tx, orgId, body?.departmentIds);
       if (!departments) return { ok: false as const, error: 'invalid-departments' };
       const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM lists WHERE organization_id = ${orgId}::uuid`)).rows as { n: number }[];
@@ -263,6 +270,7 @@ export class ListsController {
       if (!s || !s.canChange) return { ok: false as const, error: 'not-found' };
       const c = cleanListSettings(body);
       if (!c.ok) return c;
+      if (s.row.owner_user_id) offWebsite(c.value.functions);
       const departments = s.row.owner_user_id ? [] : await this.departments(tx, orgId, body?.departmentIds);
       if (!departments) return { ok: false as const, error: 'invalid-departments' };
       const v = c.value;

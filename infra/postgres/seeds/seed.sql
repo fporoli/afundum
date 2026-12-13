@@ -1246,7 +1246,10 @@ VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c
         true, 0),
        (pg_temp.seed_id('social:site:about'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'ueber-uns', 'Über uns',
         E'[[columns]]\n\n## Wer wir sind\n\nEin kleiner Sportverein aus dem Quartier: Training jeden Dienstag, im Sommer ein Fest, im Winter ein Essen.\n\n[[next]]\n\n## Vorstand\n\n[[club_board]]\n\n[[end]]\n\n## Kontakt\n\n[[contact]]',
-        true, 1)
+        true, 1),
+       (pg_temp.seed_id('social:site:material'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'material', 'Material',
+        E'Das hat der Verein, für Training und Fest. Fragen zum Ausleihen? Schreib uns über das Kontaktformular auf der Seite «Über uns».\n\n[[lists]]',
+        true, 2)
 ON CONFLICT DO NOTHING;
 
 -- Lists (190, module "lists"): Acme's office library, its shared shopping list (checked off) and its staff market,
@@ -1264,7 +1267,7 @@ VALUES
   (pg_temp.seed_id('social:list:material'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', NULL, 'Material',
    'Was der Verein hat und wo es ist.', 'inventory', 'managers',
    '[{"key":"state","label":"Zustand","type":"choice","options":["neu","gut","gebraucht","defekt"]},{"key":"value","label":"Wert (CHF)","type":"number","perPiece":true},{"key":"bought","label":"Gekauft am","type":"date"}]',
-   '["Bälle","Trainingsmaterial","Festmaterial"]', '{"stock":true,"places":["Materialraum","Clubhaus"],"numbering":true,"numberPrefix":"M-"}', 'inventory'),
+   '["Bälle","Trainingsmaterial","Festmaterial"]', '{"stock":true,"places":["Materialraum","Clubhaus"],"numbering":true,"numberPrefix":"M-","website":true,"websiteShows":["number","quantity","field:state"]}', 'inventory'),
   (pg_temp.seed_id('acme:list:market'), 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', NULL, 'Staff market',
    'Offer and look for things among colleagues; an entry ends after 30 days.', 'store', 'viewers',
    '[{"key":"price","label":"Price (CHF)","type":"number"},{"key":"condition","label":"Condition","type":"choice","options":["new","good","used"]}]',
@@ -1285,7 +1288,8 @@ FROM (VALUES
 WHERE EXISTS (SELECT 1 FROM lists WHERE id = pg_temp.seed_id(e.key))
 ON CONFLICT DO NOTHING;
 -- Social's material (193): an inventory with a running number, quantity, place and who keeps what (a person or a name);
--- the value is per piece, so the totals give what the club owns. A database seeded before 193 gets its material turned
+-- the value is per piece, so the totals give what the club owns. On the website with number, quantity and condition
+-- (the page "Material"; a database seeded before keeps the list as it is). A database seeded before 193 gets its material turned
 -- into the inventory once (while it still has its old fields), the same entries with their numbers and stock.
 UPDATE lists SET template = 'inventory',
        fields = '[{"key":"state","label":"Zustand","type":"choice","options":["neu","gut","gebraucht","defekt"]},{"key":"value","label":"Wert (CHF)","type":"number","perPiece":true},{"key":"bought","label":"Gekauft am","type":"date"}]',

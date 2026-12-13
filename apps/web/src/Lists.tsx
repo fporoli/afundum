@@ -9,7 +9,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
+  FormControlLabel, FormGroup,
   IconButton,
   LinearProgress,
   Link,
@@ -50,6 +50,7 @@ import { EmptyState, PageHeader } from './components';
 import {
   AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, AssignmentIcon, ChecklistIcon, DeleteIcon, DownloadIcon, EditIcon, ImageIcon, InventoryIcon, KeyIcon,
   FactCheckIcon, LockIcon, MenuBookIcon, MoreVertIcon, QrCodeIcon, UploadIcon, BarChartIcon, PhotoCameraIcon, PlaceIcon, RefreshIcon, SendIcon, SettingsIcon, ShoppingCartIcon, StarIcon, StorefrontIcon, ThumbUpIcon,
+  PublicIcon,
 } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { SortHeader, TableSearch, useTableView } from './TableView';
@@ -377,7 +378,8 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mb: 1 }}>
         <Box sx={{ pt: 0.5 }}><ListIconOf icon={list.icon} fontSize="medium" /></Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="h6">{list.name} {list.private && <Tooltip title={t('lists.privateHint')}><LockIcon fontSize="small" sx={{ verticalAlign: 'middle', color: 'text.secondary' }} /></Tooltip>}</Typography>
+          <Typography variant="h6">{list.name} {list.private && <Tooltip title={t('lists.privateHint')}><LockIcon fontSize="small" sx={{ verticalAlign: 'middle', color: 'text.secondary' }} /></Tooltip>}
+            {!list.private && list.functions?.website && <Tooltip title={t('lists.website.onHint')}><PublicIcon fontSize="small" sx={{ verticalAlign: 'middle', color: 'text.secondary' }} /></Tooltip>}</Typography>
           {list.description && <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>{list.description}</Typography>}
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }} useFlexGap>
@@ -708,6 +710,7 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
           <Button startIcon={<AddIcon />} disabled={d.fields.length >= MAX_LIST_FIELDS}
             onClick={() => setD({ ...d, fields: [...d.fields, { key: newFieldKey(d.fields), label: '', type: 'text' }] })}>{t('lists.field.add')}</Button>
         </Box>
+        {!d.private && <WebsiteSettings d={d} setFn={setFn} />}
         {busy && <LinearProgress />}
       </DialogContent>
       <DialogActions>
@@ -716,6 +719,42 @@ function SettingsDialog({ draft: start, base, orgId, authHeaders, onClose }: {
         <Button variant="contained" disabled={busy || !d.name.trim() || !fieldsOk || !expiryOk || !statusesOk} onClick={() => void save()}>{t('common.save')}</Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** Whether a shared list is on the organization's website (the block `[[lists]]`) and what it shows there besides title and category. */
+function WebsiteSettings({ d, setFn }: { d: Draft; setFn: (f: Partial<ListFunctions>) => void }) {
+  const { t } = useI18n();
+  const f = d.functions;
+  const parts: { id: string; label: string }[] = [
+    ...(f.numbering ? [{ id: 'number', label: t('lists.entry.number') }] : []),
+    { id: 'text', label: t('lists.entry.text') },
+    { id: 'photo', label: t('lists.website.photo') },
+    ...(f.statuses?.length ? [{ id: 'status', label: t('lists.entry.status') }] : []),
+    ...(f.stock ? [{ id: 'quantity', label: t('lists.stock.quantity') }, { id: 'place', label: t('lists.stock.place') }] : []),
+    ...d.fields.filter((x) => x.label.trim()).map((x) => ({ id: `field:${x.key}`, label: x.label })),
+  ];
+  const shows = new Set(f.websiteShows ?? []);
+  const toggle = (id: string, on: boolean) => {
+    const next = parts.map((p) => p.id).filter((p) => (p === id ? on : shows.has(p)));
+    setFn({ websiteShows: next.length ? next : undefined });
+  };
+  return (
+    <>
+      <Typography variant="subtitle2">{t('lists.website.title')}</Typography>
+      <FunctionSwitch on={f.website === true} label={t('lists.website.on')} hint={t('lists.website.onHint')}
+        onChange={(on) => setFn({ website: on || undefined, websiteShows: on ? f.websiteShows : undefined })} />
+      {f.website && (
+        <Box sx={{ ml: { sm: 6 } }}>
+          <Typography variant="caption" color="text.secondary">{t('lists.website.shows')}</Typography>
+          <FormGroup row>
+            {parts.map((p) => (
+              <FormControlLabel key={p.id} label={p.label} control={<Checkbox size="small" checked={shows.has(p.id)} onChange={(e) => toggle(p.id, e.target.checked)} />} />
+            ))}
+          </FormGroup>
+        </Box>
+      )}
+    </>
   );
 }
 

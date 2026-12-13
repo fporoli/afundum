@@ -35,7 +35,20 @@ export interface ListFunctions {
   /** Entries get a running number (an inventory number), shown with this prefix (e.g. "INV-"). */
   numbering?: boolean;
   numberPrefix?: string;
+  /**
+   * On the organization's website (a shared list; the block `[[lists]]`): the title and category always, and the parts
+   * named here (`WEBSITE_PARTS`, or `field:<key>` for one of the list's fields); never who added or keeps an entry.
+   */
+  website?: boolean;
+  websiteShows?: string[];
 }
+
+/** What a list on the website may show besides title and category (and `field:<key>`). */
+export const WEBSITE_PARTS = ['text', 'photo', 'number', 'status', 'quantity', 'place'] as const;
+export type WebsitePart = (typeof WEBSITE_PARTS)[number];
+/** The most entries of one list, and the most lists, the website shows. */
+export const MAX_WEBSITE_ENTRIES = 300;
+export const MAX_WEBSITE_LISTS = 10;
 
 export const MAX_LIST_PLACES = 50;
 export const MAX_NUMBER_PREFIX = 10;
@@ -162,6 +175,15 @@ export function cleanListSettings(raw: unknown): { ok: true; value: ListSettings
   if (!categories) return { ok: false, error: 'invalid-list-categories' };
   const functions = cleanFunctions(r.functions);
   if (!functions) return { ok: false, error: 'invalid-list-functions' };
+  if (functions.website) {
+    // Only parts the list has: its own fields, its functions' parts.
+    const has = (p: string) => p.startsWith('field:') ? fields.some((f) => `field:${f.key}` === p)
+      : p === 'number' ? functions.numbering === true : p === 'status' ? !!functions.statuses?.length
+      : p === 'quantity' || p === 'place' ? functions.stock === true : (WEBSITE_PARTS as readonly string[]).includes(p);
+    const shows = (functions.websiteShows ?? []).filter(has);
+    if (shows.length) functions.websiteShows = shows;
+    else delete functions.websiteShows;
+  }
   const entriesBy = (LIST_ENTRIES_BY as readonly string[]).includes(r.entriesBy as string) ? (r.entriesBy as ListEntriesBy) : 'viewers';
   return { ok: true, value: { name, description, icon, fields, categories, functions, entriesBy } };
 }
@@ -184,6 +206,16 @@ export function cleanFunctions(raw: unknown): ListFunctions | null {
       const prefix = text(f.numberPrefix, MAX_NUMBER_PREFIX);
       if (prefix === null || /[\r\n]/.test(prefix)) return null;
       if (prefix) out.numberPrefix = prefix;
+    }
+  }
+  if (f.website === true) {
+    out.website = true;
+    if (f.websiteShows !== undefined && f.websiteShows !== null) {
+      const shows = f.websiteShows;
+      if (!Array.isArray(shows) || shows.length > WEBSITE_PARTS.length + MAX_LIST_FIELDS
+        || shows.some((p) => typeof p !== 'string' || !((WEBSITE_PARTS as readonly string[]).includes(p) || /^field:[a-z][a-z0-9_]{0,30}$/i.test(p)))) return null;
+      const unique = [...new Set(shows as string[])];
+      if (unique.length) out.websiteShows = unique;
     }
   }
   if (f.statuses !== undefined && f.statuses !== null) {

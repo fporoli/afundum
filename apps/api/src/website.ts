@@ -8,6 +8,7 @@ import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
 import { purposeKey } from './jwt';
+import { listsBlockHtml } from './list-website';
 
 /** The four languages a block's name comes in (the editor's "Insert block"). */
 export interface BlockNames { en: string; de: string; fr: string; it: string }
@@ -146,6 +147,13 @@ registerWebsiteBlocks('website', [{
     if (!site?.contact_email) return '';
     return contactFormHtml(ctx.lang, ctx.base, ctx.path, ctx.query.contact ?? '', contactToken(ctx.orgId));
   },
+}]);
+
+/** The shared lists marked for the website (list-website.ts). */
+registerWebsiteBlocks('lists', [{
+  id: 'lists',
+  names: { en: 'Lists', de: 'Listen', fr: 'Listes', it: 'Liste' },
+  render: (ctx) => listsBlockHtml(ctx.db, ctx.orgId, ctx.lang, ctx.base),
 }]);
 
 const CONTACT_TEXTS: Record<string, Record<string, string>> = {
@@ -343,6 +351,25 @@ main>:first-child{margin-top:0}
 .board div{padding:12px 16px;border:1px solid #e3e8f0;border-radius:10px;background:#fff}
 .board dt{font-size:.9rem;color:#5b6573}
 .board dd{margin:2px 0 0;font-weight:600}
+.site-list+.site-list{margin-top:40px}
+.site-list h3{margin:24px 0 8px}
+.list-table{overflow-x:auto}
+.list-table table{width:100%;border-collapse:collapse;background:#fff}
+.list-table th,.list-table td{text-align:left;padding:8px 12px;border-bottom:1px solid #e3e8f0;vertical-align:top}
+.list-table th{font-size:.85rem;color:#5b6573;font-weight:600}
+.list-table .num{text-align:right;white-space:nowrap}
+.list-table tr.group th{padding:20px 12px 6px;font-size:1.05rem;color:inherit;font-weight:700;border-bottom:2px solid #e3e8f0}
+.list-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.list-card{border:1px solid #e3e8f0;border-radius:10px;background:#fff;overflow:hidden}
+.list-card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.list-card-body{padding:12px 16px}
+.list-card h4{margin:0 0 6px;font-size:1.05rem}
+.list-card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0 0 6px;font-size:.92rem}
+.list-card dt{color:#5b6573}
+.list-card dd{margin:0}
+.list-card .text{font-size:.95rem}
+.list-card .text>:first-child{margin-top:0}
+.list-card .text>:last-child{margin-bottom:0}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .notice{padding:12px 16px;border-radius:8px;background:#e8f5ee;color:#14532d}
 .notice.error{background:#fdecec;color:#7f1d1d}
