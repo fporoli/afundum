@@ -2,6 +2,8 @@ import { lazy, type ReactNode } from 'react';
 import { grantedScopes, holdsAny, holdsBeyondOwn, isBasicDataReviewer, seesOthersBasicData } from '@apensum/shared/permissions';
 import type { Session } from './Login';
 import type { PluginPage, PluginPageContext } from './plugin';
+import type { ListIcon } from '@apensum/shared/lists';
+import { ListIconOf } from './listIcons';
 import type { NavGroupDef } from './navigation';
 import type { RoleFlags } from './roleFlags';
 import {
@@ -42,6 +44,8 @@ const Home = lazy(() => import('./Home'));
 const Events = lazy(() => import('./Events'));
 const Library = lazy(() => import('./Library'));
 const Lists = lazy(() => import('./Lists'));
+/** The most lists the navbar shows under Lists; the page shows all. */
+const MAX_NAV_LISTS = 15;
 const Website = lazy(() => import('./Website'));
 const MyData = lazy(() => import('./MyData'));
 const ProjectTime = lazy(() => import('./ProjectTime'));
@@ -287,7 +291,15 @@ export const CORE_PAGES: AppPage[] = [
     section: 'lists',
     hash: '#/lists',
     object: 'nav.lists',
-    nav: { group: 'organization', after: 'news', label: 'nav.lists', icon: <ChecklistIcon fontSize="small" /> },
+    nav: {
+      group: 'organization', after: 'news', label: 'nav.lists', icon: <ChecklistIcon fontSize="small" />,
+      // Each list the caller sees (shared ones first, then their private ones), up to MAX_NAV_LISTS.
+      links: async ({ orgId, authHeaders }) => {
+        const d = (await fetchJson(`${API}/organizations/${orgId}/lists`, authHeaders)) as { lists?: { id: string; name: string; icon: ListIcon }[] } | null;
+        return (Array.isArray(d?.lists) ? d.lists : []).slice(0, MAX_NAV_LISTS)
+          .map((l) => ({ id: l.id, label: l.name, hash: `#/lists?list=${l.id}`, icon: <ListIconOf icon={l.icon} /> }));
+      },
+    },
     render: (c) => <Lists orgId={c.orgId} authHeaders={c.authHeaders} />,
   },
   {

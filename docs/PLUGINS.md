@@ -141,11 +141,13 @@ hashes and who may open a page are built from the core's and the plugins' pages 
     showForChildren: true,        // optional: shown while one of its sub-entries is allowed
     ownOnly: { parent: 'myData', label: 'nav.myDashboard' }, // optional: where and how it shows for someone holding `object` only for themselves
     badge: async ({ orgId, authHeaders, permissions, roles }) => 3, // optional count, reloaded on notifications
+    links: async ({ orgId, authHeaders }) => [{ id: 'n1', label: 'Ideas', hash: '#/notes?note=n1' }], // optional own sub-entries, loaded like badge
   },
   render: (ctx) => <Notes orgId={ctx.orgId} ... />,
 }
 ```
 
+Own sub-entries (`links`, `NavLink`: `{ id, label, hash, icon? }`, the label shown as it is) come under the entry, after its sub-pages, loaded like `badge` (on a page change, a notification, a live change); a click opens the hash, and the link is marked while the address shows it: a page that changes what it shows on its own (e.g. a list chosen on the page) keeps the address with `setNavHash` (`navHash.ts`), e.g. the core's Lists, a link per list.\
 Core groups: `myWork`, `projectTracking`, `organization`, `administration`, `personal`.\
 A plugin's group (`navGroups`: `{ id, header, after, adopts? }`) can take in core pages while the plugin's module is on (`adopts: [{ section, after? }]`, `navigation.ts` `adoptPages`), e.g. the club's group takes the Website behind its own entries; where the module is off they stay in the core's group.\
 The app learns which modules are on with the caller's permissions (`GET organizations/:orgId/me/permissions` gives `modules`).

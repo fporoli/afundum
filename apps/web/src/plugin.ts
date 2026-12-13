@@ -69,6 +69,21 @@ export interface PageNav<R extends PluginRoles = PluginRoles> {
   ownOnly?: { parent?: string; label?: string; after?: string };
   /** A count next to the entry (e.g. items waiting); loaded while the page is allowed, again on every notification. */
   badge?: (ctx: PluginBadgeContext<R>) => Promise<number>;
+  /**
+   * Sub-entries of its own, e.g. each list the caller sees under Lists; loaded like `badge` (and on every live change).
+   * A link opens its hash and is marked while the address shows it (the page keeps it there with `setNavHash`).
+   */
+  links?: (ctx: PluginBadgeContext<R>) => Promise<NavLink[]>;
+}
+
+/** One of a navbar entry's own sub-entries (`PageNav.links`). */
+export interface NavLink {
+  id: string;
+  /** Shown as it is (a name the organization gave, not an i18n key). */
+  label: string;
+  /** Its address, under the page's own (e.g. '#/lists?list=<id>'). */
+  hash: string;
+  icon?: ReactNode;
 }
 
 /**
@@ -445,6 +460,7 @@ export { ConfigFieldGroup, DateInput, useGroupTitle, type FieldOption } from './
 // Roles as the pickers show them (a club's names where it has them), e.g. a module inviting a person to the app with the core's invitation.
 export { assignableRoles, roleLabel, type OrgRole } from './roleLabel';
 export { useOrgKind } from './orgKind';
+export { setNavHash } from './navHash';
 export { DocumentLockIcon, EncryptedFieldMark } from './ConfidentialMarks';
 export type { EncryptedField, EncryptionLevel } from './encryption';
 export { FieldDesignScope, useFormTemplate, type FormTemplate } from './designMode';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Autocomplete,
@@ -48,12 +48,14 @@ import { Button } from './Button';
 import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
 import {
-  AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, AssignmentIcon, ChecklistIcon, DeleteIcon, DownloadIcon, EditIcon, ImageIcon, InventoryIcon, KeyIcon,
-  FactCheckIcon, LockIcon, MenuBookIcon, MoreVertIcon, QrCodeIcon, UploadIcon, BarChartIcon, PhotoCameraIcon, PlaceIcon, RefreshIcon, SendIcon, SettingsIcon, ShoppingCartIcon, StarIcon, StorefrontIcon, ThumbUpIcon,
+  AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, ChecklistIcon, DeleteIcon, DownloadIcon, EditIcon,
+  FactCheckIcon, LockIcon, MoreVertIcon, QrCodeIcon, UploadIcon, BarChartIcon, PhotoCameraIcon, RefreshIcon, SendIcon, SettingsIcon, ThumbUpIcon,
   PublicIcon,
 } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { SortHeader, TableSearch, useTableView } from './TableView';
+import { setNavHash } from './navHash';
+import { ListIconOf } from './listIcons';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -97,23 +99,6 @@ interface Department { id: string; name: string }
 interface Draft {
   id: string | null; private: boolean; template: string | null; name: string; description: string; icon: ListIcon; departmentIds: string[];
   entriesBy: ListEntriesBy; fields: ListField[]; categories: string[]; functions: ListFunctions;
-}
-
-const ICONS: Record<ListIcon, (props: { fontSize?: 'small' | 'medium' }) => ReactNode> = {
-  checklist: (p) => <ChecklistIcon {...p} />,
-  book: (p) => <MenuBookIcon {...p} />,
-  cart: (p) => <ShoppingCartIcon {...p} />,
-  store: (p) => <StorefrontIcon {...p} />,
-  inventory: (p) => <InventoryIcon {...p} />,
-  key: (p) => <KeyIcon {...p} />,
-  star: (p) => <StarIcon {...p} />,
-  place: (p) => <PlaceIcon {...p} />,
-  image: (p) => <ImageIcon {...p} />,
-  assignment: (p) => <AssignmentIcon {...p} />,
-};
-
-function ListIconOf({ icon, fontSize = 'small' }: { icon: ListIcon; fontSize?: 'small' | 'medium' }) {
-  return <>{(ICONS[icon] ?? ICONS.checklist)({ fontSize })}</>;
 }
 
 /** A photo loaded with the caller's credentials. */
@@ -196,18 +181,18 @@ export default function Lists({ orgId, authHeaders }: { orgId: string; authHeade
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const linkedOpened = useCallback(() => {
-    setLinkedEntry(null);
-    if (window.location.hash.includes('?')) window.history.replaceState(null, '', '#/lists');
-  }, []);
+  const linkedOpened = useCallback(() => setLinkedEntry(null), []);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [choosing, setChoosing] = useState(false);
   const lists = index.data?.lists ?? [];
   const current = lists.find((l) => l.id === selected) ?? lists[0] ?? null;
 
+  // The list shown is in the address, so the navbar marks its link (PageNav.links); an entry's link stays until it opened.
   useEffect(() => {
-    if (current) localStorage.setItem(storeKey, current.id);
-  }, [current, storeKey]);
+    if (!current) return;
+    localStorage.setItem(storeKey, current.id);
+    if (!linkedEntry) setNavHash(`#/lists?list=${current.id}`);
+  }, [current, storeKey, linkedEntry]);
 
   const canCreate = index.data?.canManage || index.data?.canPrivate;
   const shared = lists.filter((l) => !l.private);

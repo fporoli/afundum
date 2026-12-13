@@ -59,6 +59,8 @@ import {
 import type { FlowFocus } from './flowRows';
 import { markSessionEnded, SESSION_ENDED_EVENT, watchSession } from './sessionWatch';
 import { useLive } from './liveEvents';
+import { NAV_HASH_EVENT } from './navHash';
+import type { NavLink } from './plugin';
 import { demoNameOfHash, demoStartPage, loadDemoPeopleOf, loadDemoStatus, resumeDemo, type DemoStatus } from './demoCompanies';
 import { demoAsOfHash } from './demoLinks';
 import { setInSharedDemo } from './demoReset';
@@ -163,6 +165,9 @@ export default function App() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Navbar counts per section (PageNav.badge).
   const [badges, setBadges] = useState<Record<string, number>>({});
+  // Entries' own sub-entries (PageNav.links, e.g. each list) and the address they are marked by.
+  const [navLinks, setNavLinks] = useState<Record<string, NavLink[]>>({});
+  const [currentHash, setCurrentHash] = useState(() => (typeof window === 'undefined' ? '' : window.location.hash));
   // A request to open on the Requests page (from a notification).
   const [flowFocus, setFlowFocus] = useState<FlowFocus | null>(null);
   // Bumped when an organization's modules change, so the permissions (and navbar) reload.
@@ -241,6 +246,19 @@ export default function App() {
     if (typeof window !== 'undefined' && window.location.hash !== targetHash) {
       window.history.pushState(null, '', targetHash);
     }
+    setCurrentHash(targetHash);
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => setCurrentHash(window.location.hash);
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('popstate', onHash);
+    window.addEventListener(NAV_HASH_EVENT, onHash);
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      window.removeEventListener('popstate', onHash);
+      window.removeEventListener(NAV_HASH_EVENT, onHash);
+    };
   }, []);
 
   // A link to one request (`#/flows?id=...`, e.g. from a forwarded e-mail) opens it.
@@ -351,19 +369,28 @@ export default function App() {
   const refreshBadges = useCallback(async () => {
     if (!session || !orgId) {
       setBadges({});
+      setNavLinks({});
       return;
     }
     const ctx = { orgId, authHeaders, permissions, roles: flags };
-    const counted = await Promise.all(
-      PAGES.filter((p) => p.nav?.badge && allowed(p.section)).map(async (p) => {
+    const [counted, linked] = await Promise.all([
+      Promise.all(PAGES.filter((p) => p.nav?.badge && allowed(p.section)).map(async (p) => {
         try {
           return [p.section, await p.nav!.badge!(ctx)] as const;
         } catch {
           return [p.section, 0] as const; // offline
         }
-      }),
-    );
+      })),
+      Promise.all(PAGES.filter((p) => p.nav?.links && allowed(p.section)).map(async (p) => {
+        try {
+          return [p.section, await p.nav!.links!(ctx)] as const;
+        } catch {
+          return [p.section, [] as NavLink[]] as const; // offline
+        }
+      })),
+    ]);
     setBadges(Object.fromEntries(counted));
+    setNavLinks(Object.fromEntries(linked));
   }, [session, orgId, flags, permissions, authHeaders, allowed]);
 
   const refreshWorkStatus = useCallback(async () => {
@@ -692,6 +719,8 @@ export default function App() {
     icon?: ReactNode;
     visible: boolean;
     badge?: number;
+    /** A link of the entry's own (PageNav.links): opens this address, marked while it is shown. */
+    hash?: string;
   }
 
   interface NavItem extends NavSubItem {
@@ -713,8 +742,13 @@ export default function App() {
     id: g.id,
     header: g.header ? t(g.header) : '',
     items: g.items.map(({ page, children }): NavItem => {
-      const subItems = children.map(toNavItem);
       const item = toNavItem(page);
+      const subItems = [
+        ...children.map(toNavItem),
+        ...(navLinks[page.section] ?? []).map((l): NavSubItem => ({
+          id: `${page.section}:${l.id}`, section: item.section, label: l.label, icon: l.icon, visible: item.visible, hash: l.hash,
+        })),
+      ];
       return {
         ...item,
         visible: item.visible || (!!page.nav!.showForChildren && subItems.some((c) => c.visible)),
@@ -789,7 +823,9 @@ export default function App() {
               {visibleItems.map((n) => {
                 const visibleChildren = n.children?.filter((c) => c.visible) ?? [];
                 const hasChildren = visibleChildren.length > 0;
-                const isChildActive = visibleChildren.some((c) => c.section === section);
+                const childActive = (c: NavSubItem) => (c.hash ? c.hash === currentHash : c.section === section);
+                const isChildActive = visibleChildren.some(childActive);
+                const linkActive = visibleChildren.some((c) => c.hash && c.hash === currentHash);
                 const isExpanded =
                   expandedNav[n.id] !== undefined
                     ? expandedNav[n.id]
@@ -799,7 +835,7 @@ export default function App() {
                   <li key={n.id} style={{ listStyle: 'none' }}>
                     <ListItemButton
                       sx={{ py: '1px', minHeight: 32 }}
-                      selected={section === n.section}
+                      selected={section === n.section && !linkActive}
                       onClick={() => {
                         if (allowed(n.section)) {
                           navigate(n.section);
@@ -875,9 +911,10 @@ export default function App() {
                           {visibleChildren.map((child) => (
                             <ListItemButton
                               key={child.id}
-                              selected={section === child.section}
+                              selected={childActive(child)}
                               onClick={() => {
-                                navigate(child.section);
+                                if (child.hash) window.location.hash = child.hash;
+                                else navigate(child.section);
                                 if (isMobile) setMobileNavOpen(false);
                               }}
                               sx={{
@@ -896,7 +933,7 @@ export default function App() {
                                 slotProps={{
                                   primary: {
                                     fontSize: '0.84rem',
-                                    fontWeight: section === child.section ? 600 : 400,
+                                    fontWeight: childActive(child) ? 600 : 400,
                                   },
                                 }}
                               />
