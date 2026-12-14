@@ -399,6 +399,7 @@ Nothing of the source's mail, IMAP, ntfy or seat limit is copied: the copy's mai
 Then the server (docs/SERVER_SETUP.md, with the deploy key `setup` prints) and the DNS records.
 
 `refresh` deploys the tag the source runs (its newest successful `vps` deploy), so the backup fits without migrations, then restores the source's newest backup into the copy (`backup.yml` `restore` with `source`; `--fresh` makes a new backup of the source first, `--backup` takes an older one).\
+An older backup has the schema of its day and a restore does not migrate, so after one `refresh` deploys the tag once more, whose Liquibase brings the schema up to date (a backup two weeks old: about 3½ minutes in all).\
 People sign in as on the source, with their passwords and two-step login.\
 The copy holds the source's personal data: give it to no one who may not see the source, and remove it when it is no longer needed (`vps` `destroy`, then `gh api -X DELETE repos/{owner}/{repo}/environments/<copy>`, the vault's firewall rule and the principal's secret named `<slug>-<copy>`).
 

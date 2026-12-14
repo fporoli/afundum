@@ -17,8 +17,9 @@
 //            and none of the source's mail, IMAP, ntfy or seat limit: the copy's mail stays in its own Mailpit.
 //   refresh  deploys the image tag the source runs (the newest successful vps deploy on it), then replaces the
 //            copy's database and documents with the source's newest backup (backup.yml restore with source).
-//            --fresh first makes a new backup of the source; --backup <stamp> takes an older one;
-//            --no-deploy restores into what runs; --yes skips the typed confirmation.
+//            --fresh first makes a new backup of the source; --backup <stamp> takes an older one, whose schema
+//            the source has migrated since, so the tag is deployed once more after it (its migrations);
+//            --no-deploy restores into what runs, without either deploy; --yes skips the typed confirmation.
 //   --from <env>  the source (default prod)
 //
 // Needs gh (signed in, admin on the repository) and, for setup, az (signed in, may manage the vault and the app).
@@ -262,12 +263,16 @@ async function refresh() {
   const tag = titles.map((r) => /^vps: deploy(?:-reset)? on ([\w-]+) \(tag ([\w.-]+)\)$/.exec(r.displayTitle))
     .find((m) => m?.[1] === from)?.[2];
   if (!opts['no-deploy'] && !tag) usage(`No successful vps deploy on ${from} found to take its tag from.`);
+  // An older backup has the schema of its day: restoring does not migrate, a deploy does (Liquibase), else the API
+  // runs against tables it does not know.
+  const migrate = Boolean(opts.backup) && !opts['no-deploy'];
 
   const confirmation = `RESTORE ${copy} FROM ${from}`;
   console.log(`\nRefreshing ${copy} (${vars.WEB_SUB}.${vars.DOMAIN}) from ${from}:`
     + `${opts['no-deploy'] ? '' : `\n  deploy ${tag} on ${copy}`}`
     + `${opts.fresh ? `\n  a new backup of ${from}` : ''}`
-    + `\n  replace ${copy}'s database and documents with ${opts.backup ? `the backup ${opts.backup}` : `${from}'s newest backup`}`);
+    + `\n  replace ${copy}'s database and documents with ${opts.backup ? `the backup ${opts.backup}` : `${from}'s newest backup`}`
+    + `${migrate ? `\n  deploy ${tag} on ${copy} again, to migrate the older backup's schema` : ''}`);
   if (!opts.yes && (await ask(`Type "${confirmation}" to continue: `)) !== confirmation) {
     console.error('Not confirmed; nothing was changed.');
     process.exit(1);
@@ -277,6 +282,7 @@ async function refresh() {
   if (opts.fresh) await dispatch('backup.yml', { action: 'backup', environment: from }, `backup of ${from}`);
   await dispatch('backup.yml', { action: 'restore', environment: copy, source: from, backup: opts.backup ?? '', confirmation },
     `restore of ${from} into ${copy}`);
+  if (migrate) await dispatch('vps.yml', { action: 'deploy', environment: copy, image_tag: tag }, `deploy ${tag} on ${copy} (migrations)`);
 
   // The API takes a moment after the restore starts it again.
   const health = `https://${vars.API_SUB}.${vars.DOMAIN}/api/v1/health/db`;

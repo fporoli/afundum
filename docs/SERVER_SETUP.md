@@ -126,7 +126,7 @@ Ask early: Hostkey opens them on a support request that names the reason and a h
 Security updates installed by themselves, `age` for the backups, and a few tools:
 
 ```sh
-sudo apt install -y unattended-upgrades age net-tools
+sudo apt install -y unattended-upgrades age net-tools cron   # cron: the demo's reset timer
 sudo dpkg-reconfigure -plow unattended-upgrades       # answer Yes
 cat /etc/apt/apt.conf.d/20auto-upgrades              # both values must be "1"
 ```
