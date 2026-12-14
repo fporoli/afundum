@@ -184,6 +184,14 @@ function callInputs(text) {
 }
 
 /**
+ * What a run started by the product's scheduler (the GitHub App named by the variable SCHEDULER_BOT, which starts
+ * backups and the monitor from outside GitHub, whose own schedules drop most runs: docs/OPERATIONS.md "Schedules
+ * from outside GitHub") may do in each workflow; in every other workflow, or with other inputs, its run is skipped.
+ * The app may start any workflow, so this is what keeps a leaked key from restoring or destroying an instance.
+ */
+export const SCHEDULER_MAY = { 'backup.yml': "(inputs.action == 'backup' || inputs.action == 'verify')", 'monitor.yml': 'true' };
+
+/**
  * The caller of one core workflow for a product's repository (docs/dev/PRODUCT.md "A product's repository"): the
  * core's name, run-name and triggers (workflow_call aside), the permissions it needs, and one job that calls it at
  * `ref` with every input and the product's secrets. null for a workflow a product doesn't call.
@@ -206,7 +214,13 @@ export function callerWorkflow(file, text, ref, repository = 'fporoli/afundum') 
     }
   }
   out.push('permissions:', ...Object.entries(permissionsOf(text)).map(([k, v]) => `  ${k}: ${v}`));
-  out.push('jobs:', '  core:', `    uses: ${repository}/.github/workflows/${file}@${ref}`, '    with:', `      core_ref: ${ref}`);
+  out.push('jobs:', '  core:');
+  const may = SCHEDULER_MAY[file] ?? 'false';
+  if (may !== 'true') {
+    // triggering_actor, not actor: a re-run of an earlier run by the scheduler is the scheduler's too.
+    out.push(`    if: \${{ vars.SCHEDULER_BOT == '' || github.triggering_actor != vars.SCHEDULER_BOT${may === 'false' ? '' : ` || ${may}`} }}`);
+  }
+  out.push(`    uses: ${repository}/.github/workflows/${file}@${ref}`, '    with:', `      core_ref: ${ref}`);
   for (const { name, type } of inputs) out.push(`      ${name}: \${{ inputs.${name}${type === 'boolean' ? ' || false' : ''} }}`);
   out.push('    secrets: inherit', '');
   return out.join('\n');

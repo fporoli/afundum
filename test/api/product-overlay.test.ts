@@ -111,6 +111,16 @@ test('a product calls every core workflow but its website\'s, with the same trig
   }
 });
 
+test('a run of the product\'s scheduler may only back up, verify and monitor', () => {
+  const callerOf = (file: string) => callerWorkflow(file, readFileSync(join(WORKFLOWS, file), 'utf8'), REF);
+  assert.match(callerOf('backup.yml'),
+    /\n {2}core:\n {4}if: \$\{\{ vars\.SCHEDULER_BOT == '' \|\| github\.triggering_actor != vars\.SCHEDULER_BOT \|\| \(inputs\.action == 'backup' \|\| inputs\.action == 'verify'\) \}\}\n {4}uses: /);
+  assert.doesNotMatch(callerOf('monitor.yml'), /\n {4}if: /, 'the monitor: whoever starts it');
+  for (const file of ['vps.yml', 'demo-reset.yml', 'azure.yml', 'azure-deploy.yml', 'build-push.yml', 'test-simulation.yml', 'ci.yml']) {
+    assert.match(callerOf(file), /\n {4}if: \$\{\{ vars\.SCHEDULER_BOT == '' \|\| github\.triggering_actor != vars\.SCHEDULER_BOT \}\}\n/, `${file}: never the scheduler`);
+  }
+});
+
 test('the caller grants what the called workflow\'s jobs ask for', () => {
   const build = callerWorkflow('build-push.yml', readFileSync(join(WORKFLOWS, 'build-push.yml'), 'utf8'), REF);
   assert.match(build, /permissions:\n {2}contents: read\n {2}packages: write\n/);

@@ -67,7 +67,7 @@ Outside: `.github/workflows/monitor.yml` checks every 10 minutes the targets in 
 A product's repository runs it with its own product name in the alert's subject (its `product/product.ts`); a repository without `MONITOR_TARGETS` (afundum's own) skips it.\
 A check failing twice in a row (20 minutes, so a demo reset or a blip mails nobody), its recovery and a certificate within 14 days of its end are mailed to `OPERATOR_EMAIL` of the `prod` environment (else prod's sender address) through prod's SMTP; the state between runs is in the Actions cache.\
 The check job holds no secret and its public log shows only public addresses and ok/failed; the alert job uses the `prod` environment only when there is something to send.\
-GitHub runs scheduled workflows best effort: a frequent schedule is thinned out under load, at times to a few runs a day, so this is a second line only.\
+GitHub runs scheduled workflows best effort: a frequent schedule is thinned out under load, at times to a few runs a day; a product starts it from its own server instead (see "Schedules from outside GitHub"), and it stays a second line besides an uptime service.\
 For timely alerts an outside uptime service (UptimeRobot, Better Stack, ...) checks every few minutes by HTTP status alone: `GET health/db` (public) answers 200 while the instance's database answers `SELECT 1` within 3 seconds and 503 otherwise, with nothing more than `{ status }`; `GET health` answers 200 whenever the API runs, and Caddy answers 502 when the container is down.\
 UptimeRobot (set up 2026-11-26, account of the operator address, alerts by mail and by push to its phone app) checks every 5 minutes, by HTTP status (keyword checks are not in the free plan, which allows 5 monitors): prod's `api.afundum.com/api/v1/health/db` and `app.afundum.com`, the website `afundum.com`, the demo's `appdemo.afundum.com` (its web app only: the demo's API is away for a minute at each scheduled reset) and preprod's `apidemo.afundum.com/api/v1/health/db`, which stands in for the server; test and the website preview are left to `monitor.yml`.\
 A new instance or host is added there by hand.\
@@ -131,6 +131,41 @@ gh secret set BACKUP_S3_SECRET_KEY --env prod                      # asks for th
 Then run the workflow by hand (`backup`, then `verify`).\
 The first run installs `age` on the server (`sudo apt-get install age`, else it says to run it once).\
 Without the age private key the backups can't be read: it is in the secret and in the password manager only.
+
+### Schedules from outside GitHub
+
+GitHub starts scheduled workflows best effort, and for a product's repository it dropped nearly all of them: in December 2026 two or three of 21 hourly backups a day and one or two of 144 monitor runs, without an error, while runs started by hand begin at once.\
+So a cron on a server other than the instances' (Apensum: its copy's server) starts them by hand, through `infra/scheduler/dispatch.sh`; the workflows' own schedules stay as a fallback, and a second run does no harm.\
+It starts them as a GitHub App, the scheduler: a person's token would be indistinguishable from the person.\
+The product's caller workflows (`scripts/product.mjs` `SCHEDULER_MAY`) skip every run of that app except `backup.yml` with `action` `backup` or `verify` and `monitor.yml`, so its key, if it leaked, could restore, deploy or destroy nothing; it could still start backups and monitor runs, and cancel or disable workflows, which the missing backups would show.\
+The app has no other permission (no secrets, no variables, no contents).
+
+Setup, once per repository:
+
+1. GitHub → Settings → Developer settings → GitHub Apps → New GitHub App: a name (e.g. `<slug>-scheduler`), any homepage URL, webhook off, repository permission Actions: Read and write (Metadata: read comes with it), "Only on this account".
+   Then "Generate a private key" (a `.pem` file, into the password manager) and note the App ID.
+2. Install the app on the product's repository only; the installation's number is the last part of its settings page's URL (`.../installations/<id>`).
+3. `gh variable set SCHEDULER_BOT --body '<app name>[bot]'` (the name as GitHub writes it, in small letters): from then on the callers skip what the app may not start.
+4. On the server, as the deploy user, with the key copied over (`scp <key>.pem <user>@<server>:`):
+
+   ```sh
+   install -d -m 700 ~/.config/scheduler ~/scheduler
+   install -m 600 ~/<key>.pem ~/.config/scheduler/key.pem && rm ~/<key>.pem
+   printf 'REPO=%s\nAPP_ID=%s\nINSTALLATION_ID=%s\n' <owner>/<repo> <app id> <installation id> > ~/.config/scheduler/env
+   chmod 600 ~/.config/scheduler/env
+   ```
+
+   `scp infra/scheduler/dispatch.sh <user>@<server>:scheduler/` from a checkout of the core, then try it: `~/scheduler/dispatch.sh monitor.yml` prints `-> 204` and a monitor run appears in GitHub.
+5. The crontab (`crontab -e`; the times are the server's, here Zurich's):
+
+   ```sh
+   17 0,5-23 * * * $HOME/scheduler/dispatch.sh backup.yml action=backup environment=prod >> $HOME/scheduler/log 2>&1
+   30 2 * * *      $HOME/scheduler/dispatch.sh backup.yml action=backup environment=prod >> $HOME/scheduler/log 2>&1
+   30 5 1 * *      $HOME/scheduler/dispatch.sh backup.yml action=verify environment=prod >> $HOME/scheduler/log 2>&1
+   3-59/10 * * * * $HOME/scheduler/dispatch.sh monitor.yml >> $HOME/scheduler/log 2>&1
+   ```
+
+The key never leaves that server and the password manager; a new key (GitHub App → Private keys) replaces it, and deleting the old one there ends it.
 
 ## Two-step login
 
