@@ -13,6 +13,7 @@ Sign in as `root` (the provider's console or SSH with the provider's initial pas
 
 ```sh
 apt update && apt upgrade -y
+apt install -y vim         # the editor of the following steps
 passwd                     # a strong root password, kept in the password manager (for the provider's console)
 reboot
 ```
@@ -38,7 +39,7 @@ Put its public key on the server:
 ```sh
 su - ubuntu
 install -d -m 700 ~/.ssh
-nano ~/.ssh/authorized_keys        # paste the public key (one line, ssh-ed25519 ...)
+vim ~/.ssh/authorized_keys         # paste the public key (one line, ssh-ed25519 ...)
 chmod 600 ~/.ssh/authorized_keys
 ```
 
@@ -50,12 +51,16 @@ Check from your computer that `ssh -i afundum-vps ubuntu@<server>` works before 
 Then, optionally, turn off password and root logins over SSH:
 
 ```sh
-sudo tee /etc/ssh/sshd_config.d/90-afundum.conf <<'EOF'
+sudo tee /etc/ssh/sshd_config.d/01-afundum.conf <<'EOF'
 PasswordAuthentication no
 PermitRootLogin no
 EOF
-sudo systemctl reload ssh
+sudo sshd -t && sudo systemctl reload ssh
+sudo sshd -T | grep -Ei '^(passwordauthentication|permitrootlogin)'   # must say "no" twice
 ```
+
+sshd takes each setting's first value, and it reads the files in `sshd_config.d` in name order.\
+The `01-` comes before the provider's `50-cloud-init.conf`, which often says `PasswordAuthentication yes`.
 
 Keep the SSH session open and test a new login in a second window before closing it.
 
@@ -109,11 +114,30 @@ sudo ufw status verbose
 Docker's published ports bypass `ufw`.\
 That is why every instance's Postgres listens on `127.0.0.1` only and only Caddy publishes ports (80, 443): never publish another port on all addresses.
 
+Outgoing mail: some providers (Hostkey among them) block ports 25, 465 and 587 on a new server until you ask them to open them, and an instance on it then sends no mail at all (`health` says `smtp` `failed`).\
+Check before the first deploy, with the instance's `SMTP_HOST`:
+
+```sh
+for p in 587 465; do timeout 5 bash -c "</dev/tcp/<SMTP_HOST>/$p" && echo "$p open" || echo "$p BLOCKED"; done
+```
+
+Ask early: Hostkey opens them on a support request that names the reason and a hostname whose A record already points at the server (any of the domain's, e.g. a test instance's), and the answer takes a while.
+
 Security updates installed by themselves, `age` for the backups, and a few tools:
 
 ```sh
-sudo apt install -y unattended-upgrades age vim net-tools
+sudo apt install -y unattended-upgrades age net-tools
 sudo dpkg-reconfigure -plow unattended-upgrades       # answer Yes
+cat /etc/apt/apt.conf.d/20auto-upgrades              # both values must be "1"
+```
+
+Node.js (the version the repository's `engines` names, 24 now) and npm, from NodeSource, to run the repository's scripts on the server when needed; the instances themselves run in Docker and need no Node on the host:
+
+```sh
+curl -fsSL https://deb.nodesource.com/setup_24.x -o /tmp/nodesource_setup.sh
+sudo bash /tmp/nodesource_setup.sh
+sudo apt install -y nodejs       # npm comes with it
+node -v && npm -v
 ```
 
 ## 6. Directories (as ubuntu)
