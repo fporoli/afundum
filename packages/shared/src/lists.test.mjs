@@ -167,7 +167,7 @@ test('totals by category: entries, pieces, number fields (per piece times the qu
 });
 
 test('import: numbers and days as spreadsheets write them, categories and places by name, new ones collected', async () => {
-  const { importEntries, importNumber, importDay, guessImportTarget } = await import('./lists.ts');
+  const { importEntries, importNumber, importDay } = await import('./lists.ts');
   assert.equal(importNumber("1'234.50"), 1234.5);
   assert.equal(importNumber('1 234,5'), 1234.5);
   assert.equal(importNumber('1.234,5'), 1234.5);
@@ -177,11 +177,6 @@ test('import: numbers and days as spreadsheets write them, categories and places
   assert.equal(importDay('2026-02-30'), null);
   const list = { fields: [{ key: 'v', label: 'Wert', type: 'number' }, { key: 'z', label: 'Zustand', type: 'choice', options: ['gut', 'defekt'] }, { key: 'k', label: 'Gekauft', type: 'date' }],
     categories: ['Bälle'], functions: { stock: true, places: ['Clubhaus'] } };
-  assert.equal(guessImportTarget(' wert ', list, {}), 'f.v');
-  assert.equal(guessImportTarget('Wert (CHF)', list, {}), 'f.v');
-  assert.equal(guessImportTarget('Wert', { ...list, fields: [{ key: 'w', label: 'Wert (CHF)', type: 'number' }] }, {}), 'f.w');
-  assert.equal(guessImportTarget('Anzahl', list, { quantity: ['Anzahl'] }), 'quantity');
-  assert.equal(guessImportTarget('Anzahl', { ...list, functions: {} }, { quantity: ['Anzahl'] }), '');
   const r = importEntries(list, [['Ball', 'bälle', "1'200", 'GUT', '12', 'Halle', '1.3.2025'], ['', '', '', '', '', '', ''], ['Pavillon', 'Fest', '', '', 'x', 'clubhaus', '']],
     ['title', 'category', 'f.v', 'f.z', 'quantity', 'place', 'f.k']);
   assert.equal(r.entries.length, 2);

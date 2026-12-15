@@ -9,7 +9,7 @@ import { useI18n } from './i18n';
 import { DownloadIcon, SearchIcon } from './icons';
 import { formatLocaleDate, orgTimeZone, regionalLocale, todayInZone } from './localeFormat';
 import { filterRows, nextSort, sortRows, type TableColumn, type TableSort } from './tableRows';
-import { exportFileName, tableCsv, tableXlsx, type ExportColumn } from './tableExport';
+import { exportFileName, saveFile, tableCsv, tableXlsx, type ExportColumn } from './tableExport';
 
 export type { TableColumn, TableSort } from './tableRows';
 export type { ExportColumn } from './tableExport';
@@ -101,15 +101,6 @@ export function TableSearch<R>({ view, placeholder, sx }: { view: TableViewState
       }}
     />
   );
-}
-
-/** Saves a file the page made. */
-function saveFile(data: BlobPart, type: string, name: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([data], { type }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /**

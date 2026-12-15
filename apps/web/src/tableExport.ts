@@ -54,3 +54,12 @@ export function exportFileName(name: string, today: string, extension: 'xlsx' | 
   const base = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim() || 'export';
   return `${base} ${today}.${extension}`;
 }
+
+/** Saves a file the page made (the browser's download). */
+export function saveFile(data: BlobPart, type: string, name: string): void {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

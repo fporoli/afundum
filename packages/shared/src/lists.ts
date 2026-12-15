@@ -520,22 +520,6 @@ export function listTotals(
 /** Where a column of an imported file goes: nowhere, the title, the text, the category, the stock's parts or a field. */
 export type ImportTarget = '' | 'title' | 'body' | 'category' | 'status' | 'quantity' | 'place' | 'keeper' | `f.${string}`;
 
-/** The target a column's header suggests (its name is a field's label or a known word, any case). */
-export function guessImportTarget(header: string, list: { fields: readonly ListField[]; functions?: ListFunctions | null }, words: Partial<Record<ImportTarget, readonly string[]>>): ImportTarget {
-  // "Wert (CHF)" and "Wert" are the same column: a unit in brackets does not count.
-  const bare = (s: string) => s.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-  const h = header.trim().toLowerCase();
-  if (!h) return '';
-  const field = list.fields.find((f) => f.label.trim().toLowerCase() === h) ?? list.fields.find((f) => bare(f.label) === bare(h));
-  if (field) return `f.${field.key}`;
-  for (const [target, names] of Object.entries(words) as [ImportTarget, readonly string[]][]) {
-    if ((target === 'quantity' || target === 'place' || target === 'keeper') && !list.functions?.stock) continue;
-    if (target === 'status' && !list.functions?.statuses?.length) continue;
-    if (names.some((n) => n.toLowerCase() === h)) return target;
-  }
-  return '';
-}
-
 /** A number as a spreadsheet writes it in Switzerland or elsewhere: 1'234.50, 1 234,50, 1234.5; null when it is none. */
 export function importNumber(s: string): number | null {
   let t = s.trim().replace(/[\s'’]/g, '');

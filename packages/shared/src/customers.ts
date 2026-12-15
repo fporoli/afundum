@@ -174,22 +174,6 @@ export const CUSTOMER_FILE_COLUMNS: readonly CustomerFileColumn[] = [
 /** At most this many rows in one import. */
 export const MAX_CUSTOMER_IMPORT = 2000;
 
-/** "PLZ:" and "plz" are the same header: brackets, dots, dashes and case do not count. */
-const bareHeader = (s: string) => s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[.\-_:]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-
-/** The column each header of a file names (its key, its label or one of its words), '' for none; each column once. */
-export function guessCustomerColumns(headers: readonly string[], label: (key: string) => string): string[] {
-  const taken = new Set<string>();
-  return headers.map((h) => {
-    const b = bareHeader(h);
-    if (!b) return '';
-    const hit = CUSTOMER_FILE_COLUMNS.find((c) => !taken.has(c.key) && [c.key, label(c.key), ...c.words].some((w) => bareHeader(w) === b));
-    if (!hit) return '';
-    taken.add(hit.key);
-    return hit.key;
-  });
-}
-
 /** A record of an import: its row in the file (1 for the first after the header) and its values by column key. */
 export interface CustomerRecord { row: number; values: Record<string, unknown> }
 

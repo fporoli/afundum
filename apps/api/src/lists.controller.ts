@@ -41,7 +41,7 @@ export function inListAudience(departmentIds: readonly string[], mine: ReadonlyS
   return departmentIds.length === 0 || departmentIds.some((d) => mine.has(d));
 }
 
-interface ListRow {
+export interface ListRow {
   id: string; owner_user_id: string | null; name: string; description: string; icon: string; department_ids: string[];
   entries_by: ListEntriesBy; fields: ListField[]; categories: string[]; functions: ListFunctions; template: string | null;
 }
@@ -50,6 +50,52 @@ interface EntryRow {
   added_by: string | null; added_by_name: string | null; added_at: string; photos: string[] | null;
   status: string | null; expires_at: string | null; expired: boolean; interests: number; my_interest: boolean;
   number: number | null; stock: EntryStock | null; keeper: string | null; counted_by: string | null;
+}
+
+/** The import dialog's column of an entry's check error: `f.<key>` for a field, the entry's own part, else none. */
+function importColumnOf(error: string, field?: string): string | undefined {
+  if (field) return `f.${field}`;
+  return ({
+    'list-title-required': 'title', 'invalid-list-category': 'category', 'invalid-list-status': 'status',
+    'invalid-list-quantity': 'quantity', 'invalid-list-place': 'place', 'invalid-list-keeper': 'keeper',
+  } as Record<string, string>)[error];
+}
+
+/**
+ * An import's rows checked against a list (no database): the categories and places to add (only when the caller may
+ * change the list), each row like a new entry; `errors` are the first 50 refused rows (`row` counting from 1, `field`
+ * the field's key, `column` the import dialog's column), `refused` how many there are.
+ */
+export function checkListImport(
+  row: ListRow, raw: readonly unknown[], opts: { newCategories?: unknown; newPlaces?: unknown; canChange: boolean },
+): { ok: false; error: string } | {
+  ok: true; list: ListRow; clean: EntryInput[]; changesList: boolean; refused: number;
+  errors: { row: number; error: string; field?: string; column?: string }[];
+} {
+  const addCategories = cleanCategories(opts.newCategories ?? []) ?? [];
+  const addPlaces = row.functions?.stock ? cleanCategories(opts.newPlaces ?? [], MAX_LIST_PLACES) ?? [] : [];
+  const categories = [...row.categories];
+  const places = [...(row.functions?.places ?? [])];
+  if (addCategories.length || addPlaces.length) {
+    if (!opts.canChange) return { ok: false, error: 'list-import-new-names' };
+    for (const c of addCategories) if (!categories.some((x) => x.toLowerCase() === c.toLowerCase())) categories.push(c);
+    for (const p of addPlaces) if (!places.some((x) => x.toLowerCase() === p.toLowerCase())) places.push(p);
+    if (categories.length > MAX_LIST_CATEGORIES) return { ok: false, error: 'invalid-list-categories' };
+    if (places.length > MAX_LIST_PLACES) return { ok: false, error: 'invalid-list-places' };
+  }
+  const list = { ...row, categories, functions: { ...row.functions, ...(row.functions?.stock ? { places } : {}) } };
+  const clean: EntryInput[] = [];
+  const errors: { row: number; error: string; field?: string; column?: string }[] = [];
+  let refused = 0;
+  raw.forEach((r, i) => {
+    const c = cleanEntry(list, r);
+    if (c.ok) { clean.push(c.value); return; }
+    refused++;
+    const column = importColumnOf(c.error, c.field);
+    if (errors.length < 50) errors.push({ row: i + 1, error: c.error, ...(c.field ? { field: c.field } : {}), ...(column ? { column } : {}) });
+  });
+  const changesList = categories.length !== row.categories.length || places.length !== (row.functions?.places ?? []).length;
+  return { ok: true, list, clean, changesList, refused, errors };
 }
 
 /** The name SQL gives a user row (`u`): their display name, else first and last name, else their address. */
@@ -688,52 +734,47 @@ export class ListsController {
   }
 
   /**
-   * Imports entries (a CSV file the page read and mapped, `importEntries`): all or none. Categories and places the list
-   * lacks are added when the caller may change the list; each row is checked like a new entry, the failures named by row.
+   * Imports entries (a CSV or Excel file the page read and mapped, `importEntries`): all or none. Categories and places
+   * the list lacks are added when the caller may change the list; each row is checked like a new entry, the failures
+   * named by row. With `dryRun` it only checks (`checkListImport`, nothing written, nothing logged) and answers what
+   * would come in (`created`) and the rows refused, as the import dialog shows them.
    */
   @Post(':id/entries/import')
-  async importRows(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: { entries?: unknown; newCategories?: unknown; newPlaces?: unknown }, @Req() req: AuthenticatedRequest) {
+  async importRows(@Param('orgId') orgId: string, @Param('id') id: string, @Body() body: { entries?: unknown; newCategories?: unknown; newPlaces?: unknown; dryRun?: unknown }, @Req() req: AuthenticatedRequest) {
     const raw = Array.isArray(body?.entries) ? body.entries : null;
     if (!raw || !raw.length) return { ok: false, error: 'list-import-empty' };
     if (raw.length > MAX_IMPORT_ROWS) return { ok: false, error: 'list-import-too-many' };
+    const dryRun = body?.dryRun === true;
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const s = await this.seen(tx, orgId, req, id);
       if (!s) return { ok: false as const, error: 'not-found' };
       if (!s.canAdd) return { ok: false as const, error: 'forbidden' };
-      const addCategories = cleanCategories(body?.newCategories ?? []) ?? [];
-      const addPlaces = s.row.functions?.stock ? cleanCategories(body?.newPlaces ?? [], MAX_LIST_PLACES) ?? [] : [];
-      const categories = [...s.row.categories];
-      const places = [...(s.row.functions?.places ?? [])];
-      if (addCategories.length || addPlaces.length) {
-        if (!s.canChange) return { ok: false as const, error: 'list-import-new-names' };
-        for (const c of addCategories) if (!categories.some((x) => x.toLowerCase() === c.toLowerCase())) categories.push(c);
-        for (const p of addPlaces) if (!places.some((x) => x.toLowerCase() === p.toLowerCase())) places.push(p);
-        if (categories.length > MAX_LIST_CATEGORIES) return { ok: false as const, error: 'invalid-list-categories' };
-        if (places.length > MAX_LIST_PLACES) return { ok: false as const, error: 'invalid-list-places' };
+      const checked = checkListImport(s.row, raw, { newCategories: body?.newCategories, newPlaces: body?.newPlaces, canChange: s.canChange });
+      if (!checked.ok) return checked;
+      const { list, clean } = checked;
+      if (dryRun || checked.refused) {
+        if (!checked.refused) {
+          const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM list_entries WHERE list_id = ${s.row.id}::uuid`)).rows as { n: number }[];
+          if (count.n + clean.length > MAX_ENTRIES) return { ok: false as const, error: 'too-many-entries' };
+        }
+        if (!dryRun) return { ok: false as const, error: 'list-import-rows', rows: checked.errors.map(({ row, error, field }) => ({ row, error, ...(field ? { field } : {}) })) };
+        return { ok: true as const, dryRun: true as const, created: clean.length, updated: 0, refused: checked.refused, rows: checked.errors };
       }
-      const list = { ...s.row, categories, functions: { ...s.row.functions, ...(s.row.functions?.stock ? { places } : {}) } };
-      const clean: EntryInput[] = [];
-      const errors: { row: number; error: string; field?: string }[] = [];
-      raw.forEach((r, i) => {
-        const c = cleanEntry(list, r);
-        if (c.ok) clean.push(c.value);
-        else if (errors.length < 50) errors.push({ row: i + 1, error: c.error, ...(c.field ? { field: c.field } : {}) });
-      });
-      if (errors.length) return { ok: false as const, error: 'list-import-rows', rows: errors };
       const [count] = (await tx.execute(sql`SELECT count(*)::int AS n FROM list_entries WHERE list_id = ${s.row.id}::uuid`)).rows as { n: number }[];
       if (count.n + clean.length > MAX_ENTRIES) return { ok: false as const, error: 'too-many-entries' };
-      if (categories.length !== s.row.categories.length || places.length !== (s.row.functions?.places ?? []).length) {
-        await tx.execute(sql`UPDATE lists SET categories = ${JSON.stringify(categories)}::jsonb, functions = ${JSON.stringify(list.functions)}::jsonb WHERE id = ${s.row.id}::uuid`);
+      if (checked.changesList) {
+        await tx.execute(sql`UPDATE lists SET categories = ${JSON.stringify(list.categories)}::jsonb, functions = ${JSON.stringify(list.functions)}::jsonb WHERE id = ${s.row.id}::uuid`);
       }
       const rows = await this.insertEntries(tx, orgId, list, s.callerId, clean);
       return { ok: true as const, n: rows.length, list: s.row, callerId: s.callerId };
     });
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
+    if ('dryRun' in result) return { ok: true, created: result.created, updated: 0, refused: result.refused, rows: result.rows };
     void this.versions.record('lists', id, 'update', result.callerId, { imported: result.n }).catch(() => {});
     this.log(orgId, result.callerId, 'list.import', 'list', id);
     void this.changed(orgId, result.list, 'list_entries', id).catch(() => {});
-    return { ok: true, imported: result.n };
+    return { ok: true, imported: result.n, created: result.n, updated: 0 };
   }
 
   /** The organization's people (id and name only), as who keeps a thing, for who adds to a list with stock. */

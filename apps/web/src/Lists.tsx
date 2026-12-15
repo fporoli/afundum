@@ -40,10 +40,10 @@ import {
 import {
   LIST_FIELD_TYPES, LIST_ICONS, MAX_ENTRY_BODY, MAX_ENTRY_PHOTOS, MAX_ENTRY_TITLE, MAX_EXPIRY_DAYS, MAX_FIELD_LABEL, MAX_INTEREST_MESSAGE,
   MAX_IMPORT_ROWS, MAX_KEEPER_NAME, MAX_LIST_DESCRIPTION, MAX_LIST_FIELDS, MAX_LIST_NAME, MAX_LIST_PLACES, MAX_LIST_STATUSES, MAX_NUMBER_PREFIX,
-  guessImportTarget, importEntries, listTotals, newFieldKey, type ImportTarget,
+  importEntries, listTotals, newFieldKey, type ImportTarget,
   type ListEntriesBy, type ListField, type ListFieldType, type ListFunctions, type ListIcon, type ListTemplate, type ListValue,
 } from '@apensum/shared/lists';
-import { buildXlsx, parseCsv } from '@apensum/shared/xlsx';
+import { buildXlsx } from '@apensum/shared/xlsx';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
@@ -60,6 +60,7 @@ import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { errorText } from './errorText';
+import { ImportDialog, type ImportAnswer, type ImportColumn, type ImportFile, type ImportRowError } from './ImportDialog';
 import { MarkdownView } from './MarkdownView';
 import { DateInput } from './ConfigField';
 
@@ -280,6 +281,7 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
     onLinkedOpened();
   }, [linkedEntry, detail.data, onLinkedOpened]);
   const [failure, setFailure] = useState<string | null>(null);
+  const [imported, setImported] = useState<number | null>(null);
   const data = detail.data;
   const list = data?.list ?? null;
   const fields = list?.fields ?? [];
@@ -413,6 +415,7 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
         </Stack>
       </Stack>
       {failure && <Alert severity="error" onClose={() => setFailure(null)} sx={{ mb: 1 }}>{failure}</Alert>}
+      {imported !== null && <Alert severity="success" onClose={() => setImported(null)} sx={{ mb: 1 }}>{t('lists.import.done', { n: String(imported) })}</Alert>}
       {data.openCount && (
         <Alert severity="info" sx={{ mb: 1 }} action={<Button size="small" onClick={() => setDialog('count')}>{t('lists.count.continue')}</Button>}>
           {t('lists.count.openLine', { who: data.openCount.startedBy ?? '—', when: formatLocaleDateTime(data.openCount.startedAt, locale), n: String(data.openCount.counted) })}
@@ -503,7 +506,8 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
       )}
       {dialog === 'totals' && <TotalsDialog list={list} entries={view.rows} onClose={() => setDialog(null)} />}
       {dialog === 'import' && (
-        <ImportDialog base={`${base}/${id}`} list={list} canChange={data.canChange} authHeaders={authHeaders} onClose={(done) => { setDialog(null); if (done) void detail.reload(); }} />
+        <ListImport base={`${base}/${id}`} list={list} canChange={data.canChange} authHeaders={authHeaders} onClose={() => setDialog(null)}
+          onImported={(n) => { setDialog(null); setImported(n); void detail.reload(); }} />
       )}
       {dialog === 'count' && (
         <CountDialog base={`${base}/${id}`} list={list} entries={data.entries} openCount={data.openCount} canChange={data.canChange} authHeaders={authHeaders}
@@ -1202,145 +1206,52 @@ function TotalsDialog({ list, entries, onClose }: { list: ListDetail; entries: r
 }
 
 /**
- * Imports a CSV file (as Excel saves it): each column goes to the title, the text, the category, the stock's parts or a
- * field (suggested by its header), a preview, then all rows or none; failures are named by row.
+ * Imports a CSV or Excel file on the core's ImportDialog: each column goes to the title, the text, the category, the
+ * status, the stock's parts or a field (suggested by its header); the server checks all rows first (nothing stored),
+ * then takes all rows or none; failures are named by row and column.
  */
-function ImportDialog({ base, list, canChange, authHeaders, onClose }: {
-  base: string; list: ListDetail; canChange: boolean; authHeaders: Headers; onClose: (done?: boolean) => void;
+function ListImport({ base, list, canChange, authHeaders, onClose, onImported }: {
+  base: string; list: ListDetail; canChange: boolean; authHeaders: Headers; onClose: () => void; onImported: (n: number) => void;
 }) {
   const { t } = useI18n();
-  const [rows, setRows] = useState<string[][] | null>(null);
-  const [targets, setTargets] = useState<ImportTarget[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [rowErrors, setRowErrors] = useState<{ row: number; error: string; field?: string }[]>([]);
-  const [done, setDone] = useState<number | null>(null);
   const stock = list.functions?.stock === true;
-  const header = rows?.[0] ?? [];
-  const data = rows ? rows.slice(1) : [];
-
-  const words: Partial<Record<ImportTarget, string[]>> = {
-    title: [t('lists.entry.title'), 'Titel', 'Title', 'Titre', 'Titolo', 'Bezeichnung', 'Name'],
-    body: [t('lists.entry.text'), 'Beschreibung', 'Description', 'Descrizione', 'Text'],
-    category: [t('lists.entry.category'), 'Kategorie', 'Category', 'Catégorie', 'Categoria'],
-    status: [t('lists.entry.status'), 'Status', 'Statut', 'Stato'],
-    quantity: [t('lists.stock.quantity'), 'Anzahl', 'Menge', 'Stück', 'Quantity', 'Quantité', 'Quantità'],
-    place: [t('lists.stock.place'), 'Standort', 'Ort', 'Place', 'Location', 'Lieu', 'Luogo'],
-    keeper: [t('lists.stock.keeper'), 'Aufbewahrt bei', 'Verantwortlich', 'Keeper'],
+  const columns: ImportColumn[] = [
+    { key: 'title', label: t('lists.entry.title'), required: true, words: ['Titel', 'Title', 'Titre', 'Titolo', 'Bezeichnung', 'Name'] },
+    { key: 'body', label: t('lists.entry.text'), words: ['Beschreibung', 'Description', 'Descrizione', 'Text'] },
+    ...(list.categories.length || canChange ? [{ key: 'category', label: t('lists.entry.category'), words: ['Kategorie', 'Category', 'Catégorie', 'Categoria'] }] : []),
+    ...(list.functions?.statuses?.length ? [{ key: 'status', label: t('lists.entry.status'), words: ['Status', 'Statut', 'Stato'] }] : []),
+    ...(stock ? [
+      { key: 'quantity', label: t('lists.stock.quantity'), words: ['Anzahl', 'Menge', 'Stück', 'Quantity', 'Quantité', 'Quantità'] },
+      { key: 'place', label: t('lists.stock.place'), words: ['Standort', 'Ort', 'Place', 'Location', 'Lieu', 'Luogo'] },
+      { key: 'keeper', label: t('lists.stock.keeper'), words: ['Aufbewahrt bei', 'Verantwortlich', 'Keeper'] },
+    ] : []),
+    ...list.fields.map((f) => ({ key: `f.${f.key}`, label: f.label })),
+  ];
+  const dateColumns = list.fields.filter((f) => f.type === 'date').map((f) => `f.${f.key}`);
+  // The categories and places the file names that the list lacks: added on import, when the caller may change the list.
+  const newNames = (file: ImportFile, targets: readonly string[]) => {
+    const m = importEntries(list, file.rows, targets as ImportTarget[]);
+    return [...m.newCategories, ...(stock ? m.newPlaces : [])];
   };
 
-  async function read(file: File) {
-    setError(null);
-    setRowErrors([]);
-    const text = await file.text();
-    const parsed = parseCsv(text);
-    if (parsed.length < 2) { setError(t('lists.import.emptyFile')); return; }
-    if (parsed.length - 1 > MAX_IMPORT_ROWS) { setError(t('errors.list-import-too-many')); return; }
-    setRows(parsed);
-    const guessed = parsed[0].map((h) => guessImportTarget(h, list, words));
-    if (!guessed.includes('title') && guessed.length) guessed[guessed.findIndex((g) => g === '') >= 0 ? guessed.findIndex((g) => g === '') : 0] = 'title';
-    setTargets(guessed);
+  async function send(file: ImportFile, targets: readonly string[], dryRun: boolean): Promise<ImportAnswer> {
+    const mapped = importEntries(list, file.rows, targets as ImportTarget[]);
+    const r = await apiRequest<{ created?: number; imported?: number; refused?: number; rows?: ImportRowError[] }>(`${base}/entries/import`, {
+      method: 'POST', headers: await authHeaders(),
+      body: { entries: mapped.entries, newCategories: mapped.newCategories, newPlaces: stock ? mapped.newPlaces : [], dryRun },
+    });
+    if (!r.ok) return { ok: false, error: r.error };
+    return { ok: true, created: r.data.created ?? r.data.imported ?? 0, updated: 0, refused: r.data.refused ?? 0, rows: r.data.rows ?? [] };
   }
-
-  const mapped = rows ? importEntries(list, data, targets) : null;
-  const needsNames = !!mapped && (mapped.newCategories.length > 0 || (stock && mapped.newPlaces.length > 0));
-
-  async function run() {
-    if (!mapped) return;
-    setBusy(true);
-    setError(null);
-    setRowErrors([]);
-    try {
-      const res = await apiRequest<{ imported?: number }>(`${base}/entries/import`, {
-        method: 'POST', headers: await authHeaders(), body: { entries: mapped.entries, newCategories: mapped.newCategories, newPlaces: stock ? mapped.newPlaces : [] },
-      });
-      if (!res.ok) {
-        setError(errorText(t, res));
-        setRowErrors((res.details?.rows as { row: number; error: string; field?: string }[] | undefined) ?? []);
-        return;
-      }
-      setDone(res.data.imported ?? mapped.entries.length);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const options: { value: ImportTarget; label: string }[] = [
-    { value: '', label: t('lists.import.skip') },
-    { value: 'title', label: t('lists.entry.title') },
-    { value: 'body', label: t('lists.entry.text') },
-    ...(list.categories.length || canChange ? [{ value: 'category' as const, label: t('lists.entry.category') }] : []),
-    ...(list.functions?.statuses?.length ? [{ value: 'status' as const, label: t('lists.entry.status') }] : []),
-    ...(stock ? [{ value: 'quantity' as const, label: t('lists.stock.quantity') }, { value: 'place' as const, label: t('lists.stock.place') }, { value: 'keeper' as const, label: t('lists.stock.keeper') }] : []),
-    ...list.fields.map((f) => ({ value: `f.${f.key}` as ImportTarget, label: f.label })),
-  ];
-  const fieldLabel = (key?: string) => list.fields.find((f) => f.key === key)?.label;
 
   return (
-    <Dialog open onClose={busy ? undefined : () => onClose(done !== null)} maxWidth="md" fullWidth>
-      <DialogTitle>{t('lists.import.title')}</DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {done !== null ? (
-          <Alert severity="success">{t('lists.import.done', { n: String(done) })}</Alert>
-        ) : (
-          <>
-            <Typography variant="body2" color="text.secondary">{t('lists.import.hint')}</Typography>
-            <Box>
-              <Button component="label" variant="outlined" startIcon={<UploadIcon />} disabled={busy}>
-                {t('lists.import.choose')}
-                <input type="file" hidden accept=".csv,text/csv,text/plain" onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); e.target.value = ''; }} />
-              </Button>
-            </Box>
-            {error && <Alert severity="error">{error}{rowErrors.length > 0 && (
-              <Box component="ul" sx={{ m: 0, pl: 2 }}>
-                {rowErrors.map((r) => <li key={`${r.row}-${r.error}`}>{t('lists.import.rowError', { row: String(r.row), error: `${fieldLabel(r.field) ? `${fieldLabel(r.field)}: ` : ''}${errorText(t, { error: r.error })}` })}</li>)}
-              </Box>
-            )}</Alert>}
-            {rows && (
-              <>
-                <Typography variant="subtitle2">{t('lists.import.columns', { n: String(data.length) })}</Typography>
-                <TableContainer sx={{ maxHeight: 360 }}>
-                  <Table size="small" stickyHeader>
-                    <TableHead>
-                      <TableRow>
-                        {header.map((h, i) => (
-                          <TableCell key={i} sx={{ minWidth: 150, verticalAlign: 'top' }}>
-                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>{h || '—'}</Typography>
-                            <TextField select size="small" fullWidth value={targets[i] ?? ''} onChange={(e) => setTargets((x) => x.map((v, k) => (k === i ? (e.target.value as ImportTarget) : v)))}>
-                              {options.map((o) => <MenuItem key={o.value || 'skip'} value={o.value}>{o.label}</MenuItem>)}
-                            </TextField>
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {data.slice(0, 5).map((r, k) => (
-                        <TableRow key={k}>{header.map((_, i) => <TableCell key={i} sx={{ color: targets[i] ? 'text.primary' : 'text.disabled' }}>{r[i] ?? ''}</TableCell>)}</TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-                {needsNames && mapped && (
-                  <Alert severity={canChange ? 'info' : 'warning'}>
-                    {canChange
-                      ? t('lists.import.newNames', { names: [...mapped.newCategories, ...(stock ? mapped.newPlaces : [])].join(', ') })
-                      : t('errors.list-import-new-names')}
-                  </Alert>
-                )}
-              </>
-            )}
-          </>
-        )}
-        {busy && <LinearProgress />}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => onClose(done !== null)} disabled={busy}>{done !== null ? t('common.close') : t('common.cancel')}</Button>
-        {done === null && (
-          <Button variant="contained" startIcon={<UploadIcon />} disabled={busy || !mapped || !mapped.entries.length || !targets.includes('title') || (needsNames && !canChange)}
-            onClick={() => void run()}>{t('lists.import.run', { n: String(mapped?.entries.length ?? 0) })}</Button>
-        )}
-      </DialogActions>
-    </Dialog>
+    <ImportDialog title={t('lists.import.title')} hint={t('lists.import.hint')} columns={columns} maxRows={MAX_IMPORT_ROWS} dateColumns={dateColumns}
+      send={send} errorText={(code) => errorText(t, { error: code })} onClose={onClose} onImported={(created) => onImported(created)}
+      extra={(file, targets) => {
+        const names = canChange ? newNames(file, targets) : [];
+        return names.length ? <Alert severity="info">{t('lists.import.newNames', { names: names.join(', ') })}</Alert> : null;
+      }}
+      blocked={(file, targets) => (!canChange && newNames(file, targets).length ? t('errors.list-import-new-names') : null)} />
   );
 }
 

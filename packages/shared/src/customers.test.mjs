@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressee, cleanContacts, cleanCustomer, cleanCustomerNote, cleanReference, cleanWebsite, CUSTOMER_FILE_COLUMNS, guessCustomerColumns, parseCustomerTerm, readCustomerRecords, termKey } from './customers.ts';
+import { addressee, cleanContacts, cleanCustomer, cleanCustomerNote, cleanReference, cleanWebsite, CUSTOMER_FILE_COLUMNS, parseCustomerTerm, readCustomerRecords, termKey } from './customers.ts';
 
 test('the term and its text variants', () => {
   assert.equal(parseCustomerTerm('client'), 'client');
@@ -58,9 +58,7 @@ test('reference and addressee: the subproject\'s wins', () => {
   assert.deepEqual(addressee(null, null), { theirReference: null, attention: null });
 });
 
-test('a customers file: its headers guessed, each column once', () => {
-  const label = (k) => ({ number: 'Nr.', name: 'Name', zip: 'PLZ', city: 'Ort' })[k] ?? k;
-  assert.deepEqual(guessCustomerColumns(['Kunden-Nr.', 'Firma', 'PLZ', 'Ort', 'Name', 'E-Mail', 'Foo'], label), ['number', 'name', 'zip', 'city', '', 'email', '']);
+test('a customers file: the name is required (the headers are guessed by the web import dialog, importFile.test.mjs)', () => {
   assert.ok(CUSTOMER_FILE_COLUMNS.some((c) => c.key === 'name' && c.required));
 });
 
