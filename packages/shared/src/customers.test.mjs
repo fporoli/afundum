@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressee, cleanContacts, cleanCustomer, cleanCustomerNote, cleanReference, cleanWebsite, parseCustomerTerm, termKey } from './customers.ts';
+import { addressee, cleanContacts, cleanCustomer, cleanCustomerNote, cleanReference, cleanWebsite, CUSTOMER_FILE_COLUMNS, guessCustomerColumns, parseCustomerTerm, readCustomerRecords, termKey } from './customers.ts';
 
 test('the term and its text variants', () => {
   assert.equal(parseCustomerTerm('client'), 'client');
@@ -56,4 +56,21 @@ test('reference and addressee: the subproject\'s wins', () => {
   assert.equal(cleanReference('   '), null);
   assert.deepEqual(addressee({ reference: 'P', contactName: 'Frau A' }, { reference: 'S', contactName: null }), { theirReference: 'S', attention: 'Frau A' });
   assert.deepEqual(addressee(null, null), { theirReference: null, attention: null });
+});
+
+test('a customers file: its headers guessed, each column once', () => {
+  const label = (k) => ({ number: 'Nr.', name: 'Name', zip: 'PLZ', city: 'Ort' })[k] ?? k;
+  assert.deepEqual(guessCustomerColumns(['Kunden-Nr.', 'Firma', 'PLZ', 'Ort', 'Name', 'E-Mail', 'Foo'], label), ['number', 'name', 'zip', 'city', '', 'email', '']);
+  assert.ok(CUSTOMER_FILE_COLUMNS.some((c) => c.key === 'name' && c.required));
+});
+
+test('a customers file: its rows read, empty cells and rows left out', () => {
+  const recs = readCustomerRecords([
+    ['12', 'Muster AG', 'Lieferant', 'ja', 'Französisch'],
+    ['', '', '', '', ''],
+    ['#x', 'Beta', 'Unbekannt', 'vielleicht', ''],
+  ], ['number', 'name', 'category', 'active', 'language'], { category: { Lieferant: 'supplier' }, language: { Französisch: 'fr' } });
+  assert.equal(recs.length, 2);
+  assert.deepEqual(recs[0], { row: 1, values: { number: 12, name: 'Muster AG', category: 'supplier', active: true, language: 'fr' } });
+  assert.deepEqual(recs[1], { row: 3, values: { number: '#x', name: 'Beta', category: 'Unbekannt', active: 'vielleicht' } });
 });

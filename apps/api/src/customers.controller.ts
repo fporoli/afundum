@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req, Res, Uploa
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { sql } from 'drizzle-orm';
-import { cleanContacts, cleanCustomer, cleanCustomerNote, CUSTOMER_TERMS, type CustomerContact, type CustomerInput } from '@apensum/shared/customers';
+import { cleanContacts, cleanCustomer, cleanCustomerNote, CUSTOMER_FILE_COLUMNS, CUSTOMER_LANGUAGES, CUSTOMER_TERMS, MAX_CUSTOMER_IMPORT, type CustomerContact, type CustomerInput } from '@apensum/shared/customers';
 import { callerUserId, can, isOrgMember, listableUserIds } from './access';
 import { AuditService } from './audit.service';
 import { monthRange, splitCustomerTimes, validMonth, type CustomerTimeRow } from './customer-times';
@@ -195,6 +195,97 @@ export class CustomersController {
     if (!result.ok) return result;
     void this.versions.record('customers', id, 'update', result.userId, { ...result.row, ...(result.contactCount !== undefined ? { contacts: result.contactCount } : {}) }).catch(() => {});
     return { ok: true, customer: customerJson(result.row, result.savedContacts) };
+  }
+
+  /**
+   * Imports customers from a file's records (`readCustomerRecords`, docs/dev/FEATURES.md "Customers"): a record whose
+   * number is a customer's changes that customer, one without a number changes the only customer of that name (any
+   * case), the others are new (with the file's number when it is free, else the next one); only the file's columns
+   * change, contacts and the person in charge stay. Every row is checked; `dryRun` answers what would happen and the
+   * refused rows (`ok: true`, so they reach the page), else all are written in one transaction or none (`import-rows`).
+   */
+  @Post('customers/import')
+  async importCustomers(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest, @Body() body: { records?: unknown; dryRun?: unknown } | null) {
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    const records = Array.isArray(body?.records) ? (body.records as unknown[]) : null;
+    if (!records?.length) return { ok: false, error: 'import-empty' };
+    if (records.length > MAX_CUSTOMER_IMPORT) return { ok: false, error: 'import-too-many' };
+    const dryRun = body?.dryRun === true;
+    const result = await runInOrg(this.dbService, orgId, async (tx) => {
+      const userId = await this.checkCustomerAccess(tx, orgId, req, 'edit');
+      if (!userId) return { ok: false as const, error: 'forbidden' };
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`customer-number:${orgId}`}))`);
+      const existing = (await tx.execute(sql`SELECT ${CUSTOMER_COLUMNS} FROM ${CUSTOMER_FROM} WHERE c.organization_id = ${orgId}::uuid`)).rows as unknown as CustomerRow[];
+      const byNumber = new Map(existing.filter((c) => c.number !== null).map((c) => [Number(c.number), c]));
+      const errors: { row: number; error: string; column?: string }[] = [];
+      const plans: { id: string | null; number: number | null; value: CustomerInput; before: CustomerRow | null }[] = [];
+      const seenIds = new Set<string>();
+      const seenNumbers = new Set<number>();
+      for (const raw of records) {
+        const r = (raw && typeof raw === 'object' ? raw : {}) as { row?: unknown; values?: unknown };
+        const row = typeof r.row === 'number' ? r.row : 0;
+        const v = (r.values && typeof r.values === 'object' ? r.values : {}) as Record<string, unknown>;
+        let number: number | null = null;
+        if (v.number !== undefined && v.number !== null && v.number !== '') {
+          if (typeof v.number !== 'number' || !Number.isInteger(v.number) || v.number < 1 || v.number > 999_999_999) { errors.push({ row, error: 'invalid-number', column: 'number' }); continue; }
+          number = v.number;
+        }
+        let before: CustomerRow | null = number !== null ? byNumber.get(number) ?? null : null;
+        if (number === null && typeof v.name === 'string') {
+          const same = existing.filter((c) => c.name.trim().toLowerCase() === (v.name as string).trim().toLowerCase());
+          if (same.length > 1) { errors.push({ row, error: 'customer-ambiguous', column: 'name' }); continue; }
+          before = same[0] ?? null;
+        }
+        if (before && seenIds.has(before.id)) { errors.push({ row, error: 'duplicate-row', column: number !== null ? 'number' : 'name' }); continue; }
+        if (!before && number !== null && seenNumbers.has(number)) { errors.push({ row, error: 'duplicate-row', column: 'number' }); continue; }
+        if (v.language !== undefined && !(CUSTOMER_LANGUAGES as readonly unknown[]).includes(v.language)) { errors.push({ row, error: 'invalid-language', column: 'language' }); continue; }
+        if (v.active !== undefined && typeof v.active !== 'boolean') { errors.push({ row, error: 'invalid-active', column: 'active' }); continue; }
+        const merged = {
+          ...(before ? customerJson(before) : {}),
+          ...Object.fromEntries(CUSTOMER_FILE_COLUMNS.filter((c) => c.key !== 'number' && v[c.key] !== undefined).map((c) => [c.key, v[c.key]])),
+        };
+        const c = cleanCustomer(merged);
+        if (!c.ok) {
+          const column = { 'customer-name-missing': 'name', 'invalid-country': 'country', 'invalid-email': 'email', 'invalid-category': 'category', 'invalid-website': 'website' }[c.error];
+          errors.push({ row, error: c.error, ...(column ? { column } : {}) });
+          continue;
+        }
+        if (before) seenIds.add(before.id);
+        if (number !== null) seenNumbers.add(number);
+        plans.push({ id: before?.id ?? null, number: before ? null : number, value: c.value, before });
+      }
+      const created = plans.filter((p) => !p.id).length;
+      const updated = plans.length - created;
+      if (dryRun) return { ok: true as const, dryRun: true, created, updated, refused: errors.length, rows: errors.slice(0, 50) };
+      if (errors.length) return { ok: false as const, error: 'import-rows' };
+      const written: { id: string; action: 'insert' | 'update' }[] = [];
+      for (const p of plans) {
+        const v = p.value;
+        if (p.id) {
+          await tx.execute(sql`
+            UPDATE customers SET name = ${v.name}, street = ${v.street}, house_number = ${v.houseNumber}, zip = ${v.zip}, city = ${v.city},
+              country = ${v.country}, email = ${v.email}, phone = ${v.phone}, language = ${v.language}, active = ${v.active},
+              category = ${v.category}, website = ${v.website}, vat_number = ${v.vatNumber}, register_number = ${v.registerNumber}, notes = ${v.notes}
+            WHERE id = ${p.id}::uuid AND organization_id = ${orgId}::uuid`);
+          written.push({ id: p.id, action: 'update' });
+        } else {
+          const number = p.number !== null ? sql`${p.number}` : sql`(SELECT COALESCE(max(number), 0) + 1 FROM customers WHERE organization_id = ${orgId}::uuid)`;
+          const rows = await tx.execute(sql`
+            INSERT INTO customers (organization_id, name, street, house_number, zip, city, country, email, phone, language, active,
+              number, category, website, vat_number, register_number, notes)
+            VALUES (${orgId}::uuid, ${v.name}, ${v.street}, ${v.houseNumber}, ${v.zip}, ${v.city}, ${v.country}, ${v.email}, ${v.phone}, ${v.language}, ${v.active},
+              ${number}, ${v.category}, ${v.website}, ${v.vatNumber}, ${v.registerNumber}, ${v.notes})
+            RETURNING id`);
+          written.push({ id: (rows.rows[0] as { id: string }).id, action: 'insert' });
+        }
+      }
+      const after = new Map(((await tx.execute(sql`SELECT ${CUSTOMER_COLUMNS} FROM ${CUSTOMER_FROM} WHERE c.organization_id = ${orgId}::uuid`)).rows as unknown as CustomerRow[]).map((c) => [c.id, c]));
+      return { ok: true as const, userId, created, updated, written: written.map((w) => ({ ...w, row: after.get(w.id)! })) };
+    });
+    if (!result) return { ok: false, error: 'forbidden' };
+    if (!result.ok || 'dryRun' in result) return result;
+    for (const w of result.written) void this.versions.record('customers', w.id, w.action, result.userId, { ...w.row }).catch(() => {});
+    return { ok: true, created: result.created, updated: result.updated };
   }
 
   /** Deletes a customer no project names and nothing else keeps (a plugin's invoice); else `customer-in-use` (set it inactive). */

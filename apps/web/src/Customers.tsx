@@ -8,6 +8,7 @@ import { SortHeader, TableSearch, useTableView, type TableColumn } from './Table
 import { apiRequest } from './apiRequest';
 import { CustomerDialog, customerErrorText, EMPTY_CUSTOMER, loadCustomers, type Customer, type CustomerDraft, type CustomerPerson } from './CustomerDialog';
 import { setCustomerTerm, useCustomerTerm, useTermT } from './customerTerm';
+import { CustomerTransfer } from './CustomerTransfer';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 const CustomerOverview = lazy(() => import('./CustomerOverview'));
@@ -101,6 +102,8 @@ function Customers({ orgId, authHeaders }: { orgId: string; authHeaders: () => P
                 {CUSTOMER_TERMS.map((x) => <MenuItem key={x} value={x}>{t(`customers.termOption.${x}`)}</MenuItem>)}
               </TextField>
             )}
+            {customers && <CustomerTransfer orgId={orgId} authHeaders={authHeaders} customers={shown ?? []} editable={editable}
+              onImported={(created, updated) => { setNotice(t('customers.transfer.done', { created: String(created), updated: String(updated) })); void load(); }} />}
             {editable && <Button variant="contained" onClick={() => setEditing(EMPTY_CUSTOMER)}>{t('customers.add')}</Button>}
           </Stack>
         } />
