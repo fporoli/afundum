@@ -109,6 +109,7 @@ export function MoveSettings({ orgId, authHeaders }: { orgId: string; authHeader
         {staying.map((m) => <Chip key={m} size="small" variant="outlined" label={m} />)}
       </Stack>
       <Typography variant="body2">{t('move.modules', { moving: moving.join(', ') || '–', staying: staying.join(', ') || '–' })}</Typography>
+      <Typography variant="body2" color="text.secondary">{t('move.coreParts')}</Typography>
 
       <Typography variant="subtitle2">{t('move.exportTitle')}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>

@@ -18,19 +18,26 @@ export interface ApiPluginMove {
   starters?: string[];
   /**
    * Ids no foreign key names: `table.column` (a `uuid` or `uuid[]` column) -> the table of its schema they point to,
-   * or `users` / `documents` for the core's. An id whose row did not move is left out (an array) or set to null.
+   * `users` / `documents` for the core's, or `schema.table` for another moving part's (`public.customers`). An id whose
+   * row did not move is left out (an array) or set to null.
    */
   refs?: Record<string, string>;
   /**
-   * JSON columns holding ids: `table.column` -> the value with its ids mapped; `id(table, old)` gives the new id of a
-   * row of the module's table (or of `users`, `documents`), null when it did not move.
+   * Columns holding ids (JSON, or text built from an id): `table.column` -> the value with its ids mapped; `id(table, old)`
+   * gives the new id of a row of the module's table (or of `users`, `documents`, or another moving part's `schema.table`),
+   * null when it did not move; `row` is the row as the target gets it (its new id, its references mapped).
    */
-  json?: Record<string, (value: unknown, id: (table: string, old: string) => string | null) => unknown>;
+  json?: Record<string, (value: unknown, id: (table: string, old: string) => string | null, row: Record<string, unknown>) => unknown>;
   /**
    * Sealed values (sealed.ts): `table.column` -> the record a row's value is bound to. The export opens them, the
    * import seals them again for the new organization and row.
    */
   sealed?: Record<string, (row: Record<string, unknown>, orgId: string) => { table: string; id: string }>;
+  /**
+   * Its tables without `organization_id`: `table` -> the column naming the row they belong to (in a table that has it,
+   * e.g. `template_files: 'template_id'`); they move with those rows.
+   */
+  scopedVia?: Record<string, string>;
 }
 
 export interface MoveSource extends ApiPluginMove {
@@ -42,7 +49,24 @@ export interface MoveSource extends ApiPluginMove {
   schema: string;
   /** Its module's permission objects: who moves it must reach all of each (see to export, edit to import). */
   objects: readonly string[];
+  /** Only these tables of its schema (the core's parts in schema public); else every table of it. */
+  tables?: readonly string[];
 }
+
+/**
+ * The core's own parts that move (schema public): customers with their contacts, notes and documents, projects with
+ * their subprojects and teams. People's time entries, absences, flows and the history stay (docs/dev/FEATURES.md).
+ */
+export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
+  {
+    id: 'core.customers', module: 'customers', schema: 'public', objects: ['nav.customers'],
+    tables: ['customers', 'customer_contacts', 'customer_notes', 'customer_documents'],
+  },
+  {
+    id: 'core.projects', module: 'projectTime', schema: 'public', objects: ['nav.management'],
+    tables: ['projects', 'subprojects', 'project_teams'], scopedVia: { project_teams: 'project_id' },
+  },
+];
 
 const SOURCES = new Map<string, MoveSource>();
 
@@ -50,8 +74,9 @@ export function registerMoveSource(source: MoveSource): void {
   SOURCES.set(source.id, source);
 }
 
+/** The core's parts, then the modules'. */
 export function moveSources(): MoveSource[] {
-  return [...SOURCES.values()];
+  return [...CORE_MOVE_SOURCES, ...SOURCES.values()];
 }
 
 /** For tests. */

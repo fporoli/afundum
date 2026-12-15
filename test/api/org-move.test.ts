@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   IdMap, ZipWriter, columnMismatch, documentPerson, invitesUser, moveCipher, openMoveFile, passphraseError, planUsers, readZip,
-  refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
+  moveOrder, refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
 } from '../../apps/api/src/org-move';
 import { moveFileName } from '../../apps/api/src/org-move.controller';
 
@@ -102,20 +102,37 @@ test('tables come after those they refer to; a cycle is refused', () => {
 test('references are mapped by kind; the core cannot move others', () => {
   assert.deepEqual(refTarget('public.users', 'club'), { kind: 'user' });
   assert.deepEqual(refTarget('public.organizations', 'club'), { kind: 'org' });
-  assert.deepEqual(refTarget('club.persons', 'club'), { kind: 'own', table: 'persons' });
+  assert.deepEqual(refTarget('club.persons', 'club'), { kind: 'own', table: 'club.persons' });
   assert.equal(refTarget('public.absences', 'club'), null);
   assert.equal(refTarget('hr.reviews', 'club'), null);
+  // Another moving part's table: a lead's customer.
+  assert.deepEqual(refTarget('public.customers', 'sales', new Set(['public.customers'])), { kind: 'own', table: 'public.customers' });
+  assert.equal(refTarget('public.customers', 'sales'), null);
+});
+
+test('the parts move in one order: customers before the projects naming them, both before the leads of a module', () => {
+  const order = moveOrder([
+    { name: 'sales.leads', refs: ['public.customers', 'public.users'] },
+    { name: 'public.customer_notes', refs: ['public.customers', 'public.projects'] },
+    { name: 'public.projects', refs: ['public.customers', 'public.customer_contacts'] },
+    { name: 'public.customer_contacts', refs: ['public.customers'] },
+    { name: 'public.customers', refs: ['public.organizations'] },
+  ]);
+  assert.equal(order[0], 'public.customers');
+  assert.ok(order.indexOf('public.customer_contacts') < order.indexOf('public.projects'));
+  assert.ok(order.indexOf('public.projects') < order.indexOf('public.customer_notes'));
+  assert.ok(order.indexOf('public.customers') < order.indexOf('sales.leads'));
 });
 
 test('a row gets a new id and its references the new ones', () => {
   const ids = new IdMap();
-  ids.set('own:persons', 'p1', 'P1');
+  ids.set('own:club.persons', 'p1', 'P1');
   ids.set('user', 'u1', 'U1');
   const table = t('bills', { organization_id: 'public.organizations', person_id: 'club.persons', sent_by: 'public.users', parent_id: 'club.bills', person_ids: 'club.persons' }, 'id', { organization_id: false });
   const refs = Object.fromEntries(Object.entries(table.refs).map(([c, r]) => [c, refTarget(r, 'club')!]));
-  const out = remapRow({ id: 'b1', organization_id: 'old-org', person_id: 'P1'.toLowerCase(), sent_by: 'u1', parent_id: 'b0', person_ids: ['p1', 'gone'] }, table, refs, ids, 'new-org', 'own:bills');
+  const out = remapRow({ id: 'b1', organization_id: 'old-org', person_id: 'P1'.toLowerCase(), sent_by: 'u1', parent_id: 'b0', person_ids: ['p1', 'gone'] }, table, refs, ids, 'new-org', 'own:club.bills');
   assert.notEqual(out.row.id, 'b1');
-  assert.equal(ids.get('own:bills', 'b1'), out.row.id);
+  assert.equal(ids.get('own:club.bills', 'b1'), out.row.id);
   assert.equal(out.row.organization_id, 'new-org');
   assert.equal(out.row.sent_by, 'U1');
   assert.deepEqual(out.row.person_ids, ['P1']);
@@ -123,7 +140,7 @@ test('a row gets a new id and its references the new ones', () => {
   assert.deepEqual(out.deferred, { parent_id: 'b0' });
   assert.deepEqual(out.missing, []);
   const strict = t('work', { person_id: 'club.persons' }, 'id', { person_id: false });
-  const missing = remapRow({ id: 'w', person_id: 'nobody' }, strict, { person_id: { kind: 'own', table: 'persons' } }, ids, 'o', 'own:work');
+  const missing = remapRow({ id: 'w', person_id: 'nobody' }, strict, { person_id: { kind: 'own', table: 'club.persons' } }, ids, 'o', 'own:club.work');
   assert.deepEqual(missing.missing, ['person_id']);
 });
 

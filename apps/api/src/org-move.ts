@@ -249,14 +249,13 @@ export interface MoveTable {
 }
 
 /**
- * The order to insert the tables in: each after the tables it refers to. A table referring to itself is fine (its
- * column is set after its rows are in); a cycle between tables is refused (`move-cycle`), as nothing sets it later.
+ * The order to insert the tables in (`schema.table`, across every moving part): each after the tables it refers to. A
+ * table referring to itself is fine (its column is set after its rows are in); a cycle between tables is refused
+ * (`move-cycle`), as nothing sets it later.
  */
-export function tableOrder(tables: readonly MoveTable[], schema: string): string[] {
+export function moveOrder(tables: readonly { name: string; refs: readonly string[] }[]): string[] {
   const names = new Set(tables.map((t) => t.name));
-  const deps = new Map(tables.map((t) => [t.name, new Set(
-    Object.values(t.refs).filter((r) => r.startsWith(`${schema}.`)).map((r) => r.slice(schema.length + 1)).filter((r) => r !== t.name && names.has(r)),
-  )]));
+  const deps = new Map(tables.map((t) => [t.name, new Set(t.refs.filter((r) => r !== t.name && names.has(r)))]));
   const order: string[] = [];
   while (deps.size) {
     const ready = [...deps.entries()].filter(([, d]) => [...d].every((n) => order.includes(n))).map(([n]) => n).sort();
@@ -269,6 +268,12 @@ export function tableOrder(tables: readonly MoveTable[], schema: string): string
   return order;
 }
 
+/** The order of one schema's tables (names without the schema). */
+export function tableOrder(tables: readonly MoveTable[], schema: string): string[] {
+  return moveOrder(tables.map((t) => ({ name: `${schema}.${t.name}`, refs: Object.values(t.refs) })))
+    .map((n) => n.slice(schema.length + 1));
+}
+
 /** What a column refers to, as the import maps it. */
 export type RefTarget =
   | { kind: 'org' }
@@ -277,10 +282,11 @@ export type RefTarget =
   | { kind: 'role' }
   | { kind: 'team' }
   | { kind: 'membership' }
+  /** A row of a moving part's table (`schema.table`: the module's own, or another part's). */
   | { kind: 'own'; table: string };
 
 /** How the core maps a reference to `target` (`schema.table`), or null when it cannot move such a reference. */
-export function refTarget(target: string, schema: string): RefTarget | null {
+export function refTarget(target: string, schema: string, movable: ReadonlySet<string> = new Set()): RefTarget | null {
   switch (target) {
     case 'public.organizations': return { kind: 'org' };
     case 'public.users': return { kind: 'user' };
@@ -289,10 +295,10 @@ export function refTarget(target: string, schema: string): RefTarget | null {
     case 'public.teams': return { kind: 'team' };
     case 'public.organization_memberships': return { kind: 'membership' };
   }
-  return target.startsWith(`${schema}.`) ? { kind: 'own', table: target.slice(schema.length + 1) } : null;
+  return target.startsWith(`${schema}.`) || movable.has(target) ? { kind: 'own', table: target } : null;
 }
 
-/** The new ids, per kind of thing (users, documents, ...) and per table of a module (`own:<table>`). */
+/** The new ids, per kind of thing (users, documents, ...) and per moving table (`own:<schema>.<table>`). */
 export class IdMap {
   private readonly maps = new Map<string, Map<string, string>>();
 
@@ -479,6 +485,7 @@ Its layout (all JSON in UTF-8):
   core/roles.json         the roles with their permissions
   core/teams.json         the teams and their members
   documents.json          the documents (receipts, attachments), the files under documents/<id>
-  modules/<id>/<t>.json   a module's table <t>: its rows, columns as the database names them
+  modules/<id>/<t>.json   a part's table <t> (a module's, or the core's customers and projects as
+                          core.customers, core.projects): its rows, columns as the database names them
 Ids are the source installation's; the import gives every row a new one and maps what refers to it.
 `;

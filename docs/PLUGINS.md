@@ -550,13 +550,15 @@ are limited to the catalogue (`mergePermissionRows` in access.ts).
 
 An organization's owner exports it into a file and imports it into an empty organization of another installation (docs/dev/FEATURES.md "Moving an organization").\
 A module takes part by declaring `move` (`ApiPluginMove`); it needs its tables in a schema of its own (`apensum.dbSchema`), each with `organization_id`.\
-The core reads every table of that schema of the organization and writes them back in the order of their foreign keys, each row with a new id; every column a single-column foreign key names is mapped: to the organization, a user, a document, a role, a team, a membership or a row of the module's own tables (a column to another module's or another core table is refused).\
+The core reads every table of that schema of the organization and writes them back in the order of their foreign keys, each row with a new id; every column a single-column foreign key names is mapped: to the organization, a user, a document, a role, a team, a membership, a row of the module's own tables, or a row of another moving part (the core's customers and projects, another module's tables: a lead's customer); a column to any other table is refused.\
+All moving parts are written in one order of their foreign keys, and every row gets its new id before the first insert; a reference to a part that does not move (its module off) becomes null, and the import refuses where it may not be.\
 What no foreign key says, the module declares:
 
 - `skip`: tables that stay behind (e.g. personal links' hashes, unique across organizations and served at this installation's address).
 - `starters`: tables the module fills by itself on first use (default categories, its settings row); the target may hold them, and the import replaces them, while every other table must be empty there.
-- `refs`: `table.column` of `uuid` or `uuid[]` -> the table of its schema they name (or `users`, `documents`); an id whose row did not move is dropped from an array, else set to null (a NOT NULL column then refuses the import).
-- `json`: `table.column` -> a function giving the JSON value with its ids mapped (`id(table, old)`).
+- `refs`: `table.column` of `uuid` or `uuid[]` -> the table of its schema they name (or `users`, `documents`, or another part's `schema.table`, e.g. `public.customers`); an id whose row did not move is dropped from an array, else set to null (a NOT NULL column then refuses the import).
+- `json`: `table.column` -> a function giving the value with its ids mapped (`id(table, old)`, a table of its schema or `schema.table`), JSON or text built from an id; its third argument is the row as the target gets it (with its new id), e.g. sales' Message-IDs, unique on the installation.
+- `scopedVia`: its tables without `organization_id` -> the column naming the row they belong to (in a table that has it); they move with those rows.
 - `sealed`: `table.column` -> the record its sealed value is bound to (`{ table, id }` as the module passes to `sealValue`); the export opens it, the import seals it again for the new organization and row.
 
 Who moves a module must reach all of its data: `see` on every permission object of its module to export, `edit` to import.\

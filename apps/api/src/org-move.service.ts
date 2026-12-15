@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { mkdtemp, rm, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ import { inviteExistingAccount, mailInvitations } from './import-export.service'
 import { moveSources, type MoveSource } from './org-move-sources';
 import {
   IdMap, MOVE_FORMAT, MOVE_README, MOVE_VERSION, ZipWriter, columnMismatch, documentPerson, invitesUser, mapKey, moveCipher,
-  openMoveFile, planUsers, readZip, refTarget, remapRow, tableOrder,
+  moveOrder, openMoveFile, planUsers, readZip, refTarget, remapRow, tableOrder,
   type MoveManifest, type MoveTable, type MovedDocument, type MovedRole, type MovedTeam, type MovedUser, type RefTarget, type ZipFile,
 } from './org-move';
 
@@ -31,7 +31,7 @@ const id = (name: string) => sql.identifier(name);
 const tableSql = (schema: string, table: string) => sql`${id(schema)}.${id(table)}`;
 
 /** The tables of a schema as the database describes them: columns, primary key, references. */
-export async function describeSchema(db: Db, schema: string): Promise<MoveTable[]> {
+export async function describeSchema(db: Db, schema: string, only?: readonly string[]): Promise<MoveTable[]> {
   const columns = (await db.execute(sql`
     SELECT c.relname AS "table", a.attname AS "column", format_type(a.atttypid, a.atttypmod) AS type,
       NOT a.attnotnull AS nullable, a.atthasdef AS "hasDefault"
@@ -46,7 +46,9 @@ export async function describeSchema(db: Db, schema: string): Promise<MoveTable[
     LEFT JOIN pg_class rc ON rc.oid = k.confrelid LEFT JOIN pg_namespace rn ON rn.oid = rc.relnamespace
     WHERE n.nspname = ${schema} AND k.contype IN ('p', 'f')`)).rows as { table: string; kind: 'p' | 'f'; n: number; column: string; type: string; target: string | null }[];
   const tables = new Map<string, MoveTable>();
+  const wanted = (table: string) => !only || only.includes(table);
   for (const c of columns) {
+    if (!wanted(c.table)) continue;
     let t = tables.get(c.table);
     if (!t) tables.set(c.table, (t = { name: c.table, columns: [], idColumn: null, refs: {} }));
     t.columns.push({ name: c.column, type: c.type, nullable: c.nullable, hasDefault: c.hasDefault });
@@ -65,27 +67,48 @@ export async function describeSchema(db: Db, schema: string): Promise<MoveTable[
   return [...tables.values()];
 }
 
-/** A module's tables to move: its schema's, less those it leaves, with the references it declares. */
-async function moduleTables(db: Db, source: MoveSource): Promise<MoveTable[]> {
+/** A part's tables to move: its schema's (or those it names), less those it leaves, with the references it declares. */
+async function moduleTables(db: Db, source: MoveSource, movable: ReadonlySet<string> = new Set()): Promise<MoveTable[]> {
   const skip = new Set(source.skip ?? []);
-  const tables = (await describeSchema(db, source.schema)).filter((t) => !skip.has(t.name));
+  const tables = (await describeSchema(db, source.schema, source.tables)).filter((t) => !skip.has(t.name));
   for (const [key, to] of Object.entries(source.refs ?? {})) {
     const [table, column] = key.split('.');
     const t = tables.find((x) => x.name === table);
     if (!t || !t.columns.some((c) => c.name === column)) throw new Error(`move: ${source.id} names ${key}, which is not there`);
-    t.refs[column] = to === 'users' ? 'public.users' : to === 'documents' ? 'public.documents' : `${source.schema}.${to}`;
+    t.refs[column] = to === 'users' ? 'public.users' : to === 'documents' ? 'public.documents' : to.includes('.') ? to : `${source.schema}.${to}`;
   }
   for (const t of tables) {
-    if (!t.columns.some((c) => c.name === 'organization_id')) throw new MoveRefusal('move-table-unscoped', { table: `${source.schema}.${t.name}` });
+    const via = source.scopedVia?.[t.name];
+    if (!t.columns.some((c) => c.name === 'organization_id') && !(via && t.refs[via])) {
+      throw new MoveRefusal('move-table-unscoped', { table: `${source.schema}.${t.name}` });
+    }
     for (const target of Object.values(t.refs)) {
-      if (!refTarget(target, source.schema)) throw new MoveRefusal('move-unsupported-reference', { table: `${source.schema}.${t.name}`, target });
+      if (!refTarget(target, source.schema, movable)) throw new MoveRefusal('move-unsupported-reference', { table: `${source.schema}.${t.name}`, target });
     }
   }
   return tables;
 }
 
-function refsOf(t: MoveTable, schema: string): Record<string, RefTarget> {
-  return Object.fromEntries(Object.entries(t.refs).map(([c, target]) => [c, refTarget(target, schema) as RefTarget]));
+/** Every table a registered part may move (`schema.table`): what the parts' references may name besides their own. */
+async function movableTables(db: Db, sources: readonly MoveSource[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const source of sources) {
+    const skip = new Set(source.skip ?? []);
+    for (const t of await describeSchema(db, source.schema, source.tables)) if (!skip.has(t.name)) out.add(`${source.schema}.${t.name}`);
+  }
+  return out;
+}
+
+/** Which rows of a part's table are the organization's: its `organization_id`, or its parent's (`scopedVia`). */
+function orgRows(source: MoveSource, table: MoveTable, orgId: string): SQL {
+  const via = source.scopedVia?.[table.name];
+  if (!via || table.columns.some((c) => c.name === 'organization_id')) return sql`t.organization_id = ${orgId}::uuid`;
+  const [schema, parent] = table.refs[via].split('.');
+  return sql`t.${id(via)} IN (SELECT p.id FROM ${tableSql(schema, parent)} p WHERE p.organization_id = ${orgId}::uuid)`;
+}
+
+function refsOf(t: MoveTable, schema: string, movable: ReadonlySet<string>): Record<string, RefTarget> {
+  return Object.fromEntries(Object.entries(t.refs).map(([c, target]) => [c, refTarget(target, schema, movable) as RefTarget]));
 }
 
 /**
@@ -138,6 +161,7 @@ export class OrgMoveService {
   async export(db: Db, orgId: string, callerId: string, passphrase: string, write: (chunk: Buffer) => Promise<void>): Promise<void> {
     const on = await modulesOf(db, orgId);
     const sources = moveSources().filter((s) => on[s.module]);
+    const movable = await movableTables(db, moveSources());
     const beyond = await modulesBeyondReach(db, orgId, callerId, sources, 'see');
     if (beyond.length) throw new MoveRefusal('move-needs-access', { modules: beyond });
     const notMoved = (await this.modules(db, orgId)).filter((m) => !m.moves).map((m) => m.id);
@@ -165,18 +189,18 @@ export class OrgMoveService {
     const parts: { source: MoveSource; tables: { table: MoveTable; rows: Record<string, unknown>[] }[] }[] = [];
     const documentIds = new Set<string>();
     for (const source of sources) {
-      const tables = await moduleTables(db, source);
+      const tables = await moduleTables(db, source, movable);
       const byName = new Map(tables.map((t) => [t.name, t]));
       const out: { table: MoveTable; rows: Record<string, unknown>[] }[] = [];
       for (const name of tableOrder(tables, source.schema)) {
         const table = byName.get(name) as MoveTable;
-        const rows = ((await db.execute(sql`SELECT to_jsonb(t) AS r FROM ${tableSql(source.schema, name)} t WHERE t.organization_id = ${orgId}::uuid`)).rows as { r: Record<string, unknown> }[]).map((x) => x.r);
+        const rows = ((await db.execute(sql`SELECT to_jsonb(t) AS r FROM ${tableSql(source.schema, name)} t WHERE ${orgRows(source, table, orgId)}`)).rows as { r: Record<string, unknown> }[]).map((x) => x.r);
         for (const [key, where] of Object.entries(source.sealed ?? {})) {
           const [t, column] = key.split('.');
           if (t !== name) continue;
           for (const row of rows) if (isSealed(row[column])) row[column] = await readValue(orgId, where(row, orgId), row[column]);
         }
-        const refs = refsOf(table, source.schema);
+        const refs = refsOf(table, source.schema, movable);
         for (const [column, ref] of Object.entries(refs)) {
           if (ref.kind !== 'document') continue;
           for (const row of rows) for (const v of [row[column]].flat()) if (typeof v === 'string') documentIds.add(v);
@@ -274,11 +298,12 @@ export class OrgMoveService {
       const on = await modulesOf(db, orgId);
       const off = manifest.modules.filter((m) => !on[m.module]).map((m) => m.module);
       if (off.length) throw new MoveRefusal('move-module-off', { modules: off });
-      const plans: { source: MoveSource; tables: Map<string, MoveTable>; order: string[] }[] = [];
+      const plans: { source: MoveSource; tables: Map<string, MoveTable>; names: string[] }[] = [];
+      const movable = await movableTables(db, moveSources());
       for (const m of manifest.modules) {
         const source = moveSources().find((s) => s.id === m.id);
         if (!source || source.schema !== m.schema) throw new MoveRefusal('move-module-off', { modules: [m.module] });
-        const tables = new Map((await moduleTables(db, source)).map((t) => [t.name, t]));
+        const tables = new Map((await moduleTables(db, source, movable)).map((t) => [t.name, t]));
         const mismatch = m.tables.flatMap((t) => {
           const target = tables.get(t.name);
           return target ? columnMismatch(t.columns, target) : [`${t.name}`];
@@ -287,12 +312,18 @@ export class OrgMoveService {
         const starters = new Set(source.starters ?? []);
         for (const t of m.tables) {
           if (starters.has(t.name)) continue;
-          const [row] = (await db.execute(sql`SELECT EXISTS (SELECT 1 FROM ${tableSql(source.schema, t.name)} WHERE organization_id = ${orgId}::uuid) AS has`)).rows as { has: boolean }[];
+          const [row] = (await db.execute(sql`SELECT EXISTS (SELECT 1 FROM ${tableSql(source.schema, t.name)} t WHERE ${orgRows(source, tables.get(t.name) as MoveTable, orgId)}) AS has`)).rows as { has: boolean }[];
           if (row?.has) throw new MoveRefusal('move-target-not-empty', { module: m.module, table: t.name });
         }
         if ((await modulesBeyondReach(db, orgId, callerId, [source], 'edit')).length) throw new MoveRefusal('move-needs-access', { modules: [m.module] });
-        plans.push({ source, tables, order: tableOrder([...tables.values()].filter((t) => m.tables.some((x) => x.name === t.name)), source.schema) });
+        plans.push({ source, tables, names: m.tables.map((t) => t.name).filter((n) => tables.has(n)) });
       }
+      // Every part's tables in one order: a module's rows may name the core's (a lead its customer), the core's each other's.
+      const steps = moveOrder(plans.flatMap((p) => p.names.map((n) => ({ name: `${p.source.schema}.${n}`, refs: Object.values(p.tables.get(n)!.refs) }))))
+        .map((q) => {
+          const plan = plans.find((p) => p.names.some((n) => `${p.source.schema}.${n}` === q))!;
+          return { plan, table: plan.tables.get(q.slice(plan.source.schema.length + 1))! };
+        });
 
       // The people: by address, here or elsewhere on this instance.
       const addresses = users.map((u) => u.email.trim().toLowerCase());
@@ -346,12 +377,21 @@ export class OrgMoveService {
             ids.set('document', doc.id, newId);
             await tx.execute(sql`UPDATE documents SET created_at = ${doc.createdAt}::timestamptz WHERE id = ${newId}::uuid`);
           }
-          for (const plan of plans) await this.importModule(tx, orgId, plan, (name) => readJson<Record<string, unknown>[]>(`modules/${plan.source.id}/${name}.json`), ids);
+          for (const plan of plans) await this.clearStarters(tx, orgId, plan.source, plan.names);
+          // Every row's new id first: a row may name one of a table that comes later (a mail its files, in JSON).
+          const rowsOf = new Map<(typeof steps)[number], Record<string, unknown>[]>();
+          for (const step of steps) {
+            const rows = await readJson<Record<string, unknown>[]>(`modules/${step.plan.source.id}/${step.table.name}.json`);
+            rowsOf.set(step, rows);
+            const column = step.table.idColumn;
+            if (column) for (const row of rows) if (row[column]) ids.fresh(`own:${step.plan.source.schema}.${step.table.name}`, String(row[column]));
+          }
+          for (const step of steps) await this.importTable(tx, orgId, step.plan.source, step.table, rowsOf.get(step) ?? [], ids, movable);
           // The documents' pointers to what they belong to, now that those rows have their new ids.
           for (const doc of documents) {
             const newId = ids.get('document', doc.id);
             if (!newId || !doc.sourceTable || !doc.sourceTableId) continue;
-            const table = doc.sourceTable.includes('.') ? doc.sourceTable.split('.')[1] : doc.sourceTable;
+            const table = doc.sourceTable.includes('.') ? doc.sourceTable : `public.${doc.sourceTable}`;
             const mapped = ids.get(`own:${table}`, doc.sourceTableId);
             if (mapped) await tx.execute(sql`UPDATE documents SET source_table_id = ${mapped}::uuid WHERE id = ${newId}::uuid`);
           }
@@ -471,56 +511,62 @@ export class OrgMoveService {
     }
   }
 
-  /** A module's tables, in the order their references need; its starter rows here make way first. */
-  private async importModule(
+  /** A part's starter rows here make way (its tables in reverse order of their references). */
+  private async clearStarters(tx: Db, orgId: string, source: MoveSource, names: readonly string[]): Promise<void> {
+    const starters = new Set(source.starters ?? []);
+    if (!starters.size) return;
+    const tables = await moduleTables(tx, source, await movableTables(tx, moveSources()));
+    for (const name of [...tableOrder(tables.filter((t) => names.includes(t.name)), source.schema)].reverse()) {
+      if (starters.has(name)) await tx.execute(sql`DELETE FROM ${tableSql(source.schema, name)} WHERE organization_id = ${orgId}::uuid`);
+    }
+  }
+
+  /** One table of a part: each row with a new id and its references mapped (those to its own table set afterwards). */
+  private async importTable(
     tx: Db,
     orgId: string,
-    plan: { source: MoveSource; tables: Map<string, MoveTable>; order: string[] },
-    rowsOf: (table: string) => Promise<Record<string, unknown>[]>,
+    source: MoveSource,
+    table: MoveTable,
+    rows: Record<string, unknown>[],
     ids: IdMap,
+    movable: ReadonlySet<string>,
   ): Promise<void> {
-    const { source } = plan;
-    for (const name of [...plan.order].reverse()) {
-      if ((source.starters ?? []).includes(name)) await tx.execute(sql`DELETE FROM ${tableSql(source.schema, name)} WHERE organization_id = ${orgId}::uuid`);
+    const name = table.name;
+    const qualified = (t: string) => (t.includes('.') ? t : `${source.schema}.${t}`);
+    const idOf = (t: string, old: string) => ids.get(t === 'users' ? 'user' : t === 'documents' ? 'document' : `own:${qualified(t)}`, old);
+    const refs = refsOf(table, source.schema, movable);
+    const ownKind = `own:${source.schema}.${name}`;
+    if (!rows.length) return;
+    const out: Record<string, unknown>[] = [];
+    const later: { id: string; column: string; old: unknown }[] = [];
+    // Every row's id first (import() gives them all before the first table), so a row naming another finds it.
+    if (table.idColumn) for (const row of rows) if (row[table.idColumn] && !ids.get(ownKind, String(row[table.idColumn]))) ids.fresh(ownKind, String(row[table.idColumn]));
+    for (const row of rows) {
+      const mapped = remapRow(row, table, refs, ids, orgId, ownKind);
+      if (mapped.missing.length) throw new MoveRefusal('move-reference-missing', { table: `${source.schema}.${name}`, columns: mapped.missing });
+      for (const [key, fn] of Object.entries(source.json ?? {})) {
+        const [t, column] = key.split('.');
+        if (t === name && mapped.row[column] !== undefined && mapped.row[column] !== null) mapped.row[column] = fn(mapped.row[column], idOf, mapped.row);
+      }
+      for (const [key, where] of Object.entries(source.sealed ?? {})) {
+        const [t, column] = key.split('.');
+        if (t === name && mapped.row[column] !== undefined && mapped.row[column] !== null) {
+          mapped.row[column] = (await sealValue(orgId, where(mapped.row, orgId), mapped.row[column])) ?? mapped.row[column];
+        }
+      }
+      if (table.idColumn) for (const [column, old] of Object.entries(mapped.deferred)) later.push({ id: String(mapped.row[table.idColumn]), column, old });
+      out.push(mapped.row);
     }
-    const idOf = (table: string, old: string) => ids.get(table === 'users' ? 'user' : table === 'documents' ? 'document' : `own:${table}`, old);
-    for (const name of plan.order) {
-      const table = plan.tables.get(name) as MoveTable;
-      const refs = refsOf(table, source.schema);
-      const ownKind = `own:${name}`;
-      const rows = await rowsOf(name);
-      if (!rows.length) continue;
-      const out: Record<string, unknown>[] = [];
-      const later: { id: string; column: string; old: unknown }[] = [];
-      // Every row's id first, so a row naming another of its table finds it.
-      if (table.idColumn) for (const row of rows) if (row[table.idColumn]) ids.fresh(ownKind, String(row[table.idColumn]));
-      for (const row of rows) {
-        const mapped = remapRow(row, table, refs, ids, orgId, ownKind);
-        if (mapped.missing.length) throw new MoveRefusal('move-reference-missing', { table: `${source.schema}.${name}`, columns: mapped.missing });
-        for (const [key, fn] of Object.entries(source.json ?? {})) {
-          const [t, column] = key.split('.');
-          if (t === name && mapped.row[column] !== undefined && mapped.row[column] !== null) mapped.row[column] = fn(mapped.row[column], idOf);
-        }
-        for (const [key, where] of Object.entries(source.sealed ?? {})) {
-          const [t, column] = key.split('.');
-          if (t === name && mapped.row[column] !== undefined && mapped.row[column] !== null) {
-            mapped.row[column] = (await sealValue(orgId, where(mapped.row, orgId), mapped.row[column])) ?? mapped.row[column];
-          }
-        }
-        if (table.idColumn) for (const [column, old] of Object.entries(mapped.deferred)) later.push({ id: String(mapped.row[table.idColumn]), column, old });
-        out.push(mapped.row);
-      }
-      const columns = Object.keys(rows[0]).filter((c) => table.columns.some((x) => x.name === c));
-      const columnList = sql.join(columns.map((c) => id(c)), sql`, `);
-      for (let i = 0; i < out.length; i += 500) {
-        const batch = out.slice(i, i + 500);
-        await tx.execute(sql`INSERT INTO ${tableSql(source.schema, name)} (${columnList})
-          SELECT ${columnList} FROM jsonb_populate_recordset(NULL::${tableSql(source.schema, name)}, ${JSON.stringify(batch)}::jsonb)`);
-      }
-      for (const l of later) {
-        const value = ids.get(ownKind, String(l.old));
-        if (value && table.idColumn) await tx.execute(sql`UPDATE ${tableSql(source.schema, name)} SET ${id(l.column)} = ${value}::uuid WHERE ${id(table.idColumn)} = ${l.id}::uuid`);
-      }
+    const columns = Object.keys(rows[0]).filter((c) => table.columns.some((x) => x.name === c));
+    const columnList = sql.join(columns.map((c) => id(c)), sql`, `);
+    for (let i = 0; i < out.length; i += 500) {
+      const batch = out.slice(i, i + 500);
+      await tx.execute(sql`INSERT INTO ${tableSql(source.schema, name)} (${columnList})
+        SELECT ${columnList} FROM jsonb_populate_recordset(NULL::${tableSql(source.schema, name)}, ${JSON.stringify(batch)}::jsonb)`);
+    }
+    for (const l of later) {
+      const value = ids.get(ownKind, String(l.old));
+      if (value && table.idColumn) await tx.execute(sql`UPDATE ${tableSql(source.schema, name)} SET ${id(l.column)} = ${value}::uuid WHERE ${id(table.idColumn)} = ${l.id}::uuid`);
     }
   }
 }
