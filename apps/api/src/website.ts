@@ -457,6 +457,10 @@ main>:first-child{margin-top:0}
 .events .when{font-size:.9rem;color:#5b6573}
 .events .what{font-weight:700;font-size:1.1rem}
 .events .where{color:#5b6573}
+.events .shifts{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:4px}
+.events .shifts li{border:none;border-radius:0;box-shadow:none;background:none;padding:0}
+.shifts .free{color:#15803d;font-size:.9rem}
+.shifts .full{color:#5b6573;font-size:.9rem}
 .library h3{margin-bottom:4px}
 .columns{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
 .column>:first-child{margin-top:0}
@@ -643,6 +647,8 @@ blockquote{background:#181c22}
 .contact input,.contact textarea,.contact select{background:#181c22;border-color:#2e3540;color:#e4e7eb}
 .contact .text{background:#181c22}
 .contact .hint{color:#8e98a4}
+.shifts .free{color:#86efac}
+.shifts .full{color:#8e98a4}
 .notice{background:#12301f;color:#b7f0cd}
 .notice.error{background:#3a1616;color:#fbc4c4}
 .button{box-shadow:0 0 24px ${accent}66;color:${onAccent}}
