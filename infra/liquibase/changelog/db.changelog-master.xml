@@ -208,6 +208,7 @@
     <include file="191-permission-lists.sql" relativeToChangelogFile="true"/>
     <include file="192-list-functions.sql" relativeToChangelogFile="true"/>
     <include file="193-list-inventory.sql" relativeToChangelogFile="true"/>
+    <include file="194-backup-tombstones.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

@@ -8,16 +8,24 @@ const citext = customType<{ data: string }>({
 });
 
 export const absence_status = pgEnum("absence_status", ['pending', 'approved', 'rejected'])
-export const auth_provider_type = pgEnum("auth_provider_type", ['password', 'google', 'apple', 'github', 'saml_sso', 'oidc', 'passkey'])
-export const balance_entry_type = pgEnum("balance_entry_type", ['overtime', 'vacation'])
-export const invitation_status = pgEnum("invitation_status", ['pending', 'accepted', 'revoked', 'expired'])
-export const membership_status = pgEnum("membership_status", ['active', 'invited', 'suspended'])
-export const organization_type = pgEnum("organization_type", ['personal', 'team', 'enterprise'])
-export const project_type = pgEnum("project_type", ['internal', 'customer', 'research'])
-export const subproject_type = pgEnum("subproject_type", ['phase', 'work_package', 'task'])
-export const timesheet_status = pgEnum("timesheet_status", ['open', 'submitted', 'approved', 'rejected'])
-export const user_status = pgEnum("user_status", ['active', 'suspended', 'deactivated'])
 
+export const auth_provider_type = pgEnum("auth_provider_type", ['password', 'google', 'apple', 'github', 'saml_sso', 'oidc', 'passkey'])
+
+export const balance_entry_type = pgEnum("balance_entry_type", ['overtime', 'vacation'])
+
+export const invitation_status = pgEnum("invitation_status", ['pending', 'accepted', 'revoked', 'expired'])
+
+export const membership_status = pgEnum("membership_status", ['active', 'invited', 'suspended'])
+
+export const organization_type = pgEnum("organization_type", ['personal', 'team', 'enterprise'])
+
+export const project_type = pgEnum("project_type", ['internal', 'customer', 'research'])
+
+export const subproject_type = pgEnum("subproject_type", ['phase', 'work_package', 'task'])
+
+export const timesheet_status = pgEnum("timesheet_status", ['open', 'submitted', 'approved', 'rejected'])
+
+export const user_status = pgEnum("user_status", ['active', 'suspended', 'deactivated'])
 
 export const absences = pgTable("absences", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
@@ -2602,6 +2610,23 @@ export const vault_object_keys = pgTable("vault_object_keys", {
 	pgPolicy("vault_object_keys_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("vault_object_keys_object_kind_check", sql`object_kind ~ '^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$'::text`),
 ]);
+
+export const backup_tombstones = pgTable("backup_tombstones", {
+	organization_id: uuid().notNull(),
+	table_name: text().notNull(),
+	row_id: uuid().notNull(),
+	erased_on: date().notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "backup_tombstones_organization_id_fkey"
+		}).onDelete("cascade"),
+	primaryKey({ columns: [table.organization_id, table.table_name, table.row_id], name: "backup_tombstones_pkey"}),
+	pgPolicy("backup_tombstones_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("backup_tombstones_table_name_check", sql`table_name ~ '^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$'::text`),
+]);
+
 export const audit = pgView("audit", {	uuid: uuid(),
 	entity: varchar({ length: 64 }),
 	entity_uuid: varchar({ length: 255 }),

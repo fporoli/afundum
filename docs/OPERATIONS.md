@@ -103,7 +103,7 @@ End-to-end encrypted data comes along as ciphertext with its wrapped keys (docs/
 They are kept as the instance's backups, each organization's on its own; a deleted organization's are counted by the calendar from the run and are gone after the 12 months (`backup-retention.mjs --orgs`).\
 `verify` restores each organization backup of its stamp too (`backup.sh orgverify`): into a scratch database, its rows of the tables without RLS before the constraints, foreign keys that point outside the organization (e.g. the operator who created it) added `NOT VALID` and counted; it checks that the organization and its people are the only ones there.\
 CI does the same with the seeded organizations ("Organization backups restore").\
-Taking single things back from an organization's backup in the app is not built yet (docs/dev/BACKUP.md "Steps"); until then its owners look up what is needed in a copy of their organization ("A copy of one organization") and enter it again.
+Single things come back from an organization's backup in the app: the operator loads it (`backup.yml` `orgload`, below), and its owners take back projects, customers, lists and news under Organization settings, "Take back from a backup" (docs/dev/BACKUP.md "Taking things back"); the modules' things are not built yet, for them its owners look up what is needed in a copy of their organization ("A copy of one organization") and enter it again.
 
 Setup, once per environment (keys made on your own computer, never pasted anywhere but GitHub and the storage).\
 The storage belongs on another server than the instance, its API (MinIO: port 9000) behind TLS, its console (9001) not open to the internet.\
@@ -465,7 +465,7 @@ Nobody signs in there with a password or SSO (`auth/login` and the others answer
 Only owners for now; others, with a permission of their own, come with taking things back (docs/dev/BACKUP.md "Steps").\
 The audit log of the source notes `backup-copy.open`; the copy shows a banner with the backup's time and until when, and what is changed there is lost.
 
-`backup.yml` `orgload` loads an organization's backup beside the instance's own database instead (`worktime_org_<id's first 8>`, migrated, `--days` in its comment), for taking things back once that is built; the hourly backup drops it when its time is up, `orgclose` at once.
+`backup.yml` `orgload` loads an organization's backup beside the instance's own database instead (`worktime_org_<id's first 8>`, migrated, `--days` in its comment), for taking things back in the app (Organization settings, "Take back from a backup"); the hourly backup drops it when its time is up, `orgclose` at once.
 
 ### Website
 
