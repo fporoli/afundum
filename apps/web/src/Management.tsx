@@ -39,7 +39,7 @@ function subprojectCustomerBody(v: CustomerFieldsValue) {
   return { customerReference: v.customerReference.trim() || null, customerContactId: v.customerContactId };
 }
 import { AddIcon, DeleteIcon, EditIcon, PeopleIcon, WorkspacesIcon } from './icons';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { PLUGIN_PROJECT_DIALOGS } from './plugins';
 import type { ProjectDialogContext } from './plugin';
 
@@ -606,6 +606,24 @@ export default function Management({ session, orgId, role, authHeaders, onDataCh
     { key: 'subprojects', value: (x) => subprojectsByProject[x.id]?.length ?? x.subproject_count ?? 0, search: false },
   ];
   const projectView = useTableView('core.projects', projects, projectColumns);
+  const teamExport: ExportColumn<TeamItem>[] = [
+    { header: t('management.teamName'), value: (x) => x.name },
+    { header: t('units.code'), value: (x) => x.code },
+    { header: t('management.description'), value: (x) => x.description },
+    { header: t('management.lead'), value: (x) => x.lead_display_name },
+    { header: t('management.members'), value: (x) => x.member_count ?? 0, kind: 'integer' },
+  ];
+  const projectExport: ExportColumn<ProjectItem>[] = [
+    { header: t('management.projectName'), value: (x) => x.name },
+    { header: t('approvals.col.type'), value: (x) => t(`management.projectType.${x.type}`) },
+    { header: t('management.costItem'), value: (x) => x.cost_item },
+    { header: t('management.owner'), value: (x) => x.owner_name ?? x.owner_email },
+    {
+      header: t('management.projectTeams'),
+      value: (x) => (x.team_ids?.length ? x.team_ids.map((id) => teams.find((tm) => tm.id === id)?.name ?? '—').join(', ') : t('management.projectTeamsEveryone')),
+    },
+    { header: t('management.subprojects'), value: (x) => subprojectsByProject[x.id]?.length ?? x.subproject_count ?? 0, kind: 'integer' },
+  ];
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
@@ -630,7 +648,10 @@ export default function Management({ session, orgId, role, authHeaders, onDataCh
         {tab === 'teams' && (
           <Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
-              <TableSearch view={teamView} />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <TableSearch view={teamView} />
+                <TableExport view={teamView} name={t('management.teamsTitle')} columns={teamExport} />
+              </Box>
               <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={openCreateTeam}>
                 {t('management.createTeam')}
               </Button>
@@ -702,7 +723,10 @@ export default function Management({ session, orgId, role, authHeaders, onDataCh
         {tab === 'projects' && (
           <Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
-              <TableSearch view={projectView} />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <TableSearch view={projectView} />
+                <TableExport view={projectView} name={t('management.projectsTitle')} columns={projectExport} />
+              </Box>
               <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={openCreateProject}>
                 {t('management.createProject')}
               </Button>

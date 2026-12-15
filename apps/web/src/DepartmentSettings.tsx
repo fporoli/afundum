@@ -21,7 +21,7 @@ import { useT } from './i18n';
 import { ConfirmDialog, TableEmptyRow } from './components';
 import { AddIcon, BusinessIcon, CheckIcon, CloseIcon, DeleteIcon, EditIcon } from './icons';
 import { SectionPaper } from './SettingsSection';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -141,13 +141,23 @@ export default function DepartmentSettings({ orgId, authHeaders }: { orgId: stri
     { key: 'active', value: (d) => (d.is_active ? 0 : 1), search: false },
   ];
   const view = useTableView('core.departments', departments, columns);
+  const exportColumns: ExportColumn<Department>[] = [
+    { header: t('departments.name'), value: (d) => d.name },
+    { header: t('units.code'), value: (d) => d.code },
+    { header: t('departments.leader'), value: (d) => d.leader_name },
+    { header: t('departments.members'), value: (d) => d.members, kind: 'integer' },
+    { header: t('departments.active'), value: (d) => (d.is_active ? t('departments.activeYes') : t('departments.activeNo')) },
+  ];
 
   return (
     <SectionPaper title={t('departments.title')} subtitle={t('departments.subtitle')}>
 
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
-      {departments.length > 5 && <TableSearch view={view} sx={{ mb: 1 }} />}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+        {departments.length > 5 && <TableSearch view={view} />}
+        <TableExport view={view} name={t('departments.title')} columns={exportColumns} />
+      </Box>
       <TableContainer>
         <Table size="small">
           <TableHead>

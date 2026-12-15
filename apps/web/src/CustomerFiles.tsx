@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
-import { Alert, CircularProgress, IconButton, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, CircularProgress, IconButton, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { apiRequest } from './apiRequest';
 import { Button } from './Button';
@@ -10,7 +10,7 @@ import { ConfirmDialog } from './components';
 import { DeleteIcon } from './icons';
 import { formatFileSize, formatLocaleDateTime } from './localeFormat';
 import { SectionPaper } from './SettingsSection';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { useApi } from './useApi';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -42,6 +42,12 @@ export default function CustomerFiles({ orgId, authHeaders, customerId, permissi
     { key: 'size', value: (r) => r.sizeBytes, search: false },
   ], []);
   const view = useTableView('core.customer.files', data?.documents, columns);
+  const exportColumns: ExportColumn<CustomerFile>[] = [
+    { header: t('customers.files.name'), value: (r) => r.title || r.fileName },
+    { header: t('customers.files.added'), value: (r) => formatLocaleDateTime(r.addedAt, locale) },
+    { header: t('customers.files.by'), value: (r) => r.uploadedBy },
+    { header: t('customers.files.size'), value: (r) => formatFileSize(r.sizeBytes, locale) },
+  ];
   const sections = getCustomerFiles().filter((s) => sees(s.object));
 
   async function upload() {
@@ -109,7 +115,10 @@ export default function CustomerFiles({ orgId, authHeaders, customerId, permissi
         {data && data.documents.length === 0 && <Typography variant="body2" color="text.secondary">{t('customers.files.none')}</Typography>}
         {data && data.documents.length > 0 && (
           <>
-            {data.documents.length > 8 && <TableSearch view={view} placeholder={t('customers.files.search')} sx={{ maxWidth: 320 }} />}
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              {data.documents.length > 8 && <TableSearch view={view} placeholder={t('customers.files.search')} sx={{ maxWidth: 320 }} />}
+              <TableExport view={view} name={t('customers.files.title')} columns={exportColumns} />
+            </Box>
             <TableContainer>
               <Table size="small">
                 <TableHead>

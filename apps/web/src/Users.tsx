@@ -38,7 +38,7 @@ import { useI18n } from './i18n';
 import { assignableRoles, roleLabel, type OrgRole } from './roleLabel';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { AccountBalanceWalletIcon, BusinessIcon, CloseIcon, DescriptionIcon, KeyIcon, MailIcon, PeopleIcon, PersonIcon, ScheduleIcon, VisibilityIcon } from './icons';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { errorText } from './errorText';
 import { kindKeyOf, useOrgKind } from './orgKind';
 import { formatLocaleDate } from './localeFormat';
@@ -249,6 +249,14 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
   const shown = useMemo(() => withoutExited(members, showExited), [members, showExited]);
   const view = useTableView('core.users', shown, columns);
   const filteredMembers = view.rows;
+  const exportColumns: ExportColumn<Member>[] = [
+    { header: t('common.name'), value: (m) => m.display_name },
+    { header: t('common.email'), value: (m) => m.email },
+    { header: t('common.status'), value: (m) => (m.exited ? t('users.exited', { date: formatLocaleDate(m.exit_date ?? '', locale) }) : statusLabel(m.status)) },
+    { header: t('users.col.department'), value: (m) => m.department_name },
+    { header: t('users.col.manager'), value: (m) => m.manager_display_name },
+    { header: t('users.col.roles'), value: (m) => m.role_names.join(', ') },
+  ];
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
@@ -292,7 +300,10 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
 
       <Paper sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
-          <TableSearch view={view} placeholder={t('users.searchPlaceholder')} sx={{ minWidth: { xs: '100%', sm: 300 } }} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', flex: { xs: '1 1 100%', sm: '0 1 auto' } }}>
+            <TableSearch view={view} placeholder={t('users.searchPlaceholder')} sx={{ minWidth: { xs: '100%', sm: 300 } }} />
+            <TableExport view={view} name={t(kindKeyOf('users.title'))} columns={exportColumns} />
+          </Box>
           {exited > 0 && (
             <FormControlLabel
               control={<Switch size="small" checked={showExited} onChange={(e) => setShowExited(e.target.checked)} />}

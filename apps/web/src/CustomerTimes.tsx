@@ -5,7 +5,7 @@ import { useI18n } from './i18n';
 import { ChevronLeftIcon, ChevronRightIcon } from './icons';
 import { formatDurationMinutes, formatLocaleDate, regionalLocale } from './localeFormat';
 import { SectionPaper } from './SettingsSection';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { useApi } from './useApi';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -52,6 +52,13 @@ export default function CustomerTimes({ orgId, authHeaders, customerId }: {
   const view = useTableView('core.customer.times', data?.entries, columns);
   const monthLabel = shown ? new Date(`${shown}-01T12:00:00Z`).toLocaleDateString(regionalLocale(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
   const time = (iso: string) => new Date(iso).toLocaleTimeString(regionalLocale(locale), { hour: '2-digit', minute: '2-digit' });
+  const exportColumns: ExportColumn<Entry>[] = [
+    { header: t('customers.times.date'), value: (r) => r.date, kind: 'date' },
+    { header: t('customers.times.person'), value: (r) => r.userName },
+    { header: t('customers.times.project'), value: (r) => project(r) },
+    { header: t('customers.times.text'), value: (r) => r.text },
+    { header: t('customers.times.duration'), value: (r) => formatDurationMinutes(r.minutes) },
+  ];
   const othersTotal = (data?.others ?? []).reduce((s, o) => s + o.minutes, 0);
 
   return (
@@ -67,6 +74,7 @@ export default function CustomerTimes({ orgId, authHeaders, customerId }: {
           {(data?.projects ?? []).map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
         </TextField>
         <TableSearch view={view} placeholder={t('customers.times.search')} sx={{ minWidth: { xs: '100%', sm: 240 } }} />
+        <TableExport view={view} name={shown ? `${t('customers.times.title')} ${shown}` : t('customers.times.title')} columns={exportColumns} />
         <Box sx={{ flex: 1 }} />
         {data && <Typography sx={{ fontWeight: 600 }}>{t('customers.times.total', { hours: formatDurationMinutes(data.minutes) })}</Typography>}
       </Stack>

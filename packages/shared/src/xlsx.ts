@@ -9,8 +9,11 @@ export type Cell = string | number | null;
 
 export interface SheetColumn {
   header: string;
-  /** Numbers get two decimals; text is left as is. */
-  kind: 'text' | 'number';
+  /**
+   * `number` gets two decimals, `integer` none; `date` takes an ISO date ('YYYY-MM-DD…') and writes a real date
+   * (shown in `dateFormat`); text is left as is.
+   */
+  kind: 'text' | 'number' | 'integer' | 'date';
   /** Column width in characters (Excel's unit). */
   width?: number;
 }
@@ -102,19 +105,54 @@ export function columnName(index: number): string {
   return s;
 }
 
-/** An .xlsx workbook with one sheet: the header row, then the rows (and an optional bold totals row). */
-export function buildXlsx(sheetName: string, columns: readonly SheetColumn[], rows: readonly (readonly Cell[])[], totals?: readonly Cell[]): Uint8Array<ArrayBuffer> {
+/** An ISO date ('YYYY-MM-DD', a time after it is ignored) as Excel's day number, or null when it is none. */
+export function excelDate(iso: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return null;
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(ms) ? null : ms / 86_400_000 + 25_569;
+}
+
+/** Excel's code for a date written as a locale writes it ('dd.mm.yyyy' for de-CH, 'dd/mm/yyyy' for en-GB, …). */
+export function excelDateFormat(locale: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(Date.UTC(2026, 10, 22));
+    const code = parts.map((p) => (p.type === 'day' ? 'dd' : p.type === 'month' ? 'mm' : p.type === 'year' ? 'yyyy' : p.value.replace(/[^./\- ]/g, ''))).join('');
+    return /^(dd|mm|yyyy)[./\- ]+(dd|mm|yyyy)[./\- ]+(dd|mm|yyyy)$/.test(code) ? code : 'yyyy-mm-dd';
+  } catch {
+    return 'yyyy-mm-dd';
+  }
+}
+
+/**
+ * An .xlsx workbook with one sheet: the header row, then the rows (and an optional bold totals row). Dates
+ * (`kind: 'date'`) are shown in `options.dateFormat` (Excel's code, default 'dd.mm.yyyy').
+ */
+export function buildXlsx(sheetName: string, columns: readonly SheetColumn[], rows: readonly (readonly Cell[])[], totals?: readonly Cell[], options?: { dateFormat?: string }): Uint8Array<ArrayBuffer> {
   const cell = (value: Cell, ref: string, style: number): string => {
     if (value === null || value === '') return '';
     if (typeof value === 'number' && Number.isFinite(value)) return `<c r="${ref}" s="${style}"><v>${value}</v></c>`;
     return `<c r="${ref}" t="inlineStr"${style ? ` s="${style}"` : ''}><is><t xml:space="preserve">${xml(String(value))}</t></is></c>`;
   };
-  // Styles: 0 plain, 1 bold (header, total labels), 2 number 0.00, 3 bold number 0.00.
+  // Styles: 0 plain, 1 bold (header, total labels), 2 number 0.00, 3 bold number 0.00, 4 integer, 5 bold integer, 6 date.
+  const styleOf = (kind: SheetColumn['kind'] | undefined, v: Cell, bold: boolean): number => {
+    if (typeof v !== 'number') return bold ? 1 : 0;
+    if (kind === 'number') return bold ? 3 : 2;
+    if (kind === 'integer') return bold ? 5 : 4;
+    return bold ? 1 : 0;
+  };
   const line = (values: readonly Cell[], r: number, bold: boolean) =>
-    `<row r="${r}">${values.map((v, i) => cell(v, `${columnName(i)}${r}`, columns[i]?.kind === 'number' && typeof v === 'number' ? (bold ? 3 : 2) : bold ? 1 : 0)).join('')}</row>`;
+    `<row r="${r}">${values.map((v, i) => {
+      const kind = columns[i]?.kind;
+      if (kind === 'date' && typeof v === 'string' && !bold) {
+        const day = excelDate(v);
+        if (day !== null) return cell(day, `${columnName(i)}${r}`, 6);
+      }
+      return cell(v, `${columnName(i)}${r}`, styleOf(kind, v, bold));
+    }).join('')}</row>`;
   const sheetRows = [line(columns.map((c) => c.header), 1, true), ...rows.map((r, i) => line(r, i + 2, false))];
   if (totals) sheetRows.push(line(totals, rows.length + 2, true));
-  const cols = columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width ?? (c.kind === 'number' ? 12 : 24)}" customWidth="1"/>`).join('');
+  const cols = columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width ?? (c.kind === 'number' || c.kind === 'integer' || c.kind === 'date' ? 12 : 24)}" customWidth="1"/>`).join('');
   const sheet =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
@@ -123,16 +161,19 @@ export function buildXlsx(sheetName: string, columns: readonly SheetColumn[], ro
   const styles =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-    '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.00"/></numFmts>' +
+    `<numFmts count="2"><numFmt numFmtId="164" formatCode="0.00"/><numFmt numFmtId="165" formatCode="${xml(options?.dateFormat ?? 'dd.mm.yyyy')}"/></numFmts>` +
     '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
     '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="4">' +
+    '<cellXfs count="7">' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
     '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '<xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>' +
+    '<xf numFmtId="1" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="1" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>' +
+    '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
     '</cellXfs></styleSheet>';
   // Excel sheet names: at most 31 characters, none of []:*?/\
   const name = xml(sheetName.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || 'Report');

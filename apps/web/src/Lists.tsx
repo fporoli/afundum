@@ -43,7 +43,7 @@ import {
   guessImportTarget, importEntries, listTotals, newFieldKey, type ImportTarget,
   type ListEntriesBy, type ListField, type ListFieldType, type ListFunctions, type ListIcon, type ListTemplate, type ListValue,
 } from '@apensum/shared/lists';
-import { buildCsv, buildXlsx, parseCsv } from '@apensum/shared/xlsx';
+import { buildXlsx, parseCsv } from '@apensum/shared/xlsx';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
@@ -53,7 +53,7 @@ import {
   PictureAsPdfIcon, PublicIcon,
 } from './icons';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
-import { SortHeader, TableSearch, useTableView } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn } from './TableView';
 import { setNavHash } from './navHash';
 import { ListIconOf } from './listIcons';
 import { useApi } from './useApi';
@@ -312,26 +312,29 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
     void detail.reload();
   }
 
-  function exportCsv() {
-    if (!list || !data) return;
-    const header = [t('lists.entry.title'), t('lists.entry.category'), ...fields.map((f) => f.label), t('lists.entry.text'), t('lists.entry.addedBy'), t('lists.entry.added')];
-    if (list.functions?.check) header.unshift(t('lists.entry.done'));
-    if (statuses.length) header.push(t('lists.entry.status'));
-    if (list.functions?.expiryDays) header.push(t('lists.expiry.until'));
-    if (numbering) header.unshift(t('lists.entry.number'));
-    if (stock) header.push(t('lists.stock.quantity'), t('lists.stock.place'), t('lists.stock.keeper'), t('lists.stock.countedOn'));
-    const cells = data.entries.map((e) => {
-      const row: (string | number | null)[] = [e.title, e.category ?? '', ...fields.map((f) => (f.type === 'number' && typeof e.values[f.key] === 'number' ? (e.values[f.key] as number) : valueText(f, e.values[f.key], locale, yes))),
-        e.body, e.addedBy ?? '', formatLocaleDateTime(e.addedAt, locale)];
-      if (list.functions?.check) row.unshift(e.done ? yes : '');
-      if (statuses.length) row.push(e.status ?? '');
-      if (list.functions?.expiryDays) row.push(e.expiresAt ? formatLocaleDate(e.expiresAt.slice(0, 10), locale) : '');
-      if (numbering) row.unshift(e.numberText);
-      if (stock) row.push(e.quantity, e.place ?? '', e.keeper ?? '', e.countedOn ? formatLocaleDate(e.countedOn, locale) : '');
-      return row;
-    });
-    download(new Blob([buildCsv(header, cells)], { type: 'text/csv;charset=utf-8' }), `${fileName(list.name)}.csv`);
-  }
+  // The entries shown (search and filters apply) with every column the list has, as Excel or CSV (TableExport).
+  const exportColumns: ExportColumn<Entry>[] = list ? [
+    ...(numbering ? [{ header: t('lists.entry.number'), value: (e: Entry) => e.numberText }] : []),
+    ...(list.functions?.check ? [{ header: t('lists.entry.done'), value: (e: Entry) => (e.done ? yes : null) }] : []),
+    { header: t('lists.entry.title'), value: (e) => e.title },
+    { header: t('lists.entry.category'), value: (e) => e.category },
+    ...fields.map((f): ExportColumn<Entry> => ({
+      header: f.label,
+      value: (e) => (f.type === 'number' && typeof e.values[f.key] === 'number' ? (e.values[f.key] as number) : valueText(f, e.values[f.key], locale, yes)),
+      kind: f.type === 'number' ? 'number' : 'text',
+    })),
+    { header: t('lists.entry.text'), value: (e) => e.body },
+    { header: t('lists.entry.addedBy'), value: (e) => e.addedBy },
+    { header: t('lists.entry.added'), value: (e) => formatLocaleDateTime(e.addedAt, locale) },
+    ...(statuses.length ? [{ header: t('lists.entry.status'), value: (e: Entry) => e.status }] : []),
+    ...(list.functions?.expiryDays ? [{ header: t('lists.expiry.until'), value: (e: Entry) => e.expiresAt?.slice(0, 10), kind: 'date' as const }] : []),
+    ...(stock ? [
+      { header: t('lists.stock.quantity'), value: (e: Entry) => e.quantity, kind: 'number' as const },
+      { header: t('lists.stock.place'), value: (e: Entry) => e.place },
+      { header: t('lists.stock.keeper'), value: (e: Entry) => e.keeper },
+      { header: t('lists.stock.countedOn'), value: (e: Entry) => e.countedOn, kind: 'date' as const },
+    ] : []),
+  ] : [];
 
   /** Labels with QR codes for the entries shown (search and filters apply), as a PDF in a new tab. */
   async function labels() {
@@ -390,9 +393,6 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
           {data.canAdd && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpenId('new')}>{t('lists.entry.add')}</Button>}
           <IconButton aria-label={t('lists.more')} onClick={(e) => setMenu(e.currentTarget)}><MoreVertIcon /></IconButton>
           <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
-            <MenuItem disabled={!data.entries.length} onClick={() => { setMenu(null); exportCsv(); }}>
-              <ListItemIcon><DownloadIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.export')}</ListItemText>
-            </MenuItem>
             {data.canAdd && (
               <MenuItem onClick={() => { setMenu(null); setDialog('import'); }}>
                 <ListItemIcon><UploadIcon fontSize="small" /></ListItemIcon><ListItemText>{t('lists.import.title')}</ListItemText>
@@ -420,6 +420,7 @@ function ListView({ base, orgId, id, authHeaders, onSettings, linkedEntry, onLin
       )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, mb: 1 }}>
         <TableSearch view={view} placeholder={t('lists.search')} sx={{ flex: 1 }} />
+        <TableExport view={view} name={list.name} columns={exportColumns} />
         {list.categories.length > 0 && (
           <TextField select size="small" label={t('lists.entry.category')} value={category} onChange={(e) => setCategory(e.target.value)} sx={{ minWidth: 180 }}>
             <MenuItem value="">{t('lists.allCategories')}</MenuItem>

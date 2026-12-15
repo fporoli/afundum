@@ -4,8 +4,8 @@ import {
   TableCell, TableHead, TableRow, TextField, Tooltip,
 } from '@mui/material';
 import {
-  ApiErrorAlert, Button, ConfirmDialog, DeleteIcon, EditIcon, PageHeader, RecordHistoryButton, SortHeader, TableEmptyRow, TableSearch,
-  apiRequest, errorText, useApi, useI18n, useTableView, type TableColumn,
+  ApiErrorAlert, Button, ConfirmDialog, DeleteIcon, EditIcon, PageHeader, RecordHistoryButton, SortHeader, TableEmptyRow, TableExport, TableSearch,
+  apiRequest, errorText, useApi, useI18n, useTableView, type ExportColumn, type TableColumn,
 } from '@apensum/web/plugin';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -28,6 +28,12 @@ export default function __Id__({ orgId, authHeaders }: { orgId: string; authHead
   const url = `${API}/organizations/${orgId}/__id__/items`;
   const { data, error, errorRef, reload, clearError } = useApi<{ items: Item[]; canEdit: boolean }>(url, authHeaders);
   const view = useTableView('__id__.items', data?.items, COLUMNS);
+  // The table as shown, for its export (Excel or CSV): each column's head and its cell as people read it.
+  const exportColumns: ExportColumn<Item>[] = [
+    { header: t('__id__.name'), value: (i) => i.name },
+    { header: t('__id__.notes'), value: (i) => i.notes },
+    { header: t('__id__.active'), value: (i) => i.active },
+  ];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,7 +71,10 @@ export default function __Id__({ orgId, authHeaders }: { orgId: string; authHead
         end={data?.canEdit ? <Button variant="contained" onClick={() => setDraft({ name: '', notes: '', active: true })}>{t('__id__.add')}</Button> : undefined} />
       <ApiErrorAlert error={error} errorRef={errorRef} onRetry={() => void reload()} onClose={clearError} />
       {saveError && !draft && <Alert severity="error" onClose={() => setSaveError(null)}>{saveError}</Alert>}
-      <TableSearch view={view} placeholder={t('__id__.search')} />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <TableSearch view={view} placeholder={t('__id__.search')} />
+        <TableExport view={view} name={t('__id__.title')} columns={exportColumns} />
+      </Box>
       <Table size="small">
         <TableHead>
           <TableRow>

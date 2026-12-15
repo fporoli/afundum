@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, isValidElement, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Alert,
   Box,
@@ -53,7 +53,7 @@ import {
 } from './teamOverview';
 import { PLUGIN_TEAM_VIEWS } from './plugins';
 import { IncapacityStatusPanel } from './IncapacityStatusPanel';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -320,6 +320,7 @@ function TeamOverview({
           expanded={expanded}
           onRow={(id) => (onOpenPerson ? onOpenPerson(id) : setExpanded((e) => (e === id ? null : id)))}
           expandable={!onOpenPerson}
+          name={`${t('team.tab.team')} ${monthLabel}`}
           orgId={orgId}
           authHeaders={authHeaders}
         />
@@ -351,10 +352,13 @@ function TeamTable({
   expanded,
   onRow,
   expandable,
+  name,
   orgId,
   authHeaders,
 }: {
   kind: TeamKind;
+  /** The table's name in an export (the tab and the month). */
+  name: string;
   month: string;
   data: Overview;
   expanded: string | null;
@@ -402,6 +406,8 @@ function TeamTable({
   let sortKeys: (string | undefined)[] = [];
   let cells: (id: string) => ReactNode[];
   let details: ((id: string) => ReactNode) | null = null;
+  // The cells as text for the export (the same as `cells`, without chips and colors).
+  let texts: (id: string) => (string | number | null)[] = (id) => cells(id).map(plainText);
 
   switch (kind) {
     case 'workTime':
@@ -432,6 +438,14 @@ function TeamTable({
               diff,
               r.absence ? formatDurationMinutes(r.absence) : '—',
             ];
+      };
+      texts = (id) => {
+        const r = att.find((a) => a.userId === id);
+        if (!r) return headers.map(() => null);
+        return kind === 'workTime'
+          ? [r.checkedIn ? t('team.checkedIn') : null, r.workDays, formatDurationMinutes(r.target), formatDurationMinutes(r.attended), formatSignedMinutes(r.difference), t(`timesheet.status.${r.status}`)]
+          : [t(`timesheet.status.${r.status}`), r.submittedAt ? formatLocaleDateTime(r.submittedAt, locale) : null, formatDurationMinutes(r.target), formatDurationMinutes(r.attended),
+              formatSignedMinutes(r.difference), r.absence ? formatDurationMinutes(r.absence) : null];
       };
       break;
     }
@@ -470,6 +484,13 @@ function TeamTable({
           </Box>,
         ];
       };
+      texts = (id) => {
+        const mine = byUser(projects, id);
+        const total = formatDurationMinutes(mine.reduce((s, p) => s + Number(p.minutes), 0));
+        return kind === 'time'
+          ? [total, mine.reduce((s, p) => s + Number(p.entries), 0), mine.filter((p) => p.minutes > 0).map((p) => `${name(p)} ${formatDurationMinutes(Number(p.minutes))}`).join(', ') || null]
+          : [total, mine.filter((p) => p.project_id).map((p) => `${name(p)}: ${t(`timesheet.status.${p.status}`)}`).join(', ') || null];
+      };
       break;
     }
     case 'absences': {
@@ -482,6 +503,10 @@ function TeamTable({
           pending ? <Chip size="small" color="warning" label={pending} /> : '—',
           types || '—',
         ];
+      };
+      texts = (id) => {
+        const { days, pending, types } = absenceStats(id);
+        return [days, pending || null, types || null];
       };
       details = (id) => (
         <Box sx={{ display: 'grid', gap: 2 }}>
@@ -510,9 +535,22 @@ function TeamTable({
     }
   }
 
+  const exportColumns: ExportColumn<Person>[] = [
+    { header: t('people.person'), value: (p) => p.name ?? p.email },
+    { header: t('common.email'), value: (p) => p.email },
+    ...headers.map((h, i): ExportColumn<Person> => ({
+      header: h,
+      value: (p) => texts(p.id)[i],
+      kind: kind === 'absences' && i === 0 ? 'number' : kind === 'absences' && i === 1 ? 'integer' : (kind === 'workTime' && i === 1) || (kind === 'time' && i === 1) ? 'integer' : 'text',
+    })),
+  ];
+
   return (
     <>
-    {data.people.length > 5 && <TableSearch view={view} sx={{ mb: 1 }} />}
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+      {data.people.length > 5 && <TableSearch view={view} />}
+      <TableExport view={view} name={name} columns={exportColumns} />
+    </Box>
     <TableContainer>
       <Table size="small">
         <TableHead>
@@ -552,6 +590,36 @@ function TeamTable({
     </TableContainer>
     </>
   );
+}
+
+/** A cell's text without its chips and colors: text and numbers, a chip's label, the children of anything else. */
+function plainText(node: ReactNode): string | number | null {
+  const parts: string[] = [];
+  const walk = (n: ReactNode): void => {
+    if (n === null || n === undefined || typeof n === 'boolean') return;
+    if (typeof n === 'string' || typeof n === 'number') {
+      parts.push(String(n));
+      return;
+    }
+    if (Array.isArray(n)) {
+      n.forEach(walk);
+      return;
+    }
+    if (isValidElement(n)) {
+      const props = n.props as { label?: ReactNode; children?: ReactNode };
+      if (props.label !== undefined) {
+        const before = parts.length;
+        walk(props.label);
+        if (parts.length > before) parts.push(', ');
+        return;
+      }
+      walk(props.children);
+    }
+  };
+  if (typeof node === 'number') return node;
+  walk(node);
+  const text = parts.join('').replace(/,\s*$/, '').trim();
+  return text === '' || text === '—' ? null : text;
 }
 
 /** The table under an expanded person: one line per record. */

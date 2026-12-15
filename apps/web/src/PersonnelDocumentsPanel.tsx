@@ -30,7 +30,7 @@ import { DeleteIcon, DescriptionIcon, DownloadIcon, EditIcon, LockIcon, Verified
 import { DropZone, useAttachmentDraft } from './attachments';
 import { formatFileSize, formatLocaleDate, orgTimeZone, todayInZone } from './localeFormat';
 import { DateInput } from './ConfigField';
-import { TableSearch, useTableView } from './TableView';
+import { TableExport, TableSearch, useTableView, type ExportColumn } from './TableView';
 import { errorText } from './errorText';
 import { documentBlob, encryptConfidential } from './confidentialDocuments';
 import { KeyringError } from './vaultKeyring';
@@ -354,6 +354,27 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
     { key: 'category', value: (doc: PersonnelDocument) => label(doc.category) },
     { key: 'file', value: (doc: PersonnelDocument) => doc.file_name },
   ]);
+  // The list as a table: what each entry shows (who it is shared with only where the entry shows it).
+  const exportColumns: ExportColumn<PersonnelDocument>[] = [
+    { header: t('personnelDocs.docTitle'), value: (doc) => doc.title },
+    { header: t('personnelDocs.category'), value: (doc) => label(doc.category) },
+    { header: t('personnelDocs.date'), value: (doc) => doc.document_date, kind: 'date' },
+    { header: t('personnelDocs.keyDate'), value: (doc) => doc.effective_date, kind: 'date' },
+    { header: t('personnelDocs.followUp'), value: (doc) => doc.follow_up_date, kind: 'date' },
+    { header: t('confidential.label'), value: (doc) => !!doc.confidential },
+    ...(asManager ? [] : [
+      { header: t('personnelDocs.share'), value: (doc: PersonnelDocument) => doc.visible_to_employee },
+      { header: t('personnelDocs.shareManager'), value: (doc: PersonnelDocument) => doc.visible_to_manager },
+    ]),
+    {
+      header: t('personnelDocs.askConfirm'),
+      value: (doc) => (!doc.require_ack ? null : doc.acknowledged_at ? t('personnelDocs.confirmedOn', { date: d(doc.acknowledged_at) }) : t('personnelDocs.confirmOpen')),
+    },
+    { header: t('library.file.name'), value: (doc) => doc.file_name },
+    { header: t('library.file.size'), value: (doc) => formatFileSize(doc.size_bytes, locale) },
+    { header: t('library.file.added'), value: (doc) => doc.added_at.slice(0, 10), kind: 'date' },
+    { header: t('library.file.addedBy'), value: (doc) => doc.uploaded_by },
+  ];
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
@@ -397,7 +418,10 @@ export default function PersonnelDocumentsPanel({ orgId, userId, authHeaders, on
         <EmptyState icon={<DescriptionIcon fontSize="inherit" />} title={asManager ? t('personnelDocs.managerEmpty') : t('personnelDocs.empty')} />
       ) : (
         <>
-        {docs.length > 5 && <TableSearch view={view} sx={{ mb: 1 }} />}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+          {docs.length > 5 && <TableSearch view={view} />}
+          <TableExport view={view} name={t('personnelDocs.title')} columns={exportColumns} />
+        </Box>
         {view.rows.length === 0 && <EmptyState icon={<DescriptionIcon fontSize="inherit" />} title={t('table.noMatch')} />}
         <List disablePadding>
           {view.rows.map((doc, i) => (

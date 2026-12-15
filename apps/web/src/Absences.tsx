@@ -50,7 +50,7 @@ import {
   UploadIcon,
   VisibilityIcon,
 } from './icons';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { errorText } from './errorText';
 import { documentBlob, encryptConfidential } from './confidentialDocuments';
 import { KeyringError } from './vaultKeyring';
@@ -486,6 +486,13 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
     { key: 'comment', value: (r) => (r.status === 'rejected' && r.review_note ? r.review_note : r.note) ?? null },
   ];
   const requestView = useTableView('core.absences.mine', requests, requestColumns);
+  const requestExport: ExportColumn<AbsenceRow>[] = [
+    { header: t('absences.dateFrom'), value: (r) => r.date_start, kind: 'date' },
+    { header: t('absences.dateTo'), value: (r) => r.date_end, kind: 'date' },
+    { header: t('absences.type'), value: (r) => (r.half_day ? `${typeLabel(r.absence_type)} (${t('absences.dayType.half')})` : typeLabel(r.absence_type)) },
+    { header: t('timesheet.status'), value: (r) => t(`absences.status.${r.status}`) },
+    { header: t('time.comment'), value: (r) => (r.status === 'rejected' && r.review_note ? r.review_note : r.note) ?? null },
+  ];
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
@@ -588,7 +595,10 @@ export default function Absences({ orgId, userId, authHeaders }: AbsencesProps) 
       <Paper sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 1 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{t('absences.myRequests')}</Typography>
-          <TableSearch view={requestView} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <TableSearch view={requestView} />
+            <TableExport view={requestView} name={t('absences.myRequests')} columns={requestExport} />
+          </Box>
         </Box>
         {loading && <LinearProgress sx={{ mb: 1 }} />}
         <TableContainer>

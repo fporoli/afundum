@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Chip, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { Box, Chip, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import { useI18n } from './i18n';
 import { useLive } from './liveEvents';
 import { formatDurationMinutes, formatSignedMinutes } from './localeFormat';
 import { monthName, type MonthBalance } from './BalancesPanel';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { historyRows, type HistoryRow, type HistoryStatus } from './timesheetHistoryRows';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -73,11 +73,24 @@ export function TimesheetHistory({ orgId, personId, authHeaders, notes, shown, o
   const view = useTableView('core.timesheet.history', rows, columns, { key: 'month', dir: 'desc' });
   if (!rows.length) return null;
   const withAdjustments = rows.some((r) => r.adjustments !== 0);
+  const exportColumns: ExportColumn<HistoryRow>[] = [
+    { header: t('balances.month'), value: (r) => `${monthName(r.month, locale)} ${r.month.slice(0, 4)}` },
+    { header: t('timesheet.status'), value: (r) => statusText(r.status) },
+    { header: t('balances.target'), value: (r) => formatDurationMinutes(r.target) },
+    { header: t('balances.actual'), value: (r) => formatDurationMinutes(r.actual) },
+    { header: t('balances.difference'), value: (r) => formatSignedMinutes(r.delta) },
+    ...(withAdjustments ? [{ header: t('balances.adjustments'), value: (r: HistoryRow) => (r.adjustments ? formatSignedMinutes(r.adjustments) : null) }] : []),
+    { header: t('timesheet.history.balance'), value: (r) => formatSignedMinutes(r.balance) },
+    { header: t('timesheet.note'), value: (r) => r.note },
+  ];
 
   return (
     <Paper sx={{ p: 2 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>{t('timesheet.history')}</Typography>
-      {rows.length > 12 && <TableSearch view={view} sx={{ maxWidth: 320, mb: 1 }} />}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
+        {rows.length > 12 && <TableSearch view={view} sx={{ maxWidth: 320 }} />}
+        <TableExport view={view} name={t('timesheet.history')} columns={exportColumns} />
+      </Box>
       <TableContainer>
         <Table size="small">
           <TableHead>

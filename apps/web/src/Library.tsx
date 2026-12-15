@@ -33,7 +33,7 @@ import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
 import { ContentCopyIcon, DeleteIcon, DownloadIcon, EditIcon, FolderCopyIcon, FolderSharedIcon, LockIcon, PublicIcon, UploadIcon, VisibilityIcon } from './icons';
 import { formatFileSize, formatLocaleDateTime } from './localeFormat';
-import { SortHeader, TableSearch, useTableView } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn } from './TableView';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -91,6 +91,13 @@ export default function Library({ orgId, authHeaders }: { orgId: string; authHea
     { key: 'added', value: (f: LibraryFile) => f.addedAt },
     { key: 'by', value: (f: LibraryFile) => f.addedBy ?? '' },
   ]);
+
+  const exportColumns: ExportColumn<LibraryFile>[] = [
+    { header: t('library.file.name'), value: (f) => f.name },
+    { header: t('library.file.size'), value: (f) => formatFileSize(f.sizeBytes, locale) },
+    { header: t('library.file.added'), value: (f) => formatLocaleDateTime(f.addedAt, locale) },
+    { header: t('library.file.addedBy'), value: (f) => f.addedBy },
+  ];
 
   const canEdit = data?.canEdit === true;
   const publicUrl = data?.slug ? libraryPublicUrl(window.location, data.slug) : null;
@@ -263,7 +270,10 @@ export default function Library({ orgId, authHeaders }: { orgId: string; authHea
                   <Typography color="text.secondary">{canEdit ? t('library.folder.emptyEdit') : t('library.folder.empty')}</Typography>
                 ) : (
                   <>
-                    <TableSearch view={view} placeholder={t('library.search')} sx={{ maxWidth: 320 }} />
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <TableSearch view={view} placeholder={t('library.search')} sx={{ maxWidth: 320 }} />
+                      <TableExport view={view} name={folder.name} columns={exportColumns} />
+                    </Box>
                     <TableContainer>
                       <Table size="small">
                         <TableHead>

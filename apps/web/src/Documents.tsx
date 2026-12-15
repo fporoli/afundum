@@ -29,7 +29,7 @@ import { useI18n } from './i18n';
 import { EmptyState, PageHeader } from './components';
 import { DescriptionIcon, DownloadIcon, SearchIcon, VisibilityIcon } from './icons';
 import { formatFileSize, formatLocaleDate, formatLocaleDateTime, regionalLocale } from './localeFormat';
-import { SortHeader, useTableView } from './TableView';
+import { SortHeader, TableExport, useTableView, type ExportColumn } from './TableView';
 
 import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { errorText } from './errorText';
@@ -263,6 +263,13 @@ export default function Documents({ orgId, authHeaders, personId, embedded }: { 
     { key: 'added', value: (d: PersonalDocument) => d.addedAt },
   ]);
 
+  const exportColumns: ExportColumn<PersonalDocument>[] = [
+    { header: t('documents.col.document'), value: (d) => describe(d) },
+    { header: t('personnelDocs.category'), value: (d) => t(`documents.category.${d.category}`) },
+    { header: t('documents.col.date'), value: (d) => d.date, kind: 'date' },
+    { header: t('documents.col.added'), value: (d) => (d.addedAt ? formatLocaleDateTime(d.addedAt, locale) : null) },
+  ];
+
   const counts = useMemo(() => {
     const out: Partial<Record<Category, number>> = {};
     for (const d of inYear) out[d.category] = (out[d.category] ?? 0) + 1;
@@ -361,6 +368,7 @@ export default function Documents({ orgId, authHeaders, personId, embedded }: { 
             },
           }}
         />
+        <TableExport view={view} name={t('documents.title')} columns={exportColumns} />
       </Stack>
 
       <Paper variant="outlined">

@@ -22,7 +22,7 @@ import { useOrgKind } from './orgKind';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
 import { MailIcon, PeopleIcon } from './icons';
 import { regionalLocale } from './localeFormat';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { errorText } from './errorText';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -153,6 +153,13 @@ export default function Invitations({ orgId, authHeaders }: InvitationsProps) {
     { key: 'expires', value: (i) => i.expires_at, search: false },
   ];
   const view = useTableView('core.invitations', invitations, columns);
+  const exportColumns: ExportColumn<InvitationItem>[] = [
+    { header: t('common.email'), value: (i) => i.email },
+    { header: t('common.role'), value: (i) => i.role_name },
+    { header: t('common.status'), value: (i) => t(`invitations.status.${i.status}`) },
+    { header: t('invitations.invitedBy'), value: (i) => i.invited_by },
+    { header: t('invitations.expires'), value: (i) => new Date(i.expires_at).toLocaleDateString(regionalLocale(locale)) },
+  ];
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
@@ -216,7 +223,12 @@ export default function Invitations({ orgId, authHeaders }: InvitationsProps) {
       <Paper sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{t('invitations.sentList', { count: invitations.length })}</Typography>
-          {invitations.length > 0 && <TableSearch view={view} />}
+          {invitations.length > 0 && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <TableSearch view={view} />
+              <TableExport view={view} name={t('invitations.title')} columns={exportColumns} />
+            </Box>
+          )}
         </Box>
         {loading && <LinearProgress sx={{ mb: 1 }} />}
         <TableContainer>

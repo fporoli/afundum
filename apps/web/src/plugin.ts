@@ -466,7 +466,7 @@ export type { EncryptedField, EncryptionLevel } from './encryption';
 export { FieldDesignScope, useFormTemplate, type FormTemplate } from './designMode';
 export { DESIGN_PANEL_WIDTH, FormDesignPanel } from './FormDesigner';
 export { CollapsibleCard, ConfirmDialog, EmptyState, PageHeader, PersonPicker, TableEmptyRow } from './components';
-export { SortHeader, TableSearch, useTableView, type TableColumn, type TableSort, type TableViewState } from './TableView';
+export { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn, type TableSort, type TableViewState } from './TableView';
 export * from './icons';
 /** The app's button (MUI's, with the organization's colorful look): use it instead of MUI's. */
 export { Button } from './Button';

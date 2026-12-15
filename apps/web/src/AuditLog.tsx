@@ -16,7 +16,7 @@ import { Button } from './Button';
 import { useI18n } from './i18n';
 import { PageHeader, TableEmptyRow } from './components';
 import { HistoryIcon, RefreshIcon, SearchIcon } from './icons';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { regionalLocale } from './localeFormat';
 import { ApiErrorAlert } from './ApiErrorAlert';
 
@@ -69,6 +69,13 @@ export default function AuditLog({ orgId, authHeaders }: AuditLogProps) {
   ];
   const view = useTableView('core.audit', entries, columns);
   const filtered = view.rows;
+  const exportColumns: ExportColumn<AuditLogItem>[] = [
+    { header: t('audit.col.when'), value: (e) => new Date(e.created_at).toLocaleString(regionalLocale(locale)) },
+    { header: t('audit.col.actor'), value: (e) => e.actor_display_name ?? e.actor_email ?? t('common.unknown') },
+    { header: t('audit.col.action'), value: (e) => actionLabel(t, e.action) },
+    { header: t('audit.col.target'), value: (e) => (e.target_id ? `${e.target_type} (${e.target_id})` : e.target_type) },
+    { header: t('audit.col.details'), value: (e) => formatMetadata(e.metadata) },
+  ];
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
@@ -85,8 +92,9 @@ export default function AuditLog({ orgId, authHeaders }: AuditLogProps) {
       <ApiErrorAlert error={audit.error} errorRef={audit.errorRef} message={error ?? undefined} onRetry={() => void audit.reload()} onClose={audit.clearError} />
 
       <Paper sx={{ p: 2 }}>
-        <Box sx={{ mb: 2 }}>
+        <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           <TableSearch view={view} placeholder={t('audit.searchPlaceholder')} sx={{ minWidth: { xs: '100%', sm: 320 } }} />
+          <TableExport view={view} name={t('audit.title')} columns={exportColumns} />
         </Box>
 
         {loading && <LinearProgress sx={{ mb: 1.5 }} />}

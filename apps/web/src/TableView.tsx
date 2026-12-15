@@ -1,14 +1,18 @@
 // Searching and sorting any table (tableRows.ts does the work): a table hands its rows and how to read its columns to
 // useTableView, puts SortHeader in its head row and TableSearch above it, and renders `view.rows`. The sort and the
-// search are kept per table while the tab is open (sessionStorage). Also in the plugin contract (plugin.ts).
+// search are kept per table while the tab is open (sessionStorage); TableExport beside the search saves the rows as
+// shown as Excel or CSV (tableExport.ts). Also in the plugin contract (plugin.ts).
 import { useMemo, useState, type ReactNode } from 'react';
-import { InputAdornment, TableCell, TableSortLabel, TextField, type TableCellProps } from '@mui/material';
+import { InputAdornment, ListItemText, Menu, MenuItem, TableCell, TableSortLabel, TextField, type TableCellProps } from '@mui/material';
+import { Button } from './Button';
 import { useI18n } from './i18n';
-import { SearchIcon } from './icons';
-import { regionalLocale } from './localeFormat';
+import { DownloadIcon, SearchIcon } from './icons';
+import { formatLocaleDate, orgTimeZone, regionalLocale, todayInZone } from './localeFormat';
 import { filterRows, nextSort, sortRows, type TableColumn, type TableSort } from './tableRows';
+import { exportFileName, tableCsv, tableXlsx, type ExportColumn } from './tableExport';
 
 export type { TableColumn, TableSort } from './tableRows';
+export type { ExportColumn } from './tableExport';
 
 export interface TableViewState<R> {
   /** The rows to render: searched and sorted. */
@@ -96,5 +100,45 @@ export function TableSearch<R>({ view, placeholder, sx }: { view: TableViewState
         htmlInput: { 'aria-label': placeholder ?? t('table.search') },
       }}
     />
+  );
+}
+
+/** Saves a file the page made. */
+function saveFile(data: BlobPart, type: string, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/**
+ * The export button beside a table's search: the rows as shown (searched and sorted, all of them, not only a page of
+ * them) as Excel or CSV, built in the browser from what the caller already sees. `name` is the table's name as people
+ * read it (the sheet and the file are named after it); `columns` are the columns as the table shows them; `rows`
+ * replaces `view.rows` when the table shows other rows than the view's.
+ */
+export function TableExport<R>({ view, name, columns, rows, sx }: { view: TableViewState<R>; name: string; columns: readonly ExportColumn<R>[]; rows?: readonly R[]; sx?: object }) {
+  const { t, locale } = useI18n();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const shown = rows ?? view.rows;
+  const save = (format: 'xlsx' | 'csv') => {
+    setAnchor(null);
+    const options = { yes: t('common.yes'), formatDate: (iso: string) => formatLocaleDate(iso, locale), locale: regionalLocale(locale) };
+    const file = exportFileName(name, todayInZone(orgTimeZone()), format);
+    if (format === 'xlsx') saveFile(tableXlsx(name, shown, columns, options), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', file);
+    else saveFile(tableCsv(shown, columns, options), 'text/csv;charset=utf-8', file);
+  };
+  return (
+    <>
+      <Button startIcon={<DownloadIcon />} disabled={!shown.length} onClick={(e) => setAnchor(e.currentTarget)}
+        aria-haspopup="menu" aria-expanded={anchor ? 'true' : undefined} sx={{ flexShrink: 0, ...sx }}>
+        {t('table.export')}
+      </Button>
+      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+        <MenuItem onClick={() => save('xlsx')}><ListItemText primary={t('table.export.xlsx')} secondary={t('table.export.rows', { count: String(shown.length) })} /></MenuItem>
+        <MenuItem onClick={() => save('csv')}><ListItemText primary={t('table.export.csv')} secondary={t('table.export.rows', { count: String(shown.length) })} /></MenuItem>
+      </Menu>
+    </>
   );
 }

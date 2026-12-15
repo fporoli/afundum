@@ -11,7 +11,7 @@ import { useI18n, useT } from './i18n';
 import { formatFileSize, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatMoney, parseLocaleNumber } from './localeFormat';
 import News from './News';
 import { SuperAdminJobs } from './SuperAdminJobs';
-import { SortHeader, TableSearch, useTableView, type TableColumn } from './TableView';
+import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 
 /**
  * The Super Admin pages, shown in the Admin organization (OPERATOR_ORG_ID) to its members, the
@@ -94,13 +94,29 @@ export function SuperAdminLicenses({ authHeaders }: { authHeaders: AuthHeaders }
   ];
   const view = useTableView('operator.licenses', orgs, columns);
   const shown = view.rows;
+  const exportColumns: ExportColumn<Organization>[] = [
+    { header: t('superAdmin.organization'), value: (o) => `${o.name} (${o.slug})` },
+    { header: t('superAdmin.members'), value: (o) => o.members, kind: 'integer' },
+    { header: t('superAdmin.owners'), value: (o) => (o.owners.length ? o.owners.join(', ') : t('superAdmin.noOwner')) },
+    {
+      header: t('superAdmin.licenses.title'),
+      value: (o) => o.licenses.map((l) => `${moduleName(l.moduleId)} · ${l.validUntil
+        ? t(l.expired ? 'superAdmin.expired' : 'superAdmin.until', { date: formatLocaleDate(l.validUntil, locale) })
+        : t('superAdmin.openEnded')}`).join('; '),
+    },
+  ];
 
   return (
     <Stack spacing={2}>
       <PageHeader
         title={`${t('superAdmin.licenses.title')}${orgs ? ` (${orgs.length})` : ''}`}
         subtitle={t('superAdmin.licenses.subtitle')}
-        end={<TableSearch view={view} placeholder={t('superAdmin.filter')} />}
+        end={
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <TableSearch view={view} placeholder={t('superAdmin.filter')} />
+            <TableExport view={view} name={t('superAdmin.licenses.title')} columns={exportColumns} />
+          </Box>
+        }
       />
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       {!orgs ? (
@@ -363,6 +379,12 @@ export function SuperAdminAi({ authHeaders }: { authHeaders: AuthHeaders }) {
     { key: 'limit', value: (o) => o.limitChf, search: false },
   ];
   const aiView = useTableView('operator.ai', data?.organizations, aiColumns);
+  const aiExport: ExportColumn<AiRow>[] = [
+    { header: t('superAdmin.organization'), value: (o) => `${o.name} (${o.slug})` },
+    { header: t('superAdmin.ai.calls'), value: (o) => o.calls, kind: 'integer' },
+    { header: t('superAdmin.ai.spent'), value: (o) => o.spentChf, kind: 'number' },
+    { header: t('superAdmin.ai.limit'), value: (o) => o.limitChf, kind: 'number' },
+  ];
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<AiRow | null>(null);
   const [limit, setLimit] = useState('');
@@ -409,7 +431,10 @@ export function SuperAdminAi({ authHeaders }: { authHeaders: AuthHeaders }) {
               ? t('superAdmin.ai.instance', { spent: formatMoney(data.instanceSpentChf, locale), budget: formatMoney(data.instanceBudgetChf ?? 0, locale) })
               : t('superAdmin.ai.off')}
           </Alert>
-          <TableSearch view={aiView} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <TableSearch view={aiView} />
+            <TableExport view={aiView} name={t('superAdmin.ai.title')} columns={aiExport} />
+          </Box>
           <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
@@ -482,6 +507,21 @@ export function SuperAdminMail({ authHeaders }: { authHeaders: AuthHeaders }) {
     { key: 'limit', value: (o) => limitOf(o) ?? Infinity, search: false },
   ];
   const view = useTableView('operator.mail', data?.organizations, columns);
+  const exportColumns: ExportColumn<MailRow>[] = [
+    { header: t('superAdmin.organization'), value: (o) => `${o.name} (${o.slug})${o.useOwn ? ` · ${t('superAdmin.mail.own')}` : ''}` },
+    { header: t('superAdmin.mail.sent'), value: (o) => (o.sentOwn > 0 ? `${o.sentShared} + ${o.sentOwn}` : o.sentShared), kind: 'integer' },
+    { header: t('superAdmin.mail.waiting'), value: (o) => o.waiting, kind: 'integer' },
+    { header: t('superAdmin.mail.failed'), value: (o) => o.failed, kind: 'integer' },
+    {
+      header: t('superAdmin.mail.limit'),
+      value: (o) => {
+        const l = limitOf(o);
+        if (l === null) return t('superAdmin.mail.none');
+        return o.sharedDailyLimit === null ? `${l} (${t('superAdmin.mail.default')})` : l;
+      },
+      kind: 'integer',
+    },
+  ];
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<MailRow | null>(null);
   const [limit, setLimit] = useState('');
@@ -531,7 +571,10 @@ export function SuperAdminMail({ authHeaders }: { authHeaders: AuthHeaders }) {
                 sender: t(data.bulkAccount ? 'superAdmin.mail.senderBulk' : 'superAdmin.mail.senderSystem'),
               })}
           </Alert>
-          <TableSearch view={view} />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <TableSearch view={view} />
+            <TableExport view={view} name={t('superAdmin.mail.title')} columns={exportColumns} />
+          </Box>
           <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>

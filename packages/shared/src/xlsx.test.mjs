@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { crc32 } from 'node:zlib';
-import { buildCsv, buildXlsx, columnName } from './xlsx.ts';
+import { buildCsv, buildXlsx, columnName, excelDate, excelDateFormat } from './xlsx.ts';
 
 /** The stored entries of a ZIP (enough for archives this module writes), checking each CRC. */
 function entries(buf) {
@@ -37,6 +37,25 @@ test('buildXlsx: a valid package with header, numbers as numbers, escaped text a
   assert.match(sheet, /<row r="3"><c r="A3"[^>]*>.*Ueli.*<\/row>/);
   assert.match(sheet, /<c r="B4" s="3"><v>3.5<\/v><\/c>/, 'bold total');
   assert.match(files['xl/workbook.xml'], /name="Projekt  Stunden "/, 'no characters Excel forbids in sheet names');
+});
+
+test('buildXlsx: whole numbers without decimals, dates as real dates in the given format, other text as text', () => {
+  const files = entries(buildXlsx('Liste', [{ header: 'Anzahl', kind: 'integer' }, { header: 'Datum', kind: 'date' }], [[3, '2026-12-15'], [4, '2026-12-15T10:30:00Z'], [null, 'unbekannt']], undefined, { dateFormat: 'dd/mm/yyyy' }));
+  const sheet = files['xl/worksheets/sheet1.xml'];
+  assert.match(sheet, /<c r="A2" s="4"><v>3<\/v><\/c>/);
+  assert.match(sheet, /<c r="B2" s="6"><v>46371<\/v><\/c>/);
+  assert.match(sheet, /<c r="B3" s="6"><v>46371<\/v><\/c>/, 'a time after the date is left out');
+  assert.match(sheet, /<c r="B4" t="inlineStr"><is><t xml:space="preserve">unbekannt<\/t>/);
+  assert.match(files['xl/styles.xml'], /<numFmt numFmtId="165" formatCode="dd\/mm\/yyyy"\/>/);
+});
+
+test('excelDate counts days as Excel does; excelDateFormat follows the locale', () => {
+  assert.equal(excelDate('1900-03-01'), 61);
+  assert.equal(excelDate('2026-12-15'), 46371);
+  assert.equal(excelDate('15.12.2026'), null);
+  assert.equal(excelDateFormat('de-CH'), 'dd.mm.yyyy');
+  assert.equal(excelDateFormat('en-GB'), 'dd/mm/yyyy');
+  assert.equal(excelDateFormat('en-US'), 'mm/dd/yyyy');
 });
 
 test('buildXlsx gives the same bytes for the same input', () => {
