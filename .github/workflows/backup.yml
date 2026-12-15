@@ -245,7 +245,8 @@ jobs:
               echo "::warning::Backup $stamp has no organization backups (older than them, or their run failed)."
             fi
             n=0
-            while read -r key; do
+            # The list on fd 3: ssh in the loop reads stdin and would take the rest of it.
+            while read -r key <&3; do
               aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$key" org.tar
               ssh vps "rm -rf ~/$work && install -d -m 700 ~/$work"
               scp -q org.tar "vps:$work/"
@@ -253,7 +254,7 @@ jobs:
               ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT orgverify \$HOME/$work" < infra/vps/backup.sh
               rm -f org.tar
               n=$((n + 1))
-            done < org-keys.txt
+            done 3< org-keys.txt
             echo "Organization backups of $stamp restored and checked: $n." >> "$GITHUB_STEP_SUMMARY"
           fi
 
