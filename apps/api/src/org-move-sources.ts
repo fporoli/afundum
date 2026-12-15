@@ -10,6 +10,11 @@ import { MoveRefusal } from './org-move';
 /** A module's part in moving an organization (org-move.service.ts). */
 export interface ApiPluginMove {
   /**
+   * The permission objects its tables are seen and edited with, when not all of its module's are (a page that only
+   * shows, like hr's dashboard, holds nothing of its own): who moves it must reach all of each.
+   */
+  objects?: readonly string[];
+  /**
    * Tables of its schema that stay behind, e.g. personal links' hashes, which only this installation's addresses serve
    * (and which are unique across organizations).
    */
@@ -56,7 +61,17 @@ export interface ApiPluginMove {
    * they come along and replace the target's.
    */
   settings?: readonly string[];
+  /**
+   * Of those keys, the ones holding ids (`hr: exitSteps' departments`): key -> the value with its ids mapped, as `json`.
+   */
+  settingsJson?: Record<string, (value: unknown, id: (table: string, old: string) => string | null) => unknown>;
 }
+
+/**
+ * The personnel file is no module: it is always there, so its part (`core.personnelFile`) moves under this name, on in
+ * every organization.
+ */
+export const PERSONNEL_FILE_PART = 'personnelFile';
 
 export interface MoveSource extends ApiPluginMove {
   /** The plugin. */
@@ -102,6 +117,8 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
   {
     id: 'core.absences', module: 'absences', schema: 'public', objects: ['nav.absences'], tables: ['absences', 'absence_blocks'],
     staticData: ['absences.absence_type'],
+    // The salary continuation in sickness its absences are counted by (incapacity.service.ts).
+    settings: ['incapacity'],
   },
   {
     id: 'core.projectTimes', module: 'projectTime', schema: 'public', objects: ['nav.time', 'nav.projectTimesheet'],
@@ -124,6 +141,11 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
     tables: ['events', 'event_teams', 'event_responses'],
     scopedVia: { event_teams: 'event_id', event_responses: 'event_id' },
     json: { 'events.series_id': (v, id) => moveSeriesId(v, id) },
+  },
+  {
+    // HR's personnel file with its categories; a confidential document (end to end) stays behind with its entry.
+    id: 'core.personnelFile', module: PERSONNEL_FILE_PART, schema: 'public', objects: ['section.people.documents'],
+    tables: ['personnel_documents'], staticData: ['personnel.document_category'],
   },
 ];
 

@@ -561,9 +561,12 @@ What no foreign key says, the module declares:
 - `scopedVia`: its tables without `organization_id` -> the column naming the row they belong to (in a table that has it); they move with those rows.
 - `staticData`: the organization's static data lists its rows name by key (`entity.enum_name`, e.g. `expenses.expense_category`); they come along and replace the target's when the importer edits static data.
 - `settings`: keys of `organizations.settings` its rows are counted or booked by (e.g. `expenses`, the accounting); they come along and replace the target's.
+- `settingsJson`: of those keys, the ones holding ids -> the value with its ids mapped, as `json` (hr's exit steps name departments).
+- `objects`: the permission objects its tables are seen and edited with, when not all of its module's are (hr: `nav.hr`, `nav.hrChecklists`; its dashboard only shows).
 - `sealed`: `table.column` -> the record its sealed value is bound to (`{ table, id }` as the module passes to `sealValue`); the export opens it, the import seals it again for the new organization and row.
 
-Who moves a module must reach all of its data: `see` on every permission object of its module to export, `edit` to import.\
+Who moves a module must reach all of its data: `see` on every permission object of its module (or of its `objects`) to export, `edit` to import.\
+A row that cannot be without a document that stays (a NOT NULL reference to a confidential one, end to end) stays with it, and so do the rows that cannot be without that row.\
 The import checks the columns: every column the file holds must exist on the target, and every column the target requires (NOT NULL without default) must be in the file; so a target newer than the source takes a file, an older one refuses it (`move-schema-mismatch`).
 
 ## Taking things back

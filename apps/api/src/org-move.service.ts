@@ -6,26 +6,32 @@ import { join } from 'node:path';
 import type { Db } from './db.service';
 import { DOCUMENTS_ROOT, DocumentsService } from './documents.service';
 import { AuditService } from './audit.service';
-import { modulesOf } from './modules-of';
+import { modulesOf as modulesOn } from './modules-of';
 import { can, reachesAll } from './access';
 import { suppressRemovedTemplateKeys } from './static-data-templates';
+import { FieldsService } from './fields.service';
+import { BASICDATA_GROUPS, BASICDATA_USER_COLUMNS, filterBasicDataBySections, orgOwnedKeys } from './basicdata.controller';
+import { scopeToOrg } from './basicdata.service';
+import { BASICDATA_FORM, basicdataGroupOfKey, mergeForm } from '@apensum/shared/fields';
 import { seatState, seatsFit } from './seats';
 import { clock, todayIn } from './clock';
 import { orgTimeZone } from './country';
 import { isSealed, readValue, sealValue } from './sealed';
 import { inviteExistingAccount, mailInvitations } from './import-export.service';
-import { moveSources, type MoveSource } from './org-move-sources';
+import { PERSONNEL_FILE_PART, moveSources, type MoveSource } from './org-move-sources';
 import {
   IdMap, MOVE_FORMAT, MOVE_README, MOVE_VERSION, ZipWriter, columnMismatch, documentPerson, invitesUser, mapKey, moveCipher,
-  MoveRefusal, movedPersonal, movedStaticData, MOVED_PERSONAL_KEYS, type MovedStaticData, moveOrder, openMoveFile, planUsers, readZip, refTarget, remapRow, tableOrder,
+  MoveRefusal, movedBasicdata, movedStaticData, splitBasicdata, type MovedEmployment, type MovedStaticData, moveOrder, openMoveFile, planUsers, readZip, refTarget, remapRow, tableOrder,
   type MoveManifest, type MoveTable, type MovedDocument, type MovedRole, type MovedTeam, type MovedUser, type RefTarget, type ZipFile,
 } from './org-move';
 
 export { MoveRefusal };
 
 const id = (name: string) => sql.identifier(name);
-/** Who sees (to export) or edits (to import) everyone's Personalien. */
-const PERSONAL_OBJECT = 'section.basicdata.personalien';
+/** Who sees (to export) or edits (to import) everyone's employment details. */
+const EMPLOYMENT_OBJECT = 'section.people.employment';
+const PERMIT_NOTE = 'organization_memberships.permit_note';
+const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const tableSql = (schema: string, table: string) => sql`${id(schema)}.${id(table)}`;
 
 /** The tables of a schema as the database describes them: columns, primary key, references. */
@@ -101,6 +107,11 @@ async function movableTables(db: Db, sources: readonly MoveSource[]): Promise<Se
  * Which rows of a part's table are the organization's: its `organization_id`, or its parent's (`scopedVia`); of those
  * only the ones that move (`kept`).
  */
+/** The modules on in the organization, and the personnel file (no module, always there). */
+async function modulesOf(db: Db, orgId: string): Promise<Record<string, boolean>> {
+  return { ...(await modulesOn(db, orgId)), [PERSONNEL_FILE_PART]: true };
+}
+
 function orgRows(source: MoveSource, table: MoveTable, orgId: string, tables: readonly MoveTable[] = []): SQL {
   const via = source.scopedVia?.[table.name];
   const kept = keptRows(source, table, tables, 't', 0);
@@ -160,10 +171,10 @@ export interface MoveSummary {
   exportedAt: string;
   users: { existing: number; created: number; invited: number; elsewhere: number };
   /**
-   * People whose own Personalien (birth date, personnel number) the file brings: `taken` where the importer edits
-   * everyone's, else `left`.
+   * People whose basic data or employment details the file brings: `taken` where the importer edits some of it for
+   * everyone, `left` where some of it stays out (sections the importer does not edit for everyone).
    */
-  personal: { taken: number; left: number };
+  basicdata: { taken: number; left: number };
   /** Static data lists the file brings (the absence types): `taken` where the importer edits them (`nav.admin`), else `left`. */
   staticData: { taken: number; left: number };
   roles: { mapped: number; created: number; missing: string[] };
@@ -178,6 +189,7 @@ export class OrgMoveService {
   constructor(
     private readonly documents: DocumentsService,
     private readonly audit: AuditService,
+    private readonly fields: FieldsService,
   ) {}
 
   /** The modules that are on here and whether they move (the settings' list). */
@@ -208,17 +220,33 @@ export class OrgMoveService {
         u.last_name AS "lastName", u.locale, u.timezone, m.status, m.is_active AS "isActive", m.joined_at AS "joinedAt",
         to_char(m.start_date, 'YYYY-MM-DD') AS "startDate", m.exit_at AS "exitAt",
         COALESCE((SELECT array_agg(mr.role_id::text) FROM membership_roles mr WHERE mr.membership_id = m.id), '{}') AS roles,
-        jsonb_strip_nulls(jsonb_build_object(${sql.join(MOVED_PERSONAL_KEYS.map((k) => sql`${k}::text,
-          CASE WHEN COALESCE(u.basicdata -> 'orgs' -> ${orgId}::text, '{}'::jsonb) ? ${k}::text
-               THEN u.basicdata -> 'orgs' -> ${orgId}::text ->> ${k}::text ELSE u.basicdata ->> ${k}::text END`), sql`, `)})) AS personal
+        m.id AS "membershipId", u.basicdata AS "rawBasicdata", to_char(m.probation_until, 'YYYY-MM-DD') AS "probationUntil",
+        m.deputy_user_id AS "deputyUserId", m.permit_note AS "permitNote"
       FROM organization_memberships m JOIN users u ON u.id = m.user_id
-      WHERE m.organization_id = ${orgId}::uuid ORDER BY u.email`)).rows as unknown as MovedUser[];
-    // The organization's own Personalien (read as vacation.ts and the basic data read them), for who sees everyone's.
-    const personal = await reachesAll(db, orgId, callerId, PERSONAL_OBJECT, 'see');
+      WHERE m.organization_id = ${orgId}::uuid ORDER BY u.email`)).rows as unknown as (MovedUser & {
+        membershipId?: string; rawBasicdata?: unknown; probationUntil?: string | null; deputyUserId?: string | null; permitNote?: unknown;
+      })[];
+    // The basic data as the organization sees it, the sections the exporter sees for everyone; the employment details
+    // (the permit note opened) for who sees everyone's.
+    const form = (await this.fields.resolved(orgId, BASICDATA_FORM.id, db)) ?? mergeForm(BASICDATA_FORM);
+    const seen = new Set<string>();
+    for (const g of BASICDATA_GROUPS) if (await reachesAll(db, orgId, callerId, `section.basicdata.${g}`, 'see')) seen.add(g);
+    const employment = await reachesAll(db, orgId, callerId, EMPLOYMENT_OBJECT, 'see');
     for (const u of users) {
-      const values = movedPersonal(u.personal);
-      if (personal && Object.keys(values).length) u.personal = values;
-      else delete u.personal;
+      const scoped = scopeToOrg(isPlain(u.rawBasicdata) ? u.rawBasicdata : {}, orgId);
+      for (const key of Object.keys(BASICDATA_USER_COLUMNS)) delete scoped[key];
+      const visible = filterBasicDataBySections(scoped, form, (g) => seen.has(g));
+      if (Object.keys(visible).length) u.basicdata = visible;
+      if (employment) {
+        const e: MovedEmployment = {};
+        if (u.probationUntil) e.probationUntil = u.probationUntil;
+        if (u.deputyUserId) e.deputy = u.deputyUserId;
+        if (u.permitNote !== null && u.permitNote !== undefined && u.membershipId) {
+          e.permitNote = isSealed(u.permitNote) ? await readValue(orgId, { table: PERMIT_NOTE, id: u.membershipId }, u.permitNote) : u.permitNote;
+        }
+        if (Object.keys(e).length) u.employment = e;
+      }
+      delete u.membershipId; delete u.rawBasicdata; delete u.probationUntil; delete u.deputyUserId; delete u.permitNote;
     }
     const roles = (await db.execute(sql`
       SELECT r.id, r.name, r.description, r.is_system_role AS "isSystem", r.settings, r.translations,
@@ -295,6 +323,29 @@ export class OrgMoveService {
         id: doc.id, fileName: doc.file_name, mimeType: doc.mime_type, person: documentPerson(doc.key_id),
         sourceTable: doc.source_table, sourceTableId: doc.source_table_id, createdAt: doc.created_at,
       });
+    }
+    // A row that cannot be without a document that stays (a confidential one in the personnel file) stays with it, and
+    // so do the rows that cannot be without that row.
+    const exported = new Set(documents.map((d) => d.id));
+    const dropped = new Set<string>();
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const p of parts) for (const t of p.tables) {
+        const required = Object.entries(refsOf(t.table, p.source.schema, movable))
+          .filter(([column]) => t.table.columns.find((c) => c.name === column)?.nullable === false);
+        if (!required.length) continue;
+        const kept = t.rows.filter((row) => required.every(([column, ref]) => {
+          const v = row[column];
+          if (typeof v !== 'string') return true;
+          if (ref.kind === 'document') return exported.has(v);
+          return ref.kind !== 'own' || !dropped.has(`${ref.table}:${v}`);
+        }));
+        if (kept.length === t.rows.length) continue;
+        const idColumn = t.table.idColumn;
+        if (idColumn) for (const row of t.rows) if (!kept.includes(row)) dropped.add(`${p.source.schema}.${t.table.name}:${String(row[idColumn])}`);
+        t.rows = kept;
+        changed = true;
+      }
     }
     const manifest: MoveManifest = {
       format: MOVE_FORMAT,
@@ -404,8 +455,21 @@ export class OrgMoveService {
       const missingRoles = roles.filter((r) => r.isSystem && !targetRoles.has(r.name)).map((r) => r.name);
       const count = (kind: string) => [...userPlans.values()].filter((p) => p.kind === kind).length;
       const created = users.filter((u) => userPlans.get(u.id)?.kind === 'new');
-      const withPersonal = users.filter((u) => Object.keys(movedPersonal(u.personal)).length > 0).length;
-      const takesPersonal = withPersonal > 0 && (await reachesAll(db, orgId, callerId, PERSONAL_OBJECT, 'edit'));
+      // The basic data: the sections the importer edits for everyone, in the target's form (its own keys under orgs.<orgId>).
+      const targetForm = (await this.fields.resolved(orgId, BASICDATA_FORM.id, db)) ?? mergeForm(BASICDATA_FORM);
+      const edited = new Set<string>();
+      for (const g of BASICDATA_GROUPS) if (await reachesAll(db, orgId, callerId, `section.basicdata.${g}`, 'edit')) edited.add(g);
+      const allEdited = BASICDATA_GROUPS.every((g) => edited.has(g));
+      const ownKeys = orgOwnedKeys(targetForm);
+      const editsEmployment = await reachesAll(db, orgId, callerId, EMPLOYMENT_OBJECT, 'edit');
+      const basicdata = new Map(users.map((u) => [u.id, splitBasicdata(movedBasicdata(u),
+        (k) => basicdataGroupOfKey(targetForm, k) ?? null, (g) => (g ? edited.has(g) : allEdited), ownKeys)]));
+      const brings = (u: MovedUser) => Object.keys(movedBasicdata(u)).length > 0 || (!!u.employment && Object.keys(u.employment).length > 0);
+      const takes = (u: MovedUser) => {
+        const b = basicdata.get(u.id);
+        return (!!b && Object.keys(b.flat).length + Object.keys(b.own).length > 0) || (editsEmployment && !!u.employment && Object.keys(u.employment).length > 0);
+      };
+      const leaves = (u: MovedUser) => !!basicdata.get(u.id)?.left || (!editsEmployment && !!u.employment && Object.keys(u.employment).length > 0);
       const lists = plans.flatMap((p) => movedStaticData(manifest.modules.find((m) => m.id === p.source.id)?.staticData, p.source.staticData));
       const takesLists = lists.length > 0 && (await can(db, orgId, callerId, 'nav.admin', 'edit'));
       const summary: MoveSummary = {
@@ -417,7 +481,7 @@ export class OrgMoveService {
           invited: users.filter((u) => userPlans.get(u.id)?.kind !== 'existing' && invitesUser(u, today)).length,
           elsewhere: count('elsewhere'),
         },
-        personal: { taken: takesPersonal ? withPersonal : 0, left: takesPersonal ? 0 : withPersonal },
+        basicdata: { taken: users.filter((u) => brings(u) && takes(u)).length, left: users.filter((u) => brings(u) && leaves(u)).length },
         staticData: { taken: takesLists ? lists.length : 0, left: takesLists ? 0 : lists.length },
         roles: { mapped: roles.filter((r) => targetRoles.has(r.name)).length, created: roles.filter((r) => !r.isSystem && !targetRoles.has(r.name)).length, missing: missingRoles },
         teams: teams.length,
@@ -436,7 +500,7 @@ export class OrgMoveService {
       const writtenFiles: string[] = [];
       try {
         await db.transaction(async (tx) => {
-          await this.importCore(tx, orgId, callerId, { users, roles, teams, userPlans, targetRoles, rowsHere, today, ids, invitations, takesPersonal });
+          await this.importCore(tx, orgId, callerId, { users, roles, teams, userPlans, targetRoles, rowsHere, today, ids, invitations, basicdata, editsEmployment });
           for (const doc of documents) {
             const content = await z.read(`documents/${doc.id}`);
             if (!content) continue;
@@ -462,14 +526,6 @@ export class OrgMoveService {
               await suppressRemovedTemplateKeys(tx, orgId, l.entity, l.enumName, l.values);
             }
           }
-          // The rules the moved records are counted by (vacation, holidays, full time): the source's, only the keys the part names.
-          for (const m of manifest.modules) {
-            const source = plans.find((p) => p.source.id === m.id)?.source;
-            const settings = Object.fromEntries(Object.entries(m.settings ?? {}).filter(([k]) => source?.settings?.includes(k)));
-            if (Object.keys(settings).length) {
-              await tx.execute(sql`UPDATE organizations SET settings = COALESCE(settings, '{}'::jsonb) || ${JSON.stringify(settings)}::jsonb WHERE id = ${orgId}::uuid`);
-            }
-          }
           // Every row's new id first: a row may name one of a table that comes later (a mail its files, in JSON).
           const rowsOf = new Map<(typeof steps)[number], Record<string, unknown>[]>();
           for (const step of steps) {
@@ -477,6 +533,17 @@ export class OrgMoveService {
             rowsOf.set(step, rows);
             const column = step.table.idColumn;
             if (column) for (const row of rows) if (row[column]) ids.fresh(`own:${step.plan.source.schema}.${step.table.name}`, String(row[column]));
+          }
+          // The rules the moved records are counted by (vacation, holidays, full time): the source's, only the keys the part
+          // names, the ids in them mapped (every row has its new id by now).
+          const idOf = (t: string, old: string) => ids.get(t === 'users' ? 'user' : t === 'documents' ? 'document' : `own:${t}`, old);
+          for (const m of manifest.modules) {
+            const source = plans.find((p) => p.source.id === m.id)?.source;
+            const settings = Object.fromEntries(Object.entries(m.settings ?? {}).filter(([k]) => source?.settings?.includes(k))
+              .map(([k, v]) => [k, source?.settingsJson?.[k] ? source.settingsJson[k](v, idOf) : v]));
+            if (Object.keys(settings).length) {
+              await tx.execute(sql`UPDATE organizations SET settings = COALESCE(settings, '{}'::jsonb) || ${JSON.stringify(settings)}::jsonb WHERE id = ${orgId}::uuid`);
+            }
           }
           for (const step of steps) await this.importTable(tx, orgId, step.plan.source, step.table, rowsOf.get(step) ?? [], ids, movable);
           // The documents' pointers to what they belong to, now that those rows have their new ids.
@@ -511,7 +578,7 @@ export class OrgMoveService {
     c: {
       users: MovedUser[]; roles: MovedRole[]; teams: MovedTeam[]; userPlans: ReturnType<typeof planUsers>;
       targetRoles: Map<string, string>; rowsHere: Map<string, string>; today: string; ids: IdMap; invitations: { email: string; token: string }[];
-      takesPersonal: boolean;
+      basicdata: Map<string, ReturnType<typeof splitBasicdata>>; editsEmployment: boolean;
     },
   ): Promise<void> {
     const { ids } = c;
@@ -555,12 +622,13 @@ export class OrgMoveService {
         userId = row.id;
       }
       ids.set('user', u.id, userId);
-      // The Personalien as this organization's own (`basicdata.orgs.<orgId>`), each only where it has none yet.
-      const personal = c.takesPersonal ? movedPersonal(u.personal) : {};
-      if (Object.keys(personal).length) {
-        await tx.execute(sql`UPDATE users SET basicdata = COALESCE(basicdata, '{}'::jsonb) || jsonb_build_object('orgs',
-            COALESCE(basicdata -> 'orgs', '{}'::jsonb) || jsonb_build_object(${orgId}::text,
-              ${JSON.stringify(personal)}::jsonb || COALESCE(basicdata -> 'orgs' -> ${orgId}::text, '{}'::jsonb)))
+      // The basic data, each key only where the person has none here yet (an existing member keeps theirs); the
+      // organization's own keys under orgs.<orgId>.
+      const data = c.basicdata.get(u.id);
+      if (data && Object.keys(data.flat).length + Object.keys(data.own).length > 0) {
+        await tx.execute(sql`UPDATE users SET basicdata = (${JSON.stringify(data.flat)}::jsonb || COALESCE(basicdata, '{}'::jsonb))
+            || jsonb_build_object('orgs', COALESCE(basicdata -> 'orgs', '{}'::jsonb) || jsonb_build_object(${orgId}::text,
+              ${JSON.stringify(data.own)}::jsonb || COALESCE(basicdata -> 'orgs' -> ${orgId}::text, '{}'::jsonb)))
           WHERE id = ${userId}::uuid`);
       }
       const [membership] = (await tx.execute(sql`
@@ -577,6 +645,23 @@ export class OrgMoveService {
       if (plan.kind !== 'existing' && invitesUser(u, c.today)) {
         const invitation = await inviteExistingAccount(tx, orgId, callerId, email);
         if (invitation) c.invitations.push(invitation);
+      }
+    }
+
+    // The employment details (the deputy once everyone has their id; the permit note sealed for the new membership).
+    if (c.editsEmployment) {
+      for (const u of c.users) {
+        const e = u.employment;
+        const membershipId = ids.get('membership', u.id);
+        if (!e || !membershipId) continue;
+        const probation = typeof e.probationUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.probationUntil) ? e.probationUntil : null;
+        const deputy = typeof e.deputy === 'string' ? ids.get('user', e.deputy) : null;
+        const note = e.permitNote === undefined || e.permitNote === null ? null
+          : ((await sealValue(orgId, { table: PERMIT_NOTE, id: membershipId }, e.permitNote)) ?? e.permitNote);
+        await tx.execute(sql`UPDATE organization_memberships SET probation_until = COALESCE(probation_until, ${probation}::date),
+            deputy_user_id = COALESCE(deputy_user_id, ${deputy}::uuid),
+            permit_note = COALESCE(permit_note, ${note === null ? null : JSON.stringify(note)}::jsonb)
+          WHERE id = ${membershipId}::uuid`);
       }
     }
 
@@ -645,7 +730,13 @@ export class OrgMoveService {
       if (mapped.missing.length) throw new MoveRefusal('move-reference-missing', { table: `${source.schema}.${name}`, columns: mapped.missing });
       for (const [key, fn] of Object.entries(source.json ?? {})) {
         const [t, column] = key.split('.');
-        if (t === name && mapped.row[column] !== undefined && mapped.row[column] !== null) mapped.row[column] = fn(mapped.row[column], idOf, mapped.row);
+        if (t === name && mapped.row[column] !== undefined && mapped.row[column] !== null) {
+          mapped.row[column] = fn(mapped.row[column], idOf, mapped.row);
+          // An id the part names in a required column whose row did not move (a billed project time).
+          if (mapped.row[column] === null && table.columns.find((c) => c.name === column)?.nullable === false) {
+            throw new MoveRefusal('move-reference-missing', { table: `${source.schema}.${name}`, columns: [column] });
+          }
+        }
       }
       for (const [key, where] of Object.entries(source.sealed ?? {})) {
         const [t, column] = key.split('.');

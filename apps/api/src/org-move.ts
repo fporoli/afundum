@@ -408,10 +408,16 @@ export interface MovedUser {
   /** The roles held (their ids in the package's roles). */
   roles: string[];
   /**
-   * The Personalien the organization keeps as its own (`basicdata.orgs.<orgId>`, `MOVED_PERSONAL_KEYS`): only when the
-   * exporter reaches everyone's (`section.basicdata.personalien`).
+   * An older file's Personalien (birth date, personnel number); a file now has them in `basicdata`.
    */
   personal?: Record<string, string>;
+  /**
+   * The person's basic data as the organization sees it (`scopeToOrg`), the sections the exporter sees for everyone
+   * (`section.basicdata.<group>`); a key of no section only when they see all.
+   */
+  basicdata?: Record<string, unknown>;
+  /** The membership's employment details (`section.people.employment` for everyone): probation, deputy, the permit note opened. */
+  employment?: MovedEmployment;
 }
 
 export interface MovedRole {
@@ -473,6 +479,47 @@ export type UserPlan =
    * until they accept the invitation; their roles and what is theirs (times, absences) wait in it.
    */
   | { kind: 'elsewhere' };
+
+/** A membership's employment details as they move. */
+export interface MovedEmployment {
+  probationUntil?: string;
+  /** The deputy's id in the package's people. */
+  deputy?: string;
+  /** The permit note, opened (sealed again for the new membership). */
+  permitNote?: unknown;
+}
+
+/** A person's basic data the file brings: its `basicdata`, or (an older file) the Personalien in `personal`. */
+export function movedBasicdata(u: Pick<MovedUser, 'personal' | 'basicdata'>): Record<string, unknown> {
+  const data = u.basicdata && typeof u.basicdata === 'object' && !Array.isArray(u.basicdata) ? u.basicdata : {};
+  const { orgs: _orgs, ...rest } = { ...movedPersonal(u.personal), ...data } as Record<string, unknown>;
+  return rest;
+}
+
+/**
+ * Which of a person's moved basic data the target takes: the keys of the sections the importer edits for everyone
+ * (`editable(group)`, `editable(null)` for a key of no section), split into the organization's own (`ownKeys`, under
+ * `orgs.<orgId>`) and the rest; `left`: some were left out.
+ */
+export function splitBasicdata(
+  data: Record<string, unknown>,
+  groupOf: (key: string) => string | null,
+  editable: (group: string | null) => boolean,
+  ownKeys: readonly string[],
+): { flat: Record<string, unknown>; own: Record<string, unknown>; left: boolean } {
+  const flat: Record<string, unknown> = {};
+  const own: Record<string, unknown> = {};
+  let left = false;
+  for (const [key, value] of Object.entries(data)) {
+    if (value === undefined) continue;
+    if (!editable(groupOf(key))) {
+      left = true;
+      continue;
+    }
+    (ownKeys.includes(key) ? own : flat)[key] = value;
+  }
+  return { flat, own, left };
+}
 
 /** A static data list of the organization's as it moves. */
 export interface MovedStaticData {
@@ -538,8 +585,8 @@ export function documentPerson(keyId: string | null): string | null {
 export const MOVE_README = `This file is an organization's data as it was exported to move it to another installation.
 Its layout (all JSON in UTF-8):
   manifest.json           what it holds: the organization, the counts, the modules and their tables
-  core/users.json         the people with their membership and roles (no passwords: they set new ones), and the
-                          organization's own birth date and personnel number
+  core/users.json         the people with their membership and roles (no passwords: they set new ones), their
+                          basic data and employment details as far as the exporter sees them for everyone
   core/roles.json         the roles with their permissions
   core/teams.json         the teams and their members
   documents.json          the documents (receipts, attachments), the files under documents/<id>

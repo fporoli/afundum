@@ -235,7 +235,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
         registerMoveSource({
           ...plugin.move, id: manifest.id, module: manifest.module?.id ?? manifest.id,
           schema: manifest.dbSchema ?? 'public', ...(manifest.dbSchema ? {} : { tables: manifest.tables }),
-          objects: manifest.module?.objects ?? (manifest.permissions ?? []).map((o) => o.id),
+          objects: plugin.move.objects ?? manifest.module?.objects ?? (manifest.permissions ?? []).map((o) => o.id),
         });
       }
       if (plugin.restore) {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   IdMap, ZipWriter, columnMismatch, documentPerson, invitesUser, moveCipher, openMoveFile, passphraseError, planUsers, readZip,
-  MOVED_PERSONAL_KEYS, MoveRefusal, moveOrder, movedPersonal, movedStaticData, refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
+  MOVED_PERSONAL_KEYS, MoveRefusal, moveOrder, movedBasicdata, movedPersonal, movedStaticData, splitBasicdata, refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
 } from '../../apps/api/src/org-move';
 import { moveFileName } from '../../apps/api/src/org-move.controller';
 import { moveCountLines, moveEntryStock, moveListDepartments, moveSeriesId } from '../../apps/api/src/org-move-sources';
@@ -253,4 +253,20 @@ test('a date series gets one new id for all its dates, per import', () => {
   assert.equal(moveSeriesId('s1', a), moveSeriesId('s1', a));
   assert.notEqual(moveSeriesId('s1', a), 's1');
   assert.notEqual(moveSeriesId('s1', a), moveSeriesId('s1', b));
+});
+
+test('a person moves with the basic data the file brings, an older file with its Personalien', () => {
+  assert.deepEqual(movedBasicdata({ basicdata: { street: 'Bahnhofstrasse', orgs: { x: {} } } }), { street: 'Bahnhofstrasse' });
+  assert.deepEqual(movedBasicdata({ personal: { birthDate: '1964-03-15' } }), { birthDate: '1964-03-15' });
+  assert.deepEqual(movedBasicdata({}), {});
+});
+
+test('the target takes the sections the importer edits for everyone, its own keys apart', () => {
+  const groupOf = (k: string) => ({ birthDate: 'personalien', personnelNumber: 'personalien', street: 'address', iban: 'bank' } as Record<string, string>)[k] ?? null;
+  const data = { birthDate: '1964-03-15', personnelNumber: '1010', street: 'Bahnhofstrasse', iban: 'CH44', shoeSize: 42 };
+  const own = ['birthDate', 'personnelNumber', 'shoeSize'];
+  assert.deepEqual(splitBasicdata(data, groupOf, (g) => g === 'personalien' || g === 'address', own),
+    { flat: { street: 'Bahnhofstrasse' }, own: { birthDate: '1964-03-15', personnelNumber: '1010' }, left: true });
+  assert.deepEqual(splitBasicdata(data, groupOf, () => true, own),
+    { flat: { street: 'Bahnhofstrasse', iban: 'CH44' }, own: { birthDate: '1964-03-15', personnelNumber: '1010', shoeSize: 42 }, left: false });
 });

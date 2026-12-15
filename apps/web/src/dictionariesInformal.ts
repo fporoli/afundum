@@ -30,7 +30,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "errors.move-needs-access": "Um ein Modul umzuziehen, müssen deine Rollen alle seine Daten erreichen (sehen zum Exportieren, bearbeiten zum Importieren); die Rolle Inhaber allein zeigt keine.",
     "move.intro": "Die Datei enthält die Personen mit ihren Rollen und Teams (ohne Passwörter: alle setzen über eine Einladung ein neues) und die Daten der Module, die mitkommen, mit ihren Dokumenten. Verschlüsselt ist sie mit einer Passphrase, die du wählst: Bewahre die Passphrase getrennt von der Datei auf. Was nicht mitkommt (Verlauf, Audit-Log, die Module, die bleiben), bleibt hier.",
     "move.importIntro": "Eine Datei, die aus einer anderen Organisation exportiert wurde, in diese hier. Die Module, die sie mitbringt, müssen hier eingeschaltet und lizenziert und noch leer sein. Prüfe die Datei zuerst: Bis du importierst, ändert sich nichts.",
-    "move.sumPersonalLeft": "Die Datei enthält Personalien (Geburtsdatum, Personalnummer) von {{count}} Personen; sie bleiben weg, da deine Rollen hier nicht die Personalien aller bearbeiten.",
+    "move.sumBasicdataLeft": "Die Datei enthält Stammdaten oder Anstellungsangaben von {{count}} Personen, die teils wegbleiben, da deine Rollen hier diese Rubriken nicht für alle bearbeiten.",
     "move.sumStaticDataLeft": "Die Datei enthält {{count}} Stammdatenlisten (die Absenzarten, …); sie bleiben weg, da deine Rollen hier die Stammdaten nicht bearbeiten.",
     "errors.move-schema-mismatch": "Ein Modul ist hier in einer anderen Version als dort, woher die Datei kommt: Aktualisiere zuerst diese Installation.",
     // The option's own name: the same in either form.
