@@ -6,8 +6,11 @@
 
 import { isGatewayError, reportUnreachable } from './connection.ts';
 
-/** `ref`: the reference of a server error (`server-error`, server-error.filter.ts), to quote to support. */
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; ref?: string };
+/**
+ * `ref`: the reference of a server error (`server-error`, server-error.filter.ts), to quote to support; `details`: what
+ * else a refusal says (e.g. an import's refused `rows`), present only when it says more than `error` and `ref`.
+ */
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; ref?: string; details?: Record<string, unknown> };
 
 /** The codes this file adds to the API's own (shown with `common.cannotReachApi` / the page's "failed" text). */
 export const CANNOT_REACH_API = 'cannot-reach-api';
@@ -48,8 +51,11 @@ export async function apiRequest<T>(url: string, init: ApiRequestInit = {}): Pro
     return { ok: false, error: res.ok ? BAD_RESPONSE : `http-${res.status}` };
   }
   if (data && typeof data === 'object' && !Array.isArray(data) && (data as { ok?: unknown }).ok === false) {
-    const { error, ref } = data as { error?: unknown; ref?: unknown };
-    return { ok: false, error: typeof error === 'string' && error ? error : 'unknown', ...(typeof ref === 'string' && ref ? { ref } : {}) };
+    const { ok: _ok, error, ref, ...rest } = data as { ok: false; error?: unknown; ref?: unknown; [key: string]: unknown };
+    return {
+      ok: false, error: typeof error === 'string' && error ? error : 'unknown', ...(typeof ref === 'string' && ref ? { ref } : {}),
+      ...(Object.keys(rest).length ? { details: rest } : {}),
+    };
   }
   if (!res.ok) return { ok: false, error: `http-${res.status}` };
   return { ok: true, data: data as T };

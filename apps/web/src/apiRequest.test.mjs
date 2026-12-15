@@ -9,6 +9,9 @@ test('an answer becomes ok + data, a refusal its error code', async () => {
   assert.deepEqual(await apiRequest('/x', { fetchImpl: answer(200, [1, 2]) }), { ok: true, data: [1, 2] }, 'a list');
   assert.deepEqual(await apiRequest('/x', { fetchImpl: answer(200, { ok: false, error: 'forbidden' }) }), { ok: false, error: 'forbidden' });
   assert.deepEqual(await apiRequest('/x', { fetchImpl: answer(200, { ok: false }) }), { ok: false, error: 'unknown' });
+  // What else a refusal says (an import's refused rows) comes along as details.
+  assert.deepEqual(await apiRequest('/x', { fetchImpl: answer(200, { ok: false, error: 'list-import-rows', rows: [{ row: 2, error: 'invalid-number' }] }) }),
+    { ok: false, error: 'list-import-rows', details: { rows: [{ row: 2, error: 'invalid-number' }] } });
 });
 
 test('network, non-JSON and HTTP errors are codes too; an abort still rejects', async () => {

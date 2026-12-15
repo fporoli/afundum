@@ -1254,9 +1254,8 @@ function ImportDialog({ base, list, canChange, authHeaders, onClose }: {
         method: 'POST', headers: await authHeaders(), body: { entries: mapped.entries, newCategories: mapped.newCategories, newPlaces: stock ? mapped.newPlaces : [] },
       });
       if (!res.ok) {
-        const answer = res as { error?: string; rows?: { row: number; error: string; field?: string }[] };
         setError(errorText(t, res));
-        setRowErrors(answer.rows ?? []);
+        setRowErrors((res.details?.rows as { row: number; error: string; field?: string }[] | undefined) ?? []);
         return;
       }
       setDone(res.data.imported ?? mapped.entries.length);
