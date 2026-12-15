@@ -1,5 +1,471 @@
 import { relations } from "drizzle-orm/relations";
-import { users, organizations, organization_memberships, roles, organization_invitations, customer_contacts, projects, customers, audit_logs, project_times, subprojects, timesheet_periods, workflow_definitions, versions, notifications, workflows, work_times, teams, documents, absences, work_schedules, work_time_months, balance_adjustments, locations, org_holidays, field_config, departments, flow_messages, flows, vacation_entitlements, employee_assignments, project_time_periods, timesheet_documents, saved_reports, report_schedules, report_runs, balance_years, assistant_prompts, flow_trigger_runs, flow_triggers, demo_companies, esign_requests, organization_esign_keys, scim_tokens, core_events, customer_notes, exchange_rates, customer_documents, personnel_documents, organization_ai_keys, vault_groups, static_data, ai_usage, support_conversations, support_messages, user_two_factor, vault_user_keys, organization_domains, library_folders, absence_blocks, news_posts, library_files, events, mail_outbox, website_pages, organization_mail, website_albums, websites, lists, list_entries, list_counts, permissions, role_permissions, event_teams, project_teams, team_members, newsletter_deliveries, newsletter_subscribers, membership_roles, organization_licenses, vault_group_members, news_post_reads, backup_tombstones, organization_module_trials, vault_object_group_keys, vault_object_escrow, event_responses, list_entry_interests, vault_object_keys } from "./schema";
+import { users, organizations, organization_invitations, roles, organization_memberships, audit_logs, project_times, projects, subprojects, customer_contacts, customers, static_data, timesheet_periods, teams, workflows, workflow_definitions, versions, documents, absences, work_times, field_config, departments, work_time_months, vacation_entitlements, locations, org_holidays, employee_assignments, timesheet_documents, saved_reports, flow_messages, flows, report_schedules, report_runs, exchange_rates, assistant_prompts, flow_trigger_runs, flow_triggers, organization_ai_keys, vault_user_keys, demo_companies, organization_esign_keys, scim_tokens, support_conversations, support_messages, organization_domains, vault_groups, balance_adjustments, ai_usage, balance_years, notifications, customer_documents, project_time_periods, work_schedules, personnel_documents, core_events, esign_requests, absence_blocks, news_posts, customer_notes, library_folders, library_files, events, website_albums, website_pages, mail_outbox, websites, organization_mail, lists, list_entries, list_counts, permissions, role_permissions, project_teams, event_teams, newsletter_deliveries, newsletter_subscribers, team_members, backup_tombstones, membership_roles, organization_licenses, vault_group_members, news_post_reads, vault_object_escrow, organization_module_trials, vault_object_group_keys, event_responses, list_entry_interests, vault_object_keys } from "./schema";
+
+export const organizationsRelations = relations(organizations, ({one, many}) => ({
+	user: one(users, {
+		fields: [organizations.created_by_user_id],
+		references: [users.id],
+		relationName: "organizations_created_by_user_id_users_id"
+	}),
+	organization: one(organizations, {
+		fields: [organizations.parent_organization_id],
+		references: [organizations.id],
+		relationName: "organizations_parent_organization_id_organizations_id"
+	}),
+	organizations: many(organizations, {
+		relationName: "organizations_parent_organization_id_organizations_id"
+	}),
+	users: many(users, {
+		relationName: "users_organization_id_organizations_id"
+	}),
+	organization_invitations: many(organization_invitations),
+	organization_memberships: many(organization_memberships),
+	audit_logs: many(audit_logs),
+	roles: many(roles),
+	project_times: many(project_times),
+	projects: many(projects),
+	static_data: many(static_data),
+	timesheet_periods: many(timesheet_periods),
+	workflows: many(workflows),
+	versions: many(versions),
+	absences: many(absences),
+	work_times: many(work_times),
+	field_configs: many(field_config),
+	departments: many(departments),
+	work_time_months: many(work_time_months),
+	vacation_entitlements: many(vacation_entitlements),
+	org_holidays: many(org_holidays),
+	documents: many(documents),
+	employee_assignments: many(employee_assignments),
+	timesheet_documents: many(timesheet_documents),
+	saved_reports: many(saved_reports),
+	report_schedules: many(report_schedules),
+	report_runs: many(report_runs),
+	flows: many(flows),
+	exchange_rates: many(exchange_rates),
+	assistant_prompts: many(assistant_prompts),
+	flow_trigger_runs: many(flow_trigger_runs),
+	flow_triggers: many(flow_triggers),
+	customer_contacts: many(customer_contacts),
+	organization_ai_keys: many(organization_ai_keys),
+	subprojects: many(subprojects),
+	demo_companies: many(demo_companies),
+	organization_esign_keys: many(organization_esign_keys),
+	scim_tokens: many(scim_tokens),
+	organization_domains: many(organization_domains),
+	teams: many(teams),
+	vault_groups: many(vault_groups),
+	balance_adjustments: many(balance_adjustments),
+	ai_usages: many(ai_usage),
+	balance_years: many(balance_years),
+	notifications: many(notifications),
+	customer_documents: many(customer_documents),
+	project_time_periods: many(project_time_periods),
+	work_schedules: many(work_schedules),
+	workflow_definitions: many(workflow_definitions),
+	personnel_documents: many(personnel_documents),
+	core_events: many(core_events),
+	customers: many(customers),
+	esign_requests: many(esign_requests),
+	locations: many(locations),
+	support_conversations: many(support_conversations),
+	absence_blocks: many(absence_blocks),
+	news_posts: many(news_posts),
+	customer_notes: many(customer_notes),
+	library_folders: many(library_folders),
+	library_files: many(library_files),
+	website_albums: many(website_albums),
+	events: many(events),
+	website_pages: many(website_pages),
+	mail_outboxes: many(mail_outbox),
+	websites: many(websites),
+	organization_mails: many(organization_mail),
+	lists: many(lists),
+	list_entries: many(list_entries),
+	list_counts: many(list_counts),
+	backup_tombstones: many(backup_tombstones),
+	organization_licenses: many(organization_licenses),
+	vault_object_escrows: many(vault_object_escrow),
+	organization_module_trials: many(organization_module_trials),
+	vault_object_group_keys: many(vault_object_group_keys),
+	list_entry_interests: many(list_entry_interests),
+	vault_object_keys: many(vault_object_keys),
+}));
+
+export const usersRelations = relations(users, ({one, many}) => ({
+	organizations: many(organizations, {
+		relationName: "organizations_created_by_user_id_users_id"
+	}),
+	organization: one(organizations, {
+		fields: [users.organization_id],
+		references: [organizations.id],
+		relationName: "users_organization_id_organizations_id"
+	}),
+	organization_invitations: many(organization_invitations),
+	organization_memberships_deputy_user_id: many(organization_memberships, {
+		relationName: "organization_memberships_deputy_user_id_users_id"
+	}),
+	organization_memberships_user_id: many(organization_memberships, {
+		relationName: "organization_memberships_user_id_users_id"
+	}),
+	audit_logs: many(audit_logs),
+	project_times: many(project_times),
+	projects: many(projects),
+	timesheet_periods_reviewed_by_user_id: many(timesheet_periods, {
+		relationName: "timesheet_periods_reviewed_by_user_id_users_id"
+	}),
+	timesheet_periods_user_id: many(timesheet_periods, {
+		relationName: "timesheet_periods_user_id_users_id"
+	}),
+	versions_created_by_user_id: many(versions, {
+		relationName: "versions_created_by_user_id_users_id"
+	}),
+	versions_lastmodified_by_user_id: many(versions, {
+		relationName: "versions_lastmodified_by_user_id_users_id"
+	}),
+	absences_reviewed_by_user_id: many(absences, {
+		relationName: "absences_reviewed_by_user_id_users_id"
+	}),
+	absences_user_id: many(absences, {
+		relationName: "absences_user_id_users_id"
+	}),
+	work_times: many(work_times),
+	departments: many(departments),
+	work_time_months_closed_by_user_id: many(work_time_months, {
+		relationName: "work_time_months_closed_by_user_id_users_id"
+	}),
+	work_time_months_user_id: many(work_time_months, {
+		relationName: "work_time_months_user_id_users_id"
+	}),
+	vacation_entitlements: many(vacation_entitlements),
+	documents: many(documents),
+	employee_assignments_manager_user_id: many(employee_assignments, {
+		relationName: "employee_assignments_manager_user_id_users_id"
+	}),
+	employee_assignments_user_id: many(employee_assignments, {
+		relationName: "employee_assignments_user_id_users_id"
+	}),
+	timesheet_documents: many(timesheet_documents),
+	saved_reports: many(saved_reports),
+	flow_messages: many(flow_messages),
+	report_runs: many(report_runs),
+	flows_about_user_id: many(flows, {
+		relationName: "flows_about_user_id_users_id"
+	}),
+	flows_assignee_user_id: many(flows, {
+		relationName: "flows_assignee_user_id_users_id"
+	}),
+	flows_requester_user_id: many(flows, {
+		relationName: "flows_requester_user_id_users_id"
+	}),
+	assistant_prompts: many(assistant_prompts),
+	flow_trigger_runs: many(flow_trigger_runs),
+	vault_user_keys: many(vault_user_keys),
+	subprojects: many(subprojects),
+	organization_esign_keys: many(organization_esign_keys),
+	scim_tokens: many(scim_tokens),
+	support_messages: many(support_messages),
+	teams: many(teams),
+	vault_groups: many(vault_groups),
+	balance_adjustments_created_by_user_id: many(balance_adjustments, {
+		relationName: "balance_adjustments_created_by_user_id_users_id"
+	}),
+	balance_adjustments_user_id: many(balance_adjustments, {
+		relationName: "balance_adjustments_user_id_users_id"
+	}),
+	ai_usages: many(ai_usage),
+	balance_years_closed_by_user_id: many(balance_years, {
+		relationName: "balance_years_closed_by_user_id_users_id"
+	}),
+	balance_years_user_id: many(balance_years, {
+		relationName: "balance_years_user_id_users_id"
+	}),
+	notifications: many(notifications),
+	customer_documents: many(customer_documents),
+	project_time_periods_reviewed_by_user_id: many(project_time_periods, {
+		relationName: "project_time_periods_reviewed_by_user_id_users_id"
+	}),
+	project_time_periods_user_id: many(project_time_periods, {
+		relationName: "project_time_periods_user_id_users_id"
+	}),
+	work_schedules: many(work_schedules),
+	personnel_documents_uploaded_by_user_id: many(personnel_documents, {
+		relationName: "personnel_documents_uploaded_by_user_id_users_id"
+	}),
+	personnel_documents_user_id: many(personnel_documents, {
+		relationName: "personnel_documents_user_id_users_id"
+	}),
+	core_events_actor_user_id: many(core_events, {
+		relationName: "core_events_actor_user_id_users_id"
+	}),
+	core_events_user_id: many(core_events, {
+		relationName: "core_events_user_id_users_id"
+	}),
+	customers: many(customers),
+	esign_requests: many(esign_requests),
+	support_conversations: many(support_conversations),
+	absence_blocks: many(absence_blocks),
+	news_posts: many(news_posts),
+	customer_notes: many(customer_notes),
+	library_files: many(library_files),
+	events: many(events),
+	lists: many(lists),
+	list_entries: many(list_entries),
+	list_counts_closed_by: many(list_counts, {
+		relationName: "list_counts_closed_by_users_id"
+	}),
+	list_counts_started_by: many(list_counts, {
+		relationName: "list_counts_started_by_users_id"
+	}),
+	membership_roles: many(membership_roles),
+	vault_group_members_granted_by: many(vault_group_members, {
+		relationName: "vault_group_members_granted_by_users_id"
+	}),
+	vault_group_members_user_id: many(vault_group_members, {
+		relationName: "vault_group_members_user_id_users_id"
+	}),
+	news_post_reads: many(news_post_reads),
+	organization_module_trials: many(organization_module_trials),
+	event_responses: many(event_responses),
+	list_entry_interests: many(list_entry_interests),
+	vault_object_keys_granted_by: many(vault_object_keys, {
+		relationName: "vault_object_keys_granted_by_users_id"
+	}),
+	vault_object_keys_user_id: many(vault_object_keys, {
+		relationName: "vault_object_keys_user_id_users_id"
+	}),
+}));
+
+export const organization_invitationsRelations = relations(organization_invitations, ({one}) => ({
+	user: one(users, {
+		fields: [organization_invitations.invited_by_user_id],
+		references: [users.id]
+	}),
+	organization: one(organizations, {
+		fields: [organization_invitations.organization_id],
+		references: [organizations.id]
+	}),
+	role: one(roles, {
+		fields: [organization_invitations.role_id],
+		references: [roles.id]
+	}),
+}));
+
+export const rolesRelations = relations(roles, ({one, many}) => ({
+	organization_invitations: many(organization_invitations),
+	organization: one(organizations, {
+		fields: [roles.organization_id],
+		references: [organizations.id]
+	}),
+	role_permissions: many(role_permissions),
+	team_members: many(team_members),
+	membership_roles: many(membership_roles),
+}));
+
+export const organization_membershipsRelations = relations(organization_memberships, ({one, many}) => ({
+	user_deputy_user_id: one(users, {
+		fields: [organization_memberships.deputy_user_id],
+		references: [users.id],
+		relationName: "organization_memberships_deputy_user_id_users_id"
+	}),
+	organization: one(organizations, {
+		fields: [organization_memberships.organization_id],
+		references: [organizations.id]
+	}),
+	user_user_id: one(users, {
+		fields: [organization_memberships.user_id],
+		references: [users.id],
+		relationName: "organization_memberships_user_id_users_id"
+	}),
+	team_members: many(team_members),
+	membership_roles: many(membership_roles),
+}));
+
+export const audit_logsRelations = relations(audit_logs, ({one}) => ({
+	user: one(users, {
+		fields: [audit_logs.actor_user_id],
+		references: [users.id]
+	}),
+	organization: one(organizations, {
+		fields: [audit_logs.organization_id],
+		references: [organizations.id]
+	}),
+}));
+
+export const project_timesRelations = relations(project_times, ({one}) => ({
+	organization: one(organizations, {
+		fields: [project_times.organization_id],
+		references: [organizations.id]
+	}),
+	project: one(projects, {
+		fields: [project_times.project_id],
+		references: [projects.id]
+	}),
+	subproject: one(subprojects, {
+		fields: [project_times.subproject_id],
+		references: [subprojects.id]
+	}),
+	user: one(users, {
+		fields: [project_times.user_id],
+		references: [users.id]
+	}),
+}));
+
+export const projectsRelations = relations(projects, ({one, many}) => ({
+	project_times: many(project_times),
+	customer_contact: one(customer_contacts, {
+		fields: [projects.customer_contact_id],
+		references: [customer_contacts.id]
+	}),
+	customer: one(customers, {
+		fields: [projects.customer_id],
+		references: [customers.id]
+	}),
+	organization: one(organizations, {
+		fields: [projects.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [projects.owner_user_id],
+		references: [users.id]
+	}),
+	subprojects: many(subprojects),
+	project_time_periods: many(project_time_periods),
+	absence_blocks: many(absence_blocks),
+	customer_notes: many(customer_notes),
+	project_teams: many(project_teams),
+}));
+
+export const subprojectsRelations = relations(subprojects, ({one, many}) => ({
+	project_times: many(project_times),
+	customer_contact: one(customer_contacts, {
+		fields: [subprojects.customer_contact_id],
+		references: [customer_contacts.id]
+	}),
+	organization: one(organizations, {
+		fields: [subprojects.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [subprojects.owner_user_id],
+		references: [users.id]
+	}),
+	project: one(projects, {
+		fields: [subprojects.project_id],
+		references: [projects.id]
+	}),
+}));
+
+export const customer_contactsRelations = relations(customer_contacts, ({one, many}) => ({
+	projects: many(projects),
+	customer: one(customers, {
+		fields: [customer_contacts.customer_id],
+		references: [customers.id]
+	}),
+	organization: one(organizations, {
+		fields: [customer_contacts.organization_id],
+		references: [organizations.id]
+	}),
+	subprojects: many(subprojects),
+}));
+
+export const customersRelations = relations(customers, ({one, many}) => ({
+	projects: many(projects),
+	customer_contacts: many(customer_contacts),
+	customer_documents: many(customer_documents),
+	organization: one(organizations, {
+		fields: [customers.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [customers.owner_user_id],
+		references: [users.id]
+	}),
+	customer_notes: many(customer_notes),
+}));
+
+export const static_dataRelations = relations(static_data, ({one}) => ({
+	organization: one(organizations, {
+		fields: [static_data.organization_id],
+		references: [organizations.id]
+	}),
+}));
+
+export const timesheet_periodsRelations = relations(timesheet_periods, ({one, many}) => ({
+	organization: one(organizations, {
+		fields: [timesheet_periods.organization_id],
+		references: [organizations.id]
+	}),
+	user_reviewed_by_user_id: one(users, {
+		fields: [timesheet_periods.reviewed_by_user_id],
+		references: [users.id],
+		relationName: "timesheet_periods_reviewed_by_user_id_users_id"
+	}),
+	user_user_id: one(users, {
+		fields: [timesheet_periods.user_id],
+		references: [users.id],
+		relationName: "timesheet_periods_user_id_users_id"
+	}),
+	work_time_months: many(work_time_months),
+	timesheet_documents: many(timesheet_documents),
+}));
+
+export const workflowsRelations = relations(workflows, ({one, many}) => ({
+	team: one(teams, {
+		fields: [workflows.assigned_to_team_id],
+		references: [teams.id]
+	}),
+	organization: one(organizations, {
+		fields: [workflows.organization_id],
+		references: [organizations.id]
+	}),
+	workflow_definition: one(workflow_definitions, {
+		fields: [workflows.workflow_def_id],
+		references: [workflow_definitions.workflow_def_id]
+	}),
+	notifications: many(notifications),
+}));
+
+export const teamsRelations = relations(teams, ({one, many}) => ({
+	workflows: many(workflows),
+	user: one(users, {
+		fields: [teams.lead_user_id],
+		references: [users.id]
+	}),
+	organization: one(organizations, {
+		fields: [teams.organization_id],
+		references: [organizations.id]
+	}),
+	absence_blocks: many(absence_blocks),
+	project_teams: many(project_teams),
+	event_teams: many(event_teams),
+	team_members: many(team_members),
+}));
+
+export const workflow_definitionsRelations = relations(workflow_definitions, ({one, many}) => ({
+	workflows: many(workflows),
+	organization: one(organizations, {
+		fields: [workflow_definitions.organization_id],
+		references: [organizations.id]
+	}),
+}));
+
+export const versionsRelations = relations(versions, ({one}) => ({
+	user_created_by_user_id: one(users, {
+		fields: [versions.created_by_user_id],
+		references: [users.id],
+		relationName: "versions_created_by_user_id_users_id"
+	}),
+	user_lastmodified_by_user_id: one(users, {
+		fields: [versions.lastmodified_by_user_id],
+		references: [users.id],
+		relationName: "versions_lastmodified_by_user_id_users_id"
+	}),
+	organization: one(organizations, {
+		fields: [versions.organization_id],
+		references: [organizations.id]
+	}),
+}));
 
 export const absencesRelations = relations(absences, ({one}) => ({
 	document: one(documents, {
@@ -33,291 +499,22 @@ export const documentsRelations = relations(documents, ({one, many}) => ({
 		references: [users.id]
 	}),
 	timesheet_documents: many(timesheet_documents),
+	report_runs: many(report_runs),
+	customer_documents: many(customer_documents),
 	personnel_documents: many(personnel_documents),
 	esign_requests: many(esign_requests),
-	customer_documents: many(customer_documents),
-	report_runs: many(report_runs),
 	library_files: many(library_files),
 	website_pages: many(website_pages),
 }));
 
-export const organizationsRelations = relations(organizations, ({one, many}) => ({
-	user: one(users, {
-		fields: [organizations.created_by_user_id],
-		references: [users.id],
-		relationName: "organizations_created_by_user_id_users_id"
-	}),
+export const work_timesRelations = relations(work_times, ({one}) => ({
 	organization: one(organizations, {
-		fields: [organizations.parent_organization_id],
-		references: [organizations.id],
-		relationName: "organizations_parent_organization_id_organizations_id"
+		fields: [work_times.organization_id],
+		references: [organizations.id]
 	}),
-	organizations: many(organizations, {
-		relationName: "organizations_parent_organization_id_organizations_id"
-	}),
-	users: many(users, {
-		relationName: "users_organization_id_organizations_id"
-	}),
-	organization_memberships: many(organization_memberships),
-	roles: many(roles),
-	organization_invitations: many(organization_invitations),
-	projects: many(projects),
-	audit_logs: many(audit_logs),
-	project_times: many(project_times),
-	timesheet_periods: many(timesheet_periods),
-	workflow_definitions: many(workflow_definitions),
-	versions: many(versions),
-	notifications: many(notifications),
-	work_times: many(work_times),
-	workflows: many(workflows),
-	absences: many(absences),
-	documents: many(documents),
-	work_schedules: many(work_schedules),
-	work_time_months: many(work_time_months),
-	balance_adjustments: many(balance_adjustments),
-	org_holidays: many(org_holidays),
-	field_configs: many(field_config),
-	departments: many(departments),
-	vacation_entitlements: many(vacation_entitlements),
-	employee_assignments: many(employee_assignments),
-	project_time_periods: many(project_time_periods),
-	timesheet_documents: many(timesheet_documents),
-	saved_reports: many(saved_reports),
-	report_schedules: many(report_schedules),
-	report_runs: many(report_runs),
-	balance_years: many(balance_years),
-	assistant_prompts: many(assistant_prompts),
-	flow_trigger_runs: many(flow_trigger_runs),
-	flow_triggers: many(flow_triggers),
-	subprojects: many(subprojects),
-	demo_companies: many(demo_companies),
-	esign_requests: many(esign_requests),
-	organization_esign_keys: many(organization_esign_keys),
-	scim_tokens: many(scim_tokens),
-	core_events: many(core_events),
-	customers: many(customers),
-	customer_notes: many(customer_notes),
-	exchange_rates: many(exchange_rates),
-	customer_documents: many(customer_documents),
-	customer_contacts: many(customer_contacts),
-	personnel_documents: many(personnel_documents),
-	organization_ai_keys: many(organization_ai_keys),
-	vault_groups: many(vault_groups),
-	static_data: many(static_data),
-	ai_usages: many(ai_usage),
-	flows: many(flows),
-	locations: many(locations),
-	organization_domains: many(organization_domains),
-	support_conversations: many(support_conversations),
-	teams: many(teams),
-	library_folders: many(library_folders),
-	absence_blocks: many(absence_blocks),
-	news_posts: many(news_posts),
-	library_files: many(library_files),
-	events: many(events),
-	mail_outboxes: many(mail_outbox),
-	website_pages: many(website_pages),
-	organization_mails: many(organization_mail),
-	website_albums: many(website_albums),
-	websites: many(websites),
-	lists: many(lists),
-	list_entries: many(list_entries),
-	list_counts: many(list_counts),
-	organization_licenses: many(organization_licenses),
-	backup_tombstones: many(backup_tombstones),
-	organization_module_trials: many(organization_module_trials),
-	vault_object_group_keys: many(vault_object_group_keys),
-	vault_object_escrows: many(vault_object_escrow),
-	list_entry_interests: many(list_entry_interests),
-	vault_object_keys: many(vault_object_keys),
-}));
-
-export const usersRelations = relations(users, ({one, many}) => ({
-	absences_reviewed_by_user_id: many(absences, {
-		relationName: "absences_reviewed_by_user_id_users_id"
-	}),
-	absences_user_id: many(absences, {
-		relationName: "absences_user_id_users_id"
-	}),
-	news_posts: many(news_posts),
-	balance_years_closed_by_user_id: many(balance_years, {
-		relationName: "balance_years_closed_by_user_id_users_id"
-	}),
-	balance_years_user_id: many(balance_years, {
-		relationName: "balance_years_user_id_users_id"
-	}),
-	documents: many(documents),
-	work_schedules: many(work_schedules),
-	balance_adjustments_created_by_user_id: many(balance_adjustments, {
-		relationName: "balance_adjustments_created_by_user_id_users_id"
-	}),
-	balance_adjustments_user_id: many(balance_adjustments, {
-		relationName: "balance_adjustments_user_id_users_id"
-	}),
-	vacation_entitlements: many(vacation_entitlements),
-	departments: many(departments),
-	work_time_months_closed_by_user_id: many(work_time_months, {
-		relationName: "work_time_months_closed_by_user_id_users_id"
-	}),
-	work_time_months_user_id: many(work_time_months, {
-		relationName: "work_time_months_user_id_users_id"
-	}),
-	timesheet_documents: many(timesheet_documents),
-	flow_messages: many(flow_messages),
-	personnel_documents_uploaded_by_user_id: many(personnel_documents, {
-		relationName: "personnel_documents_uploaded_by_user_id_users_id"
-	}),
-	personnel_documents_user_id: many(personnel_documents, {
-		relationName: "personnel_documents_user_id_users_id"
-	}),
-	saved_reports: many(saved_reports),
-	organization_memberships_deputy_user_id: many(organization_memberships, {
-		relationName: "organization_memberships_deputy_user_id_users_id"
-	}),
-	organization_memberships_user_id: many(organization_memberships, {
-		relationName: "organization_memberships_user_id_users_id"
-	}),
-	project_times: many(project_times),
-	versions_created_by_user_id: many(versions, {
-		relationName: "versions_created_by_user_id_users_id"
-	}),
-	versions_lastmodified_by_user_id: many(versions, {
-		relationName: "versions_lastmodified_by_user_id_users_id"
-	}),
-	ai_usages: many(ai_usage),
-	work_times: many(work_times),
-	flow_trigger_runs: many(flow_trigger_runs),
-	user_two_factors: many(user_two_factor),
-	flows_about_user_id: many(flows, {
-		relationName: "flows_about_user_id_users_id"
-	}),
-	flows_assignee_user_id: many(flows, {
-		relationName: "flows_assignee_user_id_users_id"
-	}),
-	flows_requester_user_id: many(flows, {
-		relationName: "flows_requester_user_id_users_id"
-	}),
-	projects: many(projects),
-	vault_user_keys: many(vault_user_keys),
-	customers: many(customers),
-	customer_notes: many(customer_notes),
-	support_conversations: many(support_conversations),
-	support_messages: many(support_messages),
-	assistant_prompts: many(assistant_prompts),
-	employee_assignments_manager_user_id: many(employee_assignments, {
-		relationName: "employee_assignments_manager_user_id_users_id"
-	}),
-	employee_assignments_user_id: many(employee_assignments, {
-		relationName: "employee_assignments_user_id_users_id"
-	}),
-	esign_requests: many(esign_requests),
-	project_time_periods_reviewed_by_user_id: many(project_time_periods, {
-		relationName: "project_time_periods_reviewed_by_user_id_users_id"
-	}),
-	project_time_periods_user_id: many(project_time_periods, {
-		relationName: "project_time_periods_user_id_users_id"
-	}),
-	organization: one(organizations, {
-		fields: [users.organization_id],
-		references: [organizations.id],
-		relationName: "users_organization_id_organizations_id"
-	}),
-	organizations: many(organizations, {
-		relationName: "organizations_created_by_user_id_users_id"
-	}),
-	customer_documents: many(customer_documents),
-	organization_esign_keys: many(organization_esign_keys),
-	scim_tokens: many(scim_tokens),
-	audit_logs: many(audit_logs),
-	vault_groups: many(vault_groups),
-	report_runs: many(report_runs),
-	core_events_actor_user_id: many(core_events, {
-		relationName: "core_events_actor_user_id_users_id"
-	}),
-	core_events_user_id: many(core_events, {
-		relationName: "core_events_user_id_users_id"
-	}),
-	notifications: many(notifications),
-	organization_invitations: many(organization_invitations),
-	subprojects: many(subprojects),
-	teams: many(teams),
-	timesheet_periods_reviewed_by_user_id: many(timesheet_periods, {
-		relationName: "timesheet_periods_reviewed_by_user_id_users_id"
-	}),
-	timesheet_periods_user_id: many(timesheet_periods, {
-		relationName: "timesheet_periods_user_id_users_id"
-	}),
-	absence_blocks: many(absence_blocks),
-	library_files: many(library_files),
-	events: many(events),
-	list_counts_closed_by: many(list_counts, {
-		relationName: "list_counts_closed_by_users_id"
-	}),
-	list_counts_started_by: many(list_counts, {
-		relationName: "list_counts_started_by_users_id"
-	}),
-	lists: many(lists),
-	list_entries: many(list_entries),
-	news_post_reads: many(news_post_reads),
-	membership_roles: many(membership_roles),
-	vault_group_members_granted_by: many(vault_group_members, {
-		relationName: "vault_group_members_granted_by_users_id"
-	}),
-	vault_group_members_user_id: many(vault_group_members, {
-		relationName: "vault_group_members_user_id_users_id"
-	}),
-	organization_module_trials: many(organization_module_trials),
-	event_responses: many(event_responses),
-	list_entry_interests: many(list_entry_interests),
-	vault_object_keys_granted_by: many(vault_object_keys, {
-		relationName: "vault_object_keys_granted_by_users_id"
-	}),
-	vault_object_keys_user_id: many(vault_object_keys, {
-		relationName: "vault_object_keys_user_id_users_id"
-	}),
-}));
-
-export const news_postsRelations = relations(news_posts, ({one, many}) => ({
 	user: one(users, {
-		fields: [news_posts.author_user_id],
+		fields: [work_times.user_id],
 		references: [users.id]
-	}),
-	organization: one(organizations, {
-		fields: [news_posts.organization_id],
-		references: [organizations.id]
-	}),
-	newsletter_deliveries: many(newsletter_deliveries),
-	news_post_reads: many(news_post_reads),
-}));
-
-export const balance_yearsRelations = relations(balance_years, ({one}) => ({
-	user_closed_by_user_id: one(users, {
-		fields: [balance_years.closed_by_user_id],
-		references: [users.id],
-		relationName: "balance_years_closed_by_user_id_users_id"
-	}),
-	organization: one(organizations, {
-		fields: [balance_years.organization_id],
-		references: [organizations.id]
-	}),
-	user_user_id: one(users, {
-		fields: [balance_years.user_id],
-		references: [users.id],
-		relationName: "balance_years_user_id_users_id"
-	}),
-}));
-
-export const mail_outboxRelations = relations(mail_outbox, ({one}) => ({
-	organization: one(organizations, {
-		fields: [mail_outbox.organization_id],
-		references: [organizations.id]
-	}),
-}));
-
-export const organization_mailRelations = relations(organization_mail, ({one}) => ({
-	organization: one(organizations, {
-		fields: [organization_mail.organization_id],
-		references: [organizations.id]
 	}),
 }));
 
@@ -328,31 +525,40 @@ export const field_configRelations = relations(field_config, ({one}) => ({
 	}),
 }));
 
-export const work_schedulesRelations = relations(work_schedules, ({one}) => ({
-	organization: one(organizations, {
-		fields: [work_schedules.organization_id],
-		references: [organizations.id]
-	}),
+export const departmentsRelations = relations(departments, ({one, many}) => ({
 	user: one(users, {
-		fields: [work_schedules.user_id],
+		fields: [departments.leader_user_id],
 		references: [users.id]
 	}),
-}));
-
-export const balance_adjustmentsRelations = relations(balance_adjustments, ({one}) => ({
-	user_created_by_user_id: one(users, {
-		fields: [balance_adjustments.created_by_user_id],
-		references: [users.id],
-		relationName: "balance_adjustments_created_by_user_id_users_id"
-	}),
 	organization: one(organizations, {
-		fields: [balance_adjustments.organization_id],
+		fields: [departments.organization_id],
 		references: [organizations.id]
 	}),
-	user_user_id: one(users, {
-		fields: [balance_adjustments.user_id],
+	employee_assignments: many(employee_assignments),
+	flows: many(flows),
+	flow_triggers: many(flow_triggers),
+	vault_groups: many(vault_groups),
+	absence_blocks: many(absence_blocks),
+}));
+
+export const work_time_monthsRelations = relations(work_time_months, ({one}) => ({
+	user_closed_by_user_id: one(users, {
+		fields: [work_time_months.closed_by_user_id],
 		references: [users.id],
-		relationName: "balance_adjustments_user_id_users_id"
+		relationName: "work_time_months_closed_by_user_id_users_id"
+	}),
+	organization: one(organizations, {
+		fields: [work_time_months.organization_id],
+		references: [organizations.id]
+	}),
+	timesheet_period: one(timesheet_periods, {
+		fields: [work_time_months.timesheet_period_id],
+		references: [timesheet_periods.id]
+	}),
+	user_user_id: one(users, {
+		fields: [work_time_months.user_id],
+		references: [users.id],
+		relationName: "work_time_months_user_id_users_id"
 	}),
 }));
 
@@ -387,59 +593,28 @@ export const locationsRelations = relations(locations, ({one, many}) => ({
 	}),
 }));
 
-export const departmentsRelations = relations(departments, ({one, many}) => ({
-	user: one(users, {
-		fields: [departments.leader_user_id],
-		references: [users.id]
+export const employee_assignmentsRelations = relations(employee_assignments, ({one}) => ({
+	department: one(departments, {
+		fields: [employee_assignments.department_id],
+		references: [departments.id]
 	}),
-	organization: one(organizations, {
-		fields: [departments.organization_id],
-		references: [organizations.id]
+	location: one(locations, {
+		fields: [employee_assignments.location_id],
+		references: [locations.id]
 	}),
-	flow_triggers: many(flow_triggers),
-	flows: many(flows),
-	employee_assignments: many(employee_assignments),
-	vault_groups: many(vault_groups),
-	absence_blocks: many(absence_blocks),
-}));
-
-export const work_time_monthsRelations = relations(work_time_months, ({one}) => ({
-	user_closed_by_user_id: one(users, {
-		fields: [work_time_months.closed_by_user_id],
+	user_manager_user_id: one(users, {
+		fields: [employee_assignments.manager_user_id],
 		references: [users.id],
-		relationName: "work_time_months_closed_by_user_id_users_id"
+		relationName: "employee_assignments_manager_user_id_users_id"
 	}),
 	organization: one(organizations, {
-		fields: [work_time_months.organization_id],
+		fields: [employee_assignments.organization_id],
 		references: [organizations.id]
-	}),
-	timesheet_period: one(timesheet_periods, {
-		fields: [work_time_months.timesheet_period_id],
-		references: [timesheet_periods.id]
 	}),
 	user_user_id: one(users, {
-		fields: [work_time_months.user_id],
+		fields: [employee_assignments.user_id],
 		references: [users.id],
-		relationName: "work_time_months_user_id_users_id"
-	}),
-}));
-
-export const timesheet_periodsRelations = relations(timesheet_periods, ({one, many}) => ({
-	work_time_months: many(work_time_months),
-	timesheet_documents: many(timesheet_documents),
-	organization: one(organizations, {
-		fields: [timesheet_periods.organization_id],
-		references: [organizations.id]
-	}),
-	user_reviewed_by_user_id: one(users, {
-		fields: [timesheet_periods.reviewed_by_user_id],
-		references: [users.id],
-		relationName: "timesheet_periods_reviewed_by_user_id_users_id"
-	}),
-	user_user_id: one(users, {
-		fields: [timesheet_periods.user_id],
-		references: [users.id],
-		relationName: "timesheet_periods_user_id_users_id"
+		relationName: "employee_assignments_user_id_users_id"
 	}),
 }));
 
@@ -460,6 +635,18 @@ export const timesheet_documentsRelations = relations(timesheet_documents, ({one
 		fields: [timesheet_documents.user_id],
 		references: [users.id]
 	}),
+}));
+
+export const saved_reportsRelations = relations(saved_reports, ({one, many}) => ({
+	organization: one(organizations, {
+		fields: [saved_reports.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [saved_reports.owner_user_id],
+		references: [users.id]
+	}),
+	report_schedules: many(report_schedules),
 }));
 
 export const flow_messagesRelations = relations(flow_messages, ({one}) => ({
@@ -500,39 +687,6 @@ export const flowsRelations = relations(flows, ({one, many}) => ({
 	}),
 }));
 
-export const personnel_documentsRelations = relations(personnel_documents, ({one}) => ({
-	document: one(documents, {
-		fields: [personnel_documents.document_id],
-		references: [documents.id]
-	}),
-	organization: one(organizations, {
-		fields: [personnel_documents.organization_id],
-		references: [organizations.id]
-	}),
-	user_uploaded_by_user_id: one(users, {
-		fields: [personnel_documents.uploaded_by_user_id],
-		references: [users.id],
-		relationName: "personnel_documents_uploaded_by_user_id_users_id"
-	}),
-	user_user_id: one(users, {
-		fields: [personnel_documents.user_id],
-		references: [users.id],
-		relationName: "personnel_documents_user_id_users_id"
-	}),
-}));
-
-export const saved_reportsRelations = relations(saved_reports, ({one, many}) => ({
-	organization: one(organizations, {
-		fields: [saved_reports.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [saved_reports.owner_user_id],
-		references: [users.id]
-	}),
-	report_schedules: many(report_schedules),
-}));
-
 export const report_schedulesRelations = relations(report_schedules, ({one, many}) => ({
 	organization: one(organizations, {
 		fields: [report_schedules.organization_id],
@@ -545,171 +699,21 @@ export const report_schedulesRelations = relations(report_schedules, ({one, many
 	report_runs: many(report_runs),
 }));
 
-export const organization_membershipsRelations = relations(organization_memberships, ({one, many}) => ({
-	user_deputy_user_id: one(users, {
-		fields: [organization_memberships.deputy_user_id],
-		references: [users.id],
-		relationName: "organization_memberships_deputy_user_id_users_id"
+export const report_runsRelations = relations(report_runs, ({one}) => ({
+	document: one(documents, {
+		fields: [report_runs.document_id],
+		references: [documents.id]
 	}),
 	organization: one(organizations, {
-		fields: [organization_memberships.organization_id],
+		fields: [report_runs.organization_id],
 		references: [organizations.id]
 	}),
-	user_user_id: one(users, {
-		fields: [organization_memberships.user_id],
-		references: [users.id],
-		relationName: "organization_memberships_user_id_users_id"
-	}),
-	team_members: many(team_members),
-	membership_roles: many(membership_roles),
-}));
-
-export const project_timesRelations = relations(project_times, ({one}) => ({
-	organization: one(organizations, {
-		fields: [project_times.organization_id],
-		references: [organizations.id]
-	}),
-	project: one(projects, {
-		fields: [project_times.project_id],
-		references: [projects.id]
-	}),
-	subproject: one(subprojects, {
-		fields: [project_times.subproject_id],
-		references: [subprojects.id]
+	report_schedule: one(report_schedules, {
+		fields: [report_runs.schedule_id],
+		references: [report_schedules.id]
 	}),
 	user: one(users, {
-		fields: [project_times.user_id],
-		references: [users.id]
-	}),
-}));
-
-export const projectsRelations = relations(projects, ({one, many}) => ({
-	project_times: many(project_times),
-	customer_contact: one(customer_contacts, {
-		fields: [projects.customer_contact_id],
-		references: [customer_contacts.id]
-	}),
-	customer: one(customers, {
-		fields: [projects.customer_id],
-		references: [customers.id]
-	}),
-	organization: one(organizations, {
-		fields: [projects.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [projects.owner_user_id],
-		references: [users.id]
-	}),
-	customer_notes: many(customer_notes),
-	project_time_periods: many(project_time_periods),
-	subprojects: many(subprojects),
-	absence_blocks: many(absence_blocks),
-	project_teams: many(project_teams),
-}));
-
-export const subprojectsRelations = relations(subprojects, ({one, many}) => ({
-	project_times: many(project_times),
-	customer_contact: one(customer_contacts, {
-		fields: [subprojects.customer_contact_id],
-		references: [customer_contacts.id]
-	}),
-	organization: one(organizations, {
-		fields: [subprojects.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [subprojects.owner_user_id],
-		references: [users.id]
-	}),
-	project: one(projects, {
-		fields: [subprojects.project_id],
-		references: [projects.id]
-	}),
-}));
-
-export const static_dataRelations = relations(static_data, ({one}) => ({
-	organization: one(organizations, {
-		fields: [static_data.organization_id],
-		references: [organizations.id]
-	}),
-}));
-
-export const workflowsRelations = relations(workflows, ({one, many}) => ({
-	team: one(teams, {
-		fields: [workflows.assigned_to_team_id],
-		references: [teams.id]
-	}),
-	organization: one(organizations, {
-		fields: [workflows.organization_id],
-		references: [organizations.id]
-	}),
-	workflow_definition: one(workflow_definitions, {
-		fields: [workflows.workflow_def_id],
-		references: [workflow_definitions.workflow_def_id]
-	}),
-	notifications: many(notifications),
-}));
-
-export const teamsRelations = relations(teams, ({one, many}) => ({
-	workflows: many(workflows),
-	user: one(users, {
-		fields: [teams.lead_user_id],
-		references: [users.id]
-	}),
-	organization: one(organizations, {
-		fields: [teams.organization_id],
-		references: [organizations.id]
-	}),
-	absence_blocks: many(absence_blocks),
-	event_teams: many(event_teams),
-	project_teams: many(project_teams),
-	team_members: many(team_members),
-}));
-
-export const workflow_definitionsRelations = relations(workflow_definitions, ({one, many}) => ({
-	workflows: many(workflows),
-	organization: one(organizations, {
-		fields: [workflow_definitions.organization_id],
-		references: [organizations.id]
-	}),
-}));
-
-export const versionsRelations = relations(versions, ({one}) => ({
-	user_created_by_user_id: one(users, {
-		fields: [versions.created_by_user_id],
-		references: [users.id],
-		relationName: "versions_created_by_user_id_users_id"
-	}),
-	user_lastmodified_by_user_id: one(users, {
-		fields: [versions.lastmodified_by_user_id],
-		references: [users.id],
-		relationName: "versions_lastmodified_by_user_id_users_id"
-	}),
-	organization: one(organizations, {
-		fields: [versions.organization_id],
-		references: [organizations.id]
-	}),
-}));
-
-export const ai_usageRelations = relations(ai_usage, ({one}) => ({
-	organization: one(organizations, {
-		fields: [ai_usage.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [ai_usage.user_id],
-		references: [users.id]
-	}),
-}));
-
-export const work_timesRelations = relations(work_times, ({one}) => ({
-	organization: one(organizations, {
-		fields: [work_times.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [work_times.user_id],
+		fields: [report_runs.user_id],
 		references: [users.id]
 	}),
 }));
@@ -718,6 +722,17 @@ export const exchange_ratesRelations = relations(exchange_rates, ({one}) => ({
 	organization: one(organizations, {
 		fields: [exchange_rates.organization_id],
 		references: [organizations.id]
+	}),
+}));
+
+export const assistant_promptsRelations = relations(assistant_prompts, ({one}) => ({
+	organization: one(organizations, {
+		fields: [assistant_prompts.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [assistant_prompts.user_id],
+		references: [users.id]
 	}),
 }));
 
@@ -743,46 +758,11 @@ export const flow_triggersRelations = relations(flow_triggers, ({one}) => ({
 	}),
 }));
 
-export const user_two_factorRelations = relations(user_two_factor, ({one}) => ({
-	user: one(users, {
-		fields: [user_two_factor.user_id],
-		references: [users.id]
-	}),
-}));
-
 export const organization_ai_keysRelations = relations(organization_ai_keys, ({one}) => ({
 	organization: one(organizations, {
 		fields: [organization_ai_keys.organization_id],
 		references: [organizations.id]
 	}),
-}));
-
-export const customer_contactsRelations = relations(customer_contacts, ({one, many}) => ({
-	projects: many(projects),
-	customer: one(customers, {
-		fields: [customer_contacts.customer_id],
-		references: [customers.id]
-	}),
-	organization: one(organizations, {
-		fields: [customer_contacts.organization_id],
-		references: [organizations.id]
-	}),
-	subprojects: many(subprojects),
-}));
-
-export const customersRelations = relations(customers, ({one, many}) => ({
-	projects: many(projects),
-	customer_contacts: many(customer_contacts),
-	organization: one(organizations, {
-		fields: [customers.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [customers.owner_user_id],
-		references: [users.id]
-	}),
-	customer_notes: many(customer_notes),
-	customer_documents: many(customer_documents),
 }));
 
 export const vault_user_keysRelations = relations(vault_user_keys, ({one}) => ({
@@ -796,139 +776,6 @@ export const demo_companiesRelations = relations(demo_companies, ({one}) => ({
 	organization: one(organizations, {
 		fields: [demo_companies.organization_id],
 		references: [organizations.id]
-	}),
-}));
-
-export const customer_notesRelations = relations(customer_notes, ({one}) => ({
-	user: one(users, {
-		fields: [customer_notes.author_user_id],
-		references: [users.id]
-	}),
-	customer: one(customers, {
-		fields: [customer_notes.customer_id],
-		references: [customers.id]
-	}),
-	organization: one(organizations, {
-		fields: [customer_notes.organization_id],
-		references: [organizations.id]
-	}),
-	project: one(projects, {
-		fields: [customer_notes.project_id],
-		references: [projects.id]
-	}),
-}));
-
-export const support_conversationsRelations = relations(support_conversations, ({one, many}) => ({
-	organization: one(organizations, {
-		fields: [support_conversations.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [support_conversations.user_id],
-		references: [users.id]
-	}),
-	support_messages: many(support_messages),
-}));
-
-export const support_messagesRelations = relations(support_messages, ({one}) => ({
-	support_conversation: one(support_conversations, {
-		fields: [support_messages.conversation_id],
-		references: [support_conversations.id]
-	}),
-	user: one(users, {
-		fields: [support_messages.operator_user_id],
-		references: [users.id]
-	}),
-}));
-
-export const assistant_promptsRelations = relations(assistant_prompts, ({one}) => ({
-	organization: one(organizations, {
-		fields: [assistant_prompts.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [assistant_prompts.user_id],
-		references: [users.id]
-	}),
-}));
-
-export const employee_assignmentsRelations = relations(employee_assignments, ({one}) => ({
-	department: one(departments, {
-		fields: [employee_assignments.department_id],
-		references: [departments.id]
-	}),
-	location: one(locations, {
-		fields: [employee_assignments.location_id],
-		references: [locations.id]
-	}),
-	user_manager_user_id: one(users, {
-		fields: [employee_assignments.manager_user_id],
-		references: [users.id],
-		relationName: "employee_assignments_manager_user_id_users_id"
-	}),
-	organization: one(organizations, {
-		fields: [employee_assignments.organization_id],
-		references: [organizations.id]
-	}),
-	user_user_id: one(users, {
-		fields: [employee_assignments.user_id],
-		references: [users.id],
-		relationName: "employee_assignments_user_id_users_id"
-	}),
-}));
-
-export const esign_requestsRelations = relations(esign_requests, ({one}) => ({
-	organization: one(organizations, {
-		fields: [esign_requests.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [esign_requests.requested_by_user_id],
-		references: [users.id]
-	}),
-	document: one(documents, {
-		fields: [esign_requests.signed_document_id],
-		references: [documents.id]
-	}),
-}));
-
-export const project_time_periodsRelations = relations(project_time_periods, ({one}) => ({
-	organization: one(organizations, {
-		fields: [project_time_periods.organization_id],
-		references: [organizations.id]
-	}),
-	project: one(projects, {
-		fields: [project_time_periods.project_id],
-		references: [projects.id]
-	}),
-	user_reviewed_by_user_id: one(users, {
-		fields: [project_time_periods.reviewed_by_user_id],
-		references: [users.id],
-		relationName: "project_time_periods_reviewed_by_user_id_users_id"
-	}),
-	user_user_id: one(users, {
-		fields: [project_time_periods.user_id],
-		references: [users.id],
-		relationName: "project_time_periods_user_id_users_id"
-	}),
-}));
-
-export const customer_documentsRelations = relations(customer_documents, ({one}) => ({
-	customer: one(customers, {
-		fields: [customer_documents.customer_id],
-		references: [customers.id]
-	}),
-	document: one(documents, {
-		fields: [customer_documents.document_id],
-		references: [documents.id]
-	}),
-	organization: one(organizations, {
-		fields: [customer_documents.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [customer_documents.uploaded_by_user_id],
-		references: [users.id]
 	}),
 }));
 
@@ -954,13 +801,32 @@ export const scim_tokensRelations = relations(scim_tokens, ({one}) => ({
 	}),
 }));
 
-export const audit_logsRelations = relations(audit_logs, ({one}) => ({
+export const support_messagesRelations = relations(support_messages, ({one}) => ({
+	support_conversation: one(support_conversations, {
+		fields: [support_messages.conversation_id],
+		references: [support_conversations.id]
+	}),
 	user: one(users, {
-		fields: [audit_logs.actor_user_id],
+		fields: [support_messages.operator_user_id],
 		references: [users.id]
 	}),
+}));
+
+export const support_conversationsRelations = relations(support_conversations, ({one, many}) => ({
+	support_messages: many(support_messages),
 	organization: one(organizations, {
-		fields: [audit_logs.organization_id],
+		fields: [support_conversations.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [support_conversations.user_id],
+		references: [users.id]
+	}),
+}));
+
+export const organization_domainsRelations = relations(organization_domains, ({one}) => ({
+	organization: one(organizations, {
+		fields: [organization_domains.organization_id],
 		references: [organizations.id]
 	}),
 }));
@@ -982,34 +848,136 @@ export const vault_groupsRelations = relations(vault_groups, ({one, many}) => ({
 	vault_object_group_keys: many(vault_object_group_keys),
 }));
 
-export const report_runsRelations = relations(report_runs, ({one}) => ({
-	document: one(documents, {
-		fields: [report_runs.document_id],
-		references: [documents.id]
+export const balance_adjustmentsRelations = relations(balance_adjustments, ({one}) => ({
+	user_created_by_user_id: one(users, {
+		fields: [balance_adjustments.created_by_user_id],
+		references: [users.id],
+		relationName: "balance_adjustments_created_by_user_id_users_id"
 	}),
 	organization: one(organizations, {
-		fields: [report_runs.organization_id],
+		fields: [balance_adjustments.organization_id],
 		references: [organizations.id]
 	}),
-	report_schedule: one(report_schedules, {
-		fields: [report_runs.schedule_id],
-		references: [report_schedules.id]
+	user_user_id: one(users, {
+		fields: [balance_adjustments.user_id],
+		references: [users.id],
+		relationName: "balance_adjustments_user_id_users_id"
+	}),
+}));
+
+export const ai_usageRelations = relations(ai_usage, ({one}) => ({
+	organization: one(organizations, {
+		fields: [ai_usage.organization_id],
+		references: [organizations.id]
 	}),
 	user: one(users, {
-		fields: [report_runs.user_id],
+		fields: [ai_usage.user_id],
 		references: [users.id]
 	}),
 }));
 
-export const rolesRelations = relations(roles, ({one, many}) => ({
+export const balance_yearsRelations = relations(balance_years, ({one}) => ({
+	user_closed_by_user_id: one(users, {
+		fields: [balance_years.closed_by_user_id],
+		references: [users.id],
+		relationName: "balance_years_closed_by_user_id_users_id"
+	}),
 	organization: one(organizations, {
-		fields: [roles.organization_id],
+		fields: [balance_years.organization_id],
 		references: [organizations.id]
 	}),
-	organization_invitations: many(organization_invitations),
-	role_permissions: many(role_permissions),
-	team_members: many(team_members),
-	membership_roles: many(membership_roles),
+	user_user_id: one(users, {
+		fields: [balance_years.user_id],
+		references: [users.id],
+		relationName: "balance_years_user_id_users_id"
+	}),
+}));
+
+export const notificationsRelations = relations(notifications, ({one}) => ({
+	organization: one(organizations, {
+		fields: [notifications.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [notifications.recipient_user_id],
+		references: [users.id]
+	}),
+	workflow: one(workflows, {
+		fields: [notifications.workflow_id],
+		references: [workflows.workflow_id]
+	}),
+}));
+
+export const customer_documentsRelations = relations(customer_documents, ({one}) => ({
+	customer: one(customers, {
+		fields: [customer_documents.customer_id],
+		references: [customers.id]
+	}),
+	document: one(documents, {
+		fields: [customer_documents.document_id],
+		references: [documents.id]
+	}),
+	organization: one(organizations, {
+		fields: [customer_documents.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [customer_documents.uploaded_by_user_id],
+		references: [users.id]
+	}),
+}));
+
+export const project_time_periodsRelations = relations(project_time_periods, ({one}) => ({
+	organization: one(organizations, {
+		fields: [project_time_periods.organization_id],
+		references: [organizations.id]
+	}),
+	project: one(projects, {
+		fields: [project_time_periods.project_id],
+		references: [projects.id]
+	}),
+	user_reviewed_by_user_id: one(users, {
+		fields: [project_time_periods.reviewed_by_user_id],
+		references: [users.id],
+		relationName: "project_time_periods_reviewed_by_user_id_users_id"
+	}),
+	user_user_id: one(users, {
+		fields: [project_time_periods.user_id],
+		references: [users.id],
+		relationName: "project_time_periods_user_id_users_id"
+	}),
+}));
+
+export const work_schedulesRelations = relations(work_schedules, ({one}) => ({
+	organization: one(organizations, {
+		fields: [work_schedules.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [work_schedules.user_id],
+		references: [users.id]
+	}),
+}));
+
+export const personnel_documentsRelations = relations(personnel_documents, ({one}) => ({
+	document: one(documents, {
+		fields: [personnel_documents.document_id],
+		references: [documents.id]
+	}),
+	organization: one(organizations, {
+		fields: [personnel_documents.organization_id],
+		references: [organizations.id]
+	}),
+	user_uploaded_by_user_id: one(users, {
+		fields: [personnel_documents.uploaded_by_user_id],
+		references: [users.id],
+		relationName: "personnel_documents_uploaded_by_user_id_users_id"
+	}),
+	user_user_id: one(users, {
+		fields: [personnel_documents.user_id],
+		references: [users.id],
+		relationName: "personnel_documents_user_id_users_id"
+	}),
 }));
 
 export const core_eventsRelations = relations(core_events, ({one}) => ({
@@ -1029,40 +997,18 @@ export const core_eventsRelations = relations(core_events, ({one}) => ({
 	}),
 }));
 
-export const notificationsRelations = relations(notifications, ({one}) => ({
+export const esign_requestsRelations = relations(esign_requests, ({one}) => ({
 	organization: one(organizations, {
-		fields: [notifications.organization_id],
+		fields: [esign_requests.organization_id],
 		references: [organizations.id]
 	}),
 	user: one(users, {
-		fields: [notifications.recipient_user_id],
+		fields: [esign_requests.requested_by_user_id],
 		references: [users.id]
 	}),
-	workflow: one(workflows, {
-		fields: [notifications.workflow_id],
-		references: [workflows.workflow_id]
-	}),
-}));
-
-export const organization_domainsRelations = relations(organization_domains, ({one}) => ({
-	organization: one(organizations, {
-		fields: [organization_domains.organization_id],
-		references: [organizations.id]
-	}),
-}));
-
-export const organization_invitationsRelations = relations(organization_invitations, ({one}) => ({
-	user: one(users, {
-		fields: [organization_invitations.invited_by_user_id],
-		references: [users.id]
-	}),
-	organization: one(organizations, {
-		fields: [organization_invitations.organization_id],
-		references: [organizations.id]
-	}),
-	role: one(roles, {
-		fields: [organization_invitations.role_id],
-		references: [roles.id]
+	document: one(documents, {
+		fields: [esign_requests.signed_document_id],
+		references: [documents.id]
 	}),
 }));
 
@@ -1086,6 +1032,38 @@ export const absence_blocksRelations = relations(absence_blocks, ({one}) => ({
 	team: one(teams, {
 		fields: [absence_blocks.team_id],
 		references: [teams.id]
+	}),
+}));
+
+export const news_postsRelations = relations(news_posts, ({one, many}) => ({
+	user: one(users, {
+		fields: [news_posts.author_user_id],
+		references: [users.id]
+	}),
+	organization: one(organizations, {
+		fields: [news_posts.organization_id],
+		references: [organizations.id]
+	}),
+	newsletter_deliveries: many(newsletter_deliveries),
+	news_post_reads: many(news_post_reads),
+}));
+
+export const customer_notesRelations = relations(customer_notes, ({one}) => ({
+	user: one(users, {
+		fields: [customer_notes.author_user_id],
+		references: [users.id]
+	}),
+	customer: one(customers, {
+		fields: [customer_notes.customer_id],
+		references: [customers.id]
+	}),
+	organization: one(organizations, {
+		fields: [customer_notes.organization_id],
+		references: [organizations.id]
+	}),
+	project: one(projects, {
+		fields: [customer_notes.project_id],
+		references: [projects.id]
 	}),
 }));
 
@@ -1116,7 +1094,19 @@ export const library_filesRelations = relations(library_files, ({one}) => ({
 	}),
 }));
 
+export const website_albumsRelations = relations(website_albums, ({one}) => ({
+	event: one(events, {
+		fields: [website_albums.event_id],
+		references: [events.id]
+	}),
+	organization: one(organizations, {
+		fields: [website_albums.organization_id],
+		references: [organizations.id]
+	}),
+}));
+
 export const eventsRelations = relations(events, ({one, many}) => ({
+	website_albums: many(website_albums),
 	user: one(users, {
 		fields: [events.created_by],
 		references: [users.id]
@@ -1125,7 +1115,6 @@ export const eventsRelations = relations(events, ({one, many}) => ({
 		fields: [events.organization_id],
 		references: [organizations.id]
 	}),
-	website_albums: many(website_albums),
 	event_teams: many(event_teams),
 	event_responses: many(event_responses),
 }));
@@ -1141,13 +1130,9 @@ export const website_pagesRelations = relations(website_pages, ({one}) => ({
 	}),
 }));
 
-export const website_albumsRelations = relations(website_albums, ({one}) => ({
-	event: one(events, {
-		fields: [website_albums.event_id],
-		references: [events.id]
-	}),
+export const mail_outboxRelations = relations(mail_outbox, ({one}) => ({
 	organization: one(organizations, {
-		fields: [website_albums.organization_id],
+		fields: [mail_outbox.organization_id],
 		references: [organizations.id]
 	}),
 }));
@@ -1157,6 +1142,42 @@ export const websitesRelations = relations(websites, ({one}) => ({
 		fields: [websites.organization_id],
 		references: [organizations.id]
 	}),
+}));
+
+export const organization_mailRelations = relations(organization_mail, ({one}) => ({
+	organization: one(organizations, {
+		fields: [organization_mail.organization_id],
+		references: [organizations.id]
+	}),
+}));
+
+export const listsRelations = relations(lists, ({one, many}) => ({
+	organization: one(organizations, {
+		fields: [lists.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [lists.owner_user_id],
+		references: [users.id]
+	}),
+	list_entries: many(list_entries),
+	list_counts: many(list_counts),
+}));
+
+export const list_entriesRelations = relations(list_entries, ({one, many}) => ({
+	user: one(users, {
+		fields: [list_entries.added_by],
+		references: [users.id]
+	}),
+	list: one(lists, {
+		fields: [list_entries.list_id],
+		references: [lists.id]
+	}),
+	organization: one(organizations, {
+		fields: [list_entries.organization_id],
+		references: [organizations.id]
+	}),
+	list_entry_interests: many(list_entry_interests),
 }));
 
 export const list_countsRelations = relations(list_counts, ({one}) => ({
@@ -1180,35 +1201,6 @@ export const list_countsRelations = relations(list_counts, ({one}) => ({
 	}),
 }));
 
-export const listsRelations = relations(lists, ({one, many}) => ({
-	list_counts: many(list_counts),
-	organization: one(organizations, {
-		fields: [lists.organization_id],
-		references: [organizations.id]
-	}),
-	user: one(users, {
-		fields: [lists.owner_user_id],
-		references: [users.id]
-	}),
-	list_entries: many(list_entries),
-}));
-
-export const list_entriesRelations = relations(list_entries, ({one, many}) => ({
-	user: one(users, {
-		fields: [list_entries.added_by],
-		references: [users.id]
-	}),
-	list: one(lists, {
-		fields: [list_entries.list_id],
-		references: [lists.id]
-	}),
-	organization: one(organizations, {
-		fields: [list_entries.organization_id],
-		references: [organizations.id]
-	}),
-	list_entry_interests: many(list_entry_interests),
-}));
-
 export const role_permissionsRelations = relations(role_permissions, ({one}) => ({
 	permission: one(permissions, {
 		fields: [role_permissions.permission_id],
@@ -1224,17 +1216,6 @@ export const permissionsRelations = relations(permissions, ({many}) => ({
 	role_permissions: many(role_permissions),
 }));
 
-export const event_teamsRelations = relations(event_teams, ({one}) => ({
-	event: one(events, {
-		fields: [event_teams.event_id],
-		references: [events.id]
-	}),
-	team: one(teams, {
-		fields: [event_teams.team_id],
-		references: [teams.id]
-	}),
-}));
-
 export const project_teamsRelations = relations(project_teams, ({one}) => ({
 	project: one(projects, {
 		fields: [project_teams.project_id],
@@ -1242,6 +1223,17 @@ export const project_teamsRelations = relations(project_teams, ({one}) => ({
 	}),
 	team: one(teams, {
 		fields: [project_teams.team_id],
+		references: [teams.id]
+	}),
+}));
+
+export const event_teamsRelations = relations(event_teams, ({one}) => ({
+	event: one(events, {
+		fields: [event_teams.event_id],
+		references: [events.id]
+	}),
+	team: one(teams, {
+		fields: [event_teams.team_id],
 		references: [teams.id]
 	}),
 }));
@@ -1276,20 +1268,9 @@ export const team_membersRelations = relations(team_members, ({one}) => ({
 	}),
 }));
 
-export const news_post_readsRelations = relations(news_post_reads, ({one}) => ({
-	news_post: one(news_posts, {
-		fields: [news_post_reads.post_id],
-		references: [news_posts.id]
-	}),
-	user: one(users, {
-		fields: [news_post_reads.user_id],
-		references: [users.id]
-	}),
-}));
-
-export const organization_licensesRelations = relations(organization_licenses, ({one}) => ({
+export const backup_tombstonesRelations = relations(backup_tombstones, ({one}) => ({
 	organization: one(organizations, {
-		fields: [organization_licenses.organization_id],
+		fields: [backup_tombstones.organization_id],
 		references: [organizations.id]
 	}),
 }));
@@ -1309,6 +1290,13 @@ export const membership_rolesRelations = relations(membership_roles, ({one}) => 
 	}),
 }));
 
+export const organization_licensesRelations = relations(organization_licenses, ({one}) => ({
+	organization: one(organizations, {
+		fields: [organization_licenses.organization_id],
+		references: [organizations.id]
+	}),
+}));
+
 export const vault_group_membersRelations = relations(vault_group_members, ({one}) => ({
 	user_granted_by: one(users, {
 		fields: [vault_group_members.granted_by],
@@ -1323,6 +1311,24 @@ export const vault_group_membersRelations = relations(vault_group_members, ({one
 		fields: [vault_group_members.user_id],
 		references: [users.id],
 		relationName: "vault_group_members_user_id_users_id"
+	}),
+}));
+
+export const news_post_readsRelations = relations(news_post_reads, ({one}) => ({
+	news_post: one(news_posts, {
+		fields: [news_post_reads.post_id],
+		references: [news_posts.id]
+	}),
+	user: one(users, {
+		fields: [news_post_reads.user_id],
+		references: [users.id]
+	}),
+}));
+
+export const vault_object_escrowRelations = relations(vault_object_escrow, ({one}) => ({
+	organization: one(organizations, {
+		fields: [vault_object_escrow.organization_id],
+		references: [organizations.id]
 	}),
 }));
 
@@ -1344,13 +1350,6 @@ export const vault_object_group_keysRelations = relations(vault_object_group_key
 	}),
 	organization: one(organizations, {
 		fields: [vault_object_group_keys.organization_id],
-		references: [organizations.id]
-	}),
-}));
-
-export const vault_object_escrowRelations = relations(vault_object_escrow, ({one}) => ({
-	organization: one(organizations, {
-		fields: [vault_object_escrow.organization_id],
 		references: [organizations.id]
 	}),
 }));
@@ -1395,12 +1394,5 @@ export const vault_object_keysRelations = relations(vault_object_keys, ({one}) =
 		fields: [vault_object_keys.user_id],
 		references: [users.id],
 		relationName: "vault_object_keys_user_id_users_id"
-	}),
-}));
-
-export const backup_tombstonesRelations = relations(backup_tombstones, ({one}) => ({
-	organization: one(organizations, {
-		fields: [backup_tombstones.organization_id],
-		references: [organizations.id]
 	}),
 }));

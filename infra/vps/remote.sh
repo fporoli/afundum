@@ -10,7 +10,8 @@
 #   remote.sh reset-seed    backs up and drops the public schema, migrates, loads the demo data
 #   remote.sh deploy-reset  deploy and reset-seed in one: the new images start on the emptied database
 #                           (migrations once), then the demo data
-#   remote.sh drop-seed-demo  removes the demo seed's Acme and Globx with their people (production), after a backup
+#   remote.sh drop-seed-demo  removes the demo seed's organizations (Acme, Globx, Social, Assess, Vendo) with their
+#                           people and the demo accounts (production), after a backup
 #   remote.sh showcase      loads the product's showcase organizations (infra/postgres/seeds/showcase/*.sql, from its
 #                           folder seeds/): additive, with no known passwords and no deliverable addresses, so also on prod
 #   remote.sh scheduled-reset  reset-seed from the files and images already on the server (the demo's timer, below)
@@ -622,7 +623,8 @@ reset_shared() {
   close_demo_years
 }
 
-# Removes the demo seed's Acme and Globx with their people from an instance that should not have them (production,
+# Removes the demo seed's organizations (Acme, Globx, Social, Assess, Vendo) with their people and the demo accounts
+# from an instance that should not have them (production,
 # seeded once by mistake: published passwords), after a backup of the database that is always made here; refuses when
 # one of their people is in another organization (apps/api/src/cli/demo-company.ts `drop-seed-demo`).
 drop_seed_demo() {

@@ -10,7 +10,8 @@ run-name: 'vps: ${{ inputs.action }} on ${{ inputs.environment }} (tag ${{ input
 #   deploy      edge stack + worktime3 (migrate, api, web, Keycloak) at the given image tag
 #   seed        adds the demo data that is missing (demo users with known passwords: not for prod)
 #   showcase    adds the product's showcase organizations (its seeds/*.sql; no known passwords: also for prod)
-#   drop-seed-demo  removes the demo seed's Acme and Globx with their people (production), after a backup
+#   drop-seed-demo  removes the demo seed's organizations (Acme, Globx, Social, Assess, Vendo) with their people and
+#               the demo accounts (production), after a backup
 #   reset-seed  DESTRUCTIVE: backs up, drops and re-creates the public schema, loads demo data
 #   deploy-reset DESTRUCTIVE: deploy and reset-seed in one run (the migrations run once); same confirmation
 #   portainer   (re)deploys Portainer, one per server (portainer-remove takes it down)

@@ -24,7 +24,7 @@ several, unique per organization; Row-Level Security by it, 179); `login` holds 
 "Logins"), and the person's two-step login (`login.twoFactor`, 180; one per address, on one of its rows): the
 authenticator secret (encrypted with a key derived from `API_JWT_SECRET`), whether a first code confirmed it, the
 one-time recovery codes as hashes and the last time step used (each code works once).
-`user_identities` went in 180; `user_two_factor` (099) is no longer read (180 copied it into `login.twoFactor`) but is still in the database until a changeset drops it.
+`user_identities` went in 180, `user_two_factor` (099) in 197 (180 and 197 copied it into `login.twoFactor`).
 `organizations.enforce_mfa` is not read.
 
 ```mermaid

@@ -3,7 +3,8 @@
 # and the documents volume are encrypted with the age public key BACKUP_AGE_RECIPIENT while they are read; this
 # runner only moves the ciphertext to S3-compatible storage (e.g. MinIO: BACKUP_S3_ENDPOINT, bucket BACKUP_S3_BUCKET,
 # prefix BACKUP_PATH/<environment>, keys BACKUP_S3_ACCESS_KEY / BACKUP_S3_SECRET_KEY) and deletes what the
-# retention drops (scripts/backup-retention.mjs: 7 days, 4 weeks, 12 months). The server holds no key for the
+# retention drops (scripts/backup-retention.mjs: every backup of the last 48 hours, then one a day for 7 days,
+# one a week for 4 weeks, one a month for 12 months). The server holds no key for the
 # storage, so it can't delete the backups. The private age key BACKUP_AGE_KEY goes to the server only for
 # `verify` and `restore`.
 # An environment without BACKUP_S3_ENDPOINT is skipped. A failure is mailed to OPERATOR_EMAIL (else the sender

@@ -113,10 +113,10 @@ Plugin controllers live in `plugins/<id>/api/`.
 ### Multi-tenancy and authorization
 
 - Data is partitioned by organization.\
-  A user can belong to several organizations through `organization_memberships`, and the web app re-resolves the user's role whenever the org switcher changes.
+  A user row is one person in one organization (since changeset 178; the same address may have a row in several, each with its own password and membership), and the web app re-resolves the user's roles whenever the org switcher changes.
 - Roles are per organization, and a membership can hold several (`membership_roles`).\
   Access is decided by **permissions**, not role names: ids of the form `<object>:<action>:<scope>` (`nav.balances:see:reports`, `section.basicdata.personalien:edit:all`), catalogued in `packages/shared/src/permissions.ts` and granted to roles through `role_permissions`.\
-  Global roles carry the defaults; an organization can customize a role (it gets its own copy) or create its own, under Admin settings -> Roles & permissions.
+  Every role is the organization's own: each organization gets a copy of the template roles (`apps/api/templates/roles.json` plus the plugins' grants and roles), changes them or creates its own under Admin settings -> Roles & permissions; there are no global roles (171).
 - Authorization helpers in `access.ts`:
 
   | Helper | Passes for |
@@ -176,8 +176,8 @@ No list polls for this; one API process holds the sockets (a second one would ne
   - **Abacus (AbaSalary)**: Semicolon-delimited CSV mapped to Swiss wage types (`1000` Normalarbeitszeit, `1200` Ueberstunden Auszahlung, `1250` Ueberzeit Art. 13 ArG, `2000` Unbezahlter Urlaub, `2050` Krankheit / Unfall, plus a plugin's `PAYROLL_ITEMS`).
   - **Bexio**: Compatible CSV export format for Swiss SME accounting.
   - **Generic Excel (XLSX) & CSV**: Full monthly payroll summaries with totals.
-- **No organization ZIP**: there is no export or restore of a whole organization.\
-  Recovery, and a leaving customer's data, are the operator's: a database dump, the documents volume, `DOCUMENTS_KEY`, and Azure Key Vault (`KEY_VAULT_*`, for sealed fields).
+- **Organization backups**: every organization is backed up on its own, hourly through the day, only its rows through Row-Level Security; whoever may edit a kind for everyone takes single things back from a loaded backup under Organization settings, and an owner can move the whole organization to another installation ([docs/dev/BACKUP.md](docs/dev/BACKUP.md), [docs/dev/FEATURES.md](docs/dev/FEATURES.md) "Moving an organization").\
+  The whole instance is the operator's: a database dump, the documents volume, `DOCUMENTS_KEY`, and Azure Key Vault (`KEY_VAULT_*`, for sealed fields).
 - **Bulk Employee Onboarding**:
   - CSV import with automatic column alias detection (English, German, French, Italian).
   - Interactive dry-run validation preview highlighting errors (malformed dates, unknown managers, invalid workloads) before database commit.
@@ -234,13 +234,13 @@ A deployed instance is never seeded by `deploy`: use the `vps` workflow's `seed`
 ## Host ports (5430+N pg, 3000+N web, 8000+N api, 8090+N single sign-on, 1024+N / 8024+N Mailpit)
 
 Each environment has a number N, and its ports follow from it; they are set in its env file (`ENV_NUMBER`, `POSTGRES_PORT`, `WEB_PORT`, `API_PORT`, `DEX_PORT`, `MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT`), which the compose files, Caddy, Dex and Vite read.\
-afundum uses 3 and 4, apensum (afundum with its modules) 1 and 2, so both run side by side; `COMPOSE_PROJECT_NAME` names each Docker stack.
+afundum uses 3 and 4, a product built on it (docs/dev/PRODUCT.md) 1 and 2, so both run side by side; `COMPOSE_PROJECT_NAME` names each Docker stack.
 
 | Env | N | Docker stack | pg | Dex (profile `dex`) | web | api | Mailpit SMTP / inbox |
 |---|---|---|----|----------|-----|-----|-----|
 | dev (pg in a container, api+web local) | 3 | `afundum-dev` | 5433 | 8093 | 3003 | 8003 | 1027 / 8027 |
 | local (all dockerized) | 4 | `afundum-local` | 5434 | 8094 | 3004 | 8004 | 1028 / 8028 |
-| apensum dev / local | 1 / 2 | `apensum-dev` / `apensum-local` | 5431 / 5432 | 8091 / 8092 | 3001 / 3002 | 8001 / 8002 | 1025 / 8025, 1026 / 8026 |
+| a product's dev / local | 1 / 2 | `<product>-dev` / `<product>-local` | 5431 / 5432 | 8091 / 8092 | 3001 / 3002 | 8001 / 8002 | 1025 / 8025, 1026 / 8026 |
 | VPS instances (one stack each; only `pg` is published, on `127.0.0.1:PG_PORT`, reachable via SSH tunnel) | — | 5433 production, 5434 preprod, 5435 test (configured per server via `PG_PORT`) | edge | edge | edge |
 
 Azure uses Container Apps ingress, not host ports.\
@@ -325,9 +325,10 @@ npm run local:seed
 
 ### Demo accounts
 
-Demo instances and local dev builds show a demo-account dropdown on the login screen with Admin, Manager (Marta), HR User (Ulla), User (Ueli), Team Lead (Marco), Finance (Fido), Super (all roles in Acme), and Verein (Admin S in Social); picking one signs in.\
+Demo instances and local dev builds show demo accounts on the login screen, by group; picking one signs in:\
+the company Acme (`sme`: Admin, Manager Marta, HR User Ulla, User Ueli, Team Lead Marco, Finance Fido, Super with all roles, and Admin of Globx) and the club Social (`club`: `admin@social.com` as owner); a plugin's seed may add groups of its own.\
 Each seeded `<name>@acme.com` user's password is `<name>` (e.g. `admin@acme.com` / `admin`).\
-Its entries are global static data (entity `login`, enum `demo_accounts`; each value a JSON string `{"name","user","password"}`), served by the public `GET /api/v1/auth/demo-accounts`.\
+Its entries are the instance setting `login.demo_accounts` (`instance_settings`, since changeset 168; each value a JSON string `{"name","user","password","group"}`), served by the public `GET /api/v1/auth/demo-accounts`.\
 On the VPS the dropdown is controlled per instance by the `SHOW_DEMO_ACCOUNTS` variable (default `false`); the Azure image always shows them.\
 The accounts exist only after a seed (`reset-seed` on the VPS).\
 Otherwise accounts come from registering, invitations or single sign-on.\
@@ -335,7 +336,7 @@ Invite token `dev-invite-0001` accepts an invitation as `invited@acme.com`.
 
 ## Roles
 
-Default grants of the global roles (organizations can change them, see Multi-tenancy and authorization above):
+Default grants of the template roles, which every organization gets as its own copy (it can change them, see Multi-tenancy and authorization above):
 
 - `guest`: minimal read-only member default (no write grants).
 - `member`: own work time, absences, timesheets, project time and data.
