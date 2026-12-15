@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { siteContactMail, siteLogo } from '../../apps/api/src/public-site.controller';
 import { DEFAULT_FRAME, SITE_TEMPLATES, cleanTemplate, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
-import { contactFormHtml, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
+import { blockFormFields, blockFormValues, contactFormHtml, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
 
@@ -270,4 +270,15 @@ test('the logo the site serves: a known picture type of the branding, with a ver
   assert.equal(siteLogo({ logo: 'data:image/svg+xml;base64,PHN2Zz4=' })?.ext, 'svg');
   assert.equal(siteLogo({ logo: 'data:text/html;base64,PHN2Zz4=' }), null);
   assert.equal(siteLogo(null), null);
+});
+
+test('a block\'s own form: the hidden fields first (signed time, page, the bots\' field); only text fields of their own come back', () => {
+  const html = blockFormFields('o', 'verein"', 1_800_000_000_000);
+  const t = /name="t" value="([^"]+)"/.exec(html)?.[1] ?? '';
+  assert.equal(contactTokenAge('o', t, 1_800_000_005_000), 5000);
+  assert.equal(contactTokenAge('other', t, 1_800_000_005_000), null);
+  assert.ok(html.includes('name="page" value="verein&quot;"'));
+  assert.ok(html.includes('class="hp" aria-hidden="true"') && html.includes('name="website"'));
+  assert.deepEqual(blockFormValues({ t, page: 'x', website: '', firstName: 'Lea', 'bad key': 'x', list: ['a'], n: 3, long: 'a'.repeat(3000) }),
+    { firstName: 'Lea', long: 'a'.repeat(2000) });
 });

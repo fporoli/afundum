@@ -17,6 +17,8 @@ export interface BlockNames { en: string; de: string; fr: string; it: string }
 export interface WebsiteBlockContext {
   db: Db;
   orgId: string;
+  /** The organization's name. */
+  orgName: string;
   /** The organization's slug (its public pages in the app: `#/join/<slug>`, `#/help/<slug>`). */
   slug: string;
   /** de, en, fr or it. */
@@ -30,19 +32,53 @@ export interface WebsiteBlockContext {
   today: string;
   /** The page's path ('' = home), e.g. for a form to come back to. */
   path: string;
-  /** The address's query (`?contact=sent` after the contact form). */
+  /** The address's query (`?contact=sent` after the contact form, `?<block id>=sent` after a block's form). */
   query: Record<string, string>;
+  /**
+   * What a block's own form sent when the page is drawn again because it was not taken (`post` answered an error code,
+   * which is in `query[<block id>]`), to fill the fields in again; null otherwise.
+   */
+  form: Record<string, string> | null;
+  /** The hidden fields a block's form puts first (when it was drawn, signed; the page; a field only bots fill in). */
+  formFields: string;
+}
+
+/** What a block's form is taken with: the page's context and the visitor's address (for limits). */
+export interface WebsitePostContext extends WebsiteBlockContext {
+  ip: string;
 }
 
 /**
  * A block a page puts on its own line, `[[id]]`: the core's (`events`, `library`) or a module's
  * (`ApiPlugin.websiteBlocks`, e.g. the club's `club_join`). `render` gives HTML: everything from data escaped
  * (`escapeHtml`), nothing that runs; '' shows nothing.
+ * A block may have a form of its own (`<form method="post" action="<base>/block/<id>">`, `ctx.formFields` first): the
+ * core checks it is a person's (the hidden field, the signed time) and calls `post` with the fields sent; it answers
+ * `sent` (the visitor comes back to the page with `?<id>=sent#<id>`) or an error code (the page is drawn again with
+ * `query[<id>]` the code and `form` what was sent).
  */
 export interface WebsiteBlock {
   id: string;
   names: BlockNames;
   render: (ctx: WebsiteBlockContext) => Promise<string>;
+  post?: (ctx: WebsitePostContext, form: Record<string, string>) => Promise<string>;
+}
+
+/** The hidden fields a block's form starts with: when it was drawn (signed), the page to come back to, the bots' field. */
+export function blockFormFields(orgId: string, path: string, now = Date.now()): string { // real time: a form's age against bots
+  return `<input type="hidden" name="t" value="${escapeHtml(contactToken(orgId, now))}"><input type="hidden" name="page" value="${escapeHtml(path)}">
+<p class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></p>`;
+}
+
+/** A block's form as sent: only text fields, each at most this long; the core's own fields left out. */
+export const MAX_BLOCK_FIELD = 2000;
+export function blockFormValues(body: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries((body ?? {}) as Record<string, unknown>)) {
+    if (typeof v !== 'string' || k === 't' || k === 'page' || k === 'website' || !/^[A-Za-z0-9_-]{1,40}$/.test(k)) continue;
+    out[k] = v.slice(0, MAX_BLOCK_FIELD);
+  }
+  return out;
 }
 
 const BLOCKS = new Map<string, { module: string; block: WebsiteBlock }>();
@@ -434,9 +470,19 @@ main>:first-child{margin-top:0}
 .gallery .pictures img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
 .contact{display:grid;gap:14px;max-width:560px}
 .contact label{display:grid;gap:4px;font-weight:600}
-.contact input,.contact textarea{font:inherit;font-weight:400;padding:10px 12px;border:1px solid #c9d1da;border-radius:8px;background:#fff;color:inherit}
-.contact input:focus,.contact textarea:focus{outline:2px solid ${accent};outline-offset:1px;border-color:transparent}
+.contact input,.contact textarea,.contact select{font:inherit;font-weight:400;padding:10px 12px;border:1px solid #c9d1da;border-radius:8px;background:#fff;color:inherit}
+.contact input:focus,.contact textarea:focus,.contact select:focus{outline:2px solid ${accent};outline-offset:1px;border-color:transparent}
 .contact button{justify-self:start;border:none;cursor:pointer;font:inherit;font-weight:600}
+.contact .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.contact fieldset{border:none;padding:0;margin:0;display:grid;gap:8px}
+.contact legend{font-weight:600;padding:0;margin-bottom:6px}
+.contact label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.contact label.check input{padding:0;margin-top:4px}
+.contact .hint{font-size:.9rem;color:#5b6573;margin:0}
+.contact details summary{cursor:pointer;font-weight:600}
+.contact details[open] summary{margin-bottom:10px}
+.contact details .row+.row{margin-top:10px}
+.contact .text{white-space:pre-line;padding:12px 16px;border-radius:8px;background:#f3f5f8}
 .board{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:0}
 .board div{padding:12px 16px;border:1px solid #e3e8f0;border-radius:10px;background:#fff}
 .board dt{font-size:.9rem;color:#5b6573}
@@ -594,7 +640,9 @@ blockquote{background:#181c22}
 .events li,.board div,.list-card,.list-table table{background:#181c22;border-color:#262c35}
 .events li{border-radius:14px;box-shadow:0 0 0 1px #262c35,0 0 24px ${accent}14}
 .list-table th,.list-table td,.news article{border-color:#262c35}
-.contact input,.contact textarea{background:#181c22;border-color:#2e3540;color:#e4e7eb}
+.contact input,.contact textarea,.contact select{background:#181c22;border-color:#2e3540;color:#e4e7eb}
+.contact .text{background:#181c22}
+.contact .hint{color:#8e98a4}
 .notice{background:#12301f;color:#b7f0cd}
 .notice.error{background:#3a1616;color:#fbc4c4}
 .button{box-shadow:0 0 24px ${accent}66;color:${onAccent}}

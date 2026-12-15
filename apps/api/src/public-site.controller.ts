@@ -9,7 +9,7 @@ import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { contactTokenAge, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor } from './website';
+import { blockFormFields, blockFormValues, contactTokenAge, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -314,6 +314,50 @@ export class PublicSiteController {
     }
   }
 
+  /**
+   * A block's own form (`WebsiteBlock.post`, e.g. the club's sign-up): only a block of a module on that has one; bots
+   * (the hidden field filled in, sent within seconds) come back as if it went and nothing is taken; a form drawn too long
+   * ago or not by this site is drawn again (`expired`). `sent` goes back to the page (`?<id>=sent#<id>`), an error code
+   * draws the page again with what was sent, answered 422.
+   */
+  @Public()
+  @Post('site/block/:id')
+  async block(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    const block = db && site ? websiteBlocksFor(await this.orgs.modules(db, site.orgId)).find((b) => b.id === id && b.post) : undefined;
+    if (!db || !site || !block?.post) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const page = cleanPagePath(body?.page) ?? '';
+    const back = () => res.redirect(303, `${this.base(req)}/${page}?${encodeURIComponent(id)}=sent#${encodeURIComponent(id)}`);
+    if (oneLine(body?.website, 200)) return back();
+    const form = blockFormValues(body);
+    const age = contactTokenAge(site.orgId, body?.t, this.now());
+    if (age === null || age > SITE_CONTACT_MAX_MS) return this.page(page, req, res, { id, state: 'expired', form });
+    if (age < SITE_CONTACT_MIN_MS) {
+      // eslint-disable-next-line no-console
+      console.log(`website block ${id}: form dropped as a bot's`);
+      return back();
+    }
+    const ctx = { ...(await this.blockContext(db, site, req, page)), form, ip: clientIp(req) };
+    const state = await block.post(ctx, form).catch(() => 'failed');
+    if (state === 'sent') return back();
+    return this.page(page, req, res, { id, state, form });
+  }
+
+  /** What a page's blocks are drawn with. */
+  private async blockContext(db: Db, site: Site, req: Request, path: string) {
+    const query = Object.fromEntries(Object.entries(req.query ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string').map(([k, v]) => [k, v.slice(0, 40)]));
+    const timeZone = await orgTimeZone(db, site.orgId);
+    return {
+      db, orgId: site.orgId, orgName: site.orgName, slug: site.slug, lang: site.language as string, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''),
+      base: this.base(req), timeZone, today: todayIn(timeZone), path, query, form: null as Record<string, string> | null,
+      formFields: blockFormFields(site.orgId, path, this.now()),
+    };
+  }
+
   @Public()
   @Get('site')
   home(@Req() req: Request, @Res() res: Response): Promise<void> {
@@ -326,8 +370,11 @@ export class PublicSiteController {
     return this.page(path, req, res);
   }
 
-  /** A page as HTML: the menu, its text with its blocks; 404 for a page that is not there. */
-  private async page(path: string, req: Request, res: Response): Promise<void> {
+  /**
+   * A page as HTML: the menu, its text with its blocks; 404 for a page that is not there. `posted`: a block's form that
+   * was not taken, drawn again with its state and what was sent (422).
+   */
+  private async page(path: string, req: Request, res: Response, posted?: { id: string; state: string; form: Record<string, string> }): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
     res.set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
@@ -361,18 +408,18 @@ export class PublicSiteController {
       return;
     }
     const blocks = websiteBlocksFor(await this.orgs.modules(db, site.orgId));
-    const query = Object.fromEntries(Object.entries(req.query ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string').map(([k, v]) => [k, v.slice(0, 40)]));
-    const ctx = { db, orgId: site.orgId, slug: site.slug, lang, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''), base, timeZone: '', today: '',
-      path: page === home ? '' : page.path, query };
-    ctx.timeZone = await orgTimeZone(db, site.orgId);
-    ctx.today = todayIn(ctx.timeZone);
+    const ctx = await this.blockContext(db, site, req, page === home ? '' : page.path);
+    if (posted) {
+      ctx.query = { [posted.id]: posted.state.slice(0, 40) };
+      ctx.form = posted.form;
+    }
     const bodyHtml = await pageBodyHtml(page.body, ctx, blocks);
     const here = page === home ? '' : page.path;
     // A link preview's picture: the page's title picture, else its first own picture, else the logo (not an SVG: previews skip those).
     const picture = page.hero_document_id ?? firstPicture(page.body);
     const image = picture ? `${origin}/images/${picture}` : icon && icon.ext !== 'svg' ? `${origin}/logo.${icon.ext}?v=${icon.version}` : null;
     const meta = { description: pageDescription(page.body, page.hero_text), url: `${origin}/${here}`, image, wide: !!picture };
-    res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60' })
+    res.status(posted ? 422 : 200).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': posted ? 'no-store' : 'public, max-age=60' })
       .send(siteHtml({ ...shell, pageTitle: page.title, path: here, bodyHtml, meta,
         hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
   }

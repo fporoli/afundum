@@ -257,7 +257,7 @@ export { CalendarMailService, type CalendarMailEvent } from './calendar-mail.ser
 export type { ApiReport, ReportRowsContext } from './report-sources';
 export type { ReportDefinition, ReportRow } from '@apensum/shared/reports';
 export type { LibraryFolderDefault, LibraryLevel } from '@apensum/shared/library';
-export type { BlockNames, WebsiteBlock, WebsiteBlockContext } from './website';
+export type { BlockNames, WebsiteBlock, WebsiteBlockContext, WebsitePostContext } from './website';
 
 // The business clock (clock.ts): "now" and "today" for what a company does, instead of new Date(), SQL now() and
 // CURRENT_DATE; technical time (rate limits, expiring links) stays real and says so (`// real time: <why>`).

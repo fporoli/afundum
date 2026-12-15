@@ -216,7 +216,14 @@ A plugin's files that belong to a person (e.g. receipts) appear on that person's
 blocks a page of the core's website may hold while the plugin's module is on (`[[id]]` on a line of its own;
 docs/dev/FEATURES.md "Website"). `render` gets the organization, its slug, the site's language, the app's address,
 the site's base path, the time zone, today, the page's path and the address's query, and returns HTML with everything
-from data escaped (`escapeHtml`) and nothing that runs ('' shows nothing), e.g. the club's sign-up button or its board.
+from data escaped (`escapeHtml`) and nothing that runs ('' shows nothing), e.g. the club's sign-up form or its board.
+A block may take a form of its own, still without a script: `post(ctx, form)` beside `render`, the form posting to
+`<ctx.base>/block/<id>` with `ctx.formFields` first (when it was drawn, signed; the page; a field only bots fill in).
+The core turns bots away as for the contact form (they come back as if it went) and gives `post` the text fields sent
+(`blockFormValues`) and the visitor's address `ctx.ip` for limits; `post` answers `sent` (back to the page with
+`?<id>=sent#<id>`) or an error code, and the page is drawn again (422) with `ctx.query[<id>]` the code and `ctx.form`
+what was sent, so `render` fills the fields in again.
+`ctx.orgName` is the organization's name.
 The ids `columns`, `next` and `end` are the pages' layout lines (`LAYOUT_BLOCKS`), never a block's.
 
 ## Library folders
