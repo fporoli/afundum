@@ -207,7 +207,12 @@ export async function membershipsOf(db: Db, userId: string, lk?: string): Promis
     .leftJoin(membership_roles, eq(membership_roles.membership_id, organization_memberships.id))
     .leftJoin(roles, eq(roles.id, membership_roles.role_id))
     .innerJoin(users, eq(users.id, organization_memberships.user_id))
-    .where(and(sql`${organization_memberships.user_id} IN ${reachableRows(userId, lk)}`, sql`(${organization_memberships.user_id} = ${userId}::uuid OR ${users.status} = 'active')`))
+    // A membership still `invited` (a move made it for someone's account elsewhere) waits for its invitation's acceptance.
+    .where(and(
+      sql`${organization_memberships.user_id} IN ${reachableRows(userId, lk)}`,
+      sql`(${organization_memberships.user_id} = ${userId}::uuid OR ${users.status} = 'active')`,
+      sql`${organization_memberships.status} <> 'invited'`,
+    ))
     .orderBy(sql`${organization_memberships.user_id} <> ${userId}::uuid`, asc(organizations.slug));
 
   const byOrg = new Map<string, SessionMembership>();

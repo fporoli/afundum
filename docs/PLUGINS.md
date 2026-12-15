@@ -550,7 +550,7 @@ are limited to the catalogue (`mergePermissionRows` in access.ts).
 
 An organization's owner exports it into a file and imports it into an empty organization of another installation (docs/dev/FEATURES.md "Moving an organization").\
 A module takes part by declaring `move` (`ApiPluginMove`); it needs its tables in a schema of its own (`apensum.dbSchema`), each with `organization_id`.\
-The core reads every table of that schema of the organization and writes them back in the order of their foreign keys, each row with a new id; every column a single-column foreign key names is mapped: to the organization, a user, a document, a role, a team, a membership, a row of the module's own tables, or a row of another moving part (the core's customers and projects, another module's tables: a lead's customer); a column to any other table is refused.\
+The core reads every table of that schema of the organization and writes them back in the order of their foreign keys, each row with a new id; every column a single-column foreign key names is mapped: to the organization, a user, a document, a role, a team, a membership, a row of the module's own tables, or a row of another moving part (the core's customers, projects, departments, locations, time and absence records, another module's tables: a lead's customer); a column to any other table is refused.\
 All moving parts are written in one order of their foreign keys, and every row gets its new id before the first insert; a reference to a part that does not move (its module off) becomes null, and the import refuses where it may not be.\
 What no foreign key says, the module declares:
 

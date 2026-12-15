@@ -165,7 +165,10 @@ export class OrgMoveService {
     const beyond = await modulesBeyondReach(db, orgId, callerId, sources, 'see');
     if (beyond.length) throw new MoveRefusal('move-needs-access', { modules: beyond });
     const notMoved = (await this.modules(db, orgId)).filter((m) => !m.moves).map((m) => m.id);
-    const [org] = (await db.execute(sql`SELECT name FROM organizations WHERE id = ${orgId}::uuid`)).rows as { name: string }[];
+    const [org] = (await db.execute(sql`SELECT name, settings FROM organizations WHERE id = ${orgId}::uuid`)).rows as { name: string; settings: Record<string, unknown> | null }[];
+    const settingsOf = (source: MoveSource) => source.settings
+      ? Object.fromEntries(source.settings.filter((k) => org?.settings?.[k] !== undefined).map((k) => [k, org?.settings?.[k]]))
+      : undefined;
 
     const users = (await db.execute(sql`
       SELECT u.id, u.email::text AS email, u.display_name AS "displayName", u.first_name AS "firstName", u.middle_name AS "middleName",
@@ -245,6 +248,7 @@ export class OrgMoveService {
       modules: parts.map((p) => ({
         id: p.source.id, module: p.source.module, schema: p.source.schema,
         tables: p.tables.map((t) => ({ name: t.table.name, columns: t.table.columns.map((c) => c.name), rows: t.rows.length })),
+        settings: settingsOf(p.source),
       })),
       notMoved,
     };
@@ -333,7 +337,7 @@ export class OrgMoveService {
       const elsewhere = new Set(addresses.length ? ((await system.execute(sql`
         SELECT DISTINCT lower(email::text) AS email FROM users
         WHERE lower(email::text) IN (${sql.join(addresses.map((a) => sql`${a}`), sql`, `)}) AND organization_id IS DISTINCT FROM ${orgId}::uuid`)).rows as { email: string }[]).map((r) => r.email) : []);
-      const rowsHere = new Set(((await db.execute(sql`SELECT lower(email::text) AS email FROM users WHERE organization_id = ${orgId}::uuid`)).rows as { email: string }[]).map((r) => r.email));
+      const rowsHere = new Map(((await db.execute(sql`SELECT lower(email::text) AS email, id FROM users WHERE organization_id = ${orgId}::uuid`)).rows as { email: string; id: string }[]).map((r) => [r.email, r.id]));
       const userPlans = planUsers(users, inTarget, elsewhere);
       // An address with a row here that is no member (it left): taken as an account elsewhere would be, by invitation.
       for (const u of users) if (userPlans.get(u.id)?.kind === 'new' && rowsHere.has(u.email.trim().toLowerCase())) userPlans.set(u.id, { kind: 'elsewhere' });
@@ -348,13 +352,15 @@ export class OrgMoveService {
         users: {
           existing: count('existing'),
           created: created.length,
-          invited: created.filter((u) => invitesUser(u, today)).length + count('elsewhere'),
+          invited: users.filter((u) => userPlans.get(u.id)?.kind !== 'existing' && invitesUser(u, today)).length,
           elsewhere: count('elsewhere'),
         },
         roles: { mapped: roles.filter((r) => targetRoles.has(r.name)).length, created: roles.filter((r) => !r.isSystem && !targetRoles.has(r.name)).length, missing: missingRoles },
         teams: teams.length,
         documents: documents.length,
-        modules: manifest.modules.map((m) => ({ id: m.module, rows: m.tables.reduce((n, t) => n + t.rows, 0) })),
+        // Per module (two parts may be one module's: projects and project times).
+        modules: [...manifest.modules.reduce((by, m) => by.set(m.module, (by.get(m.module) ?? 0) + m.tables.reduce((n, t) => n + t.rows, 0)), new Map<string, number>())]
+          .map(([id, rows]) => ({ id, rows })),
         notMoved: manifest.notMoved,
       };
       const newMembers = created.filter((u) => u.status === 'active' && u.isActive && (!u.exitAt || u.exitAt.slice(0, 10) > today)).length;
@@ -366,7 +372,7 @@ export class OrgMoveService {
       const writtenFiles: string[] = [];
       try {
         await db.transaction(async (tx) => {
-          await this.importCore(tx, orgId, callerId, { users, roles, teams, userPlans, targetRoles, today, ids, invitations });
+          await this.importCore(tx, orgId, callerId, { users, roles, teams, userPlans, targetRoles, rowsHere, today, ids, invitations });
           for (const doc of documents) {
             const content = await z.read(`documents/${doc.id}`);
             if (!content) continue;
@@ -378,6 +384,14 @@ export class OrgMoveService {
             await tx.execute(sql`UPDATE documents SET created_at = ${doc.createdAt}::timestamptz WHERE id = ${newId}::uuid`);
           }
           for (const plan of plans) await this.clearStarters(tx, orgId, plan.source, plan.names);
+          // The rules the moved records are counted by (vacation, holidays, full time): the source's, only the keys the part names.
+          for (const m of manifest.modules) {
+            const source = plans.find((p) => p.source.id === m.id)?.source;
+            const settings = Object.fromEntries(Object.entries(m.settings ?? {}).filter(([k]) => source?.settings?.includes(k)));
+            if (Object.keys(settings).length) {
+              await tx.execute(sql`UPDATE organizations SET settings = COALESCE(settings, '{}'::jsonb) || ${JSON.stringify(settings)}::jsonb WHERE id = ${orgId}::uuid`);
+            }
+          }
           // Every row's new id first: a row may name one of a table that comes later (a mail its files, in JSON).
           const rowsOf = new Map<(typeof steps)[number], Record<string, unknown>[]>();
           for (const step of steps) {
@@ -418,7 +432,7 @@ export class OrgMoveService {
     callerId: string,
     c: {
       users: MovedUser[]; roles: MovedRole[]; teams: MovedTeam[]; userPlans: ReturnType<typeof planUsers>;
-      targetRoles: Map<string, string>; today: string; ids: IdMap; invitations: { email: string; token: string }[];
+      targetRoles: Map<string, string>; rowsHere: Map<string, string>; today: string; ids: IdMap; invitations: { email: string; token: string }[];
     },
   ): Promise<void> {
     const { ids } = c;
@@ -446,16 +460,14 @@ export class OrgMoveService {
       const plan = c.userPlans.get(u.id);
       const email = u.email.trim().toLowerCase();
       if (!plan) continue;
-      if (plan.kind === 'elsewhere') {
-        if (invitesUser(u, c.today)) {
-          const invitation = await inviteExistingAccount(tx, orgId, callerId, email);
-          if (invitation) c.invitations.push(invitation);
-        }
-        continue;
-      }
+      // Someone's account elsewhere: their row here (without a login) holds what is theirs, and their membership is
+      // `invited` until they accept (auth/accept-invitation makes it active): until then it opens nothing.
+      const elsewhere = plan.kind === 'elsewhere';
       let userId: string;
       if (plan.kind === 'existing') {
         userId = plan.userId;
+      } else if (elsewhere && c.rowsHere.has(email)) {
+        userId = c.rowsHere.get(email) as string;
       } else {
         const [row] = (await tx.execute(sql`
           INSERT INTO users (organization_id, email, display_name, first_name, middle_name, last_name, locale, timezone)
@@ -466,7 +478,7 @@ export class OrgMoveService {
       ids.set('user', u.id, userId);
       const [membership] = (await tx.execute(sql`
         INSERT INTO organization_memberships (organization_id, user_id, status, is_active, joined_at, start_date, exit_at)
-        VALUES (${orgId}::uuid, ${userId}::uuid, ${u.status}::membership_status, ${u.isActive}, ${u.joinedAt}::timestamptz, ${u.startDate}::date, ${u.exitAt}::timestamptz)
+        VALUES (${orgId}::uuid, ${userId}::uuid, ${elsewhere ? 'invited' : u.status}::membership_status, ${u.isActive}, ${u.joinedAt}::timestamptz, ${u.startDate}::date, ${u.exitAt}::timestamptz)
         ON CONFLICT (organization_id, user_id) DO UPDATE SET organization_id = EXCLUDED.organization_id
         RETURNING id`)).rows as { id: string }[];
       ids.set('membership', u.id, membership.id);
@@ -475,7 +487,7 @@ export class OrgMoveService {
         if (roleId) await tx.execute(sql`INSERT INTO membership_roles (membership_id, role_id, granted_at, granted_by_user_id)
           VALUES (${membership.id}::uuid, ${roleId}::uuid, ${clock.now().toISOString()}::timestamptz, ${callerId}::uuid) ON CONFLICT DO NOTHING`);
       }
-      if (plan.kind === 'new' && invitesUser(u, c.today)) {
+      if (plan.kind !== 'existing' && invitesUser(u, c.today)) {
         const invitation = await inviteExistingAccount(tx, orgId, callerId, email);
         if (invitation) c.invitations.push(invitation);
       }

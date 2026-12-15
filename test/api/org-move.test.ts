@@ -108,6 +108,34 @@ test('references are mapped by kind; the core cannot move others', () => {
   // Another moving part's table: a lead's customer.
   assert.deepEqual(refTarget('public.customers', 'sales', new Set(['public.customers'])), { kind: 'own', table: 'public.customers' });
   assert.equal(refTarget('public.customers', 'sales'), null);
+  // The core's parts name only the core's tables that move: a work time its department, not a table that stays.
+  assert.deepEqual(refTarget('public.departments', 'public', new Set(['public.departments'])), { kind: 'own', table: 'public.departments' });
+  assert.equal(refTarget('public.workflows', 'public', new Set(['public.departments'])), null);
+});
+
+test('the time records come after what they hang on: locations, departments, projects, timesheet periods', () => {
+  const order = moveOrder([
+    { name: 'public.work_time_months', refs: ['public.users', 'public.timesheet_periods'] },
+    { name: 'public.timesheet_documents', refs: ['public.documents', 'public.timesheet_periods', 'public.users'] },
+    { name: 'public.timesheet_periods', refs: ['public.users'] },
+    { name: 'public.employee_assignments', refs: ['public.departments', 'public.locations', 'public.users'] },
+    { name: 'public.org_holidays', refs: ['public.locations'] },
+    { name: 'public.absence_blocks', refs: ['public.departments', 'public.projects', 'public.teams'] },
+    { name: 'public.project_times', refs: ['public.projects', 'public.subprojects', 'public.users'] },
+    { name: 'public.subprojects', refs: ['public.projects'] },
+    { name: 'public.projects', refs: ['public.customers'] },
+    { name: 'public.departments', refs: ['public.users'] },
+    { name: 'public.locations', refs: [] },
+  ]);
+  const before = (a: string, b: string) => assert.ok(order.indexOf(`public.${a}`) < order.indexOf(`public.${b}`), `${a} before ${b}`);
+  before('timesheet_periods', 'work_time_months');
+  before('timesheet_periods', 'timesheet_documents');
+  before('locations', 'org_holidays');
+  before('locations', 'employee_assignments');
+  before('departments', 'employee_assignments');
+  before('departments', 'absence_blocks');
+  before('projects', 'absence_blocks');
+  before('subprojects', 'project_times');
 });
 
 test('the parts move in one order: customers before the projects naming them, both before the leads of a module', () => {

@@ -51,11 +51,17 @@ export interface MoveSource extends ApiPluginMove {
   objects: readonly string[];
   /** Only these tables of its schema (the core's parts in schema public); else every table of it. */
   tables?: readonly string[];
+  /**
+   * Keys of `organizations.settings` its records are counted by (the work-time rules): they come along and replace the
+   * target's.
+   */
+  settings?: readonly string[];
 }
 
 /**
  * The core's own parts that move (schema public): customers with their contacts, notes and documents, projects with
- * their subprojects and teams. People's time entries, absences, flows and the history stay (docs/dev/FEATURES.md).
+ * their subprojects and teams; people's work time (with the employment that gives their holidays and reporting lines:
+ * departments, locations, assignments), absences and project times. Flows and the history stay (docs/dev/FEATURES.md).
  */
 export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
   {
@@ -65,6 +71,25 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
   {
     id: 'core.projects', module: 'projectTime', schema: 'public', objects: ['nav.management'],
     tables: ['projects', 'subprojects', 'project_teams'], scopedVia: { project_teams: 'project_id' },
+  },
+  {
+    id: 'core.workTime', module: 'workTime', schema: 'public',
+    objects: ['nav.workTime', 'nav.timesheet', 'nav.balances', 'section.workTime.schedule', 'section.people.employment'],
+    tables: [
+      'locations', 'org_holidays', 'departments', 'employee_assignments', 'work_schedules', 'work_times', 'work_time_months',
+      'timesheet_periods', 'timesheet_documents', 'balance_adjustments', 'balance_years', 'vacation_entitlements',
+    ],
+    // What parseWorkTimeSettings (work-time-model.service.ts) and the vacation rules read.
+    settings: [
+      'fullTimeWeeklyMinutes', 'holidayRegion', 'vacation', 'vacationDaysPerYear', 'overtimeAlertMinutes', 'undertimeAlertMinutes',
+      'balancesStartDate', 'legalMaxWeeklyMinutes', 'legalOvertimeYearLimitMinutes', 'homeOffice', 'simplifiedRecording',
+      'holidayEveMinutes', 'holidayEveExcluded',
+    ],
+  },
+  { id: 'core.absences', module: 'absences', schema: 'public', objects: ['nav.absences'], tables: ['absences', 'absence_blocks'] },
+  {
+    id: 'core.projectTimes', module: 'projectTime', schema: 'public', objects: ['nav.time', 'nav.projectTimesheet'],
+    tables: ['project_times', 'project_time_periods'], settings: ['projectTimeToleranceMinutes'],
   },
 ];
 

@@ -295,7 +295,8 @@ export function refTarget(target: string, schema: string, movable: ReadonlySet<s
     case 'public.teams': return { kind: 'team' };
     case 'public.organization_memberships': return { kind: 'membership' };
   }
-  return target.startsWith(`${schema}.`) || movable.has(target) ? { kind: 'own', table: target } : null;
+  // The core's parts (schema public) name only tables that move; a module every table of its own schema.
+  return (schema !== 'public' && target.startsWith(`${schema}.`)) || movable.has(target) ? { kind: 'own', table: target } : null;
 }
 
 /** The new ids, per kind of thing (users, documents, ...) and per moving table (`own:<schema>.<table>`). */
@@ -438,7 +439,11 @@ export interface MoveManifest {
   exportedAt: string;
   organization: { name: string };
   counts: { users: number; roles: number; teams: number; documents: number };
-  modules: { id: string; module: string; schema: string; tables: { name: string; columns: string[]; rows: number }[] }[];
+  modules: {
+    id: string; module: string; schema: string; tables: { name: string; columns: string[]; rows: number }[];
+    /** The organization's settings the part's records are counted by (`MoveSource.settings`), set on the target. */
+    settings?: Record<string, unknown>;
+  }[];
   /** Modules that were on but do not move (they declare no `move`): their data stays. */
   notMoved: string[];
 }
@@ -449,7 +454,10 @@ export type UserPlan =
   | { kind: 'existing'; userId: string }
   /** Nobody on this instance: a new row, with membership and roles; invited unless their membership had ended. */
   | { kind: 'new' }
-  /** An account of another organization here: invited as a member (their roles are given once they joined). */
+  /**
+   * An account of another organization here: a row here as for a new one, its membership `invited` (it opens nothing)
+   * until they accept the invitation; their roles and what is theirs (times, absences) wait in it.
+   */
   | { kind: 'elsewhere' };
 
 export function planUsers(
