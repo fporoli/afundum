@@ -54,6 +54,21 @@ jobs:
       - run: npm run db:seed
       # The organizations' isolation (Row-Level Security, app_tenant's rights, the roles' grants) on the seeded database.
       - run: npm run db:checkisolation
+      # Every seeded organization's own backup (infra/vps/backup.sh `orgs`, as backup.yml makes it hourly) restores
+      # into an empty database and holds that organization only.
+      - name: Organization backups restore
+        run: |
+          set -euo pipefail
+          command -v age >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }
+          export PRODUCT_SLUG=ci ORG_DOCUMENTS=none PG_CONTAINER="$(docker ps -q --filter ancestor=postgres:16 | head -n 1)"
+          age-keygen -o "$RUNNER_TEMP/key" 2>/dev/null
+          bash infra/vps/backup.sh ci orgs "$(age-keygen -y "$RUNNER_TEMP/key")" < /dev/null > "$RUNNER_TEMP/orgs.tar"
+          mkdir "$RUNNER_TEMP/orgs" && tar x -C "$RUNNER_TEMP/orgs" -f "$RUNNER_TEMP/orgs.tar"
+          for dir in "$RUNNER_TEMP"/orgs/*/; do
+            check="$(mktemp -d)"
+            cp "$RUNNER_TEMP/key" "$check/key" && tar c -C "$dir" . > "$check/org.tar"
+            bash infra/vps/backup.sh ci orgverify "$check" < /dev/null
+          done
       # End to end on the seeded database: real HTTP and SQL (test/e2e).
       - name: End-to-end tests
         run: |

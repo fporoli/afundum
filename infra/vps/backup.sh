@@ -11,6 +11,23 @@
 #   backup.sh <env> restore <dir>               replaces the instance's database and documents with the backup;
 #                                               the database before it is kept as worktime_before_<time>, the
 #                                               documents as a tar in ~/<product>-<env>-db-backups
+#   backup.sh <env> orgs <age-recipient>        each organization's own backup (below), as a tar of
+#                                               <organization id>/<part>.age to stdout
+#   backup.sh <env> orgverify <dir>             restores the organization backup <dir>/org.tar into a scratch
+#                                               database, checks it and drops it (key: <dir>/key)
+#
+# An organization's backup holds only its rows: pg_dump runs as the role app_tenant with app.org_id set, so
+# Row-Level Security (docs/dev/ACCESS.md) shows it nothing else, and a new table is in it by itself (CI fails a
+# table with organization_id without RLS). Tables without RLS: Liquibase's and permissions whole (reference
+# data), organizations and those with organization_id (the history until 175) only the organization's rows,
+# copied apart; the others not at all. The end-to-end encrypted data comes along as ciphertext with its wrapped
+# keys (docs/dev/BACKUP.md "The line"). Its parts, each encrypted on its own, so nothing plain touches the disk:
+#   manifest.age            format, organization, changesets, PostgreSQL version
+#   db.dump.age             pg_dump, custom format, schema and the rows RLS shows (Keycloak's auth schema left out)
+#   copy.<table>.age        COPY of a table without RLS: the organization's rows
+#   documents.tar.age       the documents volume's folder <organization id> (encrypted at rest as they are)
+# PG_CONTAINER (the database's container) and ORG_DOCUMENTS=none (no documents volume) are for the CI and local
+# tests; the instances use neither.
 # Logs go to stderr (stdout is the backup); they are public in the workflow run, so they hold no data.
 set -euo pipefail
 
@@ -19,7 +36,7 @@ action="${2:?action required}"
 arg="${3:?argument required}"
 # PRODUCT_SLUG: the product's (scripts/product.sh), set by backup.yml.
 PREFIX="${PRODUCT_SLUG:?PRODUCT_SLUG not set (backup.yml sets it)}-$slug"
-PG="$PREFIX-pg"
+PG="${PG_CONTAINER:-$PREFIX-pg}"
 DOCS_VOLUME="${PREFIX}_documents_data"
 HELPER=alpine:3.20   # reads and writes the documents volume, whether the API runs or not
 
@@ -53,7 +70,109 @@ restore_into() {
   log "Database restored and readable ($changesets changesets; users: $([ "$users" -gt 0 ] && echo yes || echo none), organizations: $([ "$orgs" -gt 0 ] && echo yes || echo none))."
 }
 
+# Tables without RLS (schema.table, one a line), outside auth and the catalogs.
+tables_without_rls() {
+  psql_db worktime -c "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind IN ('r', 'p') AND NOT c.relrowsecurity AND n.nspname NOT IN ('auth', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+    ORDER BY 1"
+}
+# Kept whole in an organization's backup: reference data, no organization's.
+ORG_WHOLE=" public.databasechangelog public.databasechangeloglock public.permissions "
+# No -i: over SSH this script is bash's stdin, which docker exec -i would read. psql_in feeds a COPY ... FROM STDIN.
+psql_db() { local db="$1"; shift; docker exec -e PGOPTIONS=--client-min-messages=warning "$PG" psql -U worktime -d "$db" -v ON_ERROR_STOP=1 -Atq "$@"; }
+# The column an organization's rows of a table without RLS are found by: id for organizations, else organization_id; none = left out.
+org_column() {
+  [ "$1" = public.organizations ] && { echo id; return; }
+  psql_db worktime -c "SELECT 'organization_id' FROM information_schema.columns WHERE table_schema || '.' || table_name = '$1' AND column_name = 'organization_id'"
+}
+# A table's columns for COPY, without generated ones, quoted.
+copy_columns() {
+  psql_db "$1" -c "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute
+    WHERE attrelid = '$2'::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = ''"
+}
+psql_in() { local db="$1"; shift; docker exec -i -e PGOPTIONS=--client-min-messages=warning "$PG" psql -U worktime -d "$db" -v ON_ERROR_STOP=1 -Atq "$@"; }
+is_uuid() { [[ "$1" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
+
+# Restores the organization backup <dir>/org.tar (key <dir>/key) into a new database $1. Its rows may point at
+# rows outside it (an operator who created the organization, a person of another one): those foreign keys are
+# added NOT VALID, so they hold for what is written later, and RESTORED_OUTSIDE counts the ones that point out.
+# Sets RESTORED_ORG. The dump goes into the database's container as a file: pg_restore stops reading a pipe
+# once it has its section, which would break the pipe.
+restore_org_into() {
+  local db="$1" dir="$2" t f c n=0
+  mkdir -p "$dir/parts"
+  tar x -C "$dir/parts" -f "$dir/org.tar"
+  RESTORED_ORG="$(age -d -i "$dir/key" "$dir/parts/manifest.age" | sed -n 's/^organization //p')"
+  is_uuid "$RESTORED_ORG" || { log "The manifest names no organization."; exit 1; }
+  psql_admin -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" -c "CREATE DATABASE \"$db\" OWNER worktime"
+  age -d -i "$dir/key" "$dir/parts/db.dump.age" | docker exec -i "$PG" sh -c "umask 077 && cat > /tmp/$db.dump"
+  docker exec "$PG" sh -c "pg_restore -l /tmp/$db.dump | grep -v ' FK CONSTRAINT ' > /tmp/$db.list; pg_restore -l /tmp/$db.dump | grep ' FK CONSTRAINT ' > /tmp/$db.fk || true"
+  docker exec "$PG" pg_restore -U worktime -d "$db" --exit-on-error --section=pre-data --section=data /tmp/$db.dump
+  # The organization's rows of the tables without RLS, before the constraints that need them.
+  for f in "$dir"/parts/copy.*.age; do
+    [ -e "$f" ] || continue
+    t="$(basename "$f" .age)"; t="${t#copy.}"
+    # The end marker: docker exec -i does not pass on the end of an empty input, and psql would wait for it.
+    { age -d -i "$dir/key" "$f"; printf '\\.\n'; } | psql_in "$db" -c "COPY $t ($(copy_columns "$db" "$t")) FROM STDIN"
+  done
+  docker exec "$PG" pg_restore -U worktime -d "$db" --exit-on-error --section=post-data -L /tmp/$db.list /tmp/$db.dump
+  docker exec "$PG" pg_restore -f - -L /tmp/$db.fk /tmp/$db.dump | sed -E '/FOREIGN KEY/ s/;$/ NOT VALID;/' | psql_in "$db" >/dev/null
+  docker exec "$PG" rm -f /tmp/$db.dump /tmp/$db.list /tmp/$db.fk
+  for c in $(psql_db "$db" -c "SELECT conrelid::regclass || '|' || quote_ident(conname) FROM pg_constraint WHERE contype = 'f' AND NOT convalidated"); do
+    psql_db "$db" -c "ALTER TABLE ${c%%|*} VALIDATE CONSTRAINT ${c#*|}" >/dev/null 2>&1 || n=$((n + 1))
+  done
+  RESTORED_OUTSIDE=$n
+}
+
 case "$action" in
+  orgs)
+    [[ "$arg" =~ ^age1[0-9a-z]+$ ]] || { log "not an age public key"; exit 2; }
+    ensure_age
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    excluded=() copied=()
+    while read -r t; do
+      [ -n "$t" ] || continue
+      case "$ORG_WHOLE" in *" $t "*) continue ;; esac
+      excluded+=("--exclude-table-data=$t")
+      [ -n "$(org_column "$t")" ] && copied+=("$t")
+    done < <(tables_without_rls)
+    changesets="$(psql_db worktime -c "SELECT count(*) || ' ' || coalesce((SELECT id FROM databasechangelog ORDER BY orderexecuted DESC LIMIT 1), '') FROM databasechangelog")"
+    pgversion="$(psql_db worktime -c "SHOW server_version_num")"
+    n=0
+    for org in $(psql_db worktime -c "SELECT id FROM public.organizations ORDER BY id"); do
+      is_uuid "$org" || { log "An organization id is not a uuid."; exit 1; }
+      out="$work/$org"
+      mkdir "$out"
+      printf 'format org-backup 1\norganization %s\nchangesets %s\npostgres %s\n' "$org" "$changesets" "$pgversion" | age -r "$arg" > "$out/manifest.age"
+      docker exec -e PGOPTIONS="-c app.org_id=$org" "$PG" pg_dump -U worktime -d worktime --format=custom \
+        --role=app_tenant --enable-row-security --exclude-schema=auth "${excluded[@]}" | age -r "$arg" > "$out/db.dump.age"
+      for t in "${copied[@]}"; do
+        col="$(org_column "$t")"
+        psql_db worktime -c "COPY (SELECT $(copy_columns worktime "$t") FROM $t WHERE $col = '$org') TO STDOUT" | age -r "$arg" > "$out/copy.$t.age"
+      done
+      if [ "${ORG_DOCUMENTS:-volume}" != none ]; then
+        docker run --rm -v "$DOCS_VOLUME:/d:ro" "$HELPER" sh -c "mkdir -p /tmp/e; if [ -d /d/$org ]; then tar c -C /d/$org .; else tar c -C /tmp/e .; fi" | age -r "$arg" > "$out/documents.tar.age"
+      fi
+      n=$((n + 1))
+    done
+    log "Organizations backed up: $n."
+    tar c -C "$work" .
+    ;;
+  orgverify)
+    ensure_age
+    check=worktime_org_check
+    trap 'rm -rf "$arg"; docker exec "$PG" rm -f /tmp/$check.dump /tmp/$check.list /tmp/$check.fk; psql_admin -c "DROP DATABASE IF EXISTS $check WITH (FORCE)" >/dev/null 2>&1 || true' EXIT
+    restore_org_into "$check" "$arg"
+    org="$RESTORED_ORG"
+    counts="$(psql_db "$check" -c "SELECT (SELECT count(*) FROM public.organizations), (SELECT count(*) FROM public.organizations WHERE id = '$org'), (SELECT count(*) FROM public.databasechangelog), (SELECT count(DISTINCT organization_id) FROM public.users WHERE organization_id IS NOT NULL AND organization_id <> '$org')")"
+    IFS='|' read -r orgs own changesets others <<<"$counts"
+    [ "$orgs" = 1 ] && [ "$own" = 1 ] || { log "The restored organization backup does not hold exactly its organization."; exit 1; }
+    [ "$changesets" -gt 0 ] || { log "The restored organization backup has no schema."; exit 1; }
+    [ "$others" = 0 ] || { log "The restored organization backup holds another organization's people."; exit 1; }
+    if [ -e "$arg/parts/documents.tar.age" ]; then age -d -i "$arg/key" "$arg/parts/documents.tar.age" | tar t >/dev/null; fi
+    log "Organization backup restored and readable ($changesets changesets, its organization only, $RESTORED_OUTSIDE references to rows outside it)."
+    ;;
   dump)
     [[ "$arg" =~ ^age1[0-9a-z]+$ ]] || { log "not an age public key"; exit 2; }
     ensure_age
@@ -101,5 +220,5 @@ case "$action" in
     age -d -i "$arg/key" "$arg/documents.tar.age" | docker run --rm -i -v "$DOCS_VOLUME:/d" "$HELPER" tar x -C /d
     log "Documents replaced."
     ;;
-  *) log "usage: backup.sh <env> dump|documents <age-recipient> | verify|restore <dir>"; exit 2 ;;
+  *) log "usage: backup.sh <env> dump|documents|orgs <age-recipient> | verify|restore|orgverify <dir>"; exit 2 ;;
 esac

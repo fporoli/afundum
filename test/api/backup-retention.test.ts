@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // @ts-expect-error plain JavaScript module without types
-import { filesToDelete, stampsToKeep } from '../../scripts/backup-retention.mjs';
+import { filesToDelete, orgKeysToDelete, stampsToKeep } from '../../scripts/backup-retention.mjs';
 
 /** One backup a night at 01:30 UTC for `days` days up to 2026-11-23. */
 function nightly(days: number): string[] {
@@ -53,4 +53,24 @@ test('hourly backups: two days of them stay, older days keep their newest', () =
   assert.equal(kept.length, 33 + 3);
   assert.ok(kept.includes('20261121T190000Z') && !kept.includes('20261121T180000Z'));
   assert.ok(kept.includes('20261118T190000Z') && !kept.includes('20261118T180000Z'));
+});
+
+test("organization backups: each organization's on its own; a deleted one's counted from now", () => {
+  const a = '0d06ee0f-0cc5-4553-9336-0ad4269247ff';
+  const gone = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+  const keys: string[] = [];
+  for (const org of [a, gone]) for (const day of ['20261101', '20261120', '20261123']) keys.push(`b/prod/orgs/${org}/${day}T090000Z-org.tar`);
+  keys.push('b/prod/20261101T090000Z-db.dump.age', `b/prod/orgs/${a}/notes.txt`);
+  // On 23 Nov a keeps all three (counted from its own newest); the deleted one, by the calendar, its days of
+  // the last week and November's newest; a month later only November's newest.
+  assert.deepEqual(orgKeysToDelete(keys, new Set([a]), '20261123T100000Z'), [`b/prod/orgs/${gone}/20261101T090000Z-org.tar`]);
+  assert.deepEqual(orgKeysToDelete(keys, new Set([a]), '20261223T100000Z'), [
+    `b/prod/orgs/${gone}/20261101T090000Z-org.tar`, `b/prod/orgs/${gone}/20261120T090000Z-org.tar`,
+  ]);
+  // After the 12 months nothing of it is left.
+  assert.deepEqual(orgKeysToDelete(keys, new Set([a]), '20271201T100000Z'), keys.filter((k) => k.includes(gone)).sort());
+});
+
+test('the instance listing ignores organization backups', () => {
+  assert.deepEqual(filesToDelete(['b/prod/orgs/x/20200101T000000Z-org.tar']), []);
 });

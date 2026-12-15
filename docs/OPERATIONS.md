@@ -95,7 +95,15 @@ The documents stay encrypted inside the backup: a restore needs `DOCUMENTS_KEY` 
 Sealed fields stay sealed in the backup: a restore needs the instance's Key Vault too (the keys are not in the backup; the vault keeps them).\
 `verify` and `restore` send the private key to the server for the run only.\
 Both take `source`, another environment whose backups they read (confirmation `RESTORE <environment> FROM <source>`): that fills a copy of an instance (see "A copy of an instance").\
-There is no restore of one organization (its rows hang together with everyone's): restore a backup into a scratch database, look up what is needed and enter it again.
+
+Each backup also backs up every organization on its own (`backup.sh orgs`), as `BACKUP_PATH/<environment>/orgs/<organization id>/<stamp>-org.tar`: only its rows, since `pg_dump` runs as the role `app_tenant` with `app.org_id` set, so Row-Level Security (docs/dev/ACCESS.md) shows it nothing else, and a new table is in it by itself.\
+The tar holds parts encrypted one by one on the server with the same age key: `manifest.age` (format, organization, changesets), `db.dump.age` (the schema and its rows, Keycloak's `auth` schema left out), `copy.<table>.age` for the tables without RLS (its row of `organizations`, its history in `versions` until 175), `documents.tar.age` (its folder of the documents volume, encrypted at rest as it is).\
+Liquibase's tables and `permissions` come whole (reference data); other tables without RLS (`newsletter_subscribers`, `instance_settings`) not at all.\
+End-to-end encrypted data comes along as ciphertext with its wrapped keys (docs/dev/BACKUP.md "The line").\
+They are kept as the instance's backups, each organization's on its own; a deleted organization's are counted by the calendar from the run and are gone after the 12 months (`backup-retention.mjs --orgs`).\
+`verify` restores each organization backup of its stamp too (`backup.sh orgverify`): into a scratch database, its rows of the tables without RLS before the constraints, foreign keys that point outside the organization (e.g. the operator who created it) added `NOT VALID` and counted; it checks that the organization and its people are the only ones there.\
+CI does the same with the seeded organizations ("Organization backups restore").\
+Taking single things back from an organization's backup is not built yet (docs/dev/BACKUP.md "Steps"); until then restore a backup into a scratch database or a copy of the instance, look up what is needed and enter it again.
 
 Setup, once per environment (keys made on your own computer, never pasted anywhere but GitHub and the storage).\
 The storage belongs on another server than the instance, its API (MinIO: port 9000) behind TLS, its console (9001) not open to the internet.\

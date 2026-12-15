@@ -7,7 +7,10 @@
 # storage, so it can't delete the backups. The private age key BACKUP_AGE_KEY goes to the server only for
 # `verify` and `restore`.
 # An environment without BACKUP_S3_ENDPOINT is skipped. A failure is mailed to OPERATOR_EMAIL (else the sender
-# address). Logs are public: they show no names, sizes or contents.
+# address). Logs are public: they show no names, sizes, ids or contents.
+# Each backup also backs up every organization on its own (infra/vps/backup.sh `orgs`: only its rows, through
+# Row-Level Security), as <prefix>/orgs/<organization id>/<stamp>-org.tar (docs/OPERATIONS.md "Backups"); verify
+# restores each of them too.
 #   backup    a new backup now
 #   verify    restores the newest backup (or `backup`) into a scratch database on the server and drops it
 #   restore   DESTRUCTIVE: replaces the instance's database and documents with the backup `backup` (a stamp
@@ -176,13 +179,38 @@ jobs:
             aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "$f" "s3://$BUCKET/$prefix/$f"
           done
           echo "Backup $stamp stored."
-          aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$BUCKET" --prefix "$prefix/" \
+          # The instance's own files only (--delimiter): the organizations' are under orgs/ and kept below.
+          aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$BUCKET" --prefix "$prefix/" --delimiter / \
             --query 'Contents[].Key' --output text | tr '\t' '\n' | node scripts/backup-retention.mjs > delete.txt
           while read -r name; do
             aws s3 rm --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$name"
           done < delete.txt
           echo "Older backups removed: $(( $(wc -l < delete.txt) / 2 ))."
-          echo "Backup $stamp of $ENVIRONMENT stored." >> "$GITHUB_STEP_SUMMARY"
+
+          # Each organization's own backup: a tar of its parts, each encrypted on the server.
+          ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT orgs $RECIPIENT" < infra/vps/backup.sh > orgs.tar
+          mkdir orgs upload
+          tar x -C orgs -f orgs.tar
+          : > orgs.txt
+          for dir in orgs/*/; do
+            [ -d "$dir" ] || continue
+            org="$(basename "$dir")"
+            [[ "$org" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "Not an organization id"; exit 1; }
+            test -s "$dir/db.dump.age" && test -s "$dir/manifest.age"
+            mkdir "upload/$org"
+            tar c -C "$dir" . > "upload/$org/$stamp-org.tar"
+            echo "$org" >> orgs.txt
+          done
+          aws s3 cp --only-show-errors --recursive --endpoint-url "$ENDPOINT" upload "s3://$BUCKET/$prefix/orgs/"
+          echo "Organization backups stored: $(wc -l < orgs.txt)."
+          aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$BUCKET" --prefix "$prefix/orgs/" \
+            --query 'Contents[].Key' --output text | tr '\t' '\n' \
+            | node scripts/backup-retention.mjs --orgs orgs.txt --now "$stamp" > delete-orgs.txt
+          while read -r key; do
+            aws s3 rm --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$key"
+          done < delete-orgs.txt
+          echo "Older organization backups removed: $(wc -l < delete-orgs.txt)."
+          echo "Backup $stamp of $ENVIRONMENT stored, with $(wc -l < orgs.txt) organization backups." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Restore test or restore
         if: steps.config.outputs.skip == 'false' && env.ACTION != 'backup'
@@ -209,11 +237,31 @@ jobs:
           ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT $ACTION \$HOME/$work" < infra/vps/backup.sh
           echo "$ACTION of backup $stamp of $SOURCE on $ENVIRONMENT: done." >> "$GITHUB_STEP_SUMMARY"
 
+          # verify: each organization's backup of the same stamp, restored on its own into a scratch database.
+          if [ "$ACTION" = verify ]; then
+            aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$BUCKET" --prefix "$prefix/orgs/" \
+              --query 'Contents[].Key' --output text | tr '\t' '\n' | grep -E "/orgs/[0-9a-f-]{36}/$stamp-org\.tar$" > org-keys.txt || true
+            if [ ! -s org-keys.txt ]; then
+              echo "::warning::Backup $stamp has no organization backups (older than them, or their run failed)."
+            fi
+            n=0
+            while read -r key; do
+              aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$key" org.tar
+              ssh vps "rm -rf ~/$work && install -d -m 700 ~/$work"
+              scp -q org.tar "vps:$work/"
+              printf '%s\n' "$BACKUP_AGE_KEY" | ssh vps "umask 077 && cat > ~/$work/key"
+              ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT orgverify \$HOME/$work" < infra/vps/backup.sh
+              rm -f org.tar
+              n=$((n + 1))
+            done < org-keys.txt
+            echo "Organization backups of $stamp restored and checked: $n." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Clean up
         if: always() && steps.config.outputs.skip == 'false'
         run: |
           ssh vps "rm -rf ~/${PRODUCT_SLUG:-x}-restore-$ENVIRONMENT" 2>/dev/null || true
-          rm -f ~/.ssh/vps *.age
+          rm -rf ~/.ssh/vps *.age *.tar orgs upload
 
       - name: Mail the operator
         if: failure()

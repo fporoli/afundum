@@ -100,7 +100,7 @@ Without `DATABASE_URL` the API runs offline (a WARNING at startup) and every end
 - The audit log says that something happened, never what it says (no notes, reasons, file names or values).\
   An invitation's link goes only by mail to the invited address.\
   Ids from a request body are checked against the organization and the caller.
-- Documents only through `DocumentsService.read`/`send` (encrypted at rest); sensitive values in rows are sealed (`sealValue`/`readValue`) and opened only after the access check; no backup or restore of an organization yet (the concept: docs/dev/BACKUP.md, what the server reads plus the confidential documents as ciphertext, never a module's vault objects); the move to another installation (`org-move.ts`) only by an owner whose roles reach all of each moving module's data.
+- Documents only through `DocumentsService.read`/`send` (encrypted at rest); sensitive values in rows are sealed (`sealValue`/`readValue`) and opened only after the access check; an organization's own backup is hourly through Row-Level Security, its end-to-end data as ciphertext, but taking things back from it is not built yet (docs/dev/BACKUP.md); the move to another installation (`org-move.ts`) only by an owner whose roles reach all of each moving module's data.
 - AI is Azure OpenAI in Switzerland only, every call through `AiBudgetService`; assistant tools call the controllers (`docs/dev/AI.md`).\
   End-to-end encrypted data: never read, log or index it on the server, never store a passphrase or key; modules use the core's vault (`vaultObjects`, `VaultService`, `docs/VAULT.md`), never their own key crypto.
 - Holidays count per person (their location's); what is particular to one country goes into its country pack (`packages/shared/src/country/`, `docs/dev/COUNTRIES.md`).
@@ -128,7 +128,7 @@ Read the file of the area you change before changing it, and keep it up to date 
 | `docs/dev/FEATURES.md` | Tables, fields, modules, Home, events, customers, e-signature, news, documents, reports, history, jobs, branding, … |
 | `docs/dev/MODULES.md` | The plugin system and the bundled plugins |
 | `docs/dev/AI.md` | Azure OpenAI, the budget, the assistant |
-| `docs/dev/BACKUP.md` | An organization's backup and rollback (concept): what is in it, the replay, the line of responsibility |
+| `docs/dev/BACKUP.md` | An organization's backup (hourly, through RLS) and taking things back from it: what is in it, who answers for what, the steps |
 | `docs/dev/DEMO_DATA.md` | The seed's organizations, people and history |
 | `docs/dev/ENVIRONMENTS.md` | Compose files, VPS instances, the demo's reset, Keycloak |
 | `docs/dev/PRODUCT.md` | One core, several products |
