@@ -32,6 +32,10 @@ const SECTION_HASH: Record<Step['section'], string> = {
   managementProjects: '#/projects',
 };
 
+/** The tab of Organization settings a step is done on (OrganizationSettings.tsx `TABS`); the others on its first. */
+const STEP_TAB: Record<string, string> = { holidays: 'modules', workTime: 'modules' };
+const stepHash = (s: Step) => (s.section === 'orgSettings' && STEP_TAB[s.id] ? `${SECTION_HASH[s.section]}?tab=${STEP_TAB[s.id]}` : SECTION_HASH[s.section]);
+
 /** Loads the checklist (GET organizations/:orgId/setup); `null` while loading or when the caller may not see it. */
 export function useSetupStatus(orgId: string, authHeaders: () => Promise<Record<string, string>>, refreshKey?: unknown) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -128,7 +132,7 @@ export default function SetupChecklist({ orgId, authHeaders }: { orgId: string; 
               )}
             </Box>
             {!s.done && (
-              <Button size="small" variant={s.optional ? 'text' : 'outlined'} href={SECTION_HASH[s.section]} sx={{ flex: 'none' }}>
+              <Button size="small" variant={s.optional ? 'text' : 'outlined'} href={stepHash(s)} sx={{ flex: 'none' }}>
                 {t('setup.open')}
               </Button>
             )}
