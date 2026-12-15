@@ -230,8 +230,13 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       if (plugin.assistantHint) registerAssistantHint(`${manifest.id}_`, plugin.assistantHint);
       if (plugin.flowAssignees) registerFlowAssignees(plugin.flowAssignees);
       if (plugin.move) {
-        if (!manifest.dbSchema) throw new Error(`Plugin ${manifest.id}: move needs apensum.dbSchema (its tables in a schema of its own)`);
-        registerMoveSource({ ...plugin.move, id: manifest.id, module: manifest.module?.id ?? manifest.id, schema: manifest.dbSchema, objects: manifest.module?.objects ?? (manifest.permissions ?? []).map((o) => o.id) });
+        // Its schema's tables, or (in schema public) those its manifest lists (`apensum.tables`).
+        if (!manifest.dbSchema && !manifest.tables?.length) throw new Error(`Plugin ${manifest.id}: move needs apensum.dbSchema or apensum.tables`);
+        registerMoveSource({
+          ...plugin.move, id: manifest.id, module: manifest.module?.id ?? manifest.id,
+          schema: manifest.dbSchema ?? 'public', ...(manifest.dbSchema ? {} : { tables: manifest.tables }),
+          objects: manifest.module?.objects ?? (manifest.permissions ?? []).map((o) => o.id),
+        });
       }
       if (plugin.restore) {
         if (!manifest.dbSchema) throw new Error(`Plugin ${manifest.id}: restore needs apensum.dbSchema (its tables in a schema of its own)`);

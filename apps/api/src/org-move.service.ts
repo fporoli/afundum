@@ -7,7 +7,8 @@ import type { Db } from './db.service';
 import { DOCUMENTS_ROOT, DocumentsService } from './documents.service';
 import { AuditService } from './audit.service';
 import { modulesOf } from './modules-of';
-import { reachesAll } from './access';
+import { can, reachesAll } from './access';
+import { suppressRemovedTemplateKeys } from './static-data-templates';
 import { seatState, seatsFit } from './seats';
 import { clock, todayIn } from './clock';
 import { orgTimeZone } from './country';
@@ -16,18 +17,15 @@ import { inviteExistingAccount, mailInvitations } from './import-export.service'
 import { moveSources, type MoveSource } from './org-move-sources';
 import {
   IdMap, MOVE_FORMAT, MOVE_README, MOVE_VERSION, ZipWriter, columnMismatch, documentPerson, invitesUser, mapKey, moveCipher,
-  moveOrder, openMoveFile, planUsers, readZip, refTarget, remapRow, tableOrder,
+  MoveRefusal, movedPersonal, movedStaticData, MOVED_PERSONAL_KEYS, type MovedStaticData, moveOrder, openMoveFile, planUsers, readZip, refTarget, remapRow, tableOrder,
   type MoveManifest, type MoveTable, type MovedDocument, type MovedRole, type MovedTeam, type MovedUser, type RefTarget, type ZipFile,
 } from './org-move';
 
-/** A refusal with its code and what it is about (the answer's other fields). */
-export class MoveRefusal extends Error {
-  constructor(readonly code: string, readonly details: Record<string, unknown> = {}) {
-    super(code);
-  }
-}
+export { MoveRefusal };
 
 const id = (name: string) => sql.identifier(name);
+/** Who sees (to export) or edits (to import) everyone's Personalien. */
+const PERSONAL_OBJECT = 'section.basicdata.personalien';
 const tableSql = (schema: string, table: string) => sql`${id(schema)}.${id(table)}`;
 
 /** The tables of a schema as the database describes them: columns, primary key, references. */
@@ -99,12 +97,36 @@ async function movableTables(db: Db, sources: readonly MoveSource[]): Promise<Se
   return out;
 }
 
-/** Which rows of a part's table are the organization's: its `organization_id`, or its parent's (`scopedVia`). */
-function orgRows(source: MoveSource, table: MoveTable, orgId: string): SQL {
+/**
+ * Which rows of a part's table are the organization's: its `organization_id`, or its parent's (`scopedVia`); of those
+ * only the ones that move (`kept`).
+ */
+function orgRows(source: MoveSource, table: MoveTable, orgId: string, tables: readonly MoveTable[] = []): SQL {
   const via = source.scopedVia?.[table.name];
-  if (!via || table.columns.some((c) => c.name === 'organization_id')) return sql`t.organization_id = ${orgId}::uuid`;
+  const kept = keptRows(source, table, tables, 't', 0);
+  if (!via || table.columns.some((c) => c.name === 'organization_id')) return sql`t.organization_id = ${orgId}::uuid${kept ? sql` AND ${kept}` : sql``}`;
   const [schema, parent] = table.refs[via].split('.');
-  return sql`t.${id(via)} IN (SELECT p.id FROM ${tableSql(schema, parent)} p WHERE p.organization_id = ${orgId}::uuid)`;
+  return sql`t.${id(via)} IN (SELECT p.id FROM ${tableSql(schema, parent)} p WHERE p.organization_id = ${orgId}::uuid)${kept ? sql` AND ${kept}` : sql``}`;
+}
+
+/**
+ * The rows of a table that move, beyond the organization's (null: all): where its `onlyWhereNull` column is empty, and
+ * whose NOT NULL references to the part's tables name rows that move (a private list's entries stay with it).
+ */
+function keptRows(source: MoveSource, table: MoveTable, tables: readonly MoveTable[], alias: string, depth: number): SQL | null {
+  if (depth > 8) return null;
+  const conds: SQL[] = [];
+  const only = source.onlyWhereNull?.[table.name];
+  if (only) conds.push(sql`${id(alias)}.${id(only)} IS NULL`);
+  for (const [column, target] of Object.entries(table.refs)) {
+    if (table.columns.find((c) => c.name === column)?.nullable !== false) continue;
+    const parent = tables.find((t) => `${source.schema}.${t.name}` === target && t !== table);
+    if (!parent?.idColumn) continue;
+    const p = `p${depth}`;
+    const inner = keptRows(source, parent, tables, p, depth + 1);
+    if (inner) conds.push(sql`${id(alias)}.${id(column)} IN (SELECT ${id(p)}.${id(parent.idColumn)} FROM ${tableSql(source.schema, parent.name)} ${id(p)} WHERE ${inner})`);
+  }
+  return conds.length ? sql.join(conds, sql` AND `) : null;
 }
 
 function refsOf(t: MoveTable, schema: string, movable: ReadonlySet<string>): Record<string, RefTarget> {
@@ -117,8 +139,12 @@ function refsOf(t: MoveTable, schema: string, movable: ReadonlySet<string>): Rec
  */
 export async function modulesBeyondReach(db: Db, orgId: string, callerId: string, sources: readonly MoveSource[], action: 'see' | 'edit'): Promise<string[]> {
   const short: string[] = [];
+  // An object nobody may hold for everyone (one's own self-service page, the club's nav.clubMe) is nobody's to reach.
+  const forAll = new Set(((await db.execute(sql`SELECT id FROM permissions WHERE id LIKE '%:all'`)).rows as { id: string }[])
+    .map((r) => r.id.slice(0, r.id.indexOf(':'))));
   for (const s of sources) {
     for (const object of s.objects) {
+      if (!forAll.has(object)) continue;
       if (!(await reachesAll(db, orgId, callerId, object, action))) {
         short.push(s.module);
         break;
@@ -133,6 +159,13 @@ export interface MoveSummary {
   organization: string;
   exportedAt: string;
   users: { existing: number; created: number; invited: number; elsewhere: number };
+  /**
+   * People whose own Personalien (birth date, personnel number) the file brings: `taken` where the importer edits
+   * everyone's, else `left`.
+   */
+  personal: { taken: number; left: number };
+  /** Static data lists the file brings (the absence types): `taken` where the importer edits them (`nav.admin`), else `left`. */
+  staticData: { taken: number; left: number };
   roles: { mapped: number; created: number; missing: string[] };
   teams: number;
   documents: number;
@@ -174,9 +207,19 @@ export class OrgMoveService {
       SELECT u.id, u.email::text AS email, u.display_name AS "displayName", u.first_name AS "firstName", u.middle_name AS "middleName",
         u.last_name AS "lastName", u.locale, u.timezone, m.status, m.is_active AS "isActive", m.joined_at AS "joinedAt",
         to_char(m.start_date, 'YYYY-MM-DD') AS "startDate", m.exit_at AS "exitAt",
-        COALESCE((SELECT array_agg(mr.role_id::text) FROM membership_roles mr WHERE mr.membership_id = m.id), '{}') AS roles
+        COALESCE((SELECT array_agg(mr.role_id::text) FROM membership_roles mr WHERE mr.membership_id = m.id), '{}') AS roles,
+        jsonb_strip_nulls(jsonb_build_object(${sql.join(MOVED_PERSONAL_KEYS.map((k) => sql`${k}::text,
+          CASE WHEN COALESCE(u.basicdata -> 'orgs' -> ${orgId}::text, '{}'::jsonb) ? ${k}::text
+               THEN u.basicdata -> 'orgs' -> ${orgId}::text ->> ${k}::text ELSE u.basicdata ->> ${k}::text END`), sql`, `)})) AS personal
       FROM organization_memberships m JOIN users u ON u.id = m.user_id
       WHERE m.organization_id = ${orgId}::uuid ORDER BY u.email`)).rows as unknown as MovedUser[];
+    // The organization's own Personalien (read as vacation.ts and the basic data read them), for who sees everyone's.
+    const personal = await reachesAll(db, orgId, callerId, PERSONAL_OBJECT, 'see');
+    for (const u of users) {
+      const values = movedPersonal(u.personal);
+      if (personal && Object.keys(values).length) u.personal = values;
+      else delete u.personal;
+    }
     const roles = (await db.execute(sql`
       SELECT r.id, r.name, r.description, r.is_system_role AS "isSystem", r.settings, r.translations,
         COALESCE((SELECT array_agg(p.permission_id ORDER BY p.permission_id) FROM role_permissions p WHERE p.role_id = r.id), '{}') AS permissions,
@@ -189,7 +232,7 @@ export class OrgMoveService {
       FROM teams t WHERE t.organization_id = ${orgId}::uuid ORDER BY t.name`)).rows as unknown as MovedTeam[];
 
     // The modules' rows, their sealed values opened.
-    const parts: { source: MoveSource; tables: { table: MoveTable; rows: Record<string, unknown>[] }[] }[] = [];
+    const parts: { source: MoveSource; tables: { table: MoveTable; rows: Record<string, unknown>[] }[]; staticData: MovedStaticData[] }[] = [];
     const documentIds = new Set<string>();
     for (const source of sources) {
       const tables = await moduleTables(db, source, movable);
@@ -197,7 +240,14 @@ export class OrgMoveService {
       const out: { table: MoveTable; rows: Record<string, unknown>[] }[] = [];
       for (const name of tableOrder(tables, source.schema)) {
         const table = byName.get(name) as MoveTable;
-        const rows = ((await db.execute(sql`SELECT to_jsonb(t) AS r FROM ${tableSql(source.schema, name)} t WHERE ${orgRows(source, table, orgId)}`)).rows as { r: Record<string, unknown> }[]).map((x) => x.r);
+        const rows = ((await db.execute(sql`SELECT to_jsonb(t) AS r FROM ${tableSql(source.schema, name)} t WHERE ${orgRows(source, table, orgId, tables)}`)).rows as { r: Record<string, unknown> }[]).map((x) => x.r);
+        // The documents that belong to a moving row without a column naming them (a list entry's photos).
+        if (table.idColumn && rows.length) {
+          const docs = (await db.execute(sql`SELECT d.id FROM documents d WHERE d.organization_id = ${orgId}::uuid
+            AND d.source_table IN (${source.schema === 'public' ? name : `${source.schema}.${name}`}, ${`${source.schema}.${name}`})
+            AND d.source_table_id IN (SELECT t.${id(table.idColumn)} FROM ${tableSql(source.schema, name)} t WHERE ${orgRows(source, table, orgId, tables)})`)).rows as { id: string }[];
+          for (const d of docs) documentIds.add(d.id);
+        }
         for (const [key, where] of Object.entries(source.sealed ?? {})) {
           const [t, column] = key.split('.');
           if (t !== name) continue;
@@ -210,7 +260,14 @@ export class OrgMoveService {
         }
         out.push({ table, rows });
       }
-      parts.push({ source, tables: out });
+      // The static data lists its rows name by key (the absence types).
+      const lists = (source.staticData ?? []).map((n) => n.split('.'));
+      const staticData = lists.length ? (await db.execute(sql`
+        SELECT entity, enum_name AS "enumName", values, translation, description, dialog_width AS "dialogWidth"
+        FROM static_data WHERE organization_id = ${orgId}::uuid AND entity_uuid IS NULL
+          AND (${sql.join(lists.map(([e, n]) => sql`(entity = ${e} AND enum_name = ${n})`), sql` OR `)})
+        ORDER BY entity, enum_name`)).rows as unknown as MovedStaticData[] : [];
+      parts.push({ source, tables: out, staticData });
     }
 
     const docRows = await this.documents.rowsOf(db, orgId, [...documentIds]);
@@ -249,6 +306,7 @@ export class OrgMoveService {
         id: p.source.id, module: p.source.module, schema: p.source.schema,
         tables: p.tables.map((t) => ({ name: t.table.name, columns: t.table.columns.map((c) => c.name), rows: t.rows.length })),
         settings: settingsOf(p.source),
+        staticData: p.staticData.length ? p.staticData : undefined,
       })),
       notMoved,
     };
@@ -316,7 +374,7 @@ export class OrgMoveService {
         const starters = new Set(source.starters ?? []);
         for (const t of m.tables) {
           if (starters.has(t.name)) continue;
-          const [row] = (await db.execute(sql`SELECT EXISTS (SELECT 1 FROM ${tableSql(source.schema, t.name)} t WHERE ${orgRows(source, tables.get(t.name) as MoveTable, orgId)}) AS has`)).rows as { has: boolean }[];
+          const [row] = (await db.execute(sql`SELECT EXISTS (SELECT 1 FROM ${tableSql(source.schema, t.name)} t WHERE ${orgRows(source, tables.get(t.name) as MoveTable, orgId, [...tables.values()])}) AS has`)).rows as { has: boolean }[];
           if (row?.has) throw new MoveRefusal('move-target-not-empty', { module: m.module, table: t.name });
         }
         if ((await modulesBeyondReach(db, orgId, callerId, [source], 'edit')).length) throw new MoveRefusal('move-needs-access', { modules: [m.module] });
@@ -346,6 +404,10 @@ export class OrgMoveService {
       const missingRoles = roles.filter((r) => r.isSystem && !targetRoles.has(r.name)).map((r) => r.name);
       const count = (kind: string) => [...userPlans.values()].filter((p) => p.kind === kind).length;
       const created = users.filter((u) => userPlans.get(u.id)?.kind === 'new');
+      const withPersonal = users.filter((u) => Object.keys(movedPersonal(u.personal)).length > 0).length;
+      const takesPersonal = withPersonal > 0 && (await reachesAll(db, orgId, callerId, PERSONAL_OBJECT, 'edit'));
+      const lists = plans.flatMap((p) => movedStaticData(manifest.modules.find((m) => m.id === p.source.id)?.staticData, p.source.staticData));
+      const takesLists = lists.length > 0 && (await can(db, orgId, callerId, 'nav.admin', 'edit'));
       const summary: MoveSummary = {
         organization: manifest.organization.name,
         exportedAt: manifest.exportedAt,
@@ -355,6 +417,8 @@ export class OrgMoveService {
           invited: users.filter((u) => userPlans.get(u.id)?.kind !== 'existing' && invitesUser(u, today)).length,
           elsewhere: count('elsewhere'),
         },
+        personal: { taken: takesPersonal ? withPersonal : 0, left: takesPersonal ? 0 : withPersonal },
+        staticData: { taken: takesLists ? lists.length : 0, left: takesLists ? 0 : lists.length },
         roles: { mapped: roles.filter((r) => targetRoles.has(r.name)).length, created: roles.filter((r) => !r.isSystem && !targetRoles.has(r.name)).length, missing: missingRoles },
         teams: teams.length,
         documents: documents.length,
@@ -372,7 +436,7 @@ export class OrgMoveService {
       const writtenFiles: string[] = [];
       try {
         await db.transaction(async (tx) => {
-          await this.importCore(tx, orgId, callerId, { users, roles, teams, userPlans, targetRoles, rowsHere, today, ids, invitations });
+          await this.importCore(tx, orgId, callerId, { users, roles, teams, userPlans, targetRoles, rowsHere, today, ids, invitations, takesPersonal });
           for (const doc of documents) {
             const content = await z.read(`documents/${doc.id}`);
             if (!content) continue;
@@ -384,6 +448,20 @@ export class OrgMoveService {
             await tx.execute(sql`UPDATE documents SET created_at = ${doc.createdAt}::timestamptz WHERE id = ${newId}::uuid`);
           }
           for (const plan of plans) await this.clearStarters(tx, orgId, plan.source, plan.names);
+          // The static data lists the moved rows name by key: the source's replaces the target's (its rows are new here).
+          if (takesLists) {
+            for (const l of lists) {
+              await tx.execute(sql`
+                INSERT INTO static_data (organization_id, entity, enum_name, values, translation, description, dialog_width)
+                VALUES (${orgId}::uuid, ${l.entity}, ${l.enumName}, ${JSON.stringify(l.values)}::jsonb, ${JSON.stringify(l.translation)}::jsonb,
+                  ${JSON.stringify(l.description)}::jsonb, ${l.dialogWidth})
+                ON CONFLICT (organization_id, entity, enum_name) DO UPDATE SET values = EXCLUDED.values, translation = EXCLUDED.translation,
+                  description = CASE WHEN EXCLUDED.description = '{}'::jsonb THEN static_data.description ELSE EXCLUDED.description END,
+                  dialog_width = COALESCE(EXCLUDED.dialog_width, static_data.dialog_width)`);
+              // A template's key the source had removed stays removed here (the templates' sync would bring it back).
+              await suppressRemovedTemplateKeys(tx, orgId, l.entity, l.enumName, l.values);
+            }
+          }
           // The rules the moved records are counted by (vacation, holidays, full time): the source's, only the keys the part names.
           for (const m of manifest.modules) {
             const source = plans.find((p) => p.source.id === m.id)?.source;
@@ -433,6 +511,7 @@ export class OrgMoveService {
     c: {
       users: MovedUser[]; roles: MovedRole[]; teams: MovedTeam[]; userPlans: ReturnType<typeof planUsers>;
       targetRoles: Map<string, string>; rowsHere: Map<string, string>; today: string; ids: IdMap; invitations: { email: string; token: string }[];
+      takesPersonal: boolean;
     },
   ): Promise<void> {
     const { ids } = c;
@@ -476,6 +555,14 @@ export class OrgMoveService {
         userId = row.id;
       }
       ids.set('user', u.id, userId);
+      // The Personalien as this organization's own (`basicdata.orgs.<orgId>`), each only where it has none yet.
+      const personal = c.takesPersonal ? movedPersonal(u.personal) : {};
+      if (Object.keys(personal).length) {
+        await tx.execute(sql`UPDATE users SET basicdata = COALESCE(basicdata, '{}'::jsonb) || jsonb_build_object('orgs',
+            COALESCE(basicdata -> 'orgs', '{}'::jsonb) || jsonb_build_object(${orgId}::text,
+              ${JSON.stringify(personal)}::jsonb || COALESCE(basicdata -> 'orgs' -> ${orgId}::text, '{}'::jsonb)))
+          WHERE id = ${userId}::uuid`);
+      }
       const [membership] = (await tx.execute(sql`
         INSERT INTO organization_memberships (organization_id, user_id, status, is_active, joined_at, start_date, exit_at)
         VALUES (${orgId}::uuid, ${userId}::uuid, ${elsewhere ? 'invited' : u.status}::membership_status, ${u.isActive}, ${u.joinedAt}::timestamptz, ${u.startDate}::date, ${u.exitAt}::timestamptz)

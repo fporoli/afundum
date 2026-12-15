@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { MoveRefusal } from './org-move';
+
 /**
  * What modules move with an organization (`ApiPlugin.move`, docs/PLUGINS.md "Moving an organization"): the core moves
  * every table of a module's own schema (`apensum.dbSchema`) and finds the references through the foreign keys; a module
@@ -38,6 +41,21 @@ export interface ApiPluginMove {
    * e.g. `template_files: 'template_id'`); they move with those rows.
    */
   scopedVia?: Record<string, string>;
+  /**
+   * `table` -> a column: its rows move only where that column is empty (`lists: 'owner_user_id'`: a person's private
+   * lists stay, they are nobody else's to export); rows naming one that stays by a NOT NULL reference stay with it.
+   */
+  onlyWhereNull?: Record<string, string>;
+  /**
+   * The organization's static data lists its rows name by key (`entity.enum_name`, e.g. `absences.absence_type`): they
+   * come along and replace the target's (values, translations, description), as its rows are new there.
+   */
+  staticData?: readonly string[];
+  /**
+   * Keys of `organizations.settings` its records are counted or booked by (the work-time rules, a module's accounting):
+   * they come along and replace the target's.
+   */
+  settings?: readonly string[];
 }
 
 export interface MoveSource extends ApiPluginMove {
@@ -49,13 +67,8 @@ export interface MoveSource extends ApiPluginMove {
   schema: string;
   /** Its module's permission objects: who moves it must reach all of each (see to export, edit to import). */
   objects: readonly string[];
-  /** Only these tables of its schema (the core's parts in schema public); else every table of it. */
+  /** Only these tables of its schema (the core's parts, a module's in schema public: `apensum.tables`); else every table of it. */
   tables?: readonly string[];
-  /**
-   * Keys of `organizations.settings` its records are counted by (the work-time rules): they come along and replace the
-   * target's.
-   */
-  settings?: readonly string[];
 }
 
 /**
@@ -86,12 +99,92 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
       'holidayEveMinutes', 'holidayEveExcluded',
     ],
   },
-  { id: 'core.absences', module: 'absences', schema: 'public', objects: ['nav.absences'], tables: ['absences', 'absence_blocks'] },
+  {
+    id: 'core.absences', module: 'absences', schema: 'public', objects: ['nav.absences'], tables: ['absences', 'absence_blocks'],
+    staticData: ['absences.absence_type'],
+  },
   {
     id: 'core.projectTimes', module: 'projectTime', schema: 'public', objects: ['nav.time', 'nav.projectTimesheet'],
     tables: ['project_times', 'project_time_periods'], settings: ['projectTimeToleranceMinutes'],
   },
+  {
+    // The shared lists with their entries, photos, stocktakings and interests; a person's private lists stay.
+    id: 'core.lists', module: 'lists', schema: 'public', objects: ['nav.lists'],
+    tables: ['lists', 'list_entries', 'list_counts', 'list_entry_interests'],
+    onlyWhereNull: { lists: 'owner_user_id' },
+    json: {
+      'lists.department_ids': (v, id) => moveListDepartments(v, id),
+      'list_entries.stock': (v, id) => moveEntryStock(v, id),
+      'list_counts.lines': (v, id) => moveCountLines(v, id),
+    },
+  },
+  {
+    // Termine with their teams and the answers given.
+    id: 'core.events', module: 'events', schema: 'public', objects: ['nav.events'],
+    tables: ['events', 'event_teams', 'event_responses'],
+    scopedVia: { event_teams: 'event_id', event_responses: 'event_id' },
+    json: { 'events.series_id': (v, id) => moveSeriesId(v, id) },
+  },
 ];
+
+type IdOf = (table: string, old: string) => string | null;
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * A shared list's departments (`lists.department_ids`, no foreign key): those that moved; a list limited to departments
+ * none of which moved is refused, as it would show to everyone.
+ */
+export function moveListDepartments(value: unknown, id: IdOf): unknown {
+  if (!Array.isArray(value) || value.length === 0) return value;
+  const mapped = value.map((d) => (typeof d === 'string' ? id('public.departments', d) : null)).filter((d): d is string => !!d);
+  if (!mapped.length) throw new MoveRefusal('move-reference-missing', { table: 'public.lists', columns: ['department_ids'] });
+  return mapped;
+}
+
+/** An entry's stock (`list_entries.stock`): who keeps it (a person, or someone a module knows, `club:<id>`) and who counted it. */
+export function moveEntryStock(value: unknown, id: IdOf): unknown {
+  if (!isObject(value)) return value;
+  const out: Record<string, unknown> = { ...value };
+  if (typeof out.keeperUserId === 'string') {
+    const keeper = id('users', out.keeperUserId);
+    if (keeper) out.keeperUserId = keeper;
+    else delete out.keeperUserId;
+  }
+  if (typeof out.keeperRef === 'string') {
+    const [module, old] = out.keeperRef.split(':');
+    const keeper = module === 'club' && old ? id('club.persons', old) : null;
+    if (keeper) out.keeperRef = `club:${keeper}`;
+    else delete out.keeperRef; // keeperName, the name as it was, stays
+  }
+  if (typeof out.countedBy === 'string') {
+    const by = id('users', out.countedBy);
+    if (by) out.countedBy = by;
+    else delete out.countedBy;
+  }
+  return out;
+}
+
+/** A stocktaking's lines (`list_counts.lines`, by entry id): the entries that moved, who counted each. */
+export function moveCountLines(value: unknown, id: IdOf): unknown {
+  if (!isObject(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [entry, line] of Object.entries(value)) {
+    const to = id('public.list_entries', entry);
+    if (!to) continue;
+    out[to] = isObject(line) ? { ...line, by: typeof line.by === 'string' ? id('users', line.by) : null } : line;
+  }
+  return out;
+}
+
+/** A date series' id (`events.series_id`, the same for each of its dates, no row of its own): a new one per import. */
+const series = new WeakMap<IdOf, Map<string, string>>();
+export function moveSeriesId(value: unknown, id: IdOf): unknown {
+  if (typeof value !== 'string') return value;
+  let m = series.get(id);
+  if (!m) series.set(id, (m = new Map()));
+  if (!m.has(value)) m.set(value, randomUUID());
+  return m.get(value);
+}
 
 const SOURCES = new Map<string, MoveSource>();
 

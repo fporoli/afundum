@@ -549,8 +549,8 @@ are limited to the catalogue (`mergePermissionRows` in access.ts).
 ## Moving an organization
 
 An organization's owner exports it into a file and imports it into an empty organization of another installation (docs/dev/FEATURES.md "Moving an organization").\
-A module takes part by declaring `move` (`ApiPluginMove`); it needs its tables in a schema of its own (`apensum.dbSchema`), each with `organization_id`.\
-The core reads every table of that schema of the organization and writes them back in the order of their foreign keys, each row with a new id; every column a single-column foreign key names is mapped: to the organization, a user, a document, a role, a team, a membership, a row of the module's own tables, or a row of another moving part (the core's customers, projects, departments, locations, time and absence records, another module's tables: a lead's customer); a column to any other table is refused.\
+A module takes part by declaring `move` (`ApiPluginMove`); its tables are those of its schema (`apensum.dbSchema`) or, in schema `public`, those its manifest lists (`apensum.tables`, the expenses'), each with `organization_id` (or `scopedVia`).\
+The core reads each of those tables of the organization and writes them back in the order of their foreign keys, each row with a new id; every column a single-column foreign key names is mapped: to the organization, a user, a document, a role, a team, a membership, a row of the module's own tables, or a row of another moving part (the core's customers, projects, departments, locations, time and absence records, another module's tables: a lead's customer); a column to any other table is refused.\
 All moving parts are written in one order of their foreign keys, and every row gets its new id before the first insert; a reference to a part that does not move (its module off) becomes null, and the import refuses where it may not be.\
 What no foreign key says, the module declares:
 
@@ -559,6 +559,8 @@ What no foreign key says, the module declares:
 - `refs`: `table.column` of `uuid` or `uuid[]` -> the table of its schema they name (or `users`, `documents`, or another part's `schema.table`, e.g. `public.customers`); an id whose row did not move is dropped from an array, else set to null (a NOT NULL column then refuses the import).
 - `json`: `table.column` -> a function giving the value with its ids mapped (`id(table, old)`, a table of its schema or `schema.table`), JSON or text built from an id; its third argument is the row as the target gets it (with its new id), e.g. sales' Message-IDs, unique on the installation.
 - `scopedVia`: its tables without `organization_id` -> the column naming the row they belong to (in a table that has it); they move with those rows.
+- `staticData`: the organization's static data lists its rows name by key (`entity.enum_name`, e.g. `expenses.expense_category`); they come along and replace the target's when the importer edits static data.
+- `settings`: keys of `organizations.settings` its rows are counted or booked by (e.g. `expenses`, the accounting); they come along and replace the target's.
 - `sealed`: `table.column` -> the record its sealed value is bound to (`{ table, id }` as the module passes to `sealValue`); the export opens it, the import seals it again for the new organization and row.
 
 Who moves a module must reach all of its data: `see` on every permission object of its module to export, `edit` to import.\

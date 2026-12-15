@@ -274,6 +274,13 @@ export function tableOrder(tables: readonly MoveTable[], schema: string): string
     .map((n) => n.slice(schema.length + 1));
 }
 
+/** A refusal with its code and what it is about (the answer's other fields). */
+export class MoveRefusal extends Error {
+  constructor(readonly code: string, readonly details: Record<string, unknown> = {}) {
+    super(code);
+  }
+}
+
 /** What a column refers to, as the import maps it. */
 export type RefTarget =
   | { kind: 'org' }
@@ -400,6 +407,11 @@ export interface MovedUser {
   exitAt: string | null;
   /** The roles held (their ids in the package's roles). */
   roles: string[];
+  /**
+   * The Personalien the organization keeps as its own (`basicdata.orgs.<orgId>`, `MOVED_PERSONAL_KEYS`): only when the
+   * exporter reaches everyone's (`section.basicdata.personalien`).
+   */
+  personal?: Record<string, string>;
 }
 
 export interface MovedRole {
@@ -443,6 +455,8 @@ export interface MoveManifest {
     id: string; module: string; schema: string; tables: { name: string; columns: string[]; rows: number }[];
     /** The organization's settings the part's records are counted by (`MoveSource.settings`), set on the target. */
     settings?: Record<string, unknown>;
+    /** The static data lists its rows name by key (`MoveSource.staticData`). */
+    staticData?: MovedStaticData[];
   }[];
   /** Modules that were on but do not move (they declare no `move`): their data stays. */
   notMoved: string[];
@@ -459,6 +473,41 @@ export type UserPlan =
    * until they accept the invitation; their roles and what is theirs (times, absences) wait in it.
    */
   | { kind: 'elsewhere' };
+
+/** A static data list of the organization's as it moves. */
+export interface MovedStaticData {
+  entity: string;
+  enumName: string;
+  values: Record<string, unknown>;
+  translation: Record<string, unknown>;
+  description: Record<string, unknown>;
+  dialogWidth: number | null;
+}
+
+/** The lists of a part the file brings that the part names (`entity.enum_name`), well-formed. */
+export function movedStaticData(lists: unknown, named: readonly string[] | undefined): MovedStaticData[] {
+  if (!Array.isArray(lists) || !named?.length) return [];
+  const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  return lists.filter((l): l is MovedStaticData => isObject(l) && typeof l.entity === 'string' && typeof l.enumName === 'string'
+    && named.includes(`${l.entity}.${l.enumName}`) && isObject(l.values) && isObject(l.translation) && isObject(l.description)
+    && (l.dialogWidth === null || (typeof l.dialogWidth === 'number' && l.dialogWidth >= 320 && l.dialogWidth <= 1600)));
+}
+
+/**
+ * The Personalien of an organization's own that move with its people: the birth date (the vacation rules' age steps
+ * count with it) and the personnel number (payroll and expenses name the person by it).
+ */
+export const MOVED_PERSONAL_KEYS = ['birthDate', 'personnelNumber'] as const;
+
+/** A person's moving Personalien as the file brings them, only well-formed values. */
+export function movedPersonal(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.birthDate)) out.birthDate = r.birthDate;
+  if (typeof r.personnelNumber === 'string' && r.personnelNumber.trim() && r.personnelNumber.trim().length <= 64) out.personnelNumber = r.personnelNumber.trim();
+  return out;
+}
 
 export function planUsers(
   exported: readonly MovedUser[],
@@ -489,11 +538,13 @@ export function documentPerson(keyId: string | null): string | null {
 export const MOVE_README = `This file is an organization's data as it was exported to move it to another installation.
 Its layout (all JSON in UTF-8):
   manifest.json           what it holds: the organization, the counts, the modules and their tables
-  core/users.json         the people with their membership and roles (no passwords: they set new ones)
+  core/users.json         the people with their membership and roles (no passwords: they set new ones), and the
+                          organization's own birth date and personnel number
   core/roles.json         the roles with their permissions
   core/teams.json         the teams and their members
   documents.json          the documents (receipts, attachments), the files under documents/<id>
-  modules/<id>/<t>.json   a part's table <t> (a module's, or the core's customers and projects as
-                          core.customers, core.projects): its rows, columns as the database names them
+  modules/<id>/<t>.json   a part's table <t> (a module's, or one of the core's: core.customers,
+                          core.projects, core.workTime, core.absences, core.projectTimes, core.lists,
+                          core.events): its rows, columns as the database names them
 Ids are the source installation's; the import gives every row a new one and maps what refers to it.
 `;

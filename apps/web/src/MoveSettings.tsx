@@ -13,6 +13,9 @@ interface MoveSummary {
   organization: string;
   exportedAt: string;
   users: { existing: number; created: number; invited: number; elsewhere: number };
+  /** Older files lack it. */
+  personal?: { taken: number; left: number };
+  staticData?: { taken: number; left: number };
   roles: { mapped: number; created: number; missing: string[] };
   teams: number;
   documents: number;
@@ -136,6 +139,10 @@ export function MoveSettings({ orgId, authHeaders }: { orgId: string; authHeader
         <Alert severity={answer?.applied ? 'success' : 'info'}>
           <Typography variant="body2" sx={{ fontWeight: 500 }}>{t('move.from', { organization: s.organization, date: formatLocaleDateTime(s.exportedAt, locale) })}</Typography>
           <Typography variant="body2">{t('move.sumUsers', { created: s.users.created, existing: s.users.existing, elsewhere: s.users.elsewhere, invited: s.users.invited })}</Typography>
+          {!!s.personal?.taken && <Typography variant="body2">{t('move.sumPersonal', { count: s.personal.taken })}</Typography>}
+          {!!s.personal?.left && <Typography variant="body2">{t('move.sumPersonalLeft', { count: s.personal.left })}</Typography>}
+          {!!s.staticData?.taken && <Typography variant="body2">{t('move.sumStaticData', { count: s.staticData.taken })}</Typography>}
+          {!!s.staticData?.left && <Typography variant="body2">{t('move.sumStaticDataLeft', { count: s.staticData.left })}</Typography>}
           <Typography variant="body2">{t('move.sumRoles', { mapped: s.roles.mapped, created: s.roles.created })}</Typography>
           {s.roles.missing.length > 0 && <Typography variant="body2">{t('move.sumRolesMissing', { list: s.roles.missing.join(', ') })}</Typography>}
           <Typography variant="body2">{t('move.sumData', { teams: s.teams, documents: s.documents, modules: s.modules.map((m) => `${caption(m.id)} (${m.rows})`).join(', ') || '–' })}</Typography>

@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   IdMap, ZipWriter, columnMismatch, documentPerson, invitesUser, moveCipher, openMoveFile, passphraseError, planUsers, readZip,
-  moveOrder, refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
+  MOVED_PERSONAL_KEYS, MoveRefusal, moveOrder, movedPersonal, movedStaticData, refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
 } from '../../apps/api/src/org-move';
 import { moveFileName } from '../../apps/api/src/org-move.controller';
+import { moveCountLines, moveEntryStock, moveListDepartments, moveSeriesId } from '../../apps/api/src/org-move-sources';
 
 async function scratch() {
   return mkdtemp(join(tmpdir(), 'org-move-test-'));
@@ -213,4 +214,43 @@ test('the file is named by the organization and the day', () => {
   assert.equal(moveFileName('fc-social', '2026-12-09'), 'fc-social-move-2026-12-09.orgmove');
   assert.equal(moveFileName('Verein Süd / Ost', '2026-12-09'), 'Verein-Sud-Ost-move-2026-12-09.orgmove');
   assert.equal(moveFileName('', '2026-12-09'), 'organization-move-2026-12-09.orgmove');
+});
+
+test('a person moves with the organization own birth date and personnel number, nothing else and only well-formed', () => {
+  assert.deepEqual(movedPersonal({ birthDate: '1964-03-15', personnelNumber: ' 1010 ', socialSecurityNumber: '756.1234.5678.97' }), { birthDate: '1964-03-15', personnelNumber: '1010' });
+  assert.deepEqual(movedPersonal({ birthDate: '15.03.1964', personnelNumber: '' }), {});
+  assert.deepEqual(movedPersonal(null), {});
+  assert.deepEqual(MOVED_PERSONAL_KEYS, ['birthDate', 'personnelNumber']);
+});
+
+test('a part brings only the static data lists it names, well-formed', () => {
+  const list = { entity: 'absences', enumName: 'absence_type', values: { vacation: {}, training: { approval: false } }, translation: { de: { training: 'Weiterbildung' } }, description: {}, dialogWidth: null };
+  assert.deepEqual(movedStaticData([list], ['absences.absence_type']), [list]);
+  assert.deepEqual(movedStaticData([{ ...list, enumName: 'flow_type' }], ['absences.absence_type']), []);
+  assert.deepEqual(movedStaticData([{ ...list, values: [] }], ['absences.absence_type']), []);
+  assert.deepEqual(movedStaticData([{ ...list, dialogWidth: 99 }], ['absences.absence_type']), []);
+  assert.deepEqual(movedStaticData([list], undefined), []);
+});
+
+test('a list keeps only departments that moved, and refuses when it would show to everyone', () => {
+  const id = (t: string, old: string) => (t === 'public.departments' && old === 'd1' ? 'D1' : null);
+  assert.deepEqual(moveListDepartments(['d1', 'd2'], id), ['D1']);
+  assert.deepEqual(moveListDepartments([], id), []);
+  assert.throws(() => moveListDepartments(['d2'], id), (e: unknown) => e instanceof MoveRefusal && e.code === 'move-reference-missing');
+});
+
+test('stock and stocktakings follow the people, club members and entries that moved', () => {
+  const id = (t: string, old: string) => ({ 'users:u1': 'U1', 'club.persons:p1': 'P1', 'public.list_entries:e1': 'E1' } as Record<string, string>)[`${t}:${old}`] ?? null;
+  assert.deepEqual(moveEntryStock({ quantity: 2, keeperUserId: 'u1', countedBy: 'gone' }, id), { quantity: 2, keeperUserId: 'U1' });
+  assert.deepEqual(moveEntryStock({ keeperRef: 'club:p1', keeperName: 'Anna' }, id), { keeperRef: 'club:P1', keeperName: 'Anna' });
+  assert.deepEqual(moveEntryStock({ keeperRef: 'club:p2', keeperName: 'Ben' }, id), { keeperName: 'Ben' });
+  assert.deepEqual(moveCountLines({ e1: { quantity: 3, found: true, by: 'u1' }, e2: { quantity: 1, found: true, by: 'u1' } }, id), { E1: { quantity: 3, found: true, by: 'U1' } });
+});
+
+test('a date series gets one new id for all its dates, per import', () => {
+  const a = () => null;
+  const b = () => null;
+  assert.equal(moveSeriesId('s1', a), moveSeriesId('s1', a));
+  assert.notEqual(moveSeriesId('s1', a), 's1');
+  assert.notEqual(moveSeriesId('s1', a), moveSeriesId('s1', b));
 });
