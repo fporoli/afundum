@@ -72,8 +72,13 @@ export function cleanSiteLanguage(v: unknown): SiteLanguage {
   return (SITE_LANGUAGES as readonly unknown[]).includes(v) ? (v as SiteLanguage) : 'de';
 }
 
-/** The designs a site is drawn in: classic (a colored bar, the page on a card), modern (white, wide, large type), friendly (soft colors, rounded, serif titles). */
-export const SITE_TEMPLATES = ['classic', 'modern', 'friendly'] as const;
+/**
+ * The designs a site is drawn in: classic (a colored bar, the page on a card), modern (white, wide, large type),
+ * friendly (soft colors, rounded, serif titles), sporty (a dark bar, bold capitals, slanted stripes), journal (a serif
+ * newspaper column, rules instead of cards), dark (a dark page, the color as a glow), sidebar (logo and menu in a
+ * column on the left), playful (a dotted color, white rounded cards, a tilted title picture).
+ */
+export const SITE_TEMPLATES = ['classic', 'modern', 'friendly', 'sporty', 'journal', 'dark', 'sidebar', 'playful'] as const;
 export type SiteTemplate = (typeof SITE_TEMPLATES)[number];
 
 /** A design's id, else the classic one. */

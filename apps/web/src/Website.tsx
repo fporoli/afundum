@@ -167,11 +167,11 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 helperText={t('website.contactEmailHint')} slotProps={{ htmlInput: { maxLength: 254 } }} />
             )}
             <Typography variant="subtitle2">{t('website.template')}</Typography>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+            <Box role="radiogroup" aria-label={t('website.template')} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2 }}>
               {SITE_TEMPLATES.map((tpl) => (
                 <TemplateCard key={tpl} template={tpl} selected={settings.template === tpl} onSelect={() => setSettings({ ...settings, template: tpl })} />
               ))}
-            </Stack>
+            </Box>
             <Accordion variant="outlined" disableGutters>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                 <Stack direction="row" spacing={1} alignItems="center"><ArticleIcon fontSize="small" /><Typography>{t('website.footer')}</Typography></Stack>
@@ -339,27 +339,63 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
 }
 
 /** A design to choose: a small sketch of its header, title picture and page, its name and what it is like. */
+interface Sketch {
+  bg: string;
+  dots?: string;
+  header: object;
+  hero: object;
+  card: object;
+  serif?: boolean;
+  title?: string;
+  line?: string;
+  side?: boolean;
+}
+
 function TemplateCard({ template, selected, onSelect }: { template: SiteTemplate; selected: boolean; onSelect: () => void }) {
   const { t } = useI18n();
   const theme = useTheme();
   const accent = theme.palette.primary.main;
-  const sketch = {
-    classic: { bg: '#f1f3f6', header: { bgcolor: accent, height: 14 }, hero: { height: 26, mx: 0, borderRadius: 0 }, card: { bgcolor: '#fff', borderRadius: '4px', mx: 1 }, serif: false },
-    modern: { bg: '#fff', header: { bgcolor: '#fff', height: 14, borderBottom: '1px solid #e3e6ea' }, hero: { height: 34, mx: 0, borderRadius: 0 }, card: { bgcolor: '#fff', mx: 0.5 }, serif: false },
+  // A small drawing of each design: its bar, title picture and a card with a title and two lines.
+  const sketches: Record<SiteTemplate, Sketch> = {
+    classic: { bg: '#f1f3f6', header: { bgcolor: accent, height: 14 }, hero: { height: 26, mx: 0, borderRadius: 0 }, card: { bgcolor: '#fff', borderRadius: '4px', mx: 1 } },
+    modern: { bg: '#fff', header: { bgcolor: '#fff', height: 14, borderBottom: '1px solid #e3e6ea' }, hero: { height: 34, mx: 0, borderRadius: 0 }, card: { bgcolor: '#fff', mx: 0.5 } },
     friendly: { bg: `${accent}1a`, header: { bgcolor: accent, height: 18, borderRadius: '0 0 10px 10px' }, hero: { height: 26, mx: 1.5, mt: 0.75, borderRadius: '8px' }, card: { bgcolor: '#fff', borderRadius: '8px', mx: 1 }, serif: true },
-  }[template];
+    sporty: { bg: '#f2f3f5', header: { bgcolor: '#15181d', height: 12, borderBottom: `3px solid ${accent}` }, hero: { height: 28, clipPath: 'polygon(0 0,100% 0,100% 78%,0 100%)' }, card: { bgcolor: '#fff', borderLeft: `3px solid ${accent}`, mx: 1 } },
+    journal: { bg: '#fbfaf6', header: { height: 14, mx: 2, borderBottom: '3px double #222' }, hero: { height: 24, mx: 2.5, mt: 0.75 }, card: { mx: 2.5, borderBottom: '1px solid #d9d4c7' }, serif: true },
+    dark: { bg: '#101317', header: { height: 14, borderBottom: '1px solid #2a3038' }, hero: { height: 30, bgcolor: '#46515c' }, card: { bgcolor: '#1b1f25', borderRadius: '6px', mx: 1, boxShadow: `0 0 8px ${accent}55` }, title: '#e4e7eb', line: '#3a414b' },
+    sidebar: { bg: '#f5f6f8', header: {}, hero: { height: 30, mx: 0.75, mt: 0.75, borderRadius: '4px' }, card: { bgcolor: '#fff', borderRadius: '4px', mx: 0.75 }, side: true },
+    playful: { bg: `${accent}22`, dots: `radial-gradient(${accent}44 1px, transparent 1px)`, header: { bgcolor: '#fff', height: 12, borderRadius: '999px', mx: 1, mt: 0.75 }, hero: { height: 26, mx: 1.5, mt: 0.75, borderRadius: '8px', border: '2px solid #fff', transform: 'rotate(-2deg)' }, card: { bgcolor: '#fff', borderRadius: '10px', mx: 1 } },
+  };
+  const sketch = sketches[template];
+  const page = (
+    <>
+      <Box sx={{ bgcolor: '#7d8a96', ...sketch.hero }} />
+      <Box sx={{ ...sketch.card, mt: 0.75, p: 0.75 }}>
+        <Box sx={{ height: 6, width: '55%', bgcolor: sketch.title ?? '#2b3138', borderRadius: sketch.serif ? 2 : 0.5, mb: 0.5 }} />
+        <Box sx={{ height: 4, width: '90%', bgcolor: sketch.line ?? '#c5ccd3', borderRadius: 0.5, mb: 0.4 }} />
+        <Box sx={{ height: 4, width: '75%', bgcolor: sketch.line ?? '#c5ccd3', borderRadius: 0.5 }} />
+      </Box>
+    </>
+  );
   return (
     <Paper variant="outlined" role="radio" aria-checked={selected} tabIndex={0} onClick={onSelect}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
-      sx={{ flex: 1, p: 1, cursor: 'pointer', borderWidth: 2, borderColor: selected ? 'primary.main' : 'divider', '&:focus-visible': { outline: `2px solid ${accent}` } }}>
-      <Box sx={{ bgcolor: sketch.bg, borderRadius: 1, overflow: 'hidden', height: 112, pb: 1 }} aria-hidden>
-        <Box sx={sketch.header} />
-        <Box sx={{ bgcolor: '#7d8a96', ...sketch.hero }} />
-        <Box sx={{ ...sketch.card, mt: 0.75, p: 0.75 }}>
-          <Box sx={{ height: 6, width: '55%', bgcolor: '#2b3138', borderRadius: sketch.serif ? 2 : 0.5, mb: 0.5 }} />
-          <Box sx={{ height: 4, width: '90%', bgcolor: '#c5ccd3', borderRadius: 0.5, mb: 0.4 }} />
-          <Box sx={{ height: 4, width: '75%', bgcolor: '#c5ccd3', borderRadius: 0.5 }} />
-        </Box>
+      sx={{ p: 1, cursor: 'pointer', borderWidth: 2, borderColor: selected ? 'primary.main' : 'divider', '&:focus-visible': { outline: `2px solid ${accent}` } }}>
+      <Box sx={{ bgcolor: sketch.bg, backgroundImage: sketch.dots, backgroundSize: '8px 8px', borderRadius: 1, overflow: 'hidden', height: 112, pb: 1, display: sketch.side ? 'flex' : 'block' }} aria-hidden>
+        {sketch.side ? (
+          <>
+            <Box sx={{ width: '28%', bgcolor: accent, p: 0.75, display: 'flex', flexDirection: 'column', gap: 0.5, mb: -1 }}>
+              <Box sx={{ height: 5, width: '80%', bgcolor: 'rgba(255,255,255,.85)', borderRadius: 0.5, mb: 0.5 }} />
+              {[0, 1, 2].map((n) => <Box key={n} sx={{ height: 3, width: '60%', bgcolor: 'rgba(255,255,255,.55)', borderRadius: 0.5 }} />)}
+            </Box>
+            <Box sx={{ flex: 1 }}>{page}</Box>
+          </>
+        ) : (
+          <>
+            <Box sx={sketch.header} />
+            {page}
+          </>
+        )}
       </Box>
       <Typography variant="subtitle2" sx={{ mt: 1 }}>{t(`website.template.${template}`)}</Typography>
       <Typography variant="caption" color="text.secondary">{t(`website.template.${template}Hint`)}</Typography>

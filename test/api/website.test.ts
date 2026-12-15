@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { siteContactMail, siteLogo } from '../../apps/api/src/public-site.controller';
-import { DEFAULT_FRAME, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { DEFAULT_FRAME, SITE_TEMPLATES, cleanTemplate, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
 import { contactFormHtml, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
@@ -87,6 +87,26 @@ test('each design has its own look in the organization\'s color', () => {
   assert.equal(shade('#ffffff', 0.5), '#808080');
   // A light color is darkened for links on white.
   assert.ok(siteCss({ headerColor: '#c6e639' }).includes(`a{color:${shade('#c6e639', 0.45)}}`));
+});
+
+test('the eight designs: each its own, in the organization\'s color, none loading from elsewhere', () => {
+  const b = { headerColor: '#123456' };
+  const css = Object.fromEntries(SITE_TEMPLATES.map((t) => [t, siteCss(b, t)]));
+  assert.equal(new Set(Object.values(css)).size, SITE_TEMPLATES.length);
+  for (const t of SITE_TEMPLATES) {
+    assert.ok(!/url\(|@import/i.test(css[t]), `${t} loads nothing`);
+    assert.ok(css[t].includes('#123456'), `${t} takes the color`);
+  }
+  assert.ok(css.sporty.includes('border-bottom:6px solid #123456') && css.sporty.includes('text-transform:uppercase'));
+  assert.ok(css.journal.includes('font-family:Georgia') && css.journal.includes('4px double'));
+  assert.ok(css.dark.includes('background:#101317'));
+  // A dark color is lightened for links on the dark page.
+  assert.ok(css.dark.includes(`a{color:${tint('#123456', 0.45)}}`));
+  assert.ok(css.sidebar.includes('@media (min-width:900px)') && css.sidebar.includes('position:fixed'));
+  assert.ok(css.playful.includes('radial-gradient') && css.playful.includes('rotate(-1.2deg)'));
+  // An unknown one is the classic design.
+  assert.equal(cleanTemplate('sporty'), 'sporty');
+  assert.equal(cleanTemplate('neon'), 'classic');
 });
 
 test('two columns: [[columns]], [[next]], [[end]]; one left open ends with the page', async () => {

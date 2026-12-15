@@ -526,6 +526,123 @@ blockquote{border-radius:0 12px 12px 0;background:${tint(accent, 0.92)}}
 footer{text-align:center}
 footer .social{justify-content:center}
 `,
+  /** A dark bar with a stripe in the color, bold capitals, slanted accents. */
+  sporty: (accent, onAccent) => `body{background:#f2f3f5}
+header{background:#15181d;color:#fff;border-bottom:6px solid ${accent}}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:14px}
+.brand{text-transform:uppercase;letter-spacing:.04em;font-weight:900;font-style:italic}
+.brand img{border-radius:4px}
+nav a{text-transform:uppercase;font-weight:700;font-size:.85rem;letter-spacing:.08em;padding:8px 14px;transform:skewX(-12deg)}
+nav a:hover,nav a[aria-current=page]{background:${accent};color:${onAccent}}
+h1,h2{text-transform:uppercase;font-weight:900;font-style:italic;letter-spacing:.01em}
+h1{font-size:clamp(2rem,5vw,3rem)}
+h1::after{content:"";display:block;width:72px;height:6px;margin-top:12px;background:${accent};transform:skewX(-24deg)}
+.hero{clip-path:polygon(0 0,100% 0,100% 86%,0 100%)}
+.hero h1::after{background:#fff}
+.hero-text .wrap{padding-bottom:56px}
+main.wrap{padding-top:16px;padding-bottom:40px}
+.events li{border:none;border-left:8px solid ${accent};border-radius:0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.events .what{text-transform:uppercase;font-style:italic;font-weight:900}
+.button{border-radius:2px;text-transform:uppercase;letter-spacing:.06em;font-style:italic;transform:skewX(-10deg)}
+footer{background:#15181d;color:#aab2bd;padding:24px 0 36px}
+footer a{color:#fff}
+`,
+  /** A newspaper: a serif column, rules instead of cards, the color in the details. */
+  journal: (accent) => `body{background:#fbfaf6;font-family:Georgia,"Times New Roman",serif;color:#222}
+.wrap{max-width:780px}
+header{color:#111;text-align:center;border-bottom:1px solid #d9d4c7}
+header .wrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:28px;padding-bottom:0}
+.brand{flex-direction:column;font-size:2.4rem;font-weight:700;letter-spacing:-.01em;padding-bottom:14px;border-bottom:4px double #222;width:100%;justify-content:center}
+.brand img{height:56px;background:none}
+nav ul{justify-content:center;padding:6px 0}
+nav a{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-transform:uppercase;font-size:.78rem;letter-spacing:.14em;color:#444;padding:6px 14px}
+nav a:hover,nav a[aria-current=page]{color:${accent}}
+h1{font-size:clamp(2rem,4.5vw,2.8rem);font-weight:700;text-align:center;margin-top:36px}
+h2{font-size:1.5rem;border-top:1px solid #d9d4c7;padding-top:20px}
+main.wrap{padding-top:8px;padding-bottom:40px;font-size:1.08rem}
+main.wrap>p:first-of-type::first-letter{float:left;font-size:3.4em;line-height:.9;padding:4px 8px 0 0;color:${accent}}
+.hero{max-width:780px;margin:24px auto 0;height:clamp(200px,36vw,380px)}
+.hero img{filter:saturate(.85)}
+.hero-text{text-align:center}
+.hero p{margin:0 auto}
+blockquote{border-left:none;background:none;font-style:italic;font-size:1.2rem;text-align:center;border-top:1px solid #d9d4c7;border-bottom:1px solid #d9d4c7;padding:16px 24px}
+.events{gap:0}
+.events li{border:none;border-bottom:1px solid #d9d4c7;border-radius:0;background:none;padding:14px 0}
+.events .when,.news .when,.gallery .when{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-transform:uppercase;font-size:.75rem;letter-spacing:.1em;color:${accent}}
+.board div,.list-card{border-radius:0;background:none;border-color:#d9d4c7}
+.button{border-radius:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-transform:uppercase;letter-spacing:.1em;font-size:.85rem}
+footer{border-top:4px double #222;text-align:center;padding-top:20px}
+footer .social{justify-content:center}
+`,
+  /** A dark page, the color as a glow; pictures stand out. */
+  dark: (accent, onAccent) => `body{background:#101317;color:#e4e7eb}
+a{color:${isDarkColor(accent) ? tint(accent, 0.45) : accent}}
+header{background:rgba(16,19,23,.92);border-bottom:1px solid #242a32;position:sticky;top:0;z-index:2}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:14px}
+.brand{color:#fff}
+.brand img{background:none}
+nav a{color:#b9c0c9;border-radius:999px}
+nav a:hover{color:#fff}
+nav a[aria-current=page]{color:#fff;background:${accent}33;box-shadow:inset 0 0 0 1px ${accent}88}
+h1,h2,h3{color:#fff}
+h1{font-size:clamp(2.1rem,5vw,3.2rem);font-weight:800;letter-spacing:-.02em}
+main.wrap{padding-top:32px;padding-bottom:48px}
+.hero{background:#000}
+.hero-text{background:linear-gradient(to top,rgba(16,19,23,1),rgba(16,19,23,0) 70%)}
+blockquote{background:#181c22}
+.muted,.events .when,.events .where,.news .when,.gallery .when,.board dt,.list-card dt,.list-table th{color:#8e98a4}
+.events li,.board div,.list-card,.list-table table{background:#181c22;border-color:#262c35}
+.events li{border-radius:14px;box-shadow:0 0 0 1px #262c35,0 0 24px ${accent}14}
+.list-table th,.list-table td,.news article{border-color:#262c35}
+.contact input,.contact textarea{background:#181c22;border-color:#2e3540;color:#e4e7eb}
+.notice{background:#12301f;color:#b7f0cd}
+.notice.error{background:#3a1616;color:#fbc4c4}
+.button{box-shadow:0 0 24px ${accent}66;color:${onAccent}}
+img{border-radius:12px}
+footer{border-top:1px solid #242a32;color:#8e98a4;padding-top:20px}
+`,
+  /** Logo and menu in a column on the left; on a narrow screen they go on top. */
+  sidebar: (accent, onAccent, page) => `body{background:${page ?? '#f5f6f8'}}
+header{background:${accent};color:${onAccent}}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;padding-bottom:14px}
+nav a{border-radius:8px}
+nav a:hover,nav a[aria-current=page]{background:rgba(255,255,255,.2)}
+main.wrap{background:#fff;margin-top:24px;margin-bottom:24px;padding-top:24px;padding-bottom:24px;border-radius:12px}
+@media (min-width:900px){
+body{padding-left:260px}
+header{position:fixed;left:0;top:0;bottom:0;width:260px;overflow-y:auto}
+header .wrap{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:28px;padding:32px 20px}
+.brand{flex-direction:column;align-items:flex-start;font-size:1.35rem;line-height:1.25}
+.brand img{height:72px}
+nav ul{flex-direction:column;gap:2px}
+nav a{padding:9px 14px}
+nav a[aria-current=page]{font-weight:700}
+.hero{margin:24px 24px 0;border-radius:16px}
+main.wrap{margin:24px;max-width:960px}
+footer .wrap{margin:0 24px;max-width:960px}
+}
+`,
+  /** A dotted color, white rounded cards, a tilted title picture. */
+  playful: (accent, onAccent) => `body{background-color:${tint(accent, 0.86)};background-image:radial-gradient(${tint(accent, 0.7)} 2px,transparent 2px);background-size:22px 22px;font-family:ui-rounded,"Trebuchet MS","Segoe UI",system-ui,sans-serif}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-radius:999px;margin-top:18px;padding:10px 14px 10px 22px;box-shadow:0 6px 0 ${tint(accent, 0.6)}}
+.brand{color:${shade(accent, 0.35)};font-weight:800}
+.brand img{border-radius:50%}
+nav a{border-radius:999px;font-weight:700;color:${shade(accent, 0.35)}}
+nav a:hover{background:${tint(accent, 0.85)}}
+nav a[aria-current=page]{background:${accent};color:${onAccent}}
+h1,h2{color:${shade(accent, 0.4)};font-weight:800}
+.hero{max-width:900px;margin:32px auto 0;border-radius:28px;border:8px solid #fff;transform:rotate(-1.2deg);box-shadow:0 10px 0 ${tint(accent, 0.6)}}
+.hero-text{background:linear-gradient(to top,rgba(0,0,0,.5),rgba(0,0,0,0) 60%)}
+main.wrap{background:#fff;margin-top:32px;margin-bottom:28px;padding-top:28px;padding-bottom:32px;border-radius:32px;box-shadow:0 8px 0 ${tint(accent, 0.6)}}
+.events li{border:3px solid ${tint(accent, 0.7)};border-radius:20px;background:${tint(accent, 0.94)}}
+.events li:nth-child(even){transform:rotate(.4deg)}
+.events li:nth-child(odd){transform:rotate(-.4deg)}
+.board div,.list-card{border-radius:20px;border-width:3px}
+img{border-radius:18px}
+.button{padding:12px 26px;font-weight:800;box-shadow:0 5px 0 ${shade(accent, 0.3)}}
+footer{text-align:center}
+footer .social{justify-content:center}
+`,
 };
 
 /** The site's stylesheet: the design, in the organization's colors (its header color, else the product's), then its own CSS. */
