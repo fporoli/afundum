@@ -24,7 +24,7 @@ npm run dev:psql           # psql; dev:down / dev:logs
 npm run dev:resetdb        # drop + recreate schema public, migrate, seed (localhost only)
 npm run local:up           # whole stack in Docker (.env.local); local:down / local:seed / local:psql / local:resetdb
 npm run stack -- <env> <push|build|reset|start|stop|all> [--reset] [--skip-ci]   # docs/OPERATIONS.md; PRODUCT_ROOT: docs/dev/PRODUCT.md
-npm run site:deploy -- [site|sitepp|all] [--remove]   # the website's workflow; deploys what is pushed
+npm run site:deploy -- [site|sitetest|all] [--remove]   # the website's workflow; deploys what is pushed
 npm run instance:copy -- setup|refresh <copy> [--from prod] ...   # a copy of an instance on another one (docs/OPERATIONS.md)
 node scripts/plugins.mjs build|test     # all plugins
 node scripts/plugins.mjs new <id>       # a new plugin (docs/PLUGINS.md "A new plugin")

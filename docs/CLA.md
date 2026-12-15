@@ -25,7 +25,7 @@ If anyone starts patent litigation alleging that afundum or a Contribution infri
 ## 4. What You confirm
 
 - Each Contribution is Your original work, or You have the right to submit it under this agreement and say so, naming its source and license.
-- If Your employer has rights to what You create, You have its permission to submit the Contribution under this agreement, or Your employer has signed the corporate version.
+- If Your employer has rights to what You create, You have its permission to submit the Contribution under this agreement, or Your employer has signed the corporate version of this agreement, which the Maintainer sends on request (info@afundum.com, as CONTRIBUTING.md says).
 - To Your knowledge, the Contribution does not infringe anyone's rights.
 - You tell the Maintainer if any of this stops being true.
 

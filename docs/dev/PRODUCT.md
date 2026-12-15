@@ -1,29 +1,29 @@
 # The product: one core, several products
 
 afundum is the open-source core; a product is built on it, with its own name, addresses and look.\
-afundum itself is one, apensum (afundum with its paid modules) another.\
+afundum itself is one; another might be, say, Acme HR (`acme-hr`): afundum with paid modules of its own, a name and a website.\
 A product's repository holds only what is its own: a product folder (below), its modules' list, its website and its environments; the core comes from afundum at a version it names.
 
 ## The product folder
 
-A product's own files are in one folder (apensum's `product/`), and `scripts/product.mjs` puts them over the core's before a build:
+A product's own files are in one folder (`product/` in its repository), and `scripts/product.mjs` puts them over the core's before a build:
 
 ```sh
-node scripts/product.mjs apply ../apensum/product   # the product's files over the core's (the previous product's are undone first)
+node scripts/product.mjs apply ../acme-hr/product   # the product's files over the core's (the previous product's are undone first)
 node scripts/product.mjs status                     # which product is applied, from where
 node scripts/product.mjs restore                    # the core's own files again
-node scripts/product.mjs check ../apensum/product   # can this core build it? (changes nothing)
-node scripts/product.mjs workflows ../apensum/.github/workflows <core commit>   # a product's callers of the core's workflows (below)
+node scripts/product.mjs check ../acme-hr/product   # can this core build it? (changes nothing)
+node scripts/product.mjs workflows ../acme-hr/.github/workflows <core commit>   # a product's callers of the core's workflows (below)
 ```
 
 | In the product folder | Replaces | What it holds |
 | --- | --- | --- |
 | `product.ts` (required) | `packages/shared/src/product.ts` | `PRODUCT`: name, slug, website, its languages (`siteLanguages`: several, "More about" opens the app's language under `/de/`; one, the front page), site host, mail domain, the absence feeds' UID host, contact address, source code |
-| `README.md` | `README.md` | The product's front page, also in its images (apensum's chatbot searches it with the docs) |
+| `README.md` | `README.md` | The product's front page, also in its images (a website chatbot plugin may search it with the docs) |
 | `ProductMark.tsx` | `apps/web/src/ProductMark.tsx` | The mark in the app bar, on the login and elsewhere |
 | `public/favicon.svg`, `public/icons/*`, `public/manifest.webmanifest` | the same under `apps/web/public/` | The browser's and the installed app's icons and name |
 | `simulation/life.cjs` | `test/simulation/life.cjs` | The Whale simulation, where the product's modules take part |
-| `site/i18n/*` | `product/site/i18n/*` (a path the core has not; ignored) | The product's website texts, for a plugin that answers from them (apensum's chatbot) |
+| `site/i18n/*` | `product/site/i18n/*` (a path the core has not; ignored) | The product's website texts, for a plugin that answers from them (a website chatbot) |
 | `seeds/*.sql` | `infra/postgres/seeds/showcase/*` (a path the core has not; ignored) | The product's showcase organizations (below) |
 
 Any other file is refused (dot files aside), and `product.ts` must export what the core's does, with the same keys in `PRODUCT`: a core that gained one fails `apply` until the product has it too.\
@@ -31,13 +31,13 @@ Everything else is the core's and the same in every product.\
 In a git checkout of the core the replaced files are marked skip-worktree, so `git status` doesn't show them and a core fix made there commits without them; `.product-applied` (ignored) records what was replaced, for `restore`.\
 Outside git (a build context) the core's files are kept in that record instead.
 
-What else is a product's lives in its own repository, not in the core: its website (`apps/site`, `infra/site`, `site.yml`, `scripts/site-deploy.mjs`), its environments' files (`env.example.*.cfg` with the numbers N, ports and Docker stack names: afundum 3 and 4, apensum 1 and 2; `.vscode/launch.json`); its front page (`README.md`) too, which its product folder may link to (apensum's `product/README.md` is a link to `../README.md`) so its builds carry it.
+What else is a product's lives in its own repository, not in the core: its website (`apps/site`, `infra/site`, `site.yml`, `scripts/site-deploy.mjs`), its environments' files (`env.example.*.cfg` with the numbers N, ports and Docker stack names: afundum 3 and 4, another product other numbers, so both run side by side; `.vscode/launch.json`); its front page (`README.md`) too, which its product folder may link to (`product/README.md` a link to `../README.md`) so its builds carry it.
 
 ## Showcase seeds
 
 A product may show an organization on an instance where the demo seed never goes, production included: its `seeds/*.sql`, loaded by the VPS action `showcase` (`vps.yml`, confirmation `SHOWCASE <environment>`; `infra/vps/remote.sh showcase`) in one transaction, then the templates, as after the seed.\
 Such a file is additive and re-runnable as the seed (fixed keys, `ON CONFLICT DO NOTHING`), touches only its own organizations (never a statement over all of them, as the seed's last steps are), defines the `pg_temp` helpers it uses, and carries no known password and no address that delivers mail (a reserved domain such as `.example`).\
-The product generates it from the core's and the plugins' seeds rather than writing it by hand (apensum: `scripts/showcase.mjs`).
+The product generates it from the core's and the plugins' seeds rather than writing it by hand (a script of its own, e.g. `scripts/showcase.mjs`).
 
 ## A product's repository
 
@@ -68,7 +68,7 @@ jobs:
 
 ## A product's local development
 
-A product's checkout holds its own checkout of the core (apensum: `.core/`, ignored there), at the commit it builds, with its product folder applied and its modules cloned into the core's `plugins/<id>` (a plugin builds against the core's `node_modules` and `tsconfig.base.json`, so it sits there, as in the workflows).\
+A product's checkout holds its own checkout of the core (e.g. `.core/`, ignored there), at the commit it builds, with its product folder applied and its modules cloned into the core's `plugins/<id>` (a plugin builds against the core's `node_modules` and `tsconfig.base.json`, so it sits there, as in the workflows).\
 Its env files (`.env.dev`, `.env.local`, with its numbers N and ports) are linked into the core's checkout, so the core's `dev:*`, `local:*` and `stack` scripts run there as they are, with the product's ports and data (`data-dev`, `data-local` in the core's checkout).\
 The product's own scripts run them in its core with `PRODUCT_ROOT` set to its checkout: `stack` then pushes the modules and the product's repository (not the core's), and builds and deploys the product's commit through its workflows (`GH_REPO`), after checking that the core commit it names is on GitHub.\
 A core change made in that checkout of the core is committed and pushed to afundum as any other: the files the product replaced are skip-worktree there and stay out of it.
@@ -86,14 +86,9 @@ A core change made in that checkout of the core is committed and pushed to afund
 The VPS instances, their backups and the Azure AI resources are named by `PRODUCT.slug`: containers `<slug>-<env>-*`, Compose project `<slug>-<env>`, `/opt/<slug>-<env>`, backups under `<slug>-backups` (unless `BACKUP_PATH`), resource group `<slug>-ai`.\
 `scripts/product.sh` reads slug and name from `product.ts` in plain shell (`PRODUCT_SLUG=…`, `PRODUCT_NAME=…`); the `vps`, `backup` and `test-simulation` workflows add them to their environment and hand them to `infra/vps/remote.sh` and `backup.sh` on the server.\
 So the workflows and server scripts are the same in every product, and nothing needs setting in GitHub for it.\
-apensum's slug `apensum` keeps its instances' names (`apensum-prod-*`, `/opt/apensum-prod`).
+A product keeps its slug once it runs: its instances' names follow it (`acme-hr-prod-*`, `/opt/acme-hr-prod`).
 
 ## Calendar UIDs
 
 The UIDs of Termine and module entries (`<uuid>@<domain>`, `<module>-<uid>@<domain>`) and of the absence feeds (`absence-<id>@<feedUidHost>`) come from `PRODUCT.domain` and `PRODUCT.feedUidHost`.\
-People's calendars hold them: a running product never changes either, or every entry shows twice.\
-apensum keeps `apensum.ch` and `apensum`.
-
-## apensum's values
-
-`name` Apensum, `slug` apensum, `website` https://www.apensum.ch, `siteHost` and `domain` apensum.ch, `feedUidHost` apensum, `mail` info@apensum.ch, `sourceUrl` https://github.com/fporoli/apensum.
+People's calendars hold them: a running product never changes either, or every entry shows twice.

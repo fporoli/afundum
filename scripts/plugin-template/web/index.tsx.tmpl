@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { defineWebPlugin, WorkspacesIcon } from '@apensum/web/plugin';
-import { __ID___TEXTS } from './texts';
+import { __ID___INFORMAL, __ID___TEXTS } from './texts';
 
 const __Id__ = lazy(() => import('./__Id__'));
 
@@ -9,6 +9,7 @@ const __Id__ = lazy(() => import('./__Id__'));
 export default defineWebPlugin({
   id: '__id__',
   texts: __ID___TEXTS,
+  informalTexts: __ID___INFORMAL,
   pages: [
     {
       section: '__id__',

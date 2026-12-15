@@ -41,7 +41,7 @@ layers, from least to most specific:
 
 Each property is taken from the most specific layer that sets it. A layer stores
 only the properties it changes, so an org that never touched a tooltip picks up
-a later global change to it automatically.
+a later change to the code default automatically.
 
 ### Two kinds of field
 
@@ -96,7 +96,7 @@ the normal read access to the record behind it.
 
 "Stricter only" means a template can add a requirement the code does not have,
 but never remove one the code sets. The code marks a property as locked by
-setting it in the registry with `locked: true`, for example
+listing it in the field's `locked` in the registry, e.g. `locked: ['required']`:
 `basicdata.displayName` is always required.
 
 `hidden` only removes the field from the form. It never deletes stored values.
@@ -129,8 +129,8 @@ readable:
 | `checkbox` | `text` |
 | anything else | not allowed: retire the field and create a new one |
 
-Existing code-defined dropdowns (country, nationality, canton, language, which
-read from `static_data`) keep a sixth type, `select`, that the panel shows but
+Existing code-defined dropdowns (gender, language, nationality, residence permit,
+country, canton, civil status) keep a sixth type, `select`, that the panel shows but
 does not offer for new fields. Letting developers create dropdowns is a later
 step.
 
@@ -145,7 +145,9 @@ the first that exists:
 1. org template, user's language
 2. code default from the dictionary, user's language
 3. code default from the dictionary, English
-5. the key itself, so a missing text is visible rather than blank
+4. the key itself, so a missing text is visible rather than blank
+
+A custom field has no dictionary key: its own English text stands in for steps 2 to 4 (`resolveText`).
 
 Maps may contain languages the app does not support yet; they are kept and
 ignored until that language is added.
@@ -181,12 +183,11 @@ Named validators, checked the same way in the browser and the API:
 | `email` | address format | trims, lowercases the domain |
 | `phone` | international or Swiss format | strips `[\s\-./()]` |
 | `iban` | IBAN checksum | removes spaces, uppercases |
-| `postcode:CH` | four digits | trims |
-| `ahv` | Swiss social security number (756.xxxx.xxxx.xx) with checksum | formats with dots |
-| `currency` | decimal currency amount | trims, formats numeric |
+| `currency` | an ISO 4217 code (three letters) | trims, upper-cases |
 
-Validators are tied to a country, not a language: a Swiss postcode is checked
-the same way whether the form is in German or French.
+These four are `VALIDATORS` in `packages/shared/src/fields.ts`, the same in every country.\
+A country pack adds its own, e.g. `postcode:CH` (four digits) or `ssn:CH` (the Swiss social security number 756.xxxx.xxxx.xx with its checksum, formatted with dots; `ahv` is its old name), through `countryValidators` (docs/dev/COUNTRIES.md).\
+Validators are tied to a country, not a language: a Swiss postcode is checked the same way whether the form is in German or French.
 
 A raw regex is allowed as an advanced option. It always runs with the `u` flag
 (so names like "Zoë" pass) on the normalized value, must match the whole value,
@@ -195,18 +196,16 @@ characters.
 
 ## Storing custom JSON fields
 
-`users` is global, but templates are per org, and a user can belong to several
-orgs. Custom values are therefore stored by the layer that defined the field:
+Templates are per org. Since 178 a user row belongs to one organization, but org fields are still stored in the
+org's own section, as they were when an account spanned several organizations:
 
 | Field defined in | Stored at |
 | --- | --- |
 | code (built-in) | `users.basicdata.<key>` (unchanged) |
 | org template | `users.basicdata.orgs.<organization_id>.<key>` |
 
-This keeps one org's custom data out of other orgs' reads, and lets a global
-field and an org field share a name without colliding. The basic-data read
-endpoint returns only the built-in keys, global keys and the calling org's
-section.
+This keeps one org's custom data out of other orgs' reads. The basic-data read
+endpoint returns only the built-in keys and the calling org's section.
 
 A custom key matches `^[a-z][a-zA-Z0-9]{0,39}$`, is set when the field is
 created and never changes; only its caption can change. A key cannot be reused
@@ -217,8 +216,7 @@ writes to it. Stored values stay, so history and the HR change-request records
 still show them.
 
 Rows that belong to one organization (e.g. `flows`) store custom fields
-flat in their form's `customStorage` column (`flows.custom.<key>`). A global custom key is refused while any org
-template defines a custom field with that key, so the two never collide.
+flat in their form's `customStorage` column (`flows.custom.<key>`).
 
 Basic-data reads (`get`, `versions`, the pending request, the HR review queue)
 go through `scopeToOrg`, which flattens the caller's org section in and drops
@@ -241,6 +239,7 @@ CREATE TABLE field_config (
 );
 CREATE UNIQUE INDEX uq_field_config ON field_config
     (COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'), form_id, field_key);
+-- live today: uq_field_config ON field_config (organization_id, form_id, field_key)
 
 --changeset worktime:030-superdeveloper
 ALTER TABLE users ADD COLUMN is_superdeveloper BOOLEAN NOT NULL DEFAULT FALSE;
@@ -266,7 +265,7 @@ New `fields.controller.ts`, registered in `app.module.ts`:
 | --- | --- | --- |
 | `GET /organizations/:orgId/form-design-access` | any org member | `{ canDesign }` for showing Design Mode |
 | `GET /organizations/:orgId/forms/:formId` | any org member | the merged template for that org, ready to render |
-| `GET /organizations/:orgId/forms/:formId/layers` | developer of the org | code, global and org layers separately, so the panel can show where each value comes from |
+| `GET /organizations/:orgId/forms/:formId/layers` | developer of the org | the code defaults and the org layer separately, so the panel can show where each value comes from (`global` is still in the answer, always empty since 167) |
 | `PUT /organizations/:orgId/forms/:formId/fields/:fieldKey` | developer of the org | sets the org layer for one field |
 | `DELETE /organizations/:orgId/forms/:formId/fields/:fieldKey` | developer of the org | resets the field to inherited (built-in) or retires it (custom) |
 
@@ -301,12 +300,12 @@ menu. When it is on:
 
 - every configured field gets a frame; clicking one selects it in the panel;
 - a panel opens on the right with:
-  - what is edited: the organization's layer (the global one shows as the inherited value);
+  - what is edited: the organization's layer (the code default shows as the inherited value);
   - the **field list** for the current form, with drag and drop for order and
     groups, an *Add field* button (custom JSON fields), and hidden and retired
     fields shown greyed out;
   - the selected field's **properties**, each marked with where its value comes
-    from (code, global, org) and a *reset to inherited* button;
+    from (code or org) and a *reset to inherited* button;
   - a **translations** table: one row per text, one column per language,
     missing texts highlighted;
 - edits preview live on the form behind the panel; *Save* writes them,
@@ -379,9 +378,9 @@ menu. When it is on:
    with `is_custom = TRUE`, whose config is the whole definition
    (`CustomFieldDef`: type, texts, section, rules, `editableBy`, `retired`);
    `FormLayer.custom` holds them and `mergeForm` adds them as fields marked
-   `custom: 'global' | 'org'`. `checkCustomKey` and `checkCustomField` (shared)
-   check new keys and definitions; an org overrides a global custom field like
-   a code field (`formWithCustom`). `PUT …/fields/:key` takes `{ config,
+   `custom: 'org'` (the type still allows `'global'`, a leftover of the global layer
+   removed by 167). `checkCustomKey` and `checkCustomField` (shared) check new keys
+   and definitions (`formWithCustom`). `PUT …/fields/:key` takes `{ config,
    custom: true }` to create one; `DELETE` retires it. Each form names its
    JSON column in `FormDef.customStorage`. The panel has *Add field* (caption, key, type,
    section), *Changed by* for basic data, and Remove (unsaved) / Retire /

@@ -66,8 +66,7 @@ Keep it in a repository of its own (`git init` in `plugins/groceries`), or add i
 Build and test once to see that the scaffold works before you change it:
 
 ```sh
-npm run build --workspace=@apensum/api    # the core API and every plugin's api
-node scripts/plugins.mjs build
+npm run build --workspace=@apensum/api    # the core API, then every plugin's api (scripts/plugins.mjs build)
 node scripts/plugins.mjs test
 ```
 
@@ -111,31 +110,23 @@ The web app can keep running: Vite reloads `plugins/*/web` by itself.
 ## 5. Switch the module on, record a sale, and read the invoice in Mailpit
 
 1. Open http://localhost:3003 and sign in as **Admin** (`admin@acme.com` / `admin`).
-2. Open **Admin settings → Organization settings → Modules** and switch **Groceries** on.\
+2. Open **Administration → Organization settings → Modules** and switch **Groceries** on.\
    A new plugin starts with `"defaultEnabled": false`, so each organization switches it on itself.
 3. Open http://localhost:3003 and sign in as **Alice** (`alice@acme.com` / `alice`) as she is the owner.
-4. Open **Admin settings → Roles & Permission** and search for **User**. Edit it. Search **Products** and **Sales** and Allow Edit permissions to All. 
-4. Reload the page if needed, then open **Groceries** in the sidebar's Organization group (`#/groceries`).
-4. Check that the products list shows the 20 Swiss grocery articles with their CHF prices.
-5. In the sales list, record a sale:\
+4. Open **Admin Settings → Roles & permissions**, edit the role **User**, search **Products** and **Sales**, and allow editing for all.
+5. Reload the page if needed, then open **Groceries** in the sidebar's Organization group (`#/groceries`).
+6. Check that the products list shows the 20 Swiss grocery articles with their CHF prices.
+7. In the sales list, record a sale:\
    Pick one of Acme's customers, **Fussballverband Muster** (`buchhaltung@fussballverband.example`) or **Banque Exemple SA** (`factures@banque.example`), or add your own under **Projects → Customers**.\
    Choose a product, enter a quantity and save.
-6. Send the invoice for the new sale.
-7. Open Mailpit at http://localhost:8027.\
+8. Send the invoice for the new sale.
+9. Open Mailpit at http://localhost:8027.\
    `.env.dev` sets `SMTP_HOST=localhost` and `SMTP_PORT=1027`, so Mailpit catches every e-mail the app sends and shows the invoice addressed to the customer, without anything leaving your machine.
 
 ## Next steps
 
-See: ![alt text](<CleanShot 2026-12-02 at 23.45.46.png>)
-
-1. No file has been touched on the main repository apart .gitignore. All files are in the plugin.
-2. API started via Launch Config
-3. Web started via Launch Config
-4. Plugin group appeared on nav bar after module has been activated and role assigned.
-5. In this case a normal end user could access the module and create sales
-6. Log from Claude
-
+When it works, the core is unchanged apart from the line in `.gitignore`: everything is in `plugins/groceries`, and the module shows in the sidebar once it is on and the role may use it.
 
 - **Production e-mail**: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` as described in [docs/OPERATIONS.md](OPERATIONS.md#email).
-- **More of the plugin contract**: [docs/PLUGINS.md](PLUGINS.md) shows how to attach a PDF invoice (`MailOptions.attachments`), add workflows (`workflows`), reports (`reports`), tools for the AI assistant (`assistantTools`) or billables for a billing module (`billables`, `BillablesService`).
+- **More of the plugin contract**: [docs/PLUGINS.md](PLUGINS.md) shows how to send the customer the invoice as a PDF (`MailOptions.attachments`, "Notifications, mail and balances"), add workflows (`workflows`), reports (`reports`), tools for the AI assistant (`assistantTools`) or billables for a billing module (`billables`, `BillablesService`).
 - **Deployment**: [docs/PLUGINS.md](PLUGINS.md#builds-and-deploys) covers building the Docker images with plugins and pulling private plugin repositories through `PRIVATE_PLUGINS`.

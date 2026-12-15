@@ -53,5 +53,5 @@ The instance's backups stay as they are, for the loss of a server.
 2. Loading a backup beside the instance (built: `backup.yml` `orgload`), and the copy of one organization (built: `instance:copy keys / org / close`, the ticket `backup-copy.ts`).
 3. "Take back from a backup" in the core, the tombstones, and the core's things (built: projects, customers, lists, news, flows).
 4. The modules' things (built: `ApiPlugin.restore` for cases with their vault keys, hr, hrplus, sales, club, erp, and billing's tables with the core's things; the cases purge writes tombstones; a kind for who may edit it for everyone instead of owners).\
-   Open: a person's times of a period (work time, absences, project times: not one row but a person's rows of a month, with today's permissions per person and the locked periods), the documents' files (the backup's documents loaded beside the instance's), the roster, expenses and whistle.
+   Open: a person's times of a period (work time, absences, project times: not one row but a person's rows of a month, with today's permissions per person and the locked periods), the documents' files (the backup's documents loaded beside the instance's), the roster, expenses, whistle and notes (the notes plugin has no `restore`; its vault objects come along in the backup).
 5. The terms, the data processing agreement and the app's help.

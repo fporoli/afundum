@@ -2,7 +2,7 @@
 
 Postgres · Liquibase · Drizzle ORM
 
-83 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; plugin-owned tables (51 tables across 8 plugins) are inventoried separately below.\
+90 core tables in `apps/api/src/db/schema.ts` (plus the `audit` view and 10 enum types) are covered below across subsystems; the open example plugin's table (`notes`) is listed separately below, and each private module documents its own.\
 Many tenant-owned tables carry `organization_id` directly; global tables and tables scoped through a parent relationship do not.\
 Every table with `organization_id` is under Row-Level Security (164-172 and each plugin's changeset, docs/dev/ACCESS.md "Row-Level Security"), and so is every table whose rows belong to one through a parent row (173, `org_isolation_via`); rows without an organization are shared only in `news_posts` and `cases.assessment_templates`.\
 `project_times.organization_id` is required because every entry belongs to an organization whether or not it is tagged to a project.\
@@ -12,7 +12,7 @@ Each section below is a self-contained entity-relationship diagram for one subsy
 Routine creation/update timestamps are omitted for clarity; timestamps that are
 part of a table's domain data or history are shown.
 
-## Identity & Organizations (5 tables)
+## Identity & Organizations (4 tables)
 
 Users, how they authenticate, and the tenant tree they belong to. Security
 settings and SSO federation live directly on the organization row, not in side
@@ -24,14 +24,13 @@ several, unique per organization; Row-Level Security by it, 179); `login` holds 
 "Logins"), and the person's two-step login (`login.twoFactor`, 180; one per address, on one of its rows): the
 authenticator secret (encrypted with a key derived from `API_JWT_SECRET`), whether a first code confirmed it, the
 one-time recovery codes as hashes and the last time step used (each code works once).
-`user_identities` went in 180; `user_two_factor` (099) is no longer read (180 copied it into `login.twoFactor`) and goes next.
+`user_identities` went in 180; `user_two_factor` (099) is no longer read (180 copied it into `login.twoFactor`) but is still in the database until a changeset drops it.
 `organizations.enforce_mfa` is not read.
 
 ```mermaid
 erDiagram
     ORGANIZATIONS ||--o{ USERS : "organization_id"
-    USERS ||--o{ USER_IDENTITIES : "no longer read (178)"
-    USERS ||--o| USER_TWO_FACTOR : "second step"
+    USERS ||--o| USER_TWO_FACTOR : "no longer read (180)"
     USERS ||--o{ ORGANIZATIONS : "created_by_user_id"
     ORGANIZATIONS ||--o{ ORGANIZATION_DOMAINS : "claims"
     ORGANIZATIONS ||--o{ ORGANIZATIONS : "parent_organization_id"
@@ -52,15 +51,6 @@ erDiagram
         varchar last_name "nullable"
         jsonb settings
         jsonb basicdata "personal data"
-    }
-    USER_IDENTITIES {
-        uuid id PK
-        uuid user_id FK
-        enum provider "password / google / apple / github / saml_sso / oidc / passkey"
-        varchar provider_user_id
-        varchar password_hash "nullable"
-        jsonb metadata "connector, email, linked flag"
-        timestamptz last_sign_in_at "nullable"
     }
     USER_TWO_FACTOR {
         uuid user_id PK "FK users"
@@ -92,7 +82,7 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         citext domain UK
-        varchar verification_token "nullable"
+        varchar verification_token
         timestamptz verified_at "nullable"
         boolean auto_join_enabled
     }
@@ -136,7 +126,7 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         varchar name
-        text description "nullable"
+        varchar description "nullable"
         boolean is_system_role
         jsonb settings
         jsonb translations "locale -> display_name"
@@ -162,6 +152,7 @@ erDiagram
         date probation_until "nullable"
         timestamptz exit_at "nullable — membership end; must be after joined_at when both are set"
         uuid deputy_user_id FK "nullable — substitute for flows when absent"
+        jsonb permit_note "nullable — sealed, HR's note on the residence permit (163)"
         jsonb settings "free-form per-membership bucket: validity dates, planned holidays, etc."
     }
     DEPARTMENTS {
@@ -196,9 +187,9 @@ erDiagram
         citext email
         uuid role_id FK "single role — extra roles are granted after acceptance"
         varchar token UK
-        uuid invited_by_user_id FK "nullable"
+        uuid invited_by_user_id FK
         enum status "pending / accepted / revoked / expired"
-        timestamptz expires_at "nullable"
+        timestamptz expires_at
     }
     USERS { uuid id PK }
     ORGANIZATIONS { uuid id PK }
@@ -206,9 +197,10 @@ erDiagram
 
 > One membership row per `(organization_id, user_id)` — `uq_org_user_membership`
 > — but any number of rows in `membership_roles` for it. Granting or revoking a
-> role is governed by `canManageRole` (`owner` appoints `owner`, `admin`, `hr`,
-> `billing_admin`, and org-defined roles; `admin` can manage `manager`, `member`,
-> `guest`, and `developer`; `roles.admin_user_ids` is no longer read). A member's
+> role is governed by `canManageRole`: a role only owners appoint (`roleNeedsOwner`, `ownerAppoints`: `owner`, `admin`,
+> `hr`, `billing_admin` and the organization's own roles) takes an owner; any other role whoever may edit `nav.users`
+> for everyone (`reachesAll`) or an owner (`roles.admin_user_ids` is not read for access; only moving an organization
+> carries it along). A member's
 > manager is the `manager_user_id` of their `employee_assignments` row in force
 > (latest `valid_from` on or before the day): who their timesheet and absence
 > submissions route to (see Timesheets below); a change is a new dated row, so the
@@ -312,7 +304,7 @@ erDiagram
 ```
 
 `customers` and `customer_contacts` (127): whom the organization works for, with address, language and contact people; a project names its customer (`projects.customer_id`), the customer's reference (`customer_reference`, e.g. an authority's file number) and the contact it goes to (`customer_contact_id`); a subproject may have its own reference and contact.\
-143 adds a customer's `number` (unique per organization, the next free one on creation), `category` (customer, prospect, supplier, partner), `website`, `vat_number`, `register_number`, `owner_user_id` (whom of the organization it deals with) and `notes`; `customer_notes` is its history (kind note, call, meeting or mail, `happened_on`, subject, text, optionally one of its projects, the author).\
+143 adds a customer's `number` (unique per organization, the next free one on creation), `category` (customer, prospect, supplier, partner), `website`, `vat_number`, `register_number`, `owner_user_id` (whom of the organization it deals with) and `notes`; `customer_notes` is its history (kind note, call, meeting, mail or chat (188), `happened_on`, subject, text, optionally one of its projects, the author).\
 160 adds `customer_notes.happened_time`, an entry's time of day (the organization's), optional.\
 `customer_documents` (158) are a customer's own files: the document (`document_id`, cascade), an optional `title` and who added it (`uploaded_by_user_id`); when it was added is the document's `created_at`.\
 What the organization calls them (Kunde, Auftraggeber, Mandant) is `organizations.settings.customers.term`.
@@ -354,7 +346,7 @@ erDiagram
 > project time on that project in that month; the working-time timesheet
 > does not lock project time.
 
-## Attendance & Balances (7 tables)
+## Attendance & Balances (8 tables)
 
 `work_times` is the attendance clock (check-in/check-out stamps) — distinct
 from `project_times`, which tags hours against a project/activity rather
@@ -414,7 +406,8 @@ erDiagram
         timestamptz check_out "nullable — null means still checked in"
         text comment "nullable"
         boolean home_office
-        inet client_ip "nullable"
+        varchar client_ip "nullable"
+        text late_reason "nullable — why a session was recorded late, 1-500 characters (152)"
     }
     ABSENCES {
         uuid id PK
@@ -479,7 +472,7 @@ erDiagram
         int legal_overtime_minutes
         numeric vacation_days
         uuid closed_by_user_id FK "nullable"
-        timestamptz closed_at "nullable"
+        timestamptz closed_at
     }
     BALANCE_ADJUSTMENTS {
         uuid id PK
@@ -505,8 +498,8 @@ erDiagram
     USERS { uuid id PK }
 ```
 
-> One open session per person at a time, globally — enforced by
-> `uq_work_times_one_open_session`, a unique index on `user_id` where
+> One open session per person and organization (a user row is one person in one
+> organization since 178) — enforced by `uq_work_times_one_open_session`, a unique index on `user_id` where
 > `check_out IS NULL`. `work_time_months` has one row per
 > `(organization_id, user_id, month)` (`uq_work_time_months`); absences are
 > refused for days in a submitted or approved month, whose numbers are frozen.
@@ -649,7 +642,7 @@ erDiagram
     WORKFLOWS {
         uuid workflow_id PK
         uuid workflow_def_id FK
-        uuid organization_id FK "nullable"
+        uuid organization_id FK "required since 107"
         text source_table "polymorphic — no FK, like versions.source_table"
         uuid source_table_uuid "polymorphic — no FK"
         jsonb workflow_data
@@ -793,6 +786,7 @@ erDiagram
         timestamptz published_at "nullable — NULL = draft"
         boolean is_public "product news only: website and newsletter"
         uuid_array department_ids "the audience; empty = everyone (no FK: a deleted department is removed from it)"
+        boolean on_website "also on the organization's website (186)"
     }
     NEWSLETTER_DELIVERIES {
         uuid post_id PK, FK
@@ -838,6 +832,7 @@ erDiagram
         timestamptz original_start "RECURRENCE-ID"
         integer ical_sequence
         boolean answers_public "invitees see who comes"
+        boolean on_website "also on the organization's website (183)"
     }
     event_teams {
         uuid event_id PK,FK
@@ -971,11 +966,12 @@ erDiagram
         text name UK "the subdomain"
         text title
         boolean published
-        text template "classic | modern | friendly"
+        text template "classic | modern | friendly | sporty | journal | dark | sidebar | playful (SITE_TEMPLATES)"
         text language "de | fr | it | en"
         text contact_email "the contact form's; none: no form"
         text custom_css "after the design's"
         text custom_html "own frame; '' = the design's"
+        jsonb footer "text, links {network: https URL}, imprint page; default {} (195)"
     }
     website_pages {
         uuid id PK
@@ -999,7 +995,7 @@ erDiagram
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
 unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
-its language, the contact address and the albums with 186, its own CSS and frame with 187; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
 posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)
@@ -1086,9 +1082,9 @@ erDiagram
         uuid entity_uuid "nullable"
         varchar enum_name "e.g. 'project_type'"
         jsonb values "key -> default label"
-        jsonb translation "locale -> (key -> translated label), optional overrides"
+        jsonb translation "locale -> (key -> translated label), overrides; default {}"
         text_array operator_keys "keys added by instance operators"
-        jsonb description "nullable — localized list descriptions"
+        jsonb description "localized list descriptions; default {}"
         integer dialog_width "nullable — edit dialog width in px, 320-1600"
     }
     ORGANIZATIONS { uuid id PK }
@@ -1190,13 +1186,16 @@ erDiagram
     DOCUMENTS { uuid id PK }
 ```
 
-## Additional Core Tables (14 tables)
+## Additional Core Tables (20 tables)
 
 Additional core tables in `apps/api/src/db/schema.ts` omitted from the subsystem ER diagrams above:
 
 - **Security, provisioning & integrations:** `scim_tokens` (134: bearer tokens per org for SCIM 2.0 provisioning), `organization_esign_keys` (135: BYOK Skribble/DeepSign credentials, `sealed_secret`), `esign_requests` (135/136: pending/signed e-signature requests), `organization_ai_keys` (125: organization's own Azure OpenAI key sealed under `DOCUMENTS_KEY`).
-- **Configuration, rates, locations & year close:** `field_config` (030/063: global and per-org configurable form layers), `exchange_rates` (100: global and org currency conversion rates), `locations` (087: office/work locations with canton and municipality for holiday rules), `balance_years` (086: yearly closed overtime, legal overtime, and vacation carry-over snapshots).
+- **Configuration, rates, locations & year close:** `field_config` (030/063: the organization's configurable form layer; per organization only since 167), `exchange_rates` (100: global and org currency conversion rates), `locations` (087: office/work locations with canton and municipality for holiday rules), `balance_years` (086: yearly closed overtime, legal overtime, and vacation carry-over snapshots).
 - **AI, flow triggers & demo pool:** `ai_usage` (078/125: per-call CHF estimates, actual token/audio costs, status, and AI level), `assistant_prompts` (084: saved/favourite user assistant questions), `flow_triggers` (123: automated flow rules and lead days), `flow_trigger_runs` (124: trigger execution log and counts), `demo_companies` (133: pre-built demo tenant pool status).
+- **Mail:** `organization_mail` (189: the organization's own SMTP account, one row per organization: `smtp_host`, `smtp_port` 1-65535, `smtp_secure`, `smtp_user`, `smtp_password` sealed, `from_address`, `from_name`, `use_own`, and the daily limits `own_daily_limit` 1-100000 and `shared_daily_limit` 0-100000 an operator sets), `mail_outbox` (189: bulk mail waiting or sent: `channel` shared or own, the sealed `payload`, `recipients` > 0, `status` pending, sent or failed, `attempts`, `error` at most 200 characters, `queued_at`, `next_attempt_at`, `sent_at`).
+- **Licenses, instance and newsletter:** `organization_licenses` (093: a licensed module per organization, `valid_until` and the date it was last reminded for, `reminded_for`), `instance_settings` (168: the instance's own settings by `key`, e.g. `login.demo_accounts`, not an organization's), `newsletter_subscribers` (079: the website newsletter's addresses, `lang`, `status` pending, confirmed or unsubscribed, the confirmation token's hash, the site it came from, when requested, confirmed, unsubscribed and last mailed).
+- **Backups:** `backup_tombstones` (194: rows an organization erased for good, by `table_name` as `schema.table` and `row_id`, with `erased_on`, so taking things back from a backup leaves them out; docs/dev/BACKUP.md).
 - **Events for plugins:** `core_events` (155: the outbox of the core's events, ids only, written with the change; `pending` names the plugins still to tell, `done_at` once none is left or the retries ran out; kept 30 days; docs/PLUGINS.md "Events").
 
 ## Plugin-owned data
@@ -1231,5 +1230,5 @@ The core's `vault_user_keys`, `vault_object_keys` (130), `vault_object_escrow` (
 
 ---
 
-Refreshed against the generated core and plugin Drizzle schemas and the Liquibase changelogs on 2026-12-02.\
+Refreshed against the generated core Drizzle schema and the Liquibase changelogs up to 196 on 2026-12-15.\
 A styled, interactive version of this reference is also published as a Claude artifact.

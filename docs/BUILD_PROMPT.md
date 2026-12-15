@@ -1,4 +1,6 @@
-> **Historical Note:** This file preserves the initial architectural prompt. Several implementation details evolved since: `dev` runs Postgres/Mailpit in Docker with host API/Web while `local` containerizes everything behind Caddy ([README.md](../README.md)); pages are permission-gated (`object`) rather than role-gated; `organization_memberships.role_id`, `sso_configurations`, `team_members` manager, and `member_rates` were replaced/moved (`membership_roles`, `organizations.sso_config`, `employee_assignments`, and a billing plugin); `static_data` is org-scoped; system roles also include `hr`, `developer`, and `billing_admin`; and `access.ts` uses permission-based helpers (`can`, `canSeeUserData`, `isManagerOf`) rather than `isOrgManagerOrAdmin`.
+> **Historical Note:** This file preserves the initial architectural prompt. Several implementation details evolved since: `dev` runs Postgres/Mailpit in Docker with host API/Web while `local` containerizes everything behind Caddy ([README.md](../README.md)); pages are permission-gated (`object`) rather than role-gated; `organization_memberships.role_id`, `sso_configurations`, `team_members` manager, and `member_rates` were replaced/moved (`membership_roles`, `organizations.sso_config`, `employee_assignments`, and a billing plugin); `static_data` is org-scoped; system roles also include `hr`, `developer`, and `billing_admin`; and `access.ts` uses permission-based helpers (`can`, `canSeeUserData`, `isManagerOf`) rather than `isOrgManagerOrAdmin`.\
+> Since then the data model changed further: a `users` row is one person in one organization, someone in two is two rows with the same address, and how a row signs in (password, SSO logins, the second step) is its `login` jsonb (178, 180; `user_identities` is gone); there are no global roles, every role is an organization's own, made from templates (169, 171); Row-Level Security keeps organizations apart in the database itself (164–173); instance-wide settings such as the login's demo accounts are `instance_settings` (168).\
+> The current model is in docs/DATABASE_SCHEMA.md and docs/dev/ACCESS.md; the spec below is kept as it was.
 
 # Build: Worktime — enterprise + individual time tracking
 
@@ -38,8 +40,8 @@ several organizations and switch between them.
   containerize everything, fronted by Caddy.
 
 ## Data model
-- `users`: one person in one organization; how they sign in (password, SSO
-  logins, the second step) in its `login` jsonb, never returned
+- `users`, `user_identities` (provider + provider_user_id, so one user can
+  have a password identity and an SSO identity)
 - `organizations`, `organization_memberships` (user × org × role), so a
   user's role is **per-organization**, never a single global value
 - System roles (`owner`/`admin`/`manager`/`member`/`guest`) with a

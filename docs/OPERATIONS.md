@@ -2,7 +2,7 @@
 
 Running afundum: single sign-on, e-mail, monitoring, backups, two-step login, the operator and deploys (VPS, moving an instance, the website, Azure, releases).\
 Development, architecture and roles are in the [README](../README.md).\
-`<slug>` below is the product's slug (`packages/shared/src/product.ts`, docs/dev/PRODUCT.md): `afundum`, or `apensum` in apensum's repository.
+`<slug>` below is the product's slug (`packages/shared/src/product.ts`, docs/dev/PRODUCT.md): `afundum`, or a product's own slug in its repository.
 
 ## Single sign-on
 
@@ -29,7 +29,7 @@ A connector Dex cannot open (wrong tenant, secret or address) stops Dex from sta
 Switching away from Keycloak removes its container; its `auth` schema stays in the database.
 
 On dev and local, `COMPOSE_PROFILES=dex` and `SSO_PROVIDER=dex` in `.env.dev` / `.env.local` start Dex with its test login (`infra/dex/test-login.yaml.tpl`, a template Dex's image renders with the env file's `DEX_PORT` and `WEB_PORT`; on dev also `JWT_ISSUER=http://localhost:8093`).\
-For real Google or Microsoft logins there, `DEX_CONFIG` names a private copy of `infra/dex/private.example.yaml.tpl` with the keys (`infra/dex/*.private.yaml.tpl`, never committed), and the apps at Google and Microsoft list `http://localhost:8093/callback` (local `8094`; apensum's `8091`, `8092`) as a redirect URI.
+For real Google or Microsoft logins there, `DEX_CONFIG` names a private copy of `infra/dex/private.example.yaml.tpl` with the keys (`infra/dex/*.private.yaml.tpl`, never committed), and the apps at Google and Microsoft list `http://localhost:8093/callback` (local `8094`; a product's stacks have their own ports, docs/dev/PRODUCT.md) as a redirect URI.
 
 ## Email
 
@@ -39,7 +39,7 @@ Sends are best-effort: a missing or misconfigured server never fails a request.
 | Environment | Where mail goes |
 | --- | --- |
 | `dev` | Own [Mailpit](https://github.com/axllent/mailpit) catcher: SMTP `localhost:1027`, inbox UI `:8027` (`MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT`). The host-run API points at it via `.env.dev`. |
-| `local` | Own Mailpit: SMTP `:1028`, inbox UI `:8028` (offset so all four stacks, afundum's and apensum's, can run at once). The `api` container is wired to it in the compose file. |
+| `local` | Own Mailpit: SMTP `:1028`, inbox UI `:8028` (offset so the core's stacks and a product's can run at once). The `api` container is wired to it in the compose file. |
 | `vps` | Without `SMTP_HOST`, the instance's own Mailpit (`<slug>-<env>-mailpit`). Set `MAIL_SUB` to publish its inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`). |
 | `azure` | `SMTP_HOST` is unset by default, so mail silently no-ops. See below to use a real relay. |
 
@@ -69,7 +69,7 @@ A check failing twice in a row (20 minutes, so a demo reset or a blip mails nobo
 The check job holds no secret and its public log shows only public addresses and ok/failed; the alert job uses the `prod` environment only when there is something to send.\
 GitHub runs scheduled workflows best effort: a frequent schedule is thinned out under load, at times to a few runs a day; a product starts it from its own server instead (see "Schedules from outside GitHub"), and it stays a second line besides an uptime service.\
 For timely alerts an outside uptime service (UptimeRobot, Better Stack, ...) checks every few minutes by HTTP status alone: `GET health/db` (public) answers 200 while the instance's database answers `SELECT 1` within 3 seconds and 503 otherwise, with nothing more than `{ status }`; `GET health` answers 200 whenever the API runs, and Caddy answers 502 when the container is down.\
-UptimeRobot (set up 2026-11-26, account of the operator address, alerts by mail and by push to its phone app) checks every 5 minutes, by HTTP status (keyword checks are not in the free plan, which allows 5 monitors): prod's `api.afundum.com/api/v1/health/db` and `app.afundum.com`, the website `afundum.com`, the demo's `appdemo.afundum.com` (its web app only: the demo's API is away for a minute at each scheduled reset) and preprod's `apidemo.afundum.com/api/v1/health/db`, which stands in for the server; test and the website preview are left to `monitor.yml`.\
+Such a service checks the instance's hosts every few minutes by HTTP status (a free plan has no keyword checks): prod's API `health/db` and its web app, the website, the demo's web app only (the demo's API is away for a minute at each scheduled reset) and one more instance's API `health/db`, which stands in for the server; test and the website preview can be left to `monitor.yml`.\
 A new instance or host is added there by hand.\
 The API and web containers restart with Docker (`restart: unless-stopped`), e.g. after an upgrade of docker-ce, and a connection that Postgres drops is only logged (`db.service.ts`), never the end of the process.
 
@@ -77,7 +77,8 @@ Inside: the API (`monitor.service.ts`, every hour, `MONITOR=off` disables it) re
 
 Background jobs (reminders, due flows, triggers, report schedules, mailboxes, the monitor, the modules' own) run in the API on the core's scheduler (`jobs.service.ts`, docs/dev/FEATURES.md "Background jobs"): each on one instance at a time, so a second instance of the API sends nothing twice.\
 Super Admin → Instance lists them with their last run, result and error, and starts one at once ("Run now").\
-`JOBS=off` switches every job off on an instance, `JOBS_OFF=core.monitor,<plugin>.<job>` single ones by name; the older switches (`TRIGGERS=off`, `MONITOR=off`, `REQUEST_ALERTS=off`, ...) still work.
+`JOBS=off` switches every job off on an instance, `JOBS_OFF=core.monitor,<plugin>.<job>` single ones by name; the older switches (`TRIGGERS=off`, `MONITOR=off`, `REQUEST_ALERTS=off`, ...) still work.\
+These switches are read from the API's environment only: dev and a host-run API take them from the env file or the shell, but `vps.yml`, `infra/vps/remote.sh` and the VPS compose file do not pass them on, so a GitHub Environment variable does not reach a VPS instance (nor an Azure one).
 
 ## Backups
 
@@ -94,7 +95,7 @@ A backup of an older version is brought up to date by the next `deploy` (its mig
 The documents stay encrypted inside the backup: a restore needs `DOCUMENTS_KEY` and the instance's Key Vault too.\
 Sealed fields stay sealed in the backup: a restore needs the instance's Key Vault too (the keys are not in the backup; the vault keeps them).\
 `verify` and `restore` send the private key to the server for the run only.\
-Both take `source`, another environment whose backups they read (confirmation `RESTORE <environment> FROM <source>`): that fills a copy of an instance (see "A copy of an instance").\
+Both take `source`, another environment whose backups they read (`restore` then asks for the confirmation `RESTORE <environment> FROM <source>`, `verify` for none): that fills a copy of an instance (see "A copy of an instance").
 
 Each backup also backs up every organization on its own (`backup.sh orgs`), as `BACKUP_PATH/<environment>/orgs/<organization id>/<stamp>-org.tar`: only its rows, since `pg_dump` runs as the role `app_tenant` with `app.org_id` set, so Row-Level Security (docs/dev/ACCESS.md) shows it nothing else, and a new table is in it by itself.\
 The tar holds parts encrypted one by one on the server with the same age key: `manifest.age` (format, organization, changesets), `db.dump.age` (the schema and its rows, Keycloak's `auth` schema left out), `copy.<table>.age` for the tables without RLS (its row of `organizations`, its history in `versions` until 175), `documents.tar.age` (its folder of the documents volume, encrypted at rest as it is).\
@@ -143,7 +144,7 @@ Without the age private key the backups can't be read: it is in the secret and i
 ### Schedules from outside GitHub
 
 GitHub starts scheduled workflows best effort, and for a product's repository it dropped nearly all of them: in December 2026 two or three of 21 hourly backups a day and one or two of 144 monitor runs, without an error, while runs started by hand begin at once.\
-So a cron on a server other than the instances' (Apensum: its copy's server) starts them by hand, through `infra/scheduler/dispatch.sh`; the workflows' own schedules stay as a fallback, and a second run does no harm.\
+So a cron on a server other than the instances' (e.g. the server of a copy) starts them by hand, through `infra/scheduler/dispatch.sh`; the workflows' own schedules stay as a fallback, and a second run does no harm.\
 It starts them as a GitHub App, the scheduler: a person's token would be indistinguishable from the person.\
 The product's caller workflows (`scripts/product.mjs` `SCHEDULER_MAY`) skip every run of that app except `backup.yml` with `action` `backup` or `verify` and `monitor.yml`, so its key, if it leaked, could restore, deploy or destroy nothing; it could still start backups and monitor runs, and cancel or disable workflows, which the missing backups would show.\
 The app has no other permission (no secrets, no variables, no contents).
@@ -193,13 +194,13 @@ docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js twofactor reset 
 
 Sensitive values in database rows (performance reviews, the reporting office's subjects and messages) are sealed: encrypted with a key per record, wrapped by the organization's key (docs/dev/ACCESS.md "Sealed fields").\
 Documents' keys are wrapped there too: by the key of the person a document is about (`org-<orgId>-p-<userId>`), else by the organization's (docs/dev/FEATURES.md "Documents"); each download unwraps once in the vault (cached a minute); storing wraps in the API with the key's public half (kept ten minutes), so it costs no call.\
-On the VPS instances the organizations' keys live in an Azure Key Vault per instance, never in the database: `afundum-prod-keys`, `afundum-demo-keys`, `afundum-pp-keys`, `afundum-test-keys` (resource group `afundum-keys`, Switzerland North, tier Standard).\
-Each vault: RBAC, soft delete and purge protection for 90 days (a deleted key stays recoverable that long, nobody can destroy it sooner; the keys themselves never expire), firewall admitting only the VPS's address (109.66.233.61).\
-Each instance reaches only its own vault, through its own service principal `afundum-<short>-api` with the role Key Vault Crypto Officer on that vault (it makes an organization's or a person's key on first use, reads its public half to wrap with itself, and unwraps in the vault).\
+On the VPS instances the organizations' keys live in an Azure Key Vault per instance, never in the database: `<slug>-<env>-keys` (in a resource group `<slug>-keys`, Switzerland North, tier Standard).\
+Each vault: RBAC, soft delete and purge protection for 90 days (a deleted key stays recoverable that long, nobody can destroy it sooner; the keys themselves never expire), firewall admitting only the server's address.\
+Each instance reaches only its own vault, through its own service principal `<slug>-<short>-api` with the role Key Vault Crypto Officer on that vault (it makes an organization's or a person's key on first use, reads its public half to wrap with itself, and unwraps in the vault).\
 The GitHub Environment secrets `KEY_VAULT_URL`, `KEY_VAULT_TENANT_ID`, `KEY_VAULT_CLIENT_ID`, `KEY_VAULT_CLIENT_SECRET` reach the API through `vps.yml` and `remote.sh`; without them the instance seals with a key derived from `DOCUMENTS_KEY` (dev and local do the same), and without that either nothing is sealed.\
 **The service principals' secrets expire on 2028-12-01**: before then make a new one (`az ad sp credential reset --id <appId> --years 2`) and put it into `KEY_VAULT_CLIENT_SECRET`, or the instance can no longer open its sealed fields.\
-Every key operation goes to the Log Analytics workspace `afundum-keys-logs` (category AuditEvent, kept 365 days), in Azure, outside the VPS: who unwrapped, when, which organization's or person's key (wrapping happens in the API with the public half and is not logged; reading the key is).\
-Alerts by e-mail to the operator (action group `afundum-keys-alerts`): a vault's settings or firewall changed, a vault deleted, a role given on the vaults (activity log), more than 500 unwraps in 15 minutes on one vault, an organization's key deleted or purged, access refused (401/403, e.g. a stolen secret from another address, or someone trying from outside the firewall) (log queries every 15 minutes).\
+Every key operation goes to the Log Analytics workspace `<slug>-keys-logs` (category AuditEvent, kept 365 days), in Azure, outside the VPS: who unwrapped, when, which organization's or person's key (wrapping happens in the API with the public half and is not logged; reading the key is).\
+Alerts by e-mail to the operator (action group `<slug>-keys-alerts`): a vault's settings or firewall changed, a vault deleted, a role given on the vaults (activity log), more than 500 unwraps in 15 minutes on one vault, an organization's key deleted or purged, access refused (401/403, e.g. a stolen secret from another address, or someone trying from outside the firewall) (log queries every 15 minutes).\
 Moving an instance to another server means adding the new address to its vault's firewall (`az keyvault network-rule add --name <vault> --ip-address <ip>/32`) before the move.\
 Deleting an organization's key (crypto-shredding) makes its sealed fields and organization documents unreadable, in backups too, and deleting a person's key their documents (its people's keys are deleted one by one); a vault set up after values were sealed with `DOCUMENTS_KEY` still opens them (`ks: local`), new ones go to the vault.
 
@@ -230,7 +231,7 @@ They have no right inside any other organization, and the pages never show peopl
 Nobody joins the Admin organization through registration, invitations or roles: only `operators grant` above or an operator on the Superusers page makes someone one (an existing account; the last one stays), and each change is in the Admin organization's audit log.\
 The first grant creates the organization.\
 Each VPS instance, the public demo included, also gets its own operator account on every deploy and reset (`remote.sh` `ensure_operator`, CLI `operators ensure`): `OPERATOR_EMAIL` (GitHub Environment variable, default `admin@admin.local`) with the password of the GitHub Environment secret `OPERATOR_PASSWORD` (at least 8 characters; without it, nothing happens).\
-It is created when missing, its password set to the secret each time, and it belongs to the Admin organization alone; the password never appears in a command line or the (public) run logs.
+It is created when missing, its password set to the secret each time, and it belongs to the Admin organization alone; the password never appears in a command line or the (public) run logs.\
 On servers `PUBLIC_API_URL` (the API host, set by the VPS compose file) keeps the links in newsletter mails and calendar feeds on the public API.
 
 ## Deploy
@@ -292,7 +293,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `TWO_FACTOR` | Optional, `off` turns two-step login off on the instance (set on demo and test; never on prod or preprod) |
 | `ORG_SCOPE` | Optional, `off` runs every request as the database owner again, without the organization's scope: Row-Level Security's emergency brake (docs/dev/ACCESS.md); unset normally |
 | `EMAIL_VERIFY` | Optional, `off`: no address is proven by a link (the instance's mail goes to its Mailpit), registrations and new invited accounts sign in at once (set on demo and test; never on prod or preprod) |
-| `HOSTED_SEAT_LIMIT` | Optional, the operator's hosted production only: an organization's free test allows that many active people (2 on prod: free for up to 2 people, the website's pricing); beyond them it needs the license `core` (the operator's, or a 30-day trial it takes itself; docs/dev/FEATURES.md "Licenses"). Unset: no limit (self-hosted, demo, test). Set it only once the website says so. |
+| `HOSTED_SEAT_LIMIT` | Optional, the operator's hosted production only: an organization's free test allows that many active people (2 on prod: free for up to 2 people, the website's pricing); beyond them it needs the license `core` (the operator's, or a 30-day trial it takes itself; docs/dev/FEATURES.md "Modules"). Unset: no limit (self-hosted, demo, test). Set it only once the website says so. |
 | `TERMS_URL` | Optional, the operator's hosted production only: the terms a registration accepts (an https address, e.g. the website's AGB page); set, the registration form takes a tick on them and the new organization keeps who accepted which terms when (`organizations.settings.terms`). Unset: no terms (self-hosted, demo, test). |
 | `MAIL_REDIRECT` | Optional: where the mail to the demo seeds' made-up addresses goes, so the operator reads what they would get (`redirectedAddress`, `apps/api/src/mailer.ts`; also a module's own mailbox, as the sales module's): an address of `acme.com`, `social.com`, `globx.com`, `example.ch`, `example.com` or any `*.example` becomes the rule with `{local}` its part before the @ and `{company}` the domain's first label, e.g. `info+test+{local}+{company}@<your domain>` turns `admin@acme.com` into `info+test+admin+acme@<your domain>` (a mailbox that takes `+` addresses). Logins stay as seeded; only where the mail goes changes. Unset: every mail goes as addressed. |
 | `DEMO_POOL` | Optional, demo, test and preprod (dev and local: 2 by `scripts/with-env.mjs`): how many demo companies of their own the instance keeps ready for visitors (docs/dev/DEMO_DATA.md "Demo companies", the start page's "Eigene Demo"); with it the instance never resets as a whole, only its shared demo organizations |
@@ -304,11 +305,13 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `PRIVATE_PLUGINS`, `GHCR_USERNAME` | Optional; repository variable `PRIVATE_PLUGINS` lists private plugins built into images (`GHCR_USERNAME` if pulling private GHCR images) |
 | `SMTP_HOST/PORT/FROM/USER/SECURE` | Optional |
 | `BULK_SMTP_HOST/PORT/FROM/USER/SECURE`, `MAIL_BULK_PER_DAY_ORG`, `MAIL_BULK_PER_DAY`, `MAIL_BULK_PER_RUN`, `MAIL_OUTBOX` | Optional, bulk mail's own account and its limits (see Email) |
+| `SITES_DOMAIN` | Optional, the domain of the organizations' websites (`<name>.<SITES_DOMAIN>`, see "Organizations' websites"); empty = no websites on the instance |
+| `MAIL_PRIVATE_HOSTS` | Optional, `on` lets an organization's own SMTP host be on a private network (`public-host.ts`; development, Mailpit on localhost); unset, such hosts are refused |
 | `CONTACT_SITE_ORIGINS`, `CONTACT_EMAIL` | Optional, website contact form / newsletter allowed origins and recipient address |
 | `MAIL_SUB`, `MAILPIT_ADMIN_PASSWORD` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`, password `MAILPIT_ADMIN_PASSWORD` or default `admin`) |
 | `PORTAINER_SUB` | Optional, Portainer hostname `<PORTAINER_SUB>.<DOMAIN>`, default `portainer`. Set it per server when servers share a `DOMAIN`, e.g. `portainerpp`. |
 | `EVENTS_MAILBOX`, `EVENTS_INBOX` | Optional, Termine by e-mail (docs/dev/FEATURES.md "Events"): calendar invitations come from `<EVENTS_MAILBOX>` with the tag `+<instance>_<organization's slug>` (e.g. `info+prod_acme@afundum.com`; empty = `info@afundum.com`, `off` = no invitations and no reading), and calendars answer there. `EVENTS_INBOX=off` stops reading answers only. |
-| `IMAP_HOST`, `IMAP_USER`, `IMAP_PORT`, `IMAP_SECURE`, `IMAP_FOLDER`, `IMAP_DONE_FOLDER` | Optional, prod: the mailbox the answers to Termine are read from every minute (`event-inbox.service.ts`, with the secret `IMAP_PASSWORD`; port 993 and TLS by default, folder `INBOX`); only mails to this instance's tag (`+prod_`) are read, then moved to `IMAP_DONE_FOLDER` (default `Apensum`), so several instances can share one mailbox. Without IMAP an instance reads its own Mailpit instead, where no real answer arrives; `node scripts/event-reply.mjs` sends one there as a calendar would. |
+| `IMAP_HOST`, `IMAP_USER`, `IMAP_PORT`, `IMAP_SECURE`, `IMAP_FOLDER`, `IMAP_DONE_FOLDER` | Optional, prod: the mailbox the answers to Termine are read from every minute (`event-inbox.service.ts`, with the secret `IMAP_PASSWORD`; port 993 and TLS by default, folder `INBOX`); only mails to this instance's tag (`+prod_`) are read, then moved to `IMAP_DONE_FOLDER` (default the product's name, `PRODUCT.name`), so several instances can share one mailbox. Without IMAP an instance reads its own Mailpit instead, where no real answer arrives; `node scripts/event-reply.mjs` sends one there as a calendar would. |
 | `COPY_API_URL`, `COPY_WEB_URL`, secret `COPY_LOGIN_KEY` | Optional, the source of a copy of one organization (`instance:copy keys`, "A copy of one organization"): its owners open the copy with a ticket signed by the key |
 | `COPY_LOGIN_PUBLIC_KEY` | Optional, the copy: checks those tickets |
 | `ZEFIX_USER` | Optional: the user for the Swiss commercial register (Zefix PublicREST), with the secret `ZEFIX_PASSWORD`. |
@@ -354,8 +357,8 @@ Other things to know:
 Step by step on a fresh Ubuntu server: [docs/SERVER_SETUP.md](SERVER_SETUP.md).
 
 - Docker with the compose plugin.
-- `VPS_USER` is in the `docker` group and owns `/opt/edge` and each `/opt/afundum-*` directory.\
-  `remote.sh` creates a missing one with passwordless `sudo` (as `ubuntu` has on cloud images); without it, run `sudo install -d -o "$USER" /opt/<slug>-<env>` once (and `sudo chown -R "$USER": /opt/edge /opt/afundum-*` after anything root created).
+- `VPS_USER` is in the `docker` group and owns `/opt/edge` and each `/opt/<slug>-*` directory.\
+  `remote.sh` creates a missing one with passwordless `sudo` (as `ubuntu` has on cloud images); without it, run `sudo install -d -o "$USER" /opt/<slug>-<env>` once (and `sudo chown -R "$USER": /opt/edge /opt/<slug>-*` after anything root created).
 - DNS A records pointing at the server for the three hostnames, `<PORTAINER_SUB>.<DOMAIN>` (default `portainer`) and, if set, each `MAIL_SUB` hostname.
 - Create the Portainer admin right after its first start: it locks itself after 5 minutes without one (an existing admin survives the move out of the edge stack, because the data volume is reused).
 
@@ -363,10 +366,10 @@ Step by step on a fresh Ubuntu server: [docs/SERVER_SETUP.md](SERVER_SETUP.md).
 It listens on the server's loopback only, so use an SSH tunnel:
 
 ```sh
-ssh -N -L 5434:127.0.0.1:<PG_PORT> <VPS_USER>@<VPS_HOST>
+ssh -N -L 15432:127.0.0.1:<PG_PORT> <VPS_USER>@<VPS_HOST>
 ```
 
-Then connect a normal client to `localhost:5434` as role `worktime`, database `worktime`, with that environment's `POSTGRES_PASSWORD`.
+Then connect a normal client to `localhost:15432` (any free local port; 5434 is the local stack's Postgres) as role `worktime`, database `worktime`, with that environment's `POSTGRES_PASSWORD`.
 
 ### Moving an instance to another server
 
@@ -469,16 +472,16 @@ The audit log of the source notes `backup-copy.open`; the copy shows a banner wi
 
 ### Website
 
-The marketing website is `apps/site`: static pages in German, French, Italian and English, built by a dependency-free Node script (texts in `apps/site/src/i18n/<lang>.mjs`, templates in `src/pages.mjs`).\
+The marketing website is `apps/site`: static pages in English, built by a dependency-free Node script (texts in `apps/site/src/i18n/en.mjs`, templates in `src/pages.mjs`).\
 `npm run site:dev` previews it on http://localhost:3010 with rebuilds on save.\
-`apps/site/site.config.mjs` holds the demo link (`demoUrl`, every "Demo" button), the contact address (`CONTACT_EMAIL` on the API side for contact form delivery, plus public newsletter and support chatbot endpoints) and the operator for the legal notice (strict build checks that street and postcode/place are present).\
+`apps/site/site.config.mjs` holds the domain (`domain`), the demo link (`demoUrl`, every "Demo" button), the "Log in" target (`appUrl`), the contact form's API (`contactUrl`; `CONTACT_EMAIL` on the API side receives what is sent), the source code's address (`sourceUrl`), the contact address (`email`), the operator for the legal notice (`operator`; a `--strict` build, the deploy's, fails while its name, street or place is empty) and the About page (`about`).\
 An optional portrait for the About page goes in `static/assets/` (`about.photo`), and demo videos/screenshots/story media come from the `site-media` GitHub release (`npm run site:videos:publish`).
 
-Deploy with `npm run site:deploy -- [site|sitepp|all] [--remove]` (`scripts/site-deploy.mjs`) or the `site` workflow (Actions -> site -> Run workflow): `environment` picks the server (that GitHub Environment's `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY`; it must already run an afundum instance, for the shared edge Caddy), `domain` the hostname, `app_url` the optional "Log in" target, `contact_url` the contact form's API.\
+Deploy with `npm run site:deploy -- [site|sitetest|all] [--remove]` (`scripts/site-deploy.mjs`) or the `site` workflow (Actions -> site -> Run workflow): `environment` picks the server (that GitHub Environment's `VPS_HOST`/`VPS_USER`/`VPS_SSH_KEY`; it must already run an afundum instance, for the shared edge Caddy), `domain` the hostname, `app_url` the optional "Log in" target, `contact_url` the contact form's API.\
 For the main domain (`afundum.com`) `infra/site/remote.sh` installs it at `/opt/edge/afundum-site` as its own Caddy container (`afundum-site`) and adds `afundum-site.caddy` to the edge, which gets the certificates for the domain and `www.` (both DNS records must point at the server).\
 Any other host is a preview that runs next to it as `afundum-site-<first label>`, without `www.` and sent with `X-Robots-Tag: noindex`.\
 `npm run site:deploy -- site` deploys afundum.com to the server of the `demo` environment (afundum has only `demo` and `test`, no prod), with `app_url` `https://appdemo.afundum.com` (its "Log in" leads to the demo) and `contact_url` empty (`scripts/site-deploy.mjs`): no afundum API serves the website yet, so it has no contact form, newsletter or news feed; the contact page shows the address.\
-An empty workflow input takes the input's default, so `site.yml`'s defaults are these values too.\
+An empty workflow input takes the input's default, so `site.yml`'s defaults for `domain`, `app_url` and `contact_url` are these values too; its `environment` defaults to `preprod`, which afundum does not have, so a run started by hand names `demo` or `test`.\
 A contact form later needs an instance's `public/contact` as `contact_url` and the site's origin in that instance's `CONTACT_SITE_ORIGINS` (the API accepts only listed origins).\
 `npm run site:deploy -- sitetest` deploys the noindex preview `wwwtest.afundum.com` to the `test` environment's server.\
 Its Demo link goes to `https://appdemo.afundum.com` (`site.config.mjs` `demoUrl`; `SITE_DEMO_URL=''` builds without it).\
@@ -491,7 +494,7 @@ An organization's website (module "website", docs/dev/FEATURES.md "Website") liv
 `infra/vps/remote.sh` appends `infra/caddy/edge/sites/worktime3-sites.caddy.tpl` to the instance's site file (every `*.<SITES_DOMAIN>` to its API, rewritten to `public/site/...`) and writes `sites/<prefix>.ask` from `worktime3-sites.ask.tpl`.\
 Certificates come on demand (Let's Encrypt, HTTP challenge), the first time a host is asked for, and only for a host the edge's ask server confirms (`infra/caddy/edge/Caddyfile`, `localhost:9123`): each `.ask` file sends the hosts one label below its instance's `SITES_DOMAIN` to that API's `public/site-ask`, which answers 200 only for a published website of an organization with the module on; any other host gets a 404 and no certificate.\
 The names `app`, `api`, `www` and the like (`RESERVED_SITE_NAMES`) and the instance's own app and API hosts are never a website's.\
-In development `SITES_DOMAIN` defaults to `localhost`: `http://<name>.localhost:8001/api/v1/public/site/` (browsers send `*.localhost` to this machine).
+In development `SITES_DOMAIN` defaults to `localhost`: `http://<name>.localhost:<API_PORT>/api/v1/public/site/` (browsers send `*.localhost` to this machine).
 
 ### Azure environment
 

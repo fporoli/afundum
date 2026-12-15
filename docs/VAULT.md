@@ -13,7 +13,7 @@ file key   (random, one per file) --sealed inside its row's envelope
 ```
 
 - Code: `packages/shared/src/vault.ts` (`@apensum/shared/vault`, WebCrypto only, the same file in browser and Node tests).
-- A person has one key pair for every organization (`vault_user_keys`, keyed by user).\
+- A person has one key pair per account row (`vault_user_keys`, keyed by the user row), so one per organization: since 178 a person in two organizations is two rows, and 178 copied an existing pair to each of them.\
   A lost passphrase cannot be recovered, not even by an administrator; changing it re-seals the same private key, so every object key stays valid.
 - An object is `<module>.<kind>` and its id (`notes.note` and the note's id).\
   `vault_object_keys` holds one wrapped copy of its key per holder, with the organization and who granted it.\
