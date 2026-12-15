@@ -26,6 +26,7 @@ import { dexConnectorOf, linkedLoginsAllowed } from './linked-logins';
 import { addSso, dropPassword, notePasswordSignIn, noteSsoSignIn, parseLogin, reachableRows, setPassword, ssoMatch, switchLogin } from './logins';
 import { TWO_FACTOR_CHALLENGE_SEC, twoFactorChallengeKey, twoFactorOff, twoFactorRequired, twoFactorRow, useSecondFactor } from './two-factor';
 import { clock, sqlNow } from './clock';
+import { copyState } from './backup-copy';
 import { seedDefaultExchangeRates } from './exchange-rates';
 import { seedDefaultRoles } from './role-templates';
 import { seedDefaultStaticData } from './static-data-templates';
@@ -259,6 +260,8 @@ export class AuthController {
     // The instance's terms, where it has some: accepted with a tick, kept with the organization.
     const terms = termsUrl();
     if (terms && body.acceptTerms !== true) return { ok: false, error: 'terms-required' };
+    // The copy of one organization (backup-copy.ts): sign-in only with a ticket from the instance it came from.
+    if (await copyState(db)) return { ok: false, error: 'copy-login-only' };
     // An address that has a person already signs in (and is invited to further organizations), it does not register.
     const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (existing) return { ok: false, error: 'email-taken' };
@@ -383,6 +386,8 @@ export class AuthController {
   async login(@Body() body: { email: string; password: string }, @Req() req?: { headers?: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
+    // The copy of one organization (backup-copy.ts): sign-in only with a ticket from the instance it came from.
+    if (await copyState(db)) return { ok: false, error: 'copy-login-only' };
     const email = (body.email ?? '').trim().toLowerCase();
     if (!isValidEmail(email) || typeof body.password !== 'string') return { ok: false, error: 'invalid-credentials' };
     // Too many failures from here, for this account, or for this account from anywhere: wait (before any password check).
@@ -427,6 +432,8 @@ export class AuthController {
   async loginSecondStep(@Body() body: { challenge?: unknown; code?: unknown }) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
+    // The copy of one organization (backup-copy.ts): sign-in only with a ticket from the instance it came from.
+    if (await copyState(db)) return { ok: false, error: 'copy-login-only' };
     const read = readResetToken(twoFactorChallengeKey(), body?.challenge, Math.floor(Date.now() / 1000)); // real time: rate limits, tokens, invitation expiry
     if (!read) return { ok: false, error: 'two-factor-expired' };
     if (!this.secondStepPerUser.allow(read.userId, Date.now())) return { ok: false, error: 'too-many-attempts' }; // real time: rate limits, tokens, invitation expiry
@@ -458,6 +465,7 @@ export class AuthController {
   async requestReset(@Body() body: { email?: string }, @Req() req: Request) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
+    if (await copyState(db)) return { ok: true };
     const email = (body?.email ?? '').trim().toLowerCase();
     if (!isValidEmail(email)) return { ok: true };
     const now = Date.now(); // real time: rate limits, tokens, invitation expiry
@@ -487,6 +495,8 @@ export class AuthController {
   async confirmReset(@Body() body: { token?: string; newPassword?: string }) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
+    // The copy of one organization (backup-copy.ts): sign-in only with a ticket from the instance it came from.
+    if (await copyState(db)) return { ok: false, error: 'copy-login-only' };
     const claim = readResetToken(purposeKey('password-reset'), body?.token, Math.floor(Date.now() / 1000)); // real time: rate limits, tokens, invitation expiry
     if (!claim) return { ok: false, error: 'reset-link-invalid' };
     if (!isValidPassword(body.newPassword)) return { ok: false, error: 'password-too-short' };
@@ -517,6 +527,8 @@ export class AuthController {
   async acceptInvitation(@Body() body: { token: string; displayName: string; password: string }) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
+    // The copy of one organization (backup-copy.ts): sign-in only with a ticket from the instance it came from.
+    if (await copyState(db)) return { ok: false, error: 'copy-login-only' };
     const token = (body.token ?? '').trim();
     if (!token) return { ok: false, error: 'token-required' };
     if (typeof body.password !== 'string' || !body.password) return { ok: false, error: 'password-too-short' };
@@ -682,6 +694,8 @@ export class AuthController {
   async ssoExchange(@Body() body: { idToken?: unknown }) {
     const db = this.db.getDb();
     if (!db) return { ok: true, offline: true };
+    // The copy of one organization (backup-copy.ts): sign-in only with a ticket from the instance it came from.
+    if (await copyState(db)) return { ok: false, error: 'copy-login-only' };
     if (!ssoPublicConfig()) return { ok: false, error: 'sso-off' };
     const principal = typeof body?.idToken === 'string' ? await verifySsoIdToken(body.idToken) : null;
     if (!principal) return { ok: false, error: 'sso-invalid' };

@@ -1,7 +1,7 @@
 # Backup and restore of an organization
 
 Decided on 2026-12-15 (replacing the concept of 2026-12-13, whose organization's own backup file is dropped): every organization is backed up on its own every hour, and it takes single things back from such a backup itself.\
-The backup is built (step 1 below, docs/OPERATIONS.md "Backups"); taking things back is not yet.\
+The backup is built (step 1 below, docs/OPERATIONS.md "Backups"), and so are loading it and the copy of one organization (step 2, "A copy of one organization"); taking things back in the app is not yet.\
 The instance's backups stay as they are, for the loss of a server.
 
 ## Scenarios
@@ -28,18 +28,19 @@ The instance's backups stay as they are, for the loss of a server.
 
 ## Taking things back (to be built)
 
-- An owner loads a backup's time (a new permission, first the owner's) under the organization's settings; a job restores it into a database beside the instance's (`backup.sh` `restore_org_into`: the schema and rows, the foreign keys pointing outside the organization `NOT VALID`), migrates it to today's version (the changesets only append, so the backup's own state migrates like any instance) and keeps it 7 days or until the organization is done.
+- An owner loads a backup's time (a new permission, first the owner's) under the organization's settings; a job restores it into a database beside the instance's (`backup.sh` `orgload`, `restore_org_into`: the schema and rows, the foreign keys pointing outside the organization `NOT VALID`), migrates it to today's version (the changesets only append, so the backup's own state migrates like any instance) and keeps it 7 days or until the organization is done.
 - The app lists the things of that time by kind (project, a person's times of a period, list, flow, customer, news, library page, document; a module's through `ApiPlugin.restore`, which names a thing and its parts), each marked missing today, changed since or unchanged, read only and with today's permissions.
 - Taking one back, with a preview of its parts and of what cannot come (a person who is gone, a locked period, a tombstone): missing today, it comes back with its old ids, so its history and references fit again; still there, it comes as a copy with new ids; nothing is ever overwritten.\
   One transaction as `app_tenant`, noted "from the backup of …"; the audit log holds the kind and the count only.\
   Only who may create each thing in it may take it back (HR data HR, a person's times who may edit them).
 - Tombstones: every organization keeps the ids of what had to be deleted (a person erased on request, a record a module purged, a case past its keeping time), and taking back leaves them out.
-- For searching when it is not clear what is lost: a copy of the instance holding only this organization (`instance:copy` with `--org`), read only, signed in through the instance (SSO too), its old passwords off, removed after 7 days.
+- For searching when it is not clear what is lost: a copy of the instance holding only this organization (built: `instance:copy org`, docs/OPERATIONS.md "A copy of one organization"), signed in through a ticket from the instance (so SSO accounts too), its passwords and SSO links removed, emptied after its days (7 by default).\
+  Its owners open it for now; changes there are lost (it is not read only yet).
 
 ## Steps
 
 1. The organization's backup, hourly, its retention and its restore check (built: `backup.sh` `orgs` / `orgverify`, `backup.yml`, CI "Organization backups restore").
-2. Loading a backup beside the instance (`org:restore`), and the copy of one organization (`instance:copy --org`).
+2. Loading a backup beside the instance (built: `backup.yml` `orgload`), and the copy of one organization (built: `instance:copy keys / org / close`, the ticket `backup-copy.ts`).
 3. "Take back from a backup" in the core, the tombstones, and the core's things.
 4. The modules' things (`ApiPlugin.restore`): cases with their vault objects, HR, sales, club, then the others.
 5. The terms, the data processing agreement and the app's help.

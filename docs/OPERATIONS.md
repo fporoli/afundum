@@ -103,7 +103,7 @@ End-to-end encrypted data comes along as ciphertext with its wrapped keys (docs/
 They are kept as the instance's backups, each organization's on its own; a deleted organization's are counted by the calendar from the run and are gone after the 12 months (`backup-retention.mjs --orgs`).\
 `verify` restores each organization backup of its stamp too (`backup.sh orgverify`): into a scratch database, its rows of the tables without RLS before the constraints, foreign keys that point outside the organization (e.g. the operator who created it) added `NOT VALID` and counted; it checks that the organization and its people are the only ones there.\
 CI does the same with the seeded organizations ("Organization backups restore").\
-Taking single things back from an organization's backup is not built yet (docs/dev/BACKUP.md "Steps"); until then restore a backup into a scratch database or a copy of the instance, look up what is needed and enter it again.
+Taking single things back from an organization's backup in the app is not built yet (docs/dev/BACKUP.md "Steps"); until then its owners look up what is needed in a copy of their organization ("A copy of one organization") and enter it again.
 
 Setup, once per environment (keys made on your own computer, never pasted anywhere but GitHub and the storage).\
 The storage belongs on another server than the instance, its API (MinIO: port 9000) behind TLS, its console (9001) not open to the internet.\
@@ -309,6 +309,8 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `PORTAINER_SUB` | Optional, Portainer hostname `<PORTAINER_SUB>.<DOMAIN>`, default `portainer`. Set it per server when servers share a `DOMAIN`, e.g. `portainerpp`. |
 | `EVENTS_MAILBOX`, `EVENTS_INBOX` | Optional, Termine by e-mail (docs/dev/FEATURES.md "Events"): calendar invitations come from `<EVENTS_MAILBOX>` with the tag `+<instance>_<organization's slug>` (e.g. `info+prod_acme@afundum.com`; empty = `info@afundum.com`, `off` = no invitations and no reading), and calendars answer there. `EVENTS_INBOX=off` stops reading answers only. |
 | `IMAP_HOST`, `IMAP_USER`, `IMAP_PORT`, `IMAP_SECURE`, `IMAP_FOLDER`, `IMAP_DONE_FOLDER` | Optional, prod: the mailbox the answers to Termine are read from every minute (`event-inbox.service.ts`, with the secret `IMAP_PASSWORD`; port 993 and TLS by default, folder `INBOX`); only mails to this instance's tag (`+prod_`) are read, then moved to `IMAP_DONE_FOLDER` (default `Apensum`), so several instances can share one mailbox. Without IMAP an instance reads its own Mailpit instead, where no real answer arrives; `node scripts/event-reply.mjs` sends one there as a calendar would. |
+| `COPY_API_URL`, `COPY_WEB_URL`, secret `COPY_LOGIN_KEY` | Optional, the source of a copy of one organization (`instance:copy keys`, "A copy of one organization"): its owners open the copy with a ticket signed by the key |
+| `COPY_LOGIN_PUBLIC_KEY` | Optional, the copy: checks those tickets |
 | `ZEFIX_USER` | Optional: the user for the Swiss commercial register (Zefix PublicREST), with the secret `ZEFIX_PASSWORD`. |
 | `ROUTING_URL` | Optional: the OSRM server of modules that plan routes, `http://osrm:5000` once the action `routing` ran on the instance's server; without it they estimate driving times from the distance. Only coordinates are sent to it. |
 | `OSRM_REGION` | Optional, for the action `routing`: the region of OpenStreetMap's data, a Geofabrik path (default `europe/switzerland`). |
@@ -445,6 +447,25 @@ Then the server (docs/SERVER_SETUP.md, with the deploy key `setup` prints) and t
 An older backup has the schema of its day and a restore does not migrate, so after one `refresh` deploys the tag once more, whose Liquibase brings the schema up to date (a backup two weeks old: about 3½ minutes in all).\
 People sign in as on the source, with their passwords and two-step login.\
 The copy holds the source's personal data: give it to no one who may not see the source, and remove it when it is no longer needed (`vps` `destroy`, then `gh api -X DELETE repos/{owner}/{repo}/environments/<copy>`, the vault's firewall rule and the principal's secret named `<slug>-<copy>`).
+
+### A copy of one organization
+
+The same copy holds, on request, a single organization from its own backup (docs/dev/BACKUP.md), for its owners to look up what was lost; one organization at a time:
+
+```sh
+npm run instance:copy -- keys prodcopy          # once, then deploy prod and prodcopy
+npm run instance:copy -- org prodcopy --org <organization id> [--backup <stamp>] [--days 7]
+npm run instance:copy -- close prodcopy         # empties it now
+```
+
+`keys` makes an Ed25519 key pair: the private half `COPY_LOGIN_KEY` (secret) and the copy's addresses `COPY_API_URL` and `COPY_WEB_URL` (variables) on the source, the public half `COPY_LOGIN_PUBLIC_KEY` (variable) on the copy.\
+`org` deploys the tag the source runs, then `backup.yml` `orgcopy` (confirmation `COPY <organization id> TO <copy>`, a copy only: never the environment whose backups it reads) restores the organization's backup (its newest, or `--backup`), migrates it with the instance's migrate image, removes every password, SSO link and two-step secret, writes `copy.org` (organization, stamp, until) into `instance_settings`, and replaces the copy's database and documents with it; what the copy held before is dropped, the databases an earlier `restore` kept too.\
+A cron entry of the deploy user (`~/<slug>-<copy>-backup.sh orgexpire now`, every 15 minutes) empties it when its days are up (`--days`, at most 30): the database emptied, the documents removed, the API stopped; `close` does that at once (`orgclose`), `refresh` or `org` fills it again.\
+Nobody signs in there with a password or SSO (`auth/login` and the others answer `copy-login-only`): the source's owners open it under Organization settings, Copy for looking things up, which asks the copy what it holds (`GET copy/info`) and gives a ticket (`POST organizations/:orgId/backup-copy/ticket`: EdDSA, a minute, once, in the link's fragment) that `auth/copy-login` turns into a session of the same person there, with their roles of then; a person who is not in the backup is refused (`copy-not-member`).\
+Only owners for now; others, with a permission of their own, come with taking things back (docs/dev/BACKUP.md "Steps").\
+The audit log of the source notes `backup-copy.open`; the copy shows a banner with the backup's time and until when, and what is changed there is lost.
+
+`backup.yml` `orgload` loads an organization's backup beside the instance's own database instead (`worktime_org_<id's first 8>`, migrated, `--days` in its comment), for taking things back once that is built; the hourly backup drops it when its time is up, `orgclose` at once.
 
 ### Website
 

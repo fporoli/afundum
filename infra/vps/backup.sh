@@ -15,6 +15,15 @@
 #                                               <organization id>/<part>.age to stdout
 #   backup.sh <env> orgverify <dir>             restores the organization backup <dir>/org.tar into a scratch
 #                                               database, checks it and drops it (key: <dir>/key)
+#   backup.sh <env> orgload <dir>               loads it beside the instance's database as worktime_org_<id's first 8>,
+#                                               migrated to the deployed version, until ORG_DAYS (default 7) from now
+#   backup.sh <env> orgcopy <dir>               on a copy of an instance only: replaces its database and documents
+#                                               with this one organization (migrated, its passwords and SSO links
+#                                               removed, instance_settings copy.org naming it), the earlier ones
+#                                               dropped; a cron entry empties it after ORG_DAYS (<dir>/backup.sh)
+#   backup.sh <env> orgexpire <now|all>         drops the loaded organizations and empties the copy whose time is up
+#                                               (all: every one now); hourly from the backups and the cron entry
+# ORG_STAMP names the backup's stamp for orgload and orgcopy.
 #
 # An organization's backup holds only its rows: pg_dump runs as the role app_tenant with app.org_id set, so
 # Row-Level Security (docs/dev/ACCESS.md) shows it nothing else, and a new table is in it by itself (CI fails a
@@ -124,6 +133,25 @@ restore_org_into() {
   RESTORED_OUTSIDE=$n
 }
 
+# The instance's Compose, as remote.sh runs it, with the images of the running containers.
+compose() {
+  local root="/opt/$PREFIX"
+  API_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$PREFIX-api")" WEB_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$PREFIX-web")" \
+    docker compose -p "$PREFIX" -f "$root/compose/docker-compose.vps.yml" "$@"
+}
+# Migrates database $1 to the deployed version: the instance's migrate image (Liquibase, the core's and the plugins'
+# changesets) pointed at it.
+migrate_db() {
+  local pw
+  pw="$(docker exec "$PG" printenv POSTGRES_PASSWORD)"
+  compose run --rm --no-deps -T migrate --changelog-file=db.changelog-master.xml \
+    --url="jdbc:postgresql://$PG:5432/$1" --username=worktime --password="$pw" update >&2
+  log "Migrated to the deployed version."
+}
+org_until() { date -u -d "+${ORG_DAYS:-7} days" +%Y-%m-%dT%H:%M:%SZ; }
+org_stamp() { [[ "${ORG_STAMP:-}" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || { log "ORG_STAMP is not a stamp."; exit 2; }; echo "$ORG_STAMP"; }
+[[ "${ORG_DAYS:-7}" =~ ^[1-9][0-9]?$ ]] || { log "ORG_DAYS must be 1 to 99."; exit 2; }
+
 case "$action" in
   orgs)
     [[ "$arg" =~ ^age1[0-9a-z]+$ ]] || { log "not an age public key"; exit 2; }
@@ -158,6 +186,74 @@ case "$action" in
     done
     log "Organizations backed up: $n."
     tar c -C "$work" .
+    ;;
+  orgload)
+    ensure_age
+    stamp="$(org_stamp)"
+    trap 'rm -rf "$arg"; docker exec "$PG" sh -c "rm -f /tmp/worktime_org_*.dump /tmp/worktime_org_*.list /tmp/worktime_org_*.fk" || true' EXIT
+    org="$(age -d -i "$arg/key" <(tar xOf "$arg/org.tar" ./manifest.age) | sed -n 's/^organization //p')"
+    is_uuid "$org" || { log "The manifest names no organization."; exit 1; }
+    db="worktime_org_${org:0:8}"
+    restore_org_into "$db" "$arg"
+    migrate_db "$db"
+    until="$(org_until)"
+    psql_admin -c "COMMENT ON DATABASE \"$db\" IS 'org-backup $org $stamp until $until'"
+    log "Organization loaded beside the instance as $db (backup $stamp) until $until."
+    ;;
+  orgcopy)
+    ensure_age
+    stamp="$(org_stamp)"
+    [ -s "$arg/backup.sh" ] || { log "orgcopy needs $arg/backup.sh (for the cron entry)."; exit 2; }
+    restoring=worktime_restoring
+    trap 'rm -rf "$arg"; docker exec "$PG" rm -f /tmp/$restoring.dump /tmp/$restoring.list /tmp/$restoring.fk || true' EXIT
+    restore_org_into "$restoring" "$arg"
+    org="$RESTORED_ORG"
+    migrate_db "$restoring"
+    until="$(org_until)"
+    # Nobody signs in with the passwords or SSO links of then: only with a ticket from the source (backup-copy.ts).
+    psql_db "$restoring" -c "UPDATE public.users SET login = login - 'password' - 'sso'" \
+      -c "DELETE FROM public.user_two_factor" \
+      -c "INSERT INTO public.instance_settings (key, \"values\") VALUES ('copy.org', jsonb_build_object('organization', '$org', 'stamp', '$stamp', 'until', '$until')) ON CONFLICT (key) DO UPDATE SET \"values\" = EXCLUDED.\"values\""
+    docker stop "$PREFIX-api" >/dev/null
+    docker stop "$PREFIX-keycloak" >/dev/null 2>&1 || true
+    trap 'rm -rf "$arg"; docker start "$PREFIX-keycloak" >/dev/null 2>&1 || true; docker start "$PREFIX-api" >/dev/null || true' EXIT
+    psql_admin -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'worktime' AND pid <> pg_backend_pid()" >/dev/null
+    # What the copy held before (every organization's, also the databases restore kept) does not stay beside it.
+    psql_admin -c "DROP DATABASE IF EXISTS worktime_dropping WITH (FORCE)" -c "ALTER DATABASE worktime RENAME TO worktime_dropping" \
+      -c "ALTER DATABASE $restoring RENAME TO worktime" -c "DROP DATABASE worktime_dropping WITH (FORCE)"
+    for old in $(psql_admin -c "SELECT datname FROM pg_database WHERE datname LIKE 'worktime\\_before\\_%'"); do
+      psql_admin -c "DROP DATABASE \"$old\" WITH (FORCE)"
+    done
+    rm -f "$HOME/$PREFIX-db-backups"/documents-before-restore-*.tar
+    docker run --rm -v "$DOCS_VOLUME:/d" "$HELPER" sh -c 'find /d -mindepth 1 -delete'
+    if [ -e "$arg/parts/documents.tar.age" ]; then
+      age -d -i "$arg/key" "$arg/parts/documents.tar.age" | docker run --rm -i -v "$DOCS_VOLUME:/d" "$HELPER" sh -c "mkdir -p /d/$org && tar x -C /d/$org"
+    fi
+    # Emptied when its time is up, by this script from the deploy user's crontab.
+    install -m 700 "$arg/backup.sh" "$HOME/$PREFIX-backup.sh"
+    { crontab -l 2>/dev/null | grep -v "$PREFIX-backup.sh" || true
+      echo "*/15 * * * * PRODUCT_SLUG=$PRODUCT_SLUG bash $HOME/$PREFIX-backup.sh $slug orgexpire now >> $HOME/$PREFIX-orgexpire.log 2>&1"
+    } | crontab -
+    log "The copy holds this one organization now (backup $stamp), until $until."
+    ;;
+  orgexpire)
+    [[ "$arg" =~ ^(now|all)$ ]] || { log "orgexpire takes now or all."; exit 2; }
+    nowsec="$(date -u +%s)"
+    up() { [ "$arg" = all ] || [ "$(date -u -d "$1" +%s 2>/dev/null || echo 0)" -le "$nowsec" ]; }
+    for db in $(psql_admin -c "SELECT datname FROM pg_database WHERE datname LIKE 'worktime\\_org\\_%' AND datname <> 'worktime_org_check'"); do
+      until="$(psql_admin -c "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$db'" | sed -n 's/.* until //p')"
+      if up "$until"; then psql_admin -c "DROP DATABASE \"$db\" WITH (FORCE)"; log "Loaded organization $db dropped."; fi
+    done
+    until="$(psql_db worktime -c "SELECT \"values\"->>'until' FROM public.instance_settings WHERE key = 'copy.org'" 2>/dev/null || true)"
+    if [ -n "$until" ] && up "$until"; then
+      docker stop "$PREFIX-api" >/dev/null 2>&1 || true
+      docker stop "$PREFIX-keycloak" >/dev/null 2>&1 || true
+      psql_admin -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'worktime' AND pid <> pg_backend_pid()" >/dev/null
+      psql_admin -c "DROP DATABASE worktime WITH (FORCE)" -c "CREATE DATABASE worktime OWNER worktime"
+      docker run --rm -v "$DOCS_VOLUME:/d" "$HELPER" sh -c 'find /d -mindepth 1 -delete'
+      { crontab -l 2>/dev/null | grep -v "$PREFIX-backup.sh" || true; } | crontab -
+      log "The copy's time is up: its database and documents are emptied, its API stays stopped (instance:copy refresh or org fills it again)."
+    fi
     ;;
   orgverify)
     ensure_age
@@ -220,5 +316,5 @@ case "$action" in
     age -d -i "$arg/key" "$arg/documents.tar.age" | docker run --rm -i -v "$DOCS_VOLUME:/d" "$HELPER" tar x -C /d
     log "Documents replaced."
     ;;
-  *) log "usage: backup.sh <env> dump|documents|orgs <age-recipient> | verify|restore|orgverify <dir>"; exit 2 ;;
+  *) log "usage: backup.sh <env> dump|documents|orgs <age-recipient> | verify|restore|orgverify|orgload|orgcopy <dir> | orgexpire now|all"; exit 2 ;;
 esac

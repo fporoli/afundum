@@ -9,6 +9,7 @@ import { ProductMark } from './ProductMark';
 import { useThemeMode } from './theme';
 import { loadDemoAccounts } from './demoAccounts';
 import { takeSessionEnded } from './sessionWatch';
+import { copyTicketOf, type CopyInfo } from './backupCopy';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 const SHOW_DEMO_ACCOUNTS = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS !== 'false';
@@ -147,6 +148,20 @@ function ssoCallbackOnce() {
   return ssoCallback;
 }
 
+/** The ticket of a link into the copy, read once when the page loads (the effect below clears it from the address). */
+const COPY_TICKET = typeof window === 'undefined' ? null : copyTicketOf(window.location.hash);
+
+/** A ticket into the copy, sent once per page load (React's development mode runs an effect twice). */
+let copyLogin: Promise<Record<string, unknown> & { ok?: boolean; error?: string; token?: unknown }> | null = null;
+function copyLoginOnce(ticket: string) {
+  copyLogin ??= fetch(`${API}/auth/copy-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ticket }),
+  }).then((r) => r.json());
+  return copyLogin;
+}
+
 /** The login page; `embedded`: only its card's content, for the demo instance's start page (DemoStart.tsx, first tab). */
 export default function Login({ onLoggedIn, embedded = false }: { onLoggedIn: (s: Session) => void; embedded?: boolean }) {
   const { t, locale, setLocale } = useI18n();
@@ -180,6 +195,29 @@ export default function Login({ onLoggedIn, embedded = false }: { onLoggedIn: (s
   const [busy, setBusy] = useState(false);
   const [ssoChecking, setSsoChecking] = useState(() => isSsoCallback());
   const [ssoOffered, setSsoOffered] = useState(false);
+  // The copy of one organization (docs/dev/BACKUP.md): no form, only the ticket from the instance it came from.
+  const [copyOnly, setCopyOnly] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void fetch(`${API}/copy/info`).then((r) => r.json()).then((d: CopyInfo) => { if (!cancelled && d?.copy) setCopyOnly(true); }).catch(() => {});
+    const ticket = COPY_TICKET;
+    if (ticket) {
+      // Out of the address bar and the history at once: a ticket opens one session.
+      if (copyTicketOf(window.location.hash)) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      void copyLoginOnce(ticket).then((data) => {
+        if (cancelled) return;
+        if (data.ok && typeof data.token === 'string') {
+          const session = data as unknown as Session;
+          saveSession(session);
+          onLoggedIn(session);
+        } else {
+          setError(t(`errors.${data.error ?? 'copy-ticket-invalid'}`));
+        }
+      }).catch(() => { if (!cancelled) setError(t('login.error.generic')); });
+    }
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
   // The instance's terms (TERMS_URL, the hosted production only): registering takes a tick on them.
   const [termsUrl, setTermsUrl] = useState<string | null>(null);
@@ -276,7 +314,12 @@ export default function Login({ onLoggedIn, embedded = false }: { onLoggedIn: (s
   }
 
   // The card's content: the page around it, or the demo start page's first tab (`embedded`).
-  const card = (
+  const card = copyOnly ? (
+    <>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      <Alert severity="info">{t('login.copyOnly')}</Alert>
+    </>
+  ) : (
     <>
           <Tabs
             value={mode}

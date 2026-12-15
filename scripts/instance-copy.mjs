@@ -4,6 +4,9 @@
 //
 //   npm run instance:copy -- setup <copy> --host <server> --web <sub> --api <sub> [--auth <sub>] [options]
 //   npm run instance:copy -- refresh <copy> [--backup <stamp>] [--fresh] [--no-deploy] [--yes]
+//   npm run instance:copy -- keys <copy>
+//   npm run instance:copy -- org <copy> --org <organization id> [--backup <stamp>] [--days 7] [--no-deploy] [--yes]
+//   npm run instance:copy -- close <copy> [--yes]
 //
 //   setup    once (again whenever, it keeps what is set): the GitHub Environment <copy> with
 //            - its server and hostnames: --host, --user (default ubuntu), --domain (default the source's), --web, --api,
@@ -20,13 +23,19 @@
 //            --fresh first makes a new backup of the source; --backup <stamp> takes an older one, whose schema
 //            the source has migrated since, so the tag is deployed once more after it (its migrations);
 //            --no-deploy restores into what runs, without either deploy; --yes skips the typed confirmation.
+//   keys     once: a key pair for the copy of one organization: the private half (COPY_LOGIN_KEY) and the copy's addresses
+//            (COPY_API_URL, COPY_WEB_URL) on the source, the public half (COPY_LOGIN_PUBLIC_KEY) on the copy; then deploy both
+//   org      the copy holds only that organization, from its own backup of the source (the newest, or --backup), for
+//            --days (default 7, at most 30): the tag the source runs is deployed, then backup.yml orgcopy; its owners
+//            open it from the source (Organization settings, Copy for looking things up), signed in with a ticket
+//   close    empties the copy of one organization now (else it empties itself when its days are up)
 //   --from <env>  the source (default prod)
 //
 // Needs gh (signed in, admin on the repository) and, for setup, az (signed in, may manage the vault and the app).
 // A product runs it in its checkout of the core with PRODUCT_ROOT (as stack.mjs): the Environment is the product's.
 
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -38,6 +47,7 @@ function usage(message) {
   if (message) console.error(`${message}\n`);
   console.error('Usage: npm run instance:copy -- setup <copy> --host <server> --web <sub> --api <sub> [--auth <sub>] [--from prod] ...\n'
     + '       npm run instance:copy -- refresh <copy> [--from prod] [--backup <stamp>] [--fresh] [--no-deploy] [--yes]\n'
+    + '       npm run instance:copy -- keys <copy> | org <copy> --org <id> [--backup <stamp>] [--days 7] | close <copy>\n'
     + '(the options: scripts/instance-copy.mjs)');
   process.exit(1);
 }
@@ -77,7 +87,7 @@ for (let i = 2; i < argv.length; i++) {
   else opts[m[1]] = argv[++i];
 }
 const from = opts.from ?? 'prod';
-if (!['setup', 'refresh'].includes(command)) usage();
+if (!['setup', 'refresh', 'keys', 'org', 'close'].includes(command)) usage();
 if (!copy || !/^[a-z0-9-]+$/.test(copy)) usage('Name the copy\'s environment (lowercase letters, digits, dashes).');
 if (copy === from) usage('The copy needs an environment of its own.');
 // Never the other way round: a copy restored into prod would replace real customers' data.
@@ -85,6 +95,9 @@ if (copy === 'prod') usage('prod is never a copy.');
 const known = {
   setup: ['from', 'host', 'user', 'domain', 'web', 'api', 'auth', 'pg-port', 'mail', 'portainer', 'vault', 'sp'],
   refresh: ['from', 'backup', 'fresh', 'no-deploy', 'yes'],
+  keys: ['from'],
+  org: ['from', 'org', 'backup', 'days', 'no-deploy', 'yes'],
+  close: ['from', 'yes'],
 }[command];
 for (const k of Object.keys(opts)) if (!known.includes(k)) usage(`--${k} is not an option of ${command}.`);
 
@@ -298,4 +311,78 @@ async function refresh() {
   process.exit(1);
 }
 
-await (command === 'setup' ? setup() : refresh());
+// ---------------------------------------------------------------------------------------------
+// the copy of one organization
+
+/** The image tag the source runs (the newest successful vps deploy on it). */
+function sourceTag() {
+  const titles = JSON.parse(gh('run', 'list', '--workflow', 'vps.yml', '--status', 'success', '--limit', '100', '--json', 'displayTitle'));
+  return titles.map((r) => /^vps: deploy(?:-reset)? on ([\w-]+) \(tag ([\w.-]+)\)$/.exec(r.displayTitle)).find((m) => m?.[1] === from)?.[2];
+}
+
+async function keys() {
+  if (!environments.includes(copy)) usage(`${copy} is not set up yet: npm run instance:copy -- setup ${copy} ...`);
+  const vars = { ...repoVars(), ...envVars(copy) };
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const b64 = (k) => Buffer.from(k).toString('base64');
+  console.log(`\nOn ${from}:`);
+  run('gh', ['secret', 'set', 'COPY_LOGIN_KEY', '--env', from], { input: b64(privateKey.export({ type: 'pkcs8', format: 'pem' })), capture: true });
+  console.log('  COPY_LOGIN_KEY set');
+  for (const [k, v] of [['COPY_API_URL', `https://${vars.API_SUB}.${vars.DOMAIN}/api/v1`], ['COPY_WEB_URL', `https://${vars.WEB_SUB}.${vars.DOMAIN}`]]) {
+    gh('variable', 'set', k, '--env', from, '--body', v);
+    console.log(`  ${k} = ${v}`);
+  }
+  console.log(`On ${copy}:`);
+  setVar('COPY_LOGIN_PUBLIC_KEY', b64(publicKey.export({ type: 'spki', format: 'pem' })));
+  console.log(`\nThey take effect with the next deploy of each: npm run stack -- ${from} start, npm run stack -- ${copy} start.`);
+}
+
+async function org() {
+  if (!environments.includes(copy)) usage(`${copy} is not set up yet: npm run instance:copy -- setup ${copy} ...`);
+  const id = (opts.org ?? '').toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) usage('--org takes the organization\'s id.');
+  if (opts.backup && !/^\d{8}T\d{6}Z$/.test(opts.backup)) usage('--backup takes a stamp like 20261207T040000Z.');
+  const days = opts.days ?? '7';
+  if (!/^([1-9]|[12][0-9]|30)$/.test(days)) usage('--days takes 1 to 30.');
+  checkQuiet();
+  const vars = { ...repoVars(), ...envVars(copy) };
+  if (!vars.COPY_LOGIN_PUBLIC_KEY) usage(`${copy} has no COPY_LOGIN_PUBLIC_KEY: npm run instance:copy -- keys ${copy}, then deploy both.`);
+  const tag = opts['no-deploy'] ? null : sourceTag();
+  if (!opts['no-deploy'] && !tag) usage(`No successful vps deploy on ${from} found to take its tag from.`);
+  const confirmation = `COPY ${id} TO ${copy}`;
+  console.log(`\n${copy} (${vars.WEB_SUB}.${vars.DOMAIN}) will hold only the organization ${id}:`
+    + `${tag ? `\n  deploy ${tag} on ${copy}` : ''}`
+    + `\n  replace ${copy}'s database and documents with ${opts.backup ? `its backup ${opts.backup}` : 'its newest backup'} of ${from}, for ${days} days`
+    + `\n  everything the copy held before is dropped`);
+  if (!opts.yes && (await ask(`Type "${confirmation}" to continue: `)) !== confirmation) {
+    console.error('Not confirmed; nothing was changed.');
+    process.exit(1);
+  }
+  if (tag) await dispatch('vps.yml', { action: 'deploy', environment: copy, image_tag: tag }, `deploy ${tag} on ${copy}`);
+  await dispatch('backup.yml', { action: 'orgcopy', environment: copy, source: from, organization: id, backup: opts.backup ?? '', days, confirmation },
+    `the organization into ${copy}`);
+  const info = `https://${vars.API_SUB}.${vars.DOMAIN}/api/v1/copy/info`;
+  for (let i = 0; i < 24; i++) {
+    const d = await fetch(info).then((r) => (r.ok ? r.json() : null), () => null);
+    if (d?.copy && d.organizationId === id) {
+      console.log(`\n${copy} holds the organization from the backup ${d.stamp} until ${d.until}.`
+        + `\nIts owners open it from ${from}: Organization settings, Copy for looking things up.`);
+      return;
+    }
+    await sleep(5000);
+  }
+  console.error(`\n${info} does not name the organization yet: see the API's log on the server.`);
+  process.exit(1);
+}
+
+async function close() {
+  if (!environments.includes(copy)) usage(`${copy} is not set up.`);
+  if (!opts.yes && (await ask(`Type "CLOSE ${copy}" to empty it now: `)) !== `CLOSE ${copy}`) {
+    console.error('Not confirmed; nothing was changed.');
+    process.exit(1);
+  }
+  await dispatch('backup.yml', { action: 'orgclose', environment: copy }, `close ${copy}`);
+  console.log(`\n${copy} is empty and its API stopped; npm run instance:copy -- refresh ${copy} or org fills it again.`);
+}
+
+await ({ setup, refresh, keys, org, close })[command]();

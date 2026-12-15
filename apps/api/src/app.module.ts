@@ -15,6 +15,7 @@ import { VersionsService } from './versions.service';
 import { WorkflowsService } from './workflows.service';
 import { WorkflowDuesService } from './workflow-dues.service';
 import { AuthController } from './auth.controller';
+import { BackupCopyController } from './backup-copy.controller';
 import { UsersController } from './users.controller';
 import { OrgsController } from './orgs.controller';
 import { PermissionsController } from './permissions.controller';
@@ -148,6 +149,7 @@ const plugins = loadApiPlugins();
     HealthController,
     AboutController,
     AuthController,
+    BackupCopyController,
     UsersController,
     BasicDataController,
     FieldsController,

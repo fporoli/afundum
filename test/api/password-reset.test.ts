@@ -88,7 +88,9 @@ function mockDb(identity: { id: string; hash: string | null; email: string } | u
         updates.push(true);
         return chain([]);
       },
-      execute: async () => {
+      execute: async (q: unknown) => {
+        // The check whether this is the copy of one organization (backup-copy.ts) reads, it writes nothing.
+        if (JSON.stringify(q).includes('copy.org')) return { rows: [] };
         updates.push(true);
         return { rows: updateMatches ? [{ id: account?.id }] : [] };
       },

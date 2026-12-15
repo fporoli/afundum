@@ -65,6 +65,7 @@ import { demoNameOfHash, demoStartPage, loadDemoPeopleOf, loadDemoStatus, resume
 import { demoAsOfHash } from './demoLinks';
 import { setInSharedDemo } from './demoReset';
 import DemoStart, { DemoWelcome } from './DemoStart';
+import { CopyNotice } from './CopyNotice';
 
 const Assistant = lazy(() => import('./Assistant'));
 
@@ -1156,6 +1157,7 @@ export default function App() {
               of tabs) and pushes the whole page wider than a phone screen. */}
           <Container maxWidth="xl" sx={{ py: 3, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
             {demoWelcome && <DemoWelcome name={demoWelcome} onClose={() => setDemoWelcome(null)} />}
+            <CopyNotice />
             <DesignModeNotice />
             {/* A licensed module whose license ended: its pages stay readable, nothing can be changed. */}
             {currentPage && <ReadOnlyModuleNotice orgId={orgId} object={currentPage.object} authHeaders={authHeaders} version={permissionsVersion} />}

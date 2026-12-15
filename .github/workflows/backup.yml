@@ -15,6 +15,12 @@
 #   verify    restores the newest backup (or `backup`) into a scratch database on the server and drops it
 #   restore   DESTRUCTIVE: replaces the instance's database and documents with the backup `backup` (a stamp
 #             like 20261123T013000Z, or empty = the newest). The database before stays as worktime_before_<time>.
+#   orgload   one organization's backup (`organization`, `backup` = its stamp, empty = its newest) loaded beside the
+#             instance's database for `days` (default 7), migrated (docs/dev/BACKUP.md "Taking things back")
+#   orgcopy   DESTRUCTIVE, on a copy of an instance only (`source` another environment): the copy then holds only that
+#             organization from the source's backup, for `days`; its owners open it from the source with a ticket
+#             (docs/OPERATIONS.md "A copy of one organization"). Confirmation: COPY <organization> TO <environment>.
+#   orgclose  drops what orgload loaded and empties a copy of one organization now (its time is otherwise up by itself)
 # verify and restore take `source`, another environment whose backups to use (empty = this one): a copy of prod on
 # another instance (docs/OPERATIONS.md "A copy of an instance"). It needs that environment's BACKUP_* settings
 # and DOCUMENTS_KEY; the confirmation is then RESTORE <environment> FROM <source>.
@@ -34,11 +40,13 @@ on:
         description: 'What to run'
         required: true
         type: choice
-        options: [backup, verify, restore]
+        options: [backup, verify, restore, orgload, orgcopy, orgclose]
       environment: { description: 'GitHub Environment = instance', default: 'prod' }
       backup: { description: 'verify/restore: the stamp of the backup (empty = the newest)', default: '' }
       confirmation: { description: 'restore: type RESTORE <environment name> (with source: RESTORE <environment> FROM <source>)' }
       source: { description: 'verify/restore: the environment whose backups to use (empty = this one)', default: '' }
+      organization: { description: 'orgload/orgcopy: the organization id', default: '' }
+      days: { description: 'orgload/orgcopy: how many days it stays (1-30)', default: '7' }
   workflow_call:
     inputs:
       action: { type: string, default: '' }
@@ -46,6 +54,8 @@ on:
       backup: { type: string, default: '' }
       confirmation: { type: string, default: '' }
       source: { type: string, default: '' }
+      organization: { type: string, default: '' }
+      days: { type: string, default: '7' }
       # A product's repository calls this workflow with the core's commit (docs/dev/PRODUCT.md "A product's repository").
       core_ref: { description: 'The core commit to build and run (set by a product calling this)', type: string, default: '' }
       core_repository: { description: 'The core repository', type: string, default: 'fporoli/afundum' }
@@ -68,6 +78,8 @@ jobs:
       # Whose backups verify and restore read: another environment's for a copy of it, else this one's.
       SOURCE: ${{ inputs.source || inputs.environment || 'prod' }}
       STAMP: ${{ inputs.backup }}
+      ORG: ${{ inputs.organization }}
+      DAYS: ${{ inputs.days || '7' }}
       RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
       ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
       BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
@@ -107,6 +119,16 @@ jobs:
             echo "Restore not run. Type: $expected"; exit 1
           fi
           if [ "$ACTION" = restore ] && [ "$GITHUB_REF_NAME" != main ]; then echo "Run this workflow from main."; exit 1; fi
+          if [ "$ACTION" = orgload ] || [ "$ACTION" = orgcopy ]; then
+            [[ "$ORG" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "organization must be an organization id"; exit 1; }
+            [[ "$DAYS" =~ ^([1-9]|[12][0-9]|30)$ ]] || { echo "days must be 1 to 30"; exit 1; }
+          fi
+          if [ "$ACTION" = orgcopy ]; then
+            # Never on the instance whose backups it reads: a copy only.
+            [ "$SOURCE" != "$ENVIRONMENT" ] || { echo "orgcopy runs on a copy: give source (e.g. prod)."; exit 1; }
+            [ "$CONFIRMATION" = "COPY $ORG TO $ENVIRONMENT" ] || { echo "Not run. Type: COPY $ORG TO $ENVIRONMENT"; exit 1; }
+            [ "$GITHUB_REF_NAME" = main ] || { echo "Run this workflow from main."; exit 1; }
+          fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
       # The core: this repository, or afundum at core_ref when a product calls this workflow; then the
@@ -211,9 +233,11 @@ jobs:
           done < delete-orgs.txt
           echo "Older organization backups removed: $(wc -l < delete-orgs.txt)."
           echo "Backup $stamp of $ENVIRONMENT stored, with $(wc -l < orgs.txt) organization backups." >> "$GITHUB_STEP_SUMMARY"
+          # Organizations loaded beside the instance whose time is up (orgload).
+          ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT orgexpire now" < infra/vps/backup.sh
 
       - name: Restore test or restore
-        if: steps.config.outputs.skip == 'false' && env.ACTION != 'backup'
+        if: steps.config.outputs.skip == 'false' && (env.ACTION == 'verify' || env.ACTION == 'restore')
         env:
           BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
         run: |
@@ -257,6 +281,34 @@ jobs:
             done 3< org-keys.txt
             echo "Organization backups of $stamp restored and checked: $n." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: One organization
+        if: steps.config.outputs.skip == 'false' && (env.ACTION == 'orgload' || env.ACTION == 'orgcopy' || env.ACTION == 'orgclose')
+        env:
+          BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "$ACTION" = orgclose ]; then
+            ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG bash -s -- $ENVIRONMENT orgexpire all" < infra/vps/backup.sh
+            echo "orgclose on $ENVIRONMENT: done." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ -n "$BACKUP_AGE_KEY" ] || { echo "BACKUP_AGE_KEY is not set"; exit 1; }
+          prefix="$BACKUP_PATH/$SOURCE/orgs/$ORG"
+          stamp="$STAMP"
+          if [ -z "$stamp" ]; then
+            stamp=$(aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$BUCKET" --prefix "$prefix/" \
+              --query 'Contents[].Key' --output text | tr '\t' '\n' | sed -nE 's#.*/([0-9]{8}T[0-9]{6}Z)-org\.tar$#\1#p' | sort | tail -n 1)
+          fi
+          [ -n "$stamp" ] || { echo "No backup of that organization found"; exit 1; }
+          echo "Using the organization's backup $stamp of $SOURCE"
+          aws s3 cp --only-show-errors --endpoint-url "$ENDPOINT" "s3://$BUCKET/$prefix/$stamp-org.tar" org.tar
+          work="$PRODUCT_SLUG-restore-$ENVIRONMENT"
+          ssh -n vps "rm -rf ~/$work && install -d -m 700 ~/$work"
+          scp -q org.tar infra/vps/backup.sh "vps:$work/"
+          printf '%s\n' "$BACKUP_AGE_KEY" | ssh vps "umask 077 && cat > ~/$work/key"
+          ssh vps "PRODUCT_SLUG=$PRODUCT_SLUG ORG_STAMP=$stamp ORG_DAYS=$DAYS bash -s -- $ENVIRONMENT $ACTION \$HOME/$work" < infra/vps/backup.sh
+          echo "$ACTION of the organization's backup $stamp of $SOURCE on $ENVIRONMENT for $DAYS days: done." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up
         if: always() && steps.config.outputs.skip == 'false'

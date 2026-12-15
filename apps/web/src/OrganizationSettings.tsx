@@ -38,6 +38,7 @@ import { ScimSettingsPanel } from './ScimSettingsPanel';
 import { EsignSettingsPanel } from './EsignSettingsPanel';
 import { SettingsSection } from './SettingsSection';
 import { MoveSettings } from './MoveSettings';
+import { BackupCopySettings } from './BackupCopySettings';
 import { COUNTRY_CODES, countryTimeZone } from '@apensum/shared/country';
 import { ORG_PLACE_EVENT, countryName, regionalLocale, type OrgPlaceDetail } from './localeFormat';
 import { errorText } from './errorText';
@@ -376,6 +377,10 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
 
       <SettingsSection id="org.encryption" title={t('encryption.title')} subtitle={t('encryption.subtitle')}>
         <EncryptionOverview orgId={orgId} authHeaders={authHeaders} />
+      </SettingsSection>
+
+      <SettingsSection id="org.backupCopy" title={t('backupCopy.title')} subtitle={t('backupCopy.subtitle')}>
+        <BackupCopySettings orgId={orgId} authHeaders={authHeaders} />
       </SettingsSection>
 
       <SettingsSection id="org.move" title={t('move.title')} subtitle={t('move.subtitle')}>

@@ -224,6 +224,11 @@ services:
       # The Swiss commercial register (Zefix PublicREST) for modules that look companies up; off without them.
       ZEFIX_USER: ${ZEFIX_USER:-}
       ZEFIX_PASSWORD: ${ZEFIX_PASSWORD:-}
+      # The copy of one organization (backup-copy.ts): the source's tickets into it, the copy's check of them.
+      COPY_API_URL: ${COPY_API_URL:-}
+      COPY_WEB_URL: ${COPY_WEB_URL:-}
+      COPY_LOGIN_KEY: ${COPY_LOGIN_KEY:-}
+      COPY_LOGIN_PUBLIC_KEY: ${COPY_LOGIN_PUBLIC_KEY:-}
       # An OSRM server for modules that plan routes (the server's own: http://osrm:5000, infra/osrm); estimates without it.
       ROUTING_URL: ${ROUTING_URL:-}
     depends_on:
