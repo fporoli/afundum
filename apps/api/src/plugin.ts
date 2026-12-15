@@ -37,6 +37,7 @@ import type { HistorySource } from './history';
 import type { PeopleService } from './people.service';
 import type { CoreEventHandler, CoreEventType } from './core-events';
 import type { ApiPluginMove } from './org-move-sources';
+import type { ApiPluginRestore } from './backup-restore';
 
 /** Core services a plugin's declared functions get as their last argument. */
 export interface PluginCore {
@@ -218,6 +219,12 @@ export interface ApiPlugin {
    * this says what they do not. A module without it stays behind (the export names it).
    */
   move?: ApiPluginMove;
+  /**
+   * Its part in taking things back from an organization's backup (Organization settings -> Take back from a backup;
+   * docs/PLUGINS.md "Taking things back"): its things (`kinds`), and the tables of its schema that never come back.
+   * With it, its tables also come back with the core's things they hang on (a project's rates); without it, they stay out.
+   */
+  restore?: ApiPluginRestore;
 }
 
 export function defineApiPlugin(plugin: ApiPlugin): ApiPlugin {
@@ -226,6 +233,8 @@ export function defineApiPlugin(plugin: ApiPlugin): ApiPlugin {
 
 // Moving an organization (ApiPlugin.move)
 export type { ApiPluginMove } from './org-move-sources';
+// Taking things back from a backup (ApiPlugin.restore); buryRows: what was erased for good never comes back.
+export { buryRows, type ApiPluginRestore, type RestoreKind } from './backup-restore';
 
 // The demo company
 export type { DemoBooking, DemoCompanyContext, DemoCompanyPart, DemoPerson, DemoProject } from './demo-company-part';

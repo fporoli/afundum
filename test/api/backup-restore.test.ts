@@ -1,24 +1,28 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { sql } from 'drizzle-orm';
 import {
-  askedIds, linksInto, loadedDbName, parseLoadedComment, partsOf, rowStatus, withDatabase, type Reference,
+  RESTORE_LEAVES_OUT, askedIds, clearRestoreSources, linksInto, loadedDbName, parseLoadedComment, partsOf, registerRestoreSource,
+  restoreKind, restoreKinds, rowStatus, withDatabase, type Reference,
 } from '../../apps/api/src/backup-restore';
 
 const ORG = 'ee4993bf-1edf-4ba6-85e4-36cad089c945';
 const ref = (child: string, column: string, parent: string, onDelete: string): Reference => ({ child, column, parent, onDelete });
 
+const p = (t: string) => `public.${t}`;
 const REFS: Reference[] = [
-  ref('subprojects', 'project_id', 'projects', 'c'),
-  ref('project_teams', 'project_id', 'projects', 'c'),
-  ref('project_times', 'project_id', 'projects', 'n'),
-  ref('project_times', 'subproject_id', 'subprojects', 'n'),
-  ref('expenses', 'subproject_id', 'subprojects', 'n'),
-  ref('projects', 'customer_id', 'customers', 'n'),
-  ref('lists', 'organization_id', 'organizations', 'c'),
-  ref('list_entries', 'list_id', 'lists', 'c'),
-  ref('list_entry_interests', 'entry_id', 'list_entries', 'c'),
-  ref('news_post_reads', 'post_id', 'news_posts', 'c'),
-  ref('orders', 'project_id', 'projects', 'r'),
+  ref(p('subprojects'), 'project_id', p('projects'), 'c'),
+  ref(p('project_teams'), 'project_id', p('projects'), 'c'),
+  ref(p('project_times'), 'project_id', p('projects'), 'n'),
+  ref(p('project_times'), 'subproject_id', p('subprojects'), 'n'),
+  ref(p('expenses'), 'subproject_id', p('subprojects'), 'n'),
+  ref(p('projects'), 'customer_id', p('customers'), 'n'),
+  ref(p('lists'), 'organization_id', p('organizations'), 'c'),
+  ref(p('list_entries'), 'list_id', p('lists'), 'c'),
+  ref(p('list_entry_interests'), 'entry_id', p('list_entries'), 'c'),
+  ref(p('news_post_reads'), 'post_id', p('news_posts'), 'c'),
+  ref('billing.project_rates', 'project_id', p('projects'), 'c'),
+  ref('erp.orders', 'project_id', p('projects'), 'r'),
 ];
 
 test('the loaded backup: its database, and its comment only for this organization and while its time is not up', () => {
@@ -38,15 +42,17 @@ test('the loaded backup is reached with the same connection, another database', 
 });
 
 test('a kind brings what its deletion took along, parents first, less what it leaves out', () => {
-  assert.deepEqual(partsOf('projects', REFS).map((p) => p.table), ['projects', 'subprojects', 'project_teams']);
-  assert.deepEqual(partsOf('lists', REFS).map((p) => p.table), ['lists', 'list_entries', 'list_entry_interests']);
-  assert.deepEqual(partsOf('news_posts', REFS).map((p) => p.table), ['news_posts']);
-  assert.equal(partsOf('lists', REFS)[2].via?.parent, 'list_entries');
+  const parts = (root: string) => partsOf(root, REFS, RESTORE_LEAVES_OUT).map((x) => x.table);
+  assert.deepEqual(parts(p('projects')), [p('projects'), p('subprojects'), p('project_teams'), 'billing.project_rates']);
+  assert.deepEqual(parts(p('lists')), [p('lists'), p('list_entries'), p('list_entry_interests')]);
+  assert.deepEqual(parts(p('news_posts')), [p('news_posts')]);
+  assert.equal(partsOf(p('lists'), REFS, RESTORE_LEAVES_OUT)[2].via?.parent, p('list_entries'));
+  assert.deepEqual(partsOf(p('projects'), REFS, ['billing.project_rates']).map((x) => x.table), [p('projects'), p('subprojects'), p('project_teams')]);
 });
 
 test('the links its deletion cleared are set again, from tables that do not come back', () => {
-  const links = linksInto(['projects', 'subprojects', 'project_teams'], REFS).map((r) => `${r.child}.${r.column}`);
-  assert.deepEqual(links, ['project_times.project_id', 'project_times.subproject_id', 'expenses.subproject_id']);
+  const links = linksInto([p('projects'), p('subprojects'), p('project_teams')], REFS).map((r) => `${r.child}.${r.column}`);
+  assert.deepEqual(links, ['public.project_times.project_id', 'public.project_times.subproject_id', 'public.expenses.subproject_id']);
 });
 
 test('a thing in the backup is missing today, changed since, or the same (keys in any order)', () => {
@@ -61,4 +67,16 @@ test('the ids asked for are uuids, each once, not too many', () => {
   assert.equal(askedIds(['x']), null);
   assert.equal(askedIds(ORG), null);
   assert.equal(askedIds(Array.from({ length: 101 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)), null);
+});
+
+test('the kinds of a module: in its schema, their ids its own, beside the core ones', () => {
+  clearRestoreSources();
+  registerRestoreSource('cases', 'cases', 'cases', { kinds: [{ id: 'cases.case', table: 'cases', label: sql`t.reference_number`, caption: 'cases.restore.case', object: 'nav.cases', vault: 'cases.case' }], leaveOut: ['case_keys'] });
+  assert.equal(restoreKind('cases.case')?.table, 'cases.cases');
+  assert.equal(restoreKind('project')?.table, 'public.projects');
+  assert.equal(restoreKind('nope'), null);
+  assert.deepEqual(restoreKinds().map((k) => k.id), ['project', 'customer', 'list', 'news', 'flow', 'cases.case']);
+  assert.throws(() => registerRestoreSource('hr', 'hr', 'hr', { kinds: [{ id: 'review', table: 'reviews', label: sql`t.year`, caption: 'x', object: 'nav.hr' }] }));
+  assert.throws(() => registerRestoreSource('hr', 'hr', 'hr', { kinds: [{ id: 'hr.review', table: 'public.users', label: sql`t.year`, caption: 'x', object: 'nav.hr' }] }));
+  clearRestoreSources();
 });

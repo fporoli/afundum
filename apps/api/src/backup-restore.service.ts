@@ -6,9 +6,10 @@ import * as schema from './db/schema';
 import { DbService, type Db } from './db.service';
 import { VersionsService } from './versions.service';
 import { AuditService } from './audit.service';
+import { modulesOf } from './modules-of';
 import {
-  RESTORE_KINDS, RESTORE_MAX_ROWS, linksInto, loadedDbName, parseLoadedComment, partsOf, rowStatus, withDatabase,
-  type Reference, type RestoreKindId,
+  RESTORE_LEAVES_OUT, RESTORE_MAX_ROWS, VAULT_KEY_TABLES, linksInto, loadedDbName, parseLoadedComment, partsOf, restoreSources,
+  rowStatus, tableName, withDatabase, type Reference, type RestoreKind,
 } from './backup-restore';
 
 /** Something the request can't have: its code is the answer's error. */
@@ -28,6 +29,13 @@ interface Structure {
   at: number;
   tables: Map<string, Table>;
   refs: Reference[];
+}
+
+/** What a request works with: the tables of public and of the modules that take part and are on, less what never comes back. */
+interface Scope {
+  tables: Map<string, Table>;
+  refs: Reference[];
+  leaveOut: string[];
 }
 
 /** What a kind's things bring along from the backup: each table's rows, parents first, and the links to set again. */
@@ -55,7 +63,11 @@ export interface LinkCount {
 }
 
 const id = (name: string) => sql.identifier(name);
-const pub = (table: string) => sql`public.${id(table)}`;
+/** `schema.table` as SQL. */
+const pub = (qualified: string) => {
+  const { schema, table } = tableName(qualified);
+  return sql`${id(schema)}.${id(table)}`;
+};
 const json = (rows: unknown[]) => sql`${JSON.stringify(rows)}::jsonb`;
 const keyMatch = (key: string[], a: string, b: string): SQL =>
   sql.join(key.map((k) => sql`${id(a)}.${id(k)} IS NOT DISTINCT FROM ${id(b)}.${id(k)}`), sql` AND `);
@@ -83,8 +95,11 @@ export class BackupRestoreService {
   }
 
   /** Each thing of the kind in the backup, named, with what it is beside today. */
-  async list(db: Db, orgId: string, kind: RestoreKindId) {
-    const { table, label } = RESTORE_KINDS[kind];
+  async list(db: Db, orgId: string, kind: RestoreKind) {
+    const { table, person } = kind;
+    const label = person
+      ? sql`concat_ws(' · ', (SELECT u.display_name FROM public.users u WHERE u.id = t.${id(person)}), ${kind.label})`
+      : kind.label;
     const backup = await this.side(orgId, (b) =>
       b.execute(sql`SELECT t.id::text AS id, ${label} AS label, to_jsonb(t) AS row FROM ${pub(table)} t ORDER BY 2, 1 LIMIT ${RESTORE_MAX_ROWS}`));
     const rows = backup.rows as { id: string; label: string | null; row: Row }[];
@@ -98,8 +113,8 @@ export class BackupRestoreService {
   }
 
   /** What taking these things back would write: rows per table (and how many are there today), links set again. */
-  async preview(db: Db, orgId: string, kind: RestoreKindId, ids: string[]): Promise<{ tables: TableCount[]; links: LinkCount[] }> {
-    const s = await this.describe(db);
+  async preview(db: Db, orgId: string, kind: RestoreKind, ids: string[]): Promise<{ tables: TableCount[]; links: LinkCount[] }> {
+    const s = await this.scope(db, orgId);
     const g = await this.gather(db, s, orgId, kind, ids);
     const tables: TableCount[] = [];
     for (const p of g.parts) {
@@ -124,10 +139,10 @@ export class BackupRestoreService {
    * Takes the things back: writes the rows missing today (parents first; a row whose reference is gone is written
    * without it if the reference may be empty, else left out), then sets the cleared links that are still empty.
    */
-  async restore(orgId: string, callerId: string, kind: RestoreKindId, ids: string[]): Promise<{ tables: TableCount[]; links: LinkCount[] }> {
+  async restore(orgId: string, callerId: string, kind: RestoreKind, ids: string[]): Promise<{ tables: TableCount[]; links: LinkCount[] }> {
     const written: { table: string; row: Row }[] = [];
     const result = await this.db.withOrg(orgId, async (tx) => {
-      const s = await this.describe(tx);
+      const s = await this.scope(tx, orgId);
       const g = await this.gather(tx, s, orgId, kind, ids);
       const counts = new Map<string, TableCount>(g.parts.map((p) => [p.table, { table: p.table, rows: p.rows.length, already: 0, inserted: 0, skipped: 0 }]));
       // A row that failed waits for the next pass: what it refers to may come later (a table referring to itself).
@@ -166,12 +181,13 @@ export class BackupRestoreService {
       }
       return { tables: [...counts.values()], links };
     });
-    const root = RESTORE_KINDS[kind].table;
+    // The history names the core's tables bare and a module's as `schema.table` (VersionsService, HistorySource).
+    const history = kind.table.startsWith('public.') ? tableName(kind.table).table : kind.table;
     for (const w of written) {
-      if (w.table === root && typeof w.row.id === 'string') this.versions.record(root, w.row.id, 'insert', callerId, w.row).catch(() => {});
+      if (w.table === kind.table && typeof w.row.id === 'string') this.versions.record(history, w.row.id, 'insert', callerId, w.row).catch(() => {});
     }
     const inserted = result.tables.reduce((n, t) => n + (t.inserted ?? 0), 0);
-    void this.audit.record(orgId, callerId, 'backup.restore', kind, orgId, { things: ids.length, rows: inserted }).catch(() => {});
+    void this.audit.record(orgId, callerId, 'backup.restore', kind.id, orgId, { things: ids.length, rows: inserted }).catch(() => {});
     return result;
   }
 
@@ -191,7 +207,7 @@ export class BackupRestoreService {
   }
 
   /** The row without the references it may be without whose rows are gone today (a customer, a person no longer here). */
-  private async withoutLostRefs(tx: Db, s: Structure, table: string, row: Row): Promise<Row> {
+  private async withoutLostRefs(tx: Db, s: Scope, table: string, row: Row): Promise<Row> {
     const t = s.tables.get(table)!;
     const copy = { ...row };
     for (const r of s.refs) {
@@ -203,7 +219,7 @@ export class BackupRestoreService {
   }
 
   /** The cleared links that are still empty today: counted, or set again. */
-  private async relink(db: Db, s: Structure, ref: Reference, rows: Row[], write: boolean): Promise<number> {
+  private async relink(db: Db, s: Scope, ref: Reference, rows: Row[], write: boolean): Promise<number> {
     const t = s.tables.get(ref.child)!;
     const slim = rows.map((r) => Object.fromEntries([...t.key, ref.column].map((k) => [k, r[k]])));
     const b = sql`jsonb_populate_recordset(NULL::${pub(ref.child)}, ${json(slim)}) b`;
@@ -217,9 +233,8 @@ export class BackupRestoreService {
   }
 
   /** The things' rows in the backup and those hanging on them, less what must not come back (backup_tombstones). */
-  private async gather(db: Db, s: Structure, orgId: string, kind: RestoreKindId, ids: string[]): Promise<Gathered> {
-    const root = RESTORE_KINDS[kind].table;
-    const parts = partsOf(root, s.refs).filter((p) => s.tables.get(p.table)?.key.length);
+  private async gather(db: Db, s: Scope, orgId: string, kind: RestoreKind, ids: string[]): Promise<Gathered> {
+    const parts = partsOf(kind.table, s.refs, s.leaveOut).filter((p) => s.tables.get(p.table)?.key.length);
     const buried = new Map<string, Set<string>>();
     for (const r of (await db.execute(sql`SELECT table_name, row_id::text AS id FROM backup_tombstones WHERE organization_id = ${orgId}::uuid`)).rows as { table_name: string; id: string }[]) {
       if (!buried.has(r.table_name)) buried.set(r.table_name, new Set());
@@ -227,52 +242,74 @@ export class BackupRestoreService {
     }
     return this.side(orgId, async (b) => {
       const byTable = new Map<string, Row[]>();
-      const read = async (table: string, column: string, values: unknown[]): Promise<Row[]> => {
-        if (!values.length) return [];
-        const r = await b.execute(sql`SELECT to_jsonb(t) AS row FROM ${pub(table)} t
-          WHERE t.${id(column)}::text IN (SELECT jsonb_array_elements_text(${json(values)})) LIMIT ${RESTORE_MAX_ROWS + 1}`);
+      const read = async (table: string, where: SQL): Promise<Row[]> => {
+        const r = await b.execute(sql`SELECT to_jsonb(t) AS row FROM ${pub(table)} t WHERE ${where} LIMIT ${RESTORE_MAX_ROWS + 1}`);
         if (r.rows.length > RESTORE_MAX_ROWS) throw new RestoreRefusal('restore-too-large');
-        const gone = buried.get(`public.${table}`);
+        const gone = buried.get(table);
         return (r.rows as { row: Row }[]).map((x) => x.row).filter((row) => !gone || typeof row.id !== 'string' || !gone.has(row.id));
       };
+      const among = (column: string, values: unknown[]) => sql`t.${id(column)}::text IN (SELECT jsonb_array_elements_text(${json(values)}))`;
+      const idsOf = (table: string) => (byTable.get(table) ?? []).map((r) => r.id).filter((v) => v != null);
       const out: Gathered = { parts: [], links: [] };
       for (const p of parts) {
-        const rows = p.via
-          ? await read(p.table, p.via.column, (byTable.get(p.via.parent) ?? []).map((r) => r.id).filter((v) => v != null))
-          : await read(p.table, 'id', ids);
+        const values = p.via ? idsOf(p.via.parent) : ids;
+        const rows = values.length ? await read(p.table, among(p.via ? p.via.column : 'id', values)) : [];
         byTable.set(p.table, rows);
         out.parts.push({ table: p.table, rows });
       }
+      // The keys of an end-to-end encrypted thing (docs/VAULT.md): wrapped as they were, for those who held them then.
+      if (kind.vault) {
+        const things = idsOf(kind.table);
+        for (const table of VAULT_KEY_TABLES) {
+          if (!s.tables.get(table)?.key.length) continue;
+          const rows = things.length ? await read(table, sql`t.object_kind = ${kind.vault} AND ${among('object_id', things)}`) : [];
+          out.parts.push({ table, rows });
+        }
+      }
       for (const ref of linksInto(parts.map((p) => p.table), s.refs)) {
         if (!s.tables.get(ref.child)?.key.length) continue;
-        const rows = await read(ref.child, ref.column, (byTable.get(ref.parent) ?? []).map((r) => r.id).filter((v) => v != null));
-        out.links.push({ ref, rows });
+        const values = idsOf(ref.parent);
+        out.links.push({ ref, rows: values.length ? await read(ref.child, among(ref.column, values)) : [] });
       }
       return out;
     });
   }
 
-  /** The tables of schema public: writable columns, keys, references to `id` (as the database says; kept 5 minutes). */
+  /** The tables of public and of the modules that take part and are on here; what never comes back. */
+  private async scope(db: Db, orgId: string): Promise<Scope> {
+    const all = await this.describe(db);
+    const on = await modulesOf(db, orgId);
+    const sources = restoreSources().filter((src) => on[src.module]);
+    const schemas = new Set(['public', ...sources.map((src) => src.schema)]);
+    const inScope = (t: string) => schemas.has(tableName(t).schema);
+    return {
+      tables: new Map([...all.tables].filter(([t]) => inScope(t))),
+      refs: all.refs.filter((r) => inScope(r.child) && inScope(r.parent)),
+      leaveOut: [...RESTORE_LEAVES_OUT, ...sources.flatMap((src) => src.leaveOut)],
+    };
+  }
+
+  /** The instance's tables (`schema.table`): writable columns, keys, references to `id` (as the database says; kept 5 minutes). */
   private async describe(db: Db): Promise<Structure> {
     const now = Date.now(); // real time: a cache
     if (this.structure && now - this.structure.at < 300_000) return this.structure;
     const cols = (await db.execute(sql`
-      SELECT c.relname AS "table", a.attname AS "column", NOT a.attnotnull AS nullable
+      SELECT n.nspname || '.' || c.relname AS "table", a.attname AS "column", NOT a.attnotnull AS nullable
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid
-      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+      WHERE n.nspname NOT IN ('auth', 'information_schema') AND n.nspname !~ '^pg_' AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
       ORDER BY c.relname, a.attnum`)).rows as { table: string; column: string; nullable: boolean }[];
     const keys = (await db.execute(sql`
-      SELECT c.relname AS "table", a.attname AS "column"
+      SELECT n.nspname || '.' || c.relname AS "table", a.attname AS "column"
       FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(k.conkey)
-      WHERE n.nspname = 'public' AND k.contype = 'p'`)).rows as { table: string; column: string }[];
+      WHERE n.nspname NOT IN ('auth', 'information_schema') AND n.nspname !~ '^pg_' AND k.contype = 'p'`)).rows as { table: string; column: string }[];
     const refs = (await db.execute(sql`
-      SELECT c.relname AS child, a.attname AS "column", rc.relname AS parent, k.confdeltype AS "onDelete"
+      SELECT n.nspname || '.' || c.relname AS child, a.attname AS "column", rn.nspname || '.' || rc.relname AS parent, k.confdeltype AS "onDelete"
       FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_class rc ON rc.oid = k.confrelid JOIN pg_namespace rn ON rn.oid = rc.relnamespace
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
       JOIN pg_attribute ra ON ra.attrelid = rc.oid AND ra.attnum = k.confkey[1]
-      WHERE k.contype = 'f' AND n.nspname = 'public' AND rn.nspname = 'public' AND array_length(k.conkey, 1) = 1 AND ra.attname = 'id'
+      WHERE k.contype = 'f' AND n.nspname <> 'auth' AND rn.nspname <> 'auth' AND array_length(k.conkey, 1) = 1 AND ra.attname = 'id'
       ORDER BY 1, 2`)).rows as unknown as Reference[];
     const tables = new Map<string, Table>();
     for (const c of cols) {

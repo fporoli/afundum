@@ -19,14 +19,15 @@ const STATUS_COLOR = { missing: 'warning', changed: 'info', same: 'default' } as
 
 /**
  * Organization settings -> Take back from a backup (docs/dev/BACKUP.md "Taking things back"): when the operator has
- * loaded one of this organization's backups, its owners pick projects, customers, lists or news from it and take back
- * what is missing today; what is there today stays as it is.
+ * loaded one of this organization's backups, who may edit a kind for everyone picks things of it (the core's, the
+ * modules') and takes back what is missing today; what is there today stays as it is.
  */
 export function BackupRestoreSettings({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/backup-restore`;
-  const status = useApi<{ owner: boolean; loaded: { stamp: string; until: string } | null; kinds: string[] }>(base, authHeaders);
-  const [kind, setKind] = useState('project');
+  const status = useApi<{ allowed: boolean; loaded: { stamp: string; until: string } | null; kinds: { id: string; caption: string }[] }>(base, authHeaders);
+  const [picked, setPicked] = useState<string | null>(null);
+  const kind = picked ?? status.data?.kinds[0]?.id ?? 'project';
   const loaded = !!status.data?.loaded;
   const items = useApi<{ items: RestoreItem[] }>(loaded ? `${base}/${kind}` : null, authHeaders);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -43,7 +44,7 @@ export function BackupRestoreSettings({ orgId, authHeaders }: { orgId: string; a
 
   if (status.error) return <ApiErrorAlert error={status.error} errorRef={status.errorRef} onRetry={() => void status.reload()} />;
   if (!status.data) return <LinearProgress />;
-  if (!status.data.owner) return <Alert severity="info">{t('backupRestore.ownerOnly')}</Alert>;
+  if (!status.data.allowed) return <Alert severity="info">{t('backupRestore.notAllowed')}</Alert>;
   const backup = status.data.loaded;
 
   function toggle(id: string) {
@@ -92,9 +93,9 @@ export function BackupRestoreSettings({ orgId, authHeaders }: { orgId: string; a
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
             <TextField
               select size="small" label={t('backupRestore.kind')} value={kind} sx={{ minWidth: 200 }}
-              onChange={(e) => { setKind(e.target.value); setChosen(new Set()); setDone(null); }}
+              onChange={(e) => { setPicked(e.target.value); setChosen(new Set()); setDone(null); }}
             >
-              {status.data.kinds.map((k) => <MenuItem key={k} value={k}>{t(`backupRestore.kind.${k}`)}</MenuItem>)}
+              {status.data.kinds.map((k) => <MenuItem key={k.id} value={k.id}>{t(k.caption)}</MenuItem>)}
             </TextField>
             <TableSearch view={view} placeholder={t('backupRestore.search')} sx={{ minWidth: { xs: '100%', sm: 280 } }} />
           </Stack>
@@ -169,7 +170,7 @@ export function BackupRestoreSettings({ orgId, authHeaders }: { orgId: string; a
                   ))}
                 </TableBody>
               </Table>
-              <Alert severity="info">{t('backupRestore.modulesLater')}</Alert>
+              <Alert severity="info">{t('backupRestore.limits')}</Alert>
               <ApiErrorAlert error={error?.error} errorRef={error?.ref} onClose={() => setError(null)} />
             </Stack>
           )}

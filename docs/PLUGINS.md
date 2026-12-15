@@ -562,6 +562,19 @@ What no foreign key says, the module declares:
 Who moves a module must reach all of its data: `see` on every permission object of its module to export, `edit` to import.\
 The import checks the columns: every column the file holds must exist on the target, and every column the target requires (NOT NULL without default) must be in the file; so a target newer than the source takes a file, an older one refuses it (`move-schema-mismatch`).
 
+## Taking things back
+
+Who may edit a kind of thing for everyone takes things of it back from the organization's loaded backup, only what is missing today (Organization settings, "Take back from a backup"; docs/dev/BACKUP.md "Taking things back").\
+A module takes part by declaring `restore` (`ApiPluginRestore`, `backup-restore.ts`); it needs its tables in a schema of its own (`apensum.dbSchema`).\
+With it, while its module is on, its tables come back with the things they hang on by `ON DELETE CASCADE` (its own and the core's: a project's rates in billing), and its `ON DELETE SET NULL` links to them are set again where still empty; without it, its tables stay out.\
+The core finds all of this through the foreign keys; the module says only:
+
+- `kinds`: its things one picks: `id` (`<plugin>.<thing>`), `table` (of its schema, without the schema), `label` (SQL over the row `t`, read in the loaded backup: it may read other tables of its own schema), `person` (a column naming the person it is about: the core puts their name before the label), `caption` (a text key of its dictionaries), `object` (who takes it back: `reachesAll(object, 'edit')`), `vault` (its end-to-end object kind: the thing's wrapped keys in the core's vault tables come back with it).
+- `leaveOut`: tables of its schema that never come back with a thing (personal links of this moment; what says something happened that must not seem to happen again).
+
+Rows come back with their old ids, so sealed values open again; a row whose required reference is gone today stays out (counted), a nullable one comes back without it; documents never come back (their files are not in the API's reach).\
+What is erased for good must never come back: the code that erases it calls `buryRows(db, orgId, 'schema.table', ids)` (backup_tombstones) in the same transaction, e.g. the cases plugin's purge.
+
 ## Record history
 
 A plugin that records history (`core.versions.record`, `VersionsService.record` with its table's name, `<id>.items`) lets people read it by declaring the table in `historySources`: `{ table, fields, people?, refs?, access }` (`HistorySource`, docs/dev/FEATURES.md "Record history").\
