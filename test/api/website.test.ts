@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
-import { siteContactMail } from '../../apps/api/src/public-site.controller';
-import { DEFAULT_FRAME, fillFrame, frameProblem } from '@apensum/shared/website';
-import { contactFormHtml, contactToken, contactTokenAge, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
+import { siteContactMail, siteLogo } from '../../apps/api/src/public-site.controller';
+import { DEFAULT_FRAME, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { contactFormHtml, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
 
@@ -160,4 +160,94 @@ test('the own CSS comes after the design\'s', () => {
   assert.ok(css.endsWith('body{background:hotpink}\n'));
   assert.ok(css.indexOf('border-bottom-color') < css.indexOf('hotpink'));
   assert.ok(!siteCss(null, 'modern', '  ').includes('own CSS'));
+});
+
+test('the head names the page for search engines and link previews, escaped, and the tab\'s icon', () => {
+  const html = siteHtml({ lang: 'fr', siteTitle: 'FC "M"', pageTitle: 'Équipe', path: 'equipe', base: '', logo: null, bodyHtml: '', menu: [],
+    meta: { description: 'Nos <équipes>', url: 'https://fc-m.example.ch/equipe', image: 'https://fc-m.example.ch/images/x' }, icon: '/logo.png?v=1' });
+  assert.ok(html.includes('<meta name="description" content="Nos &lt;équipes&gt;">'));
+  assert.ok(html.includes('<link rel="canonical" href="https://fc-m.example.ch/equipe">'));
+  assert.ok(html.includes('<meta property="og:title" content="Équipe">'));
+  assert.ok(html.includes('<meta property="og:site_name" content="FC &quot;M&quot;">'));
+  assert.ok(html.includes('<meta property="og:image" content="https://fc-m.example.ch/images/x">'));
+  assert.ok(html.includes('<meta property="og:locale" content="fr_CH">'));
+  assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(html.includes('<link rel="icon" href="/logo.png?v=1">'));
+  // Without them, nothing.
+  // A logo is no wide picture.
+  assert.ok(siteHtml({ lang: 'de', siteTitle: 's', pageTitle: 'p', path: '', base: '', logo: null, bodyHtml: '', menu: [], meta: { description: '', url: 'https://x.ch/', image: 'https://x.ch/logo.png', wide: false } })
+    .includes('<meta name="twitter:card" content="summary">'));
+  const bare = siteHtml({ lang: 'de', siteTitle: 's', pageTitle: 'p', path: '', base: '', logo: null, bodyHtml: '', menu: [] });
+  assert.ok(!bare.includes('og:') && !bare.includes('rel="icon"'));
+});
+
+test('a page\'s description: the title picture\'s line, else its text as plain words, cut at a word', () => {
+  assert.equal(pageDescription('# Hallo\n\nWir sind **der** Verein. [Mehr](https://x.ch)', 'Seit 1920'), 'Seit 1920');
+  assert.equal(pageDescription('# Hallo\n\n![Bild](doc:00000000-0000-0000-0000-000000000001)\n\nWir sind **der** Verein. [Mehr](https://x.ch)\n\n[[events]]'), 'Hallo Wir sind der Verein. Mehr');
+  const long = pageDescription('wort '.repeat(80));
+  assert.ok(long.length <= 160 && long.endsWith('wort…'));
+  assert.equal(pageDescription('[[events]]'), '');
+  // What follows a block is its heading: left out once the text before is long enough.
+  assert.equal(pageDescription(`${'Wir sind ein Verein. '.repeat(5)}\n\n[[events]]\n\n## Nächste Termine`), 'Wir sind ein Verein. '.repeat(5).trim());
+  assert.equal(pageDescription('Wir sind ein Verein.\n\n## Nächste Termine\n\n[[events]]\n\nMehr'), 'Wir sind ein Verein. Mehr');
+  assert.equal(firstPicture('Text ![a](doc:0000000A-0000-0000-0000-000000000001) ![b](doc:00000000-0000-0000-0000-000000000002)'), '0000000a-0000-0000-0000-000000000001');
+  assert.equal(firstPicture('![a](https://x.ch/a.png)'), null);
+});
+
+test('a footer: https links only, a short text, a page for the legal notice', () => {
+  assert.equal(cleanSocialLink('instagram.com/fc-muster'), 'https://instagram.com/fc-muster');
+  assert.equal(cleanSocialLink(' '), '');
+  assert.equal(cleanSocialLink('http://facebook.com/x'), null);
+  assert.equal(cleanSocialLink('javascript:alert(1)'), null);
+  assert.equal(cleanSocialLink('https://x"onmouseover=1'), null);
+  assert.deepEqual(cleanFooter({ text: ' Hauptstrasse 1 ', links: { instagram: 'instagram.com/fc', facebook: '', mastodon: 'https://m.ch' }, imprint: 'impressum' }),
+    { text: 'Hauptstrasse 1', links: { instagram: 'https://instagram.com/fc' }, imprint: 'impressum' });
+  assert.deepEqual(cleanFooter(undefined), { text: '', links: {}, imprint: null });
+  assert.equal(cleanFooter({ text: 'x'.repeat(1001) }), null);
+  assert.equal(cleanFooter({ links: { youtube: 'ftp://x.ch' } }), null);
+  assert.equal(cleanFooter({ imprint: '../x' }), null);
+  // A stored one is read leniently.
+  assert.deepEqual(readFooter({ text: 'a', links: { tiktok: 'ftp://x', linkedin: 'https://linkedin.com/x' }, imprint: 7 }), { text: 'a', links: { linkedin: 'https://linkedin.com/x' }, imprint: null });
+});
+
+test('the footer: its text (links, no pictures), the social links, the legal notice only when that page is there', () => {
+  const footer = { text: 'Postfach <1>, [Mail](mailto:info@fc.ch) ![x](doc:00000000-0000-0000-0000-000000000001)', links: { facebook: 'https://facebook.com/fc', instagram: 'https://instagram.com/fc' }, imprint: 'impressum' };
+  const html = footerHtml(footer, 'FC <M>', '', 'de', ['', 'impressum']);
+  assert.ok(html.includes('Postfach &lt;1&gt;'));
+  assert.ok(html.includes('<a href="mailto:info@fc.ch" rel="noopener">Mail</a>'));
+  assert.ok(!html.includes('<img'));
+  assert.ok(html.indexOf('Instagram') < html.indexOf('Facebook'), 'in the networks\' order');
+  assert.ok(html.includes('<a href="https://instagram.com/fc" rel="noopener me">Instagram</a>'));
+  assert.ok(html.includes('FC &lt;M&gt; · <a href="/impressum">Impressum</a> · '));
+  assert.ok(!footerHtml(footer, 'FC', '', 'de', ['']).includes('Impressum'), 'no link to a page that is gone');
+  assert.ok(footerHtml(footer, 'FC', '', 'fr', ['impressum']).includes('Mentions légales'));
+  // Without a footer: the site's title and the product, as before.
+  assert.ok(/^<div class="footer-meta">FC · .+<\/div>$/.test(footerHtml(null, 'FC', '', 'de')));
+  // The designs' frame draws it.
+  assert.ok(siteHtml({ lang: 'de', siteTitle: 'FC', pageTitle: 'p', path: '', base: '', logo: null, bodyHtml: '', menu: [], footer, paths: ['impressum'] }).includes('<footer><div class="wrap"><div class="footer-text">'));
+});
+
+test('a page that is not there: a line in the site\'s language and a way home', () => {
+  const de = notFoundPage('de', '/api/v1/public/site');
+  assert.equal(de.title, 'Seite nicht gefunden');
+  assert.ok(de.bodyHtml.includes('<a class="button" href="/api/v1/public/site/">Zur Startseite</a>'));
+  assert.equal(notFoundPage('xx', '').title, 'Page not found');
+});
+
+test('the sitemap lists every page once, robots.txt points to it', () => {
+  const xml = sitemapXml('https://fc.example.ch', ['', 'team', 'a&b', 'team']);
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.equal((xml.match(/<loc>/g) ?? []).length, 3);
+  assert.ok(xml.includes('<loc>https://fc.example.ch/</loc>') && xml.includes('<loc>https://fc.example.ch/a&amp;b</loc>'));
+  assert.equal(robotsTxt('https://fc.example.ch'), 'User-agent: *\nAllow: /\nSitemap: https://fc.example.ch/sitemap.xml\n');
+});
+
+test('the logo the site serves: a known picture type of the branding, with a version', () => {
+  const png = siteLogo({ logo: `data:image/png;base64,${Buffer.from('png!').toString('base64')}` });
+  assert.equal(png?.ext, 'png');
+  assert.equal(png?.bytes.toString(), 'png!');
+  assert.match(png?.version ?? '', /^[0-9a-f]{10}$/);
+  assert.equal(siteLogo({ logo: 'data:image/svg+xml;base64,PHN2Zz4=' })?.ext, 'svg');
+  assert.equal(siteLogo({ logo: 'data:text/html;base64,PHN2Zz4=' }), null);
+  assert.equal(siteLogo(null), null);
 });

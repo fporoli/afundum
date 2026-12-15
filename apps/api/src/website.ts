@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_MESSAGE, fillFrame, frameProblem, pageParts, type SiteTemplate } from '@apensum/shared/website';
+import { CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_MESSAGE, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageParts, type SiteFooter, type SiteTemplate } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -252,6 +252,95 @@ export interface SiteShell {
   hero?: { src: string; text: string } | null;
   /** The organization's own frame (DEFAULT_FRAME's placeholders); empty or unusable: the design's. */
   frame?: string;
+  /** For search engines and link previews: the page's description, its own address and a picture (absolute addresses). */
+  meta?: { description: string; url: string; image: string | null; wide?: boolean } | null;
+  /** The browser tab's icon (the organization's logo, served by the site). */
+  icon?: string | null;
+  /** The footer's text, social links and legal notice page (`footerHtml`); without it the site's title and the product. */
+  footer?: SiteFooter | null;
+  /** The paths of the site's pages (the footer links its legal notice only when that page is there). */
+  paths?: readonly string[];
+}
+
+/** The footer's words in the site's language. */
+const FOOTER_TEXTS: Record<string, { imprint: string; social: string }> = {
+  de: { imprint: 'Impressum', social: 'Soziale Netzwerke' },
+  fr: { imprint: 'Mentions légales', social: 'Réseaux sociaux' },
+  it: { imprint: 'Note legali', social: 'Social network' },
+  en: { imprint: 'Legal notice', social: 'Social networks' },
+};
+
+/**
+ * The footer ({{footer}}): its text (Markdown, links only, no pictures), its social links, then the site's title, the
+ * legal notice (when that page is there) and the product.
+ */
+export function footerHtml(footer: SiteFooter | null | undefined, siteTitle: string, base: string, lang: string, paths: readonly string[] = []): string {
+  const words = FOOTER_TEXTS[lang] ?? FOOTER_TEXTS.en;
+  const out: string[] = [];
+  if (footer?.text.trim()) {
+    out.push(`<div class="footer-text">${renderMarkdown(footer.text, {
+      image: (_src, alt) => alt,
+      link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${href}" rel="noopener">${label}</a>` : label),
+    })}</div>`);
+  }
+  const links = SOCIAL_NETWORKS.filter((n) => footer?.links[n]);
+  if (links.length) {
+    out.push(`<ul class="social" aria-label="${escapeHtml(words.social)}">${links
+      .map((n) => `<li><a href="${escapeHtml(footer!.links[n]!)}" rel="noopener me">${escapeHtml(SOCIAL_NAMES[n])}</a></li>`).join('')}</ul>`);
+  }
+  const imprint = footer?.imprint && paths.includes(footer.imprint)
+    ? ` · <a href="${escapeHtml(`${base}/${footer.imprint}`)}">${escapeHtml(words.imprint)}</a>` : '';
+  out.push(`<div class="footer-meta">${escapeHtml(siteTitle)}${imprint} · ${escapeHtml(PRODUCT.name)}</div>`);
+  return out.join('\n');
+}
+
+/** The page shown for an address that is no page, in the site's language. */
+const NOT_FOUND: Record<string, { title: string; text: string; home: string }> = {
+  de: { title: 'Seite nicht gefunden', text: 'Diese Seite gibt es nicht (mehr).', home: 'Zur Startseite' },
+  fr: { title: 'Page introuvable', text: 'Cette page n’existe pas (ou plus).', home: 'Vers la page d’accueil' },
+  it: { title: 'Pagina non trovata', text: 'Questa pagina non esiste (più).', home: 'Alla pagina iniziale' },
+  en: { title: 'Page not found', text: 'This page does not exist (anymore).', home: 'To the home page' },
+};
+
+/** The not-found page's title and text with a way back home. */
+export function notFoundPage(lang: string, base: string): { title: string; bodyHtml: string } {
+  const w = NOT_FOUND[lang] ?? NOT_FOUND.en;
+  return { title: w.title, bodyHtml: `<p>${escapeHtml(w.text)}</p>\n<p><a class="button" href="${escapeHtml(`${base}/`)}">${escapeHtml(w.home)}</a></p>` };
+}
+
+/** The site's pages for search engines: every page at its address (the home page at the root). */
+export function sitemapXml(origin: string, paths: readonly string[]): string {
+  const urls = [...new Set(paths)].map((p) => `  <url><loc>${escapeHtml(`${origin}/${p}`)}</loc></url>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+}
+
+/** Search engines may read everything; the sitemap says where the pages are. */
+export function robotsTxt(origin: string): string {
+  return `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`;
+}
+
+/** The locale a link preview names (Open Graph), for the site's language. */
+const OG_LOCALE: Record<string, string> = { de: 'de_CH', fr: 'fr_CH', it: 'it_CH', en: 'en_GB' };
+
+/** The head's lines for search engines, link previews (Open Graph) and the tab's icon. */
+function headMeta(s: SiteShell): string {
+  const lines: string[] = [];
+  const m = s.meta;
+  if (m) {
+    const attr = (v: string) => escapeHtml(v);
+    if (m.description) lines.push(`<meta name="description" content="${attr(m.description)}">`);
+    lines.push(`<link rel="canonical" href="${attr(m.url)}">`);
+    lines.push('<meta property="og:type" content="website">');
+    lines.push(`<meta property="og:site_name" content="${attr(s.siteTitle)}">`);
+    lines.push(`<meta property="og:title" content="${attr(s.path === '' ? s.siteTitle : s.pageTitle)}">`);
+    if (m.description) lines.push(`<meta property="og:description" content="${attr(m.description)}">`);
+    lines.push(`<meta property="og:url" content="${attr(m.url)}">`);
+    lines.push(`<meta property="og:locale" content="${OG_LOCALE[s.lang] ?? 'en_GB'}">`);
+    if (m.image) lines.push(`<meta property="og:image" content="${attr(m.image)}">`);
+    lines.push(`<meta name="twitter:card" content="${m.image && m.wide !== false ? 'summary_large_image' : 'summary'}">`);
+  }
+  if (s.icon) lines.push(`<link rel="icon" href="${escapeHtml(s.icon)}">`);
+  return lines.length ? `${lines.join('\n')}\n` : '';
 }
 
 /** The whole page: the site's head (its stylesheet, no script), then the frame (header, title picture, page, footer) filled in. */
@@ -274,6 +363,7 @@ export function siteHtml(s: SiteShell): string {
     hero,
     heading: s.hero ? '' : `<h1>${escapeHtml(s.pageTitle)}</h1>\n`,
     content: s.bodyHtml,
+    footer: footerHtml(s.footer, s.siteTitle, s.base, s.lang, s.paths),
     product: escapeHtml(PRODUCT.name),
   });
   return `<!DOCTYPE html>
@@ -282,7 +372,7 @@ export function siteHtml(s: SiteShell): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<link rel="stylesheet" href="${href(`style.css?v=${s.styleVersion ?? s.template ?? 'classic'}`)}">
+${headMeta(s)}<link rel="stylesheet" href="${href(`style.css?v=${s.styleVersion ?? s.template ?? 'classic'}`)}">
 </head>
 <body>
 ${body}
@@ -381,6 +471,10 @@ main>:first-child{margin-top:0}
 .hero h1{margin:0 0 6px;color:#fff;font-size:clamp(1.8rem,4.5vw,3rem);text-shadow:0 1px 4px rgba(0,0,0,.45)}
 .hero p{margin:0;font-size:1.15rem;max-width:40em;text-shadow:0 1px 3px rgba(0,0,0,.45)}
 footer{color:#5b6573;font-size:.9rem;padding:8px 0 32px}
+.footer-text>:first-child{margin-top:0}
+.footer-text p{margin:0 0 6px}
+footer .social{list-style:none;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:4px 16px}
+.footer-meta{margin-top:8px}
 `;
 }
 
@@ -430,6 +524,7 @@ main.wrap{background:#fff;margin-top:24px;margin-bottom:24px;padding-top:28px;pa
 .events li{border:none;border-left:6px solid ${accent};border-radius:16px;background:${tint(accent, 0.94)}}
 blockquote{border-radius:0 12px 12px 0;background:${tint(accent, 0.92)}}
 footer{text-align:center}
+footer .social{justify-content:center}
 `,
 };
 

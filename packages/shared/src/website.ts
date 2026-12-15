@@ -129,15 +129,16 @@ export const MAX_CUSTOM_HTML = 20_000;
  * The page's body around its content, the designs' and the start of an own one. Placeholders: {{home}} (the home
  * page's address), {{logo}} (the organization's logo or nothing), {{siteTitle}}, {{pageTitle}}, {{menu}} (the pages as a
  * list, nothing with a single page), {{hero}} (the title picture or nothing), {{heading}} (the page's title as <h1>,
- * nothing under a title picture), {{content}} (the page, required) and {{product}}.
+ * nothing under a title picture), {{content}} (the page, required), {{footer}} (the footer's text, the social links, the
+ * site's title with the legal notice and the product) and {{product}}.
  */
 export const DEFAULT_FRAME = `<header><div class="wrap"><a class="brand" href="{{home}}">{{logo}}<span>{{siteTitle}}</span></a>{{menu}}</div></header>
 {{hero}}<main class="wrap">
 {{heading}}{{content}}
 </main>
-<footer><div class="wrap">{{siteTitle}} · {{product}}</div></footer>`;
+<footer><div class="wrap">{{footer}}</div></footer>`;
 
-export const FRAME_PLACEHOLDERS: readonly string[] = ['home', 'logo', 'siteTitle', 'pageTitle', 'menu', 'hero', 'heading', 'content', 'product'];
+export const FRAME_PLACEHOLDERS: readonly string[] = ['home', 'logo', 'siteTitle', 'pageTitle', 'menu', 'hero', 'heading', 'content', 'footer', 'product'];
 
 /** What an own frame may not hold: what runs, loads, redirects or frames, and the document's own parts (the site writes its head). */
 const FRAME_FORBIDDEN = /<\s*\/?\s*(script|meta|base|i?frame|frameset|object|embed|link|style|form|html|head|body|title|noscript|template|portal)\b|\son[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i;
@@ -154,4 +155,109 @@ export function frameProblem(html: string): string | null {
 /** A frame with its placeholders filled in one pass (values are not read for placeholders again; unknown ones stay). */
 export function fillFrame(frame: string, values: Readonly<Record<string, string>>): string {
   return frame.replace(/\{\{([a-zA-Z]+)\}\}/g, (all, key: string) => (Object.hasOwn(values, key) ? values[key] : all));
+}
+
+/** The social networks a footer links to, in this order, with their names. */
+export const SOCIAL_NETWORKS = ['instagram', 'facebook', 'youtube', 'tiktok', 'linkedin'] as const;
+export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
+export const SOCIAL_NAMES: Readonly<Record<SocialNetwork, string>> = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube', tiktok: 'TikTok', linkedin: 'LinkedIn' };
+
+/** The longest footer text and social link. */
+export const MAX_FOOTER_TEXT = 1000;
+export const MAX_SOCIAL_LINK = 300;
+
+/**
+ * A website's footer (`websites.footer`): a short Markdown text (address, contact), links to its social networks
+ * (https only) and the path of its legal notice page (null: none).
+ */
+export interface SiteFooter {
+  text: string;
+  links: Partial<Record<SocialNetwork, string>>;
+  imprint: string | null;
+}
+
+/** A social link: https, `instagram.com/x` taken as `https://instagram.com/x`; '' for none; null when unusable. */
+export function cleanSocialLink(v: unknown): string | null {
+  if (v === undefined || v === null) return '';
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  if (!s) return '';
+  const url = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s.replace(/^\/+/, '')}`;
+  if (url.length > MAX_SOCIAL_LINK || !/^https:\/\/[^\s"'<>\\]+$/i.test(url)) return null;
+  try {
+    const host = new URL(url).hostname;
+    return host.includes('.') ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A footer as sent by the editor; null when a part is unusable (too long a text, a link that is not https). */
+export function cleanFooter(v: unknown): SiteFooter | null {
+  const r = (v && typeof v === 'object' ? v : {}) as { text?: unknown; links?: unknown; imprint?: unknown };
+  const text = typeof r.text === 'string' ? r.text.trim() : '';
+  if (text.length > MAX_FOOTER_TEXT) return null;
+  const given = (r.links && typeof r.links === 'object' ? r.links : {}) as Record<string, unknown>;
+  const links: SiteFooter['links'] = {};
+  for (const n of SOCIAL_NETWORKS) {
+    const link = cleanSocialLink(given[n]);
+    if (link === null) return null;
+    if (link) links[n] = link;
+  }
+  const path = r.imprint === null || r.imprint === undefined || r.imprint === '' ? '' : cleanPagePath(r.imprint);
+  if (path === null) return null;
+  return { text, links, imprint: path || null };
+}
+
+/** A stored footer, read leniently: what is unusable is left out. */
+export function readFooter(v: unknown): SiteFooter {
+  const r = (v && typeof v === 'object' ? v : {}) as { text?: unknown; links?: unknown; imprint?: unknown };
+  const given = (r.links && typeof r.links === 'object' ? r.links : {}) as Record<string, unknown>;
+  const links: SiteFooter['links'] = {};
+  for (const n of SOCIAL_NETWORKS) {
+    const link = cleanSocialLink(given[n]);
+    if (link) links[n] = link;
+  }
+  const path = cleanPagePath(r.imprint);
+  return { text: typeof r.text === 'string' ? r.text.slice(0, MAX_FOOTER_TEXT) : '', links, imprint: path || null };
+}
+
+/**
+ * A page's description for search engines and link previews: the line over its title picture, else the start of its
+ * text before its first block (more only while that is short) as plain words (no Markdown, pictures or blocks), at most
+ * `max` characters cut at a word; '' when it has none.
+ */
+export function pageDescription(body: string, heroText = '', max = 160): string {
+  const cut = (s: string) => {
+    const one = s.replace(/\s+/g, ' ').trim();
+    if (one.length <= max) return one;
+    const head = one.slice(0, max - 1);
+    const space = head.lastIndexOf(' ');
+    return `${(space > max / 2 ? head.slice(0, space) : head).replace(/[\s,;:.\u2013-]+$/, '')}…`;
+  };
+  if (heroText.trim()) return cut(heroText);
+  // The text up to the first block (what follows one is usually its heading), more only while that is short.
+  const all = pageParts(body);
+  // A heading right before a block is the block's.
+  const parts = all.flatMap((p, i) => (p.kind !== 'text' ? []
+    : [all[i + 1]?.kind === 'block' ? p.markdown.replace(/(\n|^)\s{0,3}#{1,6}\s[^\n]*\s*$/, '').trim() : p.markdown]))
+    .filter(Boolean);
+  let text = '';
+  for (const part of parts) {
+    if (text.length >= 80) break;
+    text = text ? `${text}\n\n${part}` : part;
+  }
+  const plain = text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*([-*_]\s*){3,}$/gm, ' ')
+    .replace(/[*_`~|]+/g, '');
+  return cut(plain);
+}
+
+/** The first picture of a page's own text (`![...](doc:<id>)`), its document id; null when it has none. */
+export function firstPicture(body: string): string | null {
+  const m = /!\[[^\]]*\]\((doc:[0-9a-f-]{36})\)/i.exec(body);
+  return m ? m[1].slice(4).toLowerCase() : null;
 }

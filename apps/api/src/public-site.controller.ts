@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteLanguage, cleanTemplate, MAX_CONTACT_MESSAGE, siteNameOfHost, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteLanguage, cleanTemplate, firstPicture, MAX_CONTACT_MESSAGE, pageDescription, readFooter, siteNameOfHost, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { contactTokenAge, pageBodyHtml, siteCss, siteHtml, websiteBlocksFor } from './website';
+import { contactTokenAge, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -47,7 +47,20 @@ export function siteContactMail(form: Record<string, unknown>, to: string, siteT
   };
 }
 
-interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; orgName: string; branding: unknown }
+interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown }
+
+/** The logo's types the site serves, by the name it gives them. */
+const LOGO_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml' };
+
+/** The organization's logo of its branding (a data: URL): its type's name and its bytes; null without one. */
+export function siteLogo(branding: unknown): { ext: string; mime: string; bytes: Buffer; version: string } | null {
+  const logo = (branding as { logo?: unknown } | null)?.logo;
+  const m = typeof logo === 'string' ? /^data:([a-z+/]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(logo) : null;
+  const ext = m ? Object.keys(LOGO_TYPES).find((k) => LOGO_TYPES[k] === m[1]) : undefined;
+  if (!m || !ext) return null;
+  const bytes = Buffer.from(m[2], 'base64');
+  return { ext, mime: m[1], bytes, version: createHash('sha256').update(bytes).digest('hex').slice(0, 10) };
+}
 
 /**
  * The websites (module "website", website.controller.ts): `<name>.<SITES_DOMAIN>` reaches the API through the edge
@@ -69,10 +82,10 @@ export class PublicSiteController {
     const name = siteNameOfHost(host, sitesDomain());
     if (!name) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", o.name AS "orgName", o.settings -> 'branding' AS branding
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, o.name AS "orgName", o.settings -> 'branding' AS branding
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE w.name = ${name} AND w.published`)).rows as unknown as Site[];
-    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language) } : null;
+    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer) } : null;
   }
 
   private host(req: Request): string | undefined {
@@ -87,6 +100,22 @@ export class PublicSiteController {
   /** '' behind the proxy (paths from the site's root); the API's own path in development. */
   private base(req: Request): string {
     return req.headers['x-site-root'] ? '' : '/api/v1/public/site';
+  }
+
+  /**
+   * The site's own address with no slash at the end, for search engines and link previews: its name below the sites'
+   * domain behind the proxy (never what a request claims), the API's path in development.
+   */
+  private origin(req: Request, site: Site): string {
+    const domain = sitesDomain();
+    if (req.headers['x-site-root'] && domain) return `https://${site.name}.${domain}`;
+    return `${req.protocol}://${this.host(req) ?? `${site.name}.localhost`}${this.base(req)}`;
+  }
+
+  /** The site's pages in the menu's order. */
+  private async pages(db: Db, orgId: string): Promise<{ path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }[]> {
+    return (await db.execute(sql`SELECT path, title, body, in_menu, hero_document_id, hero_text FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`))
+      .rows as { path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }[];
   }
 
   /** For the edge proxy's on-demand certificates: 200 for a published website's host, else 404. */
@@ -108,6 +137,53 @@ export class PublicSiteController {
       return;
     }
     res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template, site.customCss));
+  }
+
+  /**
+   * The organization's logo, the tab's icon and the link previews' picture without a page's own; `favicon.ico` for the
+   * browsers that ask for it anyway. An SVG may hold a script: it is served with a policy that runs nothing.
+   */
+  @Public()
+  @Get(['site/favicon.ico', 'site/logo.:ext'])
+  async logo(@Param('ext') ext: string | undefined, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    const logo = site ? siteLogo(site.branding) : null;
+    if (!logo || (ext !== undefined && ext !== logo.ext)) {
+      res.status(404).type('text/plain').send('');
+      return;
+    }
+    res.set({ 'Content-Type': logo.mime, 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }).send(logo.bytes);
+  }
+
+  /** The site's pages for search engines. */
+  @Public()
+  @Get('site/sitemap.xml')
+  async sitemap(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    if (!db || !site) {
+      res.status(404).type('text/plain').send('');
+      return;
+    }
+    const pages = await this.pages(db, site.orgId);
+    const home = pages.find((p) => p.path === '') ?? pages[0];
+    res.set({ 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' })
+      .send(sitemapXml(this.origin(req, site), pages.map((p) => (p === home ? '' : p.path))));
+  }
+
+  /** Search engines may read the whole site; where its sitemap is. */
+  @Public()
+  @Get('site/robots.txt')
+  async robots(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    if (!site) {
+      res.status(404).type('text/plain').send('');
+      return;
+    }
+    res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' }).send(robotsTxt(this.origin(req, site)));
   }
 
   /** A picture of one of the site's pages. */
@@ -259,19 +335,31 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('Not found');
       return;
     }
-    const pages = (await db.execute(sql`SELECT path, title, body, in_menu, hero_document_id, hero_text FROM website_pages WHERE organization_id = ${site.orgId}::uuid ORDER BY sort_order, title`))
-      .rows as { path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }[];
+    const pages = await this.pages(db, site.orgId);
     const wanted = String(path ?? '').toLowerCase();
     // The home page is the one at '', else the first.
     const page = wanted === '' ? pages.find((p) => p.path === '') ?? pages[0] : pages.find((p) => p.path === wanted);
     const lang = site.language;
     const base = this.base(req);
     const siteTitle = site.title || site.orgName;
+    const home = pages.find((p) => p.path === '') ?? pages[0];
+    const paths = pages.map((p) => (p === home ? '' : p.path));
+    const menu = pages.filter((p) => p.in_menu || p === home).map((p) => ({ path: p === home ? '' : p.path, title: p.title }));
+    const logo = (site.branding as { logo?: unknown } | null)?.logo;
+    const icon = siteLogo(site.branding);
+    const origin = this.origin(req, site);
+    const shell = {
+      lang, siteTitle, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
+      template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: site.footer, paths,
+      icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null,
+    };
     if (!page) {
-      res.status(404).type('text/html').send(siteHtml({ lang, siteTitle, pageTitle: '404', path: wanted, menu: [], base, logo: null, bodyHtml: '', template: site.template, styleVersion: this.styleVersion(site) }));
+      // The site around it (menu, footer), a line and a way home; search engines take nothing of it.
+      const missing = notFoundPage(lang, base);
+      res.status(404).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60' })
+        .send(siteHtml({ ...shell, pageTitle: missing.title, path: wanted, bodyHtml: missing.bodyHtml }));
       return;
     }
-    const home = pages.find((p) => p.path === '') ?? pages[0];
     const blocks = websiteBlocksFor(await this.orgs.modules(db, site.orgId));
     const query = Object.fromEntries(Object.entries(req.query ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string').map(([k, v]) => [k, v.slice(0, 40)]));
     const ctx = { db, orgId: site.orgId, slug: site.slug, lang, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''), base, timeZone: '', today: '',
@@ -279,10 +367,13 @@ export class PublicSiteController {
     ctx.timeZone = await orgTimeZone(db, site.orgId);
     ctx.today = todayIn(ctx.timeZone);
     const bodyHtml = await pageBodyHtml(page.body, ctx, blocks);
-    const logo = (site.branding as { logo?: unknown } | null)?.logo;
-    const menu = pages.filter((p) => p.in_menu || p === home).map((p) => ({ path: p === home ? '' : p.path, title: p.title }));
+    const here = page === home ? '' : page.path;
+    // A link preview's picture: the page's title picture, else its first own picture, else the logo (not an SVG: previews skip those).
+    const picture = page.hero_document_id ?? firstPicture(page.body);
+    const image = picture ? `${origin}/images/${picture}` : icon && icon.ext !== 'svg' ? `${origin}/logo.${icon.ext}?v=${icon.version}` : null;
+    const meta = { description: pageDescription(page.body, page.hero_text), url: `${origin}/${here}`, image, wide: !!picture };
     res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60' })
-      .send(siteHtml({ lang, siteTitle, pageTitle: page.title, path: page === home ? '' : page.path, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null, bodyHtml,
-        template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
+      .send(siteHtml({ ...shell, pageTitle: page.title, path: here, bodyHtml, meta,
+        hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
   }
 }

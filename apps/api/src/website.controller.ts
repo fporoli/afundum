@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, siteUrl } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, siteUrl } from '@apensum/shared/website';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -131,7 +131,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, template, language, contact_email, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, template, language, contact_email, custom_css, custom_html, footer FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const modules = await this.orgs.modules(tx, orgId);
@@ -149,7 +149,7 @@ export class WebsiteController {
         ORDER BY starts_at DESC LIMIT 300`)).rows : [];
       return {
         ok: true as const,
-        site: site ? { name: site.name, title: site.title, published: site.published, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, url: siteAddress(site.name) } : null,
+        site: site ? { name: site.name, title: site.title, published: site.published, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer), url: siteAddress(site.name) } : null,
         domain: sitesDomain(),
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
@@ -164,7 +164,7 @@ export class WebsiteController {
 
   /** Sets the name (subdomain), title and whether it is published. */
   @Put()
-  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown }, @Req() req: AuthenticatedRequest) {
+  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
@@ -181,15 +181,19 @@ export class WebsiteController {
       const customHtml = typeof body?.customHtml === 'string' ? body.customHtml : '';
       const problem = frameProblem(customHtml);
       if (problem) return { ok: false as const, error: problem };
+      // A page opened before the footer came sends none: the stored one stays.
+      const keepFooter = body?.footer === undefined;
+      const footer = cleanFooter(body?.footer);
+      if (!footer) return { ok: false as const, error: 'website-invalid-footer' };
       const [before] = (await tx.execute(sql`SELECT published, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { published: boolean; custom_css: string; custom_html: string }[];
       // Unique across the instance: the row of another organization is out of sight here (RLS), its unique index is not.
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
         await tx.execute(sql`
-          INSERT INTO websites (organization_id, name, title, published, template, language, contact_email, custom_css, custom_html)
-          VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''})
+          INSERT INTO websites (organization_id, name, title, published, template, language, contact_email, custom_css, custom_html, footer)
+          VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''}, ${JSON.stringify(footer)}::jsonb)
           ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published, template = EXCLUDED.template, language = EXCLUDED.language,
-            contact_email = EXCLUDED.contact_email, custom_css = EXCLUDED.custom_css, custom_html = EXCLUDED.custom_html`);
+            contact_email = EXCLUDED.contact_email, custom_css = EXCLUDED.custom_css, custom_html = EXCLUDED.custom_html, footer = CASE WHEN ${keepFooter} THEN websites.footer ELSE EXCLUDED.footer END`);
       } catch {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
         return { ok: false as const, error: 'website-name-taken' };

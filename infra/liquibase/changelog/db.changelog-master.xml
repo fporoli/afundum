@@ -209,6 +209,7 @@
     <include file="192-list-functions.sql" relativeToChangelogFile="true"/>
     <include file="193-list-inventory.sql" relativeToChangelogFile="true"/>
     <include file="194-backup-tombstones.sql" relativeToChangelogFile="true"/>
+    <include file="195-website-footer.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

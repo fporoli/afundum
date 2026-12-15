@@ -2117,6 +2117,7 @@ export const websites = pgTable("websites", {
 	contact_email: text(),
 	custom_css: text().default('').notNull(),
 	custom_html: text().default('').notNull(),
+	footer: jsonb().default({}).notNull(),
 }, (table) => [
 	foreignKey({
 			columns: [table.organization_id],

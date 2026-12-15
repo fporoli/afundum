@@ -35,11 +35,11 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, CodeIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon } from './icons';
+import { AddIcon, ArticleIcon, CodeIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon } from './icons';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -56,7 +56,7 @@ interface Album { id: string; title: string; day: string; eventId: string | null
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; url: string | null } | null;
   domain: string | null;
   suggestedName: string;
   orgName: string;
@@ -76,7 +76,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders);
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter } | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -86,8 +86,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml }
-      : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '' });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer }
+      : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null } });
   }, [data]);
 
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
@@ -129,6 +129,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   }
 
   const nameOk = settings ? cleanSiteName(settings.name) !== null : false;
+  const linksOk = settings ? SOCIAL_NETWORKS.every((n) => cleanSocialLink(settings.footer.links[n] ?? '') !== null) : true;
+  const setFooter = (footer: Partial<SiteFooter>) => settings && setSettings({ ...settings, footer: { ...settings.footer, ...footer } });
   const pages = data?.pages ?? [];
 
   return (
@@ -170,6 +172,37 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 <TemplateCard key={tpl} template={tpl} selected={settings.template === tpl} onSelect={() => setSettings({ ...settings, template: tpl })} />
               ))}
             </Stack>
+            <Accordion variant="outlined" disableGutters>
+              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <Stack direction="row" spacing={1} alignItems="center"><ArticleIcon fontSize="small" /><Typography>{t('website.footer')}</Typography></Stack>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Stack spacing={2}>
+                  <Typography variant="body2" color="text.secondary">{t('website.footer.hint')}</Typography>
+                  <TextField label={t('website.footer.text')} multiline minRows={3} maxRows={10} value={settings.footer.text}
+                    onChange={(e) => setFooter({ text: e.target.value })} helperText={t('website.footer.textHint')}
+                    slotProps={{ htmlInput: { maxLength: MAX_FOOTER_TEXT } }} />
+                  <Typography variant="subtitle2">{t('website.footer.links')}</Typography>
+                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 2, rowGap: 0.5 }}>
+                    {SOCIAL_NETWORKS.map((n) => {
+                      const value = settings.footer.links[n] ?? '';
+                      const bad = cleanSocialLink(value) === null;
+                      return (
+                        <TextField key={n} label={SOCIAL_NAMES[n]} value={value} placeholder={`https://${n}.com/…`}
+                          onChange={(e) => setFooter({ links: { ...settings.footer.links, [n]: e.target.value } })}
+                          error={bad} helperText={bad ? t('website.footer.linkHint') : ' '}
+                          slotProps={{ htmlInput: { maxLength: MAX_SOCIAL_LINK, inputMode: 'url', spellCheck: false } }} />
+                      );
+                    })}
+                  </Box>
+                  <TextField select label={t('website.footer.imprint')} value={settings.footer.imprint ?? ''}
+                    onChange={(e) => setFooter({ imprint: e.target.value || null })} helperText={t('website.footer.imprintHint')}>
+                    <MenuItem value="">{t('website.footer.imprintNone')}</MenuItem>
+                    {pages.filter((p) => p.path !== '').map((p) => <MenuItem key={p.id} value={p.path}>{p.title} (/{p.path})</MenuItem>)}
+                  </TextField>
+                </Stack>
+              </AccordionDetails>
+            </Accordion>
             <Accordion variant="outlined" disableGutters defaultExpanded={!!(settings.customCss || settings.customHtml)}>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                 <Stack direction="row" spacing={1} alignItems="center"><CodeIcon fontSize="small" /><Typography>{t('website.own')}</Typography></Stack>
@@ -200,7 +233,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               {data.site?.published && data.site.url && (
                 <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
               )}
-              <Button variant="contained" disabled={busy || !nameOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
+              <Button variant="contained" disabled={busy || !nameOk || !linksOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
             </Stack>
             {data.site?.url && <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{data.site.url}</Typography>}
           </Stack>
