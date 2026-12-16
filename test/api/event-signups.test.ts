@@ -62,3 +62,16 @@ test('a link’s page: a button that posts (never done by opening it), then how 
   assert.match(waiting, /\/cancel\?s=s/);
   assert.match(signupLinkPageHtml('cancel', event, { lang: 'fr', base: '', timeZone: 'UTC', secret: 's', done: 'invalid' }), /role="alert"/);
 });
+
+test('a piece for other websites: framable by any, the site itself by none; nothing of the frame', async () => {
+  const { EMBED_CSP } = await import('../../apps/api/src/public-site.controller');
+  const { embedHtml } = await import('../../apps/api/src/website');
+  assert.match(EMBED_CSP, /frame-ancestors \*/);
+  assert.doesNotMatch(EMBED_CSP, /'none'.*frame-ancestors 'none'/);
+  assert.match(EMBED_CSP, /default-src 'none'/, 'still no script');
+  const html = embedHtml({ lang: 'de', title: 'Grill <b>', siteTitle: 'FC', base: '', styleVersion: 'bold', bodyHtml: '<p>x</p>' });
+  assert.match(html, /<title>Grill &lt;b&gt; – FC<\/title>/);
+  assert.match(html, /href="\/style\.css\?v=bold"/);
+  assert.match(html, /<body class="embed">/);
+  assert.doesNotMatch(html, /<nav|<footer|<script/);
+});

@@ -64,7 +64,7 @@ export class EventSignupsController {
   @Get()
   async list(@Param('orgId') orgId: string, @Param('id') id: string, @Req() req: AuthenticatedRequest) {
     const a = await this.editable(req, orgId, id);
-    if (!a) return { ok: true, editable: false, settings: null, signups: [] as SignupItem[], page: null };
+    if (!a) return { ok: true, editable: false, settings: null, signups: [] as SignupItem[], page: null, embed: null };
     const timeZone = await orgTimeZone(a.db, orgId);
     const since = new Date(clock.now().getTime() - SIGNUP_PENDING_MS).toISOString();
     const rows = (await a.db.execute(sql`
@@ -79,6 +79,8 @@ export class EventSignupsController {
       onWebsite: a.e.onWebsite,
       /** The date's page on the website, once it is published. */
       page: site ? `${site.address}/signup/${id}` : null,
+      /** The sign-up for another website's iframe (a site for everyone only). */
+      embed: site && !site.membersOnly ? `${site.address}/_embed/signup/${id}` : null,
       signups: rows.map((r): SignupItem => ({
         id: r.id, name: r.name, email: r.email, phone: r.phone, answers: Array.isArray(r.answers) ? r.answers : [], message: r.message, status: r.status,
         signedUpAt: new Date(r.signed_up_at).toISOString(), confirmedAt: r.confirmed_at ? new Date(r.confirmed_at).toISOString() : null,

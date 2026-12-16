@@ -13,6 +13,7 @@ import { ApiErrorAlert } from './ApiErrorAlert';
 import { errorText } from './errorText';
 import { useI18n } from './i18n';
 import { formatLocaleDateTime } from './localeFormat';
+import { EmbedCode } from './EmbedCode';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { DeleteIcon, DownloadIcon, GroupIcon, SettingsIcon } from './icons';
 
@@ -36,6 +37,7 @@ interface SignupsAnswer {
   settings: { open: boolean; capacity: number | null; deadline: string; fields: ContactField[] } | null;
   onWebsite?: boolean;
   page: string | null;
+  embed?: string | null;
   signups: SignupItem[];
 }
 
@@ -128,6 +130,9 @@ export function EventSignupsDialog({ orgId, authHeaders, event, onClose, onChang
           {api.data.onWebsite && !api.data.page && <Alert severity="warning">{t('events.signups.noSite')}</Alert>}
           {api.data.page && settings?.open && (
             <Typography variant="body2">{t('events.signups.page')}: <Link href={api.data.page} target="_blank" rel="noopener noreferrer">{api.data.page}</Link></Typography>
+          )}
+          {api.data.embed && settings?.open && (
+            <EmbedCode label={t('website.embed.code')} hint={t('website.embed.signupHint')} src={api.data.embed} title={`${t('events.signups.title')}: ${event.title}`} height={900} />
           )}
           <Tabs value={tab} onChange={(_, v) => setTab(v)}>
             <Tab value="people" icon={<GroupIcon fontSize="small" />} iconPosition="start" label={t('events.signups.people', { n: String(count('confirmed')) })} />

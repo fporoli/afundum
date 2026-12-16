@@ -577,6 +577,29 @@ ${body}
 `;
 }
 
+/**
+ * A piece of the site for another website's iframe (`/_embed/...`): the site's stylesheet and the piece, no menu, no
+ * footer, nothing that runs; its own links (a date's sign-up) stay in the frame.
+ */
+export function embedHtml(p: { lang: string; title: string; siteTitle: string; base: string; styleVersion: string; bodyHtml: string }): string {
+  return `<!DOCTYPE html>
+<html lang="${escapeHtml(p.lang)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(p.title === p.siteTitle ? p.siteTitle : `${p.title} – ${p.siteTitle}`)}</title>
+<link rel="stylesheet" href="${escapeHtml(`${p.base}/style.css?v=${p.styleVersion}`)}">
+</head>
+<body class="embed">
+<main class="embed-main">
+${p.bodyHtml}
+</main>
+</body>
+</html>
+`;
+}
+
 /** A color mixed with white (`amount` 0 = the color, 1 = white), as #rrggbb. */
 export function tint(hex: string, amount: number): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -621,6 +644,9 @@ main>:first-child{margin-top:0}
 .events .shifts li{border:none;border-radius:0;box-shadow:none;background:none;padding:0}
 .shifts .free{color:#15803d;font-size:.9rem}
 .shifts .full{color:#5b6573;font-size:.9rem}
+body.embed{background:transparent;margin:0}
+.embed-main{padding:8px 4px;max-width:none}
+.embed-main h1{font-size:1.5rem;margin:0 0 8px}
 .events .signup-line{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:8px}
 .events .signup-line .hint,.signup .hint,.signup .when,.signup .where{font-size:.9rem;color:#5b6573}
 .signup .when{font-weight:600;margin-bottom:0}

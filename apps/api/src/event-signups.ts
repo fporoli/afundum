@@ -278,15 +278,15 @@ const textsOf = (lang: string) => SIGNUP_TEXTS[lang] ?? SIGNUP_TEXTS.en;
 const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars[k] ?? ''));
 
 /** The website of the organization that sign-up mails speak for: its address, language, name, contact address. */
-export interface SignupSite { address: string; lang: string; title: string; replyTo: string | null }
+export interface SignupSite { address: string; lang: string; title: string; replyTo: string | null; membersOnly?: boolean }
 
 /** The organization's published website, as sign-up mails need it; null without one. */
 export async function signupSiteOf(db: Db, orgId: string): Promise<SignupSite | null> {
   const [w] = (await db.execute(sql`
-    SELECT w.name, w.language, coalesce(nullif(w.title, ''), o.name) AS title, w.contact_email FROM websites w JOIN organizations o ON o.id = w.organization_id
-    WHERE w.organization_id = ${orgId}::uuid AND w.published`)).rows as { name: string; language: string; title: string; contact_email: string | null }[];
+    SELECT w.name, w.language, coalesce(nullif(w.title, ''), o.name) AS title, w.contact_email, w.members_only FROM websites w JOIN organizations o ON o.id = w.organization_id
+    WHERE w.organization_id = ${orgId}::uuid AND w.published`)).rows as { name: string; language: string; title: string; contact_email: string | null; members_only: boolean }[];
   const address = w ? siteAddress(w.name) : null;
-  return w && address ? { address: address.replace(/\/+$/, ''), lang: w.language, title: w.title, replyTo: w.contact_email || null } : null;
+  return w && address ? { address: address.replace(/\/+$/, ''), lang: w.language, title: w.title, replyTo: w.contact_email || null, membersOnly: w.members_only } : null;
 }
 
 /** A sign-up link on the site: `confirm` or `cancel`, with its secret. */

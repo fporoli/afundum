@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
 import { cleanPagePath, cleanSiteLanguage, cleanTemplate, contactSpec, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
@@ -9,7 +10,7 @@ import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -25,6 +26,8 @@ import { addSignup, cancelSignup, confirmSignup, signupEvent, signupHash, signup
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Nothing runs on a website page; it loads its stylesheet and pictures from itself, logos as data: URLs. */
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/** A piece for other websites (`/_embed/...`): the same, but any website may show it in a frame. */
+export const EMBED_CSP = CSP.replace("frame-ancestors 'none'", 'frame-ancestors *');
 const HOUR = 60 * 60 * 1000;
 /** A contact form: per sender (IP) and hour, per website and day; faster than this after drawing it is a bot; older than this the page was open too long. */
 export const SITE_CONTACT_PER_IP = 5;
@@ -552,10 +555,13 @@ export class PublicSiteController {
     await this.signupFormPage(t, req, res, viewer, state === 'sent' ? 'sent' : '');
   }
 
-  private async signupFormPage(t: { db: Db; site: Site; e: SignupEvent }, req: Request, res: Response, viewer: SiteViewer | null, state: string, form?: SignupFormValues): Promise<void> {
+  private async signupFormPage(t: { db: Db; site: Site; e: SignupEvent }, req: Request, res: Response, viewer: SiteViewer | null, state: string, form?: SignupFormValues, embed = false): Promise<void> {
     const timeZone = await orgTimeZone(t.db, t.site.orgId);
-    const bodyHtml = signupPageHtml(t.e, { lang: t.site.language, base: this.base(req), timeZone, token: contactToken(t.site.orgId, this.now()), takes: takesSignups(t.e), state, form });
-    await this.ownPage(t.db, t.site, req, res, viewer, { title: t.e.title, bodyHtml, status: state === 'failed' || state === 'expired' ? 422 : 200 });
+    const base = embed ? `${this.base(req)}/_embed` : this.base(req);
+    const bodyHtml = signupPageHtml(t.e, { lang: t.site.language, base, timeZone, token: contactToken(t.site.orgId, this.now()), takes: takesSignups(t.e), state, form });
+    const status = state === 'failed' || state === 'expired' ? 422 : 200;
+    if (embed) return this.sendEmbed(t.site, req, res, { title: t.e.title, bodyHtml: `<h1>${escapeHtml(t.e.title)}</h1>\n${bodyHtml}`, status, cache: 'no-store' });
+    await this.ownPage(t.db, t.site, req, res, viewer, { title: t.e.title, bodyHtml, status });
   }
 
   /**
@@ -572,12 +578,21 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('Not found');
       return;
     }
-    const sent = () => res.redirect(303, `${this.base(req)}/signup/${t.e.id}?state=sent`);
+    await this.takeSignup(t, form, req, res, viewer, false);
+  }
+
+  /**
+   * A sign-up sent: checked as the contact form is (the hidden field, the signed time, spam, the limits per sender and
+   * site; the questions the date's own), stored unconfirmed and its link mailed; then the page says to look in the
+   * mailbox. Bots are told it went and nothing is stored. `embed`: sent from the piece in another website.
+   */
+  private async takeSignup(t: { db: Db; site: Site; e: SignupEvent }, form: Record<string, unknown>, req: Request, res: Response, viewer: SiteViewer | null, embed: boolean): Promise<void> {
+    const sent = () => res.redirect(303, `${this.base(req)}${embed ? '/_embed' : ''}/signup/${t.e.id}?state=sent`);
     const values: SignupFormValues = { name: oneLine(form?.name, 120), email: oneLine(form?.email, 200), phone: oneLine(form?.phone, 40), message: typeof form?.message === 'string' ? form.message.trim().slice(0, MAX_CONTACT_MESSAGE) : '' };
-    if (!takesSignups(t.e)) return this.signupFormPage(t, req, res, viewer, '');
+    if (!takesSignups(t.e)) return this.signupFormPage(t, req, res, viewer, '', undefined, embed);
     if (oneLine(form?.website, 200)) return sent();
     const age = contactTokenAge(t.site.orgId, form?.t, this.now());
-    if (age === null || age > SITE_CONTACT_MAX_MS) return this.signupFormPage(t, req, res, viewer, 'expired', values);
+    if (age === null || age > SITE_CONTACT_MAX_MS) return this.signupFormPage(t, req, res, viewer, 'expired', values, embed);
     const texts = Object.entries(form ?? {}).filter(([k]) => /^f\d{1,2}$/.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string').join('\n');
     if (age < SITE_CONTACT_MIN_MS || spamReason({ name: values.name!, message: `${values.message}\n${texts}` })) {
       // eslint-disable-next-line no-console
@@ -585,16 +600,72 @@ export class PublicSiteController {
       return sent();
     }
     const answers = contactAnswers(form ?? {}, { title: '', when: '', fields: t.e.fields });
-    if (!values.name || !isValidEmail(values.email!) || !answers || !this.allow(clientIp(req), t.site.orgId)) return this.signupFormPage(t, req, res, viewer, 'failed', values);
+    if (!values.name || !isValidEmail(values.email!) || !answers || !this.allow(clientIp(req), t.site.orgId)) return this.signupFormPage(t, req, res, viewer, 'failed', values, embed);
     const secret = await addSignup(t.db, t.e, { name: values.name, email: values.email!, phone: values.phone!, answers, message: values.message! }, this.now());
     try {
       await this.send(signupMail('confirm', await this.signupSite(t.db, t.site, req), t.e, { name: values.name, email: values.email! }, secret, await orgTimeZone(t.db, t.site.orgId)));
     } catch {
       // Without its mail nobody can confirm it: it goes again.
       await t.db.execute(sql`DELETE FROM event_signups WHERE token_hash = ${signupHash(secret)}`);
-      return this.signupFormPage(t, req, res, viewer, 'failed', values);
+      return this.signupFormPage(t, req, res, viewer, 'failed', values, embed);
     }
     sent();
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Pieces for other websites (WordPress, Wix, ...; docs/dev/FEATURES.md "Website", "Embedding"): the dates and a
+  // date's sign-up without the site's frame, which any website may show in an iframe. Only these may be framed; a site
+  // only for members has none (a browser keeps no cookie in another site's frame).
+
+  /** The site of the host when it is for everyone, and the dates on. */
+  private async embedSite(req: Request): Promise<{ db: Db; site: Site } | null> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    return db && site && !site.membersOnly && (await this.orgs.moduleOn(db, site.orgId, 'events')) ? { db, site } : null;
+  }
+
+  /** A piece as HTML: the site's stylesheet and the piece, framable by any website, never indexed. */
+  private sendEmbed(site: Site, req: Request, res: Response, page: { title: string; bodyHtml: string; status?: number; cache: string }): void {
+    res.status(page.status ?? 200).set({ 'Content-Security-Policy': EMBED_CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': page.cache, 'X-Robots-Tag': 'noindex' })
+      .send(embedHtml({ lang: site.language, title: page.title, siteTitle: site.title || site.orgName, base: this.base(req), styleVersion: this.styleVersion(site), bodyHtml: page.bodyHtml }));
+  }
+
+  /** The dates marked for the website, as the `events` block shows them; their sign-up stays in the frame. */
+  @Public()
+  @Get('site/_embed/events')
+  async embedEvents(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = await this.embedSite(req);
+    const block = t ? websiteBlocksFor(await this.orgs.modules(t.db, t.site.orgId)).find((b) => b.id === 'events') : undefined;
+    if (!t || !block) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const ctx = { ...(await this.blockContext(t.db, t.site, req, '')), base: `${this.base(req)}/_embed` };
+    this.sendEmbed(t.site, req, res, { title: t.site.title || t.site.orgName, bodyHtml: await block.render(ctx), cache: 'public, max-age=60' });
+  }
+
+  /** A date's sign-up form for another website (`?state=sent` after sending). */
+  @Public()
+  @Get('site/_embed/signup/:id')
+  async embedSignupForm(@Param('id') id: string, @Query('state') state: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
+    if (!t) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    await this.signupFormPage(t, req, res, null, state === 'sent' ? 'sent' : '', undefined, true);
+  }
+
+  @Public()
+  @Post('site/_embed/signup/:id')
+  async embedSignup(@Param('id') id: string, @Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
+    if (!t) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    await this.takeSignup(t, form, req, res, null, true);
   }
 
   /** A sign-up's link (`confirm` or `cancel`, the secret in `s`): a page with the button that does it. */
