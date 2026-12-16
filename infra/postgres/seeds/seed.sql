@@ -1252,6 +1252,10 @@ VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c
         true, 2)
 ON CONFLICT DO NOTHING;
 
+-- A home page seeded before the helper shifts came gets them, as long as nobody changed it since.
+UPDATE website_pages SET body = E'Wir sind **Social**, ein kleiner Verein mit Training jeden Dienstag auf dem Sportplatz Allmend. Neue Gesichter sind immer willkommen.\n\n## Nächste Termine\n\n[[events]]\n\n## Mitmachen\n\nKomm unverbindlich an ein Training oder melde dich gleich an.\n\n[[club_join]]\n\n## Mithelfen\n\nFür unsere Anlässe brauchen wir Helferinnen und Helfer. Hier siehst du, wo noch Plätze frei sind; als Mitglied bekommst du deinen Link zum Eintragen per Mail.\n\n[[club_helpers]]\n\n[[library]]'
+WHERE id = pg_temp.seed_id('social:site:home') AND body = E'Wir sind **Social**, ein kleiner Verein mit Training jeden Dienstag auf dem Sportplatz Allmend. Neue Gesichter sind immer willkommen.\n\n## Nächste Termine\n\n[[events]]\n\n## Mitmachen\n\nKomm unverbindlich an ein Training oder melde dich gleich an.\n\n[[club_join]]\n\n[[library]]';
+
 -- Lists (190, module "lists"): Acme's office library, its shared shopping list (checked off) and its staff market,
 -- Social's material (who manages lists adds to it: the board). Fixed ids; a list seeded before keeps what its people changed since.
 INSERT INTO lists (id, organization_id, owner_user_id, name, description, icon, entries_by, fields, categories, functions, template)
