@@ -708,6 +708,10 @@ destroy() {
   # The site goes first, so whatever fails below leaves no route to a removed instance.
   rm -f "$EDGE/sites/$PREFIX.caddy" "$EDGE/sites/$PREFIX.ask"
   if docker inspect edge-caddy >/dev/null 2>&1; then caddy_reload; fi
+  # A demo's reset timer (demo_reset_timer) would otherwise go on starting a script that is gone.
+  if command -v crontab >/dev/null 2>&1 && crontab -l 2>/dev/null | grep -qF "# $PREFIX-reset"; then
+    { crontab -l 2>/dev/null | grep -vF "# $PREFIX-reset" || true; } | crontab -
+  fi
 
   # By the Compose project's label (an exact match), not `compose down`: that needs the compose file and
   # every variable in it (API_IMAGE, ...), which destroy has no use for and a half-removed instance lacks.
