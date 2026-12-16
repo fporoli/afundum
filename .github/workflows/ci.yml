@@ -69,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v age >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }
-          export PRODUCT_SLUG=ci ORG_DOCUMENTS=none PG_CONTAINER="$(docker ps -q --filter ancestor=postgres:16 | head -n 1)"
+          export PRODUCT_SLUG=ci ORG_DOCUMENTS=none PG_CONTAINER="$(docker ps -q --filter ancestor=mirror.gcr.io/library/postgres:16 | head -n 1)"
           age-keygen -o "$RUNNER_TEMP/key" 2>/dev/null
           bash infra/vps/backup.sh ci orgs "$(age-keygen -y "$RUNNER_TEMP/key")" < /dev/null > "$RUNNER_TEMP/orgs.tar"
           mkdir "$RUNNER_TEMP/orgs" && tar x -C "$RUNNER_TEMP/orgs" -f "$RUNNER_TEMP/orgs.tar"
