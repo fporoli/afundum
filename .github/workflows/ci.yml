@@ -13,7 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       pg:
-        image: postgres:16
+        # Docker Hub's images through Google's mirror of it: Docker Hub limits the runners' pulls (429).
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_DB: worktime
           POSTGRES_USER: worktime
@@ -47,6 +48,14 @@ jobs:
       # The workspaces' tests, then each plugin's (scripts/plugins.mjs test).
       - run: npm test
       # Fails the build if a changelog doesn't apply cleanly to a fresh database.
+      # The base images of the migrations' image (infra/liquibase/Dockerfile) from Google's mirror of Docker Hub, under
+      # their Docker Hub names, so `docker build` finds them here; Docker Hub itself only when the mirror fails.
+      - name: Base images from the mirror
+        run: |
+          for image in $(awk 'toupper($1) == "FROM" { print $2 }' infra/liquibase/Dockerfile); do
+            case "$image" in */*) path="$image" ;; *) path="library/$image" ;; esac
+            if docker pull -q "mirror.gcr.io/$path"; then docker tag "mirror.gcr.io/$path" "$image"; else docker pull -q "$image"; fi
+          done
       - run: npm run db:migrate
       # Fails the build if src/db/schema.ts / relations.ts don't match the migrated database
       # (a changelog added without npm run dev:introspect).
@@ -84,7 +93,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       pg:
-        image: postgres:16
+        # Docker Hub's images through Google's mirror of it: Docker Hub limits the runners' pulls (429).
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_DB: worktime
           POSTGRES_USER: worktime
@@ -118,6 +128,14 @@ jobs:
       - run: npm install --workspaces || npm install
       - run: npm run build --workspaces
       - run: npm test
+      # The base images of the migrations' image (infra/liquibase/Dockerfile) from Google's mirror of Docker Hub, under
+      # their Docker Hub names, so `docker build` finds them here; Docker Hub itself only when the mirror fails.
+      - name: Base images from the mirror
+        run: |
+          for image in $(awk 'toupper($1) == "FROM" { print $2 }' infra/liquibase/Dockerfile); do
+            case "$image" in */*) path="$image" ;; *) path="library/$image" ;; esac
+            if docker pull -q "mirror.gcr.io/$path"; then docker tag "mirror.gcr.io/$path" "$image"; else docker pull -q "$image"; fi
+          done
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm run db:checkisolation
