@@ -966,6 +966,7 @@ erDiagram
         text name UK "the subdomain"
         text title
         boolean published
+        boolean members_only "only the organization's members, signed in through the app (199)"
         text template "classic | modern | friendly | sporty | journal | dark | sidebar | playful (SITE_TEMPLATES)"
         text language "de | fr | it | en"
         text contact_email "the contact form's; none: no form"

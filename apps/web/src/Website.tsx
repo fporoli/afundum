@@ -56,7 +56,7 @@ interface Album { id: string; title: string; day: string; eventId: string | null
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; url: string | null } | null;
   domain: string | null;
   suggestedName: string;
   orgName: string;
@@ -76,7 +76,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders);
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter } | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -86,8 +86,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer }
-      : { name: data.suggestedName, title: data.orgName, published: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null } });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, membersOnly: data.site.membersOnly ?? false, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer }
+      : { name: data.suggestedName, title: data.orgName, published: false, membersOnly: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null } });
   }, [data]);
 
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
@@ -241,12 +241,15 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
               <FormControlLabel control={<Switch checked={settings.published} onChange={(e) => setSettings({ ...settings, published: e.target.checked })} />}
                 label={settings.published ? t('website.published') : t('website.unpublished')} />
+              <FormControlLabel control={<Switch checked={settings.membersOnly} onChange={(e) => setSettings({ ...settings, membersOnly: e.target.checked })} />}
+                label={t('website.membersOnly')} />
               <Box sx={{ flex: 1 }} />
               {data.site?.published && data.site.url && (
                 <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
               )}
               <Button variant="contained" disabled={busy || !nameOk || !linksOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
             </Stack>
+            <Typography variant="body2" color="text.secondary">{settings.membersOnly ? t('website.membersOnlyHint') : t('website.publicHint')}</Typography>
             {data.site?.url && <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{data.site.url}</Typography>}
           </Stack>
         </Paper>

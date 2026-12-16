@@ -9,14 +9,16 @@ import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactAnchor, contactTokenAge, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactTokenAge, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
 import { spamReason } from './site-contact.controller';
 import { sitesDomain } from './website.controller';
 import { NotificationsService } from './notifications.service';
-import { can } from './access';
+import { can, isOrgMember } from './access';
+import { activeStamp, sessionHolds } from './session-state';
+import { cookieOf, readSiteSession, readSiteTicket, SITE_COOKIE, SITE_SESSION_MS, siteCookieHeader, siteReturnPath, siteSessionValue, UsedTickets } from './site-session';
 import { isWebsiteListPhoto } from './list-website';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -81,7 +83,7 @@ export function siteContactMail(form: Record<string, unknown>, to: string, siteT
   };
 }
 
-interface Site { orgId: string; slug: string; name: string; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown }
+interface Site { orgId: string; slug: string; name: string; membersOnly: boolean; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown }
 
 /** The logo's types the site serves, by the name it gives them. */
 const LOGO_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml' };
@@ -131,7 +133,7 @@ export class PublicSiteController {
     const name = siteNameOfHost(host, sitesDomain());
     if (!name) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, o.name AS "orgName", o.settings -> 'branding' AS branding
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, o.name AS "orgName", o.settings -> 'branding' AS branding
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE w.name = ${name} AND w.published`)).rows as unknown as Site[];
     return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer) } : null;
@@ -165,6 +167,45 @@ export class PublicSiteController {
   private async pages(db: Db, orgId: string): Promise<SitePageRow[]> {
     return (await db.execute(sql`SELECT id, parent_id, path, title, body, in_menu, hero_document_id, hero_text FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`))
       .rows as unknown as SitePageRow[];
+  }
+
+  private readonly usedTickets = new UsedTickets();
+
+  /**
+   * Who looks at a site only for members: the site's own cookie (site-session.ts), signed for this site, its password
+   * stamp still the account's and the account active, and still an active member of the organization; null otherwise.
+   * A site for everyone has no viewer.
+   */
+  private async viewer(db: Db, site: Site, req: Request): Promise<SiteViewer | null> {
+    if (!site.membersOnly) return null;
+    const session = readSiteSession(cookieOf(req.headers.cookie, SITE_COOKIE), site.name, this.now());
+    if (!session || !UUID.test(session.userId)) return null;
+    if (!(await sessionHolds(db, { kind: 'local', sub: session.userId, pv: session.pv }))) return null;
+    if (!(await isOrgMember(db, site.orgId, session.userId))) return null;
+    const [row] = (await db.execute(sql`SELECT coalesce(nullif(display_name, ''), email) AS name FROM users WHERE id = ${session.userId}::uuid`)).rows as { name: string }[];
+    return { userId: session.userId, name: row?.name ?? '' };
+  }
+
+  /**
+   * A site only for members, nobody signed in: false and the page that says so (a way to sign in through the app,
+   * which comes back to `path`), else true. Nothing of the site's pages shows on it, not even their titles.
+   */
+  private async admitted(db: Db, site: Site, req: Request, res: Response, path: string): Promise<SiteViewer | null | false> {
+    if (!site.membersOnly) return null;
+    const viewer = await this.viewer(db, site, req);
+    if (viewer) return viewer;
+    const appUrl = (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, '');
+    const login = `${appUrl}/#/site-login/${encodeURIComponent(site.name)}${path ? `?to=${encodeURIComponent(path)}` : ''}`;
+    const shown = membersOnlyPage(site.language, site.title || site.orgName, login);
+    const base = this.base(req);
+    const icon = siteLogo(site.branding);
+    const logo = (site.branding as { logo?: unknown } | null)?.logo;
+    res.status(401).set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' })
+      .send(siteHtml({ lang: site.language, siteTitle: site.title || site.orgName, menu: [], base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
+        template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: { text: '', links: {}, imprint: '' } as unknown as SiteFooter, paths: [],
+        icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null, pageTitle: shown.title, path: '', bodyHtml: shown.bodyHtml }));
+    return false;
   }
 
   /** For the edge proxy's on-demand certificates: 200 for a published website's host, else 404. */
@@ -212,7 +253,8 @@ export class PublicSiteController {
   async sitemap(@Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
-    if (!db || !site) {
+    // A site only for members has none: search engines take nothing of it.
+    if (!db || !site || site.membersOnly) {
       res.status(404).type('text/plain').send('');
       return;
     }
@@ -222,7 +264,7 @@ export class PublicSiteController {
       .send(sitemapXml(this.origin(req, site), pages.map((p) => (p === home ? '' : p.path))));
   }
 
-  /** Search engines may read the whole site; where its sitemap is. */
+  /** Search engines may read the whole site; where its sitemap is. A site only for members: nothing. */
   @Public()
   @Get('site/robots.txt')
   async robots(@Req() req: Request, @Res() res: Response): Promise<void> {
@@ -232,7 +274,7 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
-    res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' }).send(robotsTxt(this.origin(req, site)));
+    res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' }).send(site.membersOnly ? 'User-agent: *\nDisallow: /\n' : robotsTxt(this.origin(req, site)));
   }
 
   /** A picture of one of the site's pages. */
@@ -240,7 +282,9 @@ export class PublicSiteController {
   @Get('site/images/:id')
   async image(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
-    const site = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
+    const found = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
+    // A site only for members shows its pictures to them only.
+    const site = db && found && (!found.membersOnly || (await this.viewer(db, found, req))) ? found : null;
     // The pictures of its pages and albums, of its news posts shown on the website and of its lists' entries there.
     const linked = db && site
       ? (await db.execute(sql`SELECT 1 FROM documents d WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND (
@@ -255,7 +299,7 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
-    await this.documents.send(res, doc, { publicCache: 'public, max-age=3600' });
+    await this.documents.send(res, doc, { publicCache: site?.membersOnly ? 'private, max-age=3600' : 'public, max-age=3600' });
   }
 
   /** A file of the library's public folders (the `library` block links here). */
@@ -263,7 +307,8 @@ export class PublicSiteController {
   @Get('site/files/:id')
   async file(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
-    const site = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
+    const found = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
+    const site = db && found && (!found.membersOnly || (await this.viewer(db, found, req))) ? found : null;
     const [row] = db && site && (await this.orgs.moduleOn(db, site.orgId, 'library'))
       ? ((await db.execute(sql`SELECT f.document_id, f.name FROM library_files f JOIN library_folders l ON l.id = f.folder_id
           WHERE f.organization_id = ${site.orgId}::uuid AND f.id = ${id}::uuid AND l.level = 'public'`)).rows as { document_id: string; name: string }[])
@@ -304,7 +349,9 @@ export class PublicSiteController {
   @Post('site/contact')
   async contact(@Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
-    const site = db ? await this.site(db, this.host(req)) : null;
+    const found = db ? await this.site(db, this.host(req)) : null;
+    // On a site only for members only they send.
+    const site = db && found && (!found.membersOnly || (await this.viewer(db, found, req))) ? found : null;
     const [row] = db && site ? (await db.execute(sql`SELECT contact_email FROM websites WHERE organization_id = ${site.orgId}::uuid`)).rows as { contact_email: string | null }[] : [];
     if (!db || !site || !row?.contact_email) {
       res.status(404).type('text/plain').send('Not found');
@@ -380,7 +427,9 @@ export class PublicSiteController {
   @Post('site/block/:id')
   async block(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
-    const site = db ? await this.site(db, this.host(req)) : null;
+    const found = db ? await this.site(db, this.host(req)) : null;
+    const viewer = db && found ? await this.viewer(db, found, req) : null;
+    const site = found && (!found.membersOnly || viewer) ? found : null;
     const block = db && site ? websiteBlocksFor(await this.orgs.modules(db, site.orgId)).find((b) => b.id === id && b.post) : undefined;
     if (!db || !site || !block?.post) {
       res.status(404).type('text/plain').send('Not found');
@@ -397,21 +446,51 @@ export class PublicSiteController {
       console.log(`website block ${id}: form dropped as a bot's`);
       return back();
     }
-    const ctx = { ...(await this.blockContext(db, site, req, page)), form, ip: clientIp(req) };
+    const ctx = { ...(await this.blockContext(db, site, req, page, viewer)), form, ip: clientIp(req) };
     const state = await block.post(ctx, form).catch(() => 'failed');
     if (state === 'sent') return back();
     return this.page(page, req, res, { id, state, form });
   }
 
   /** What a page's blocks are drawn with. */
-  private async blockContext(db: Db, site: Site, req: Request, path: string) {
+  private async blockContext(db: Db, site: Site, req: Request, path: string, viewer: SiteViewer | null = null) {
     const query = Object.fromEntries(Object.entries(req.query ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string').map(([k, v]) => [k, v.slice(0, 40)]));
     const timeZone = await orgTimeZone(db, site.orgId);
     return {
       db, orgId: site.orgId, orgName: site.orgName, slug: site.slug, lang: site.language as string, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''),
       base: this.base(req), timeZone, today: todayIn(timeZone), path, query, form: null as Record<string, string> | null,
       formFields: blockFormFields(site.orgId, path, this.now()),
+      viewer,
     };
+  }
+
+  /**
+   * The app sends a member here with a ticket (`POST website-login`): taken once, it becomes the site's cookie and the
+   * browser goes on to the page it came for. A ticket that is not good leads to the page asking to sign in.
+   */
+  @Public()
+  @Get('site/_login')
+  async login(@Query('ticket') ticket: unknown, @Query('to') to: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    const base = this.base(req);
+    const path = siteReturnPath(to);
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    const t = db && site?.membersOnly ? readSiteTicket(ticket, site.name, this.now()) : null;
+    const pv = db && site && t && this.usedTickets.take(t, this.now()) && (await isOrgMember(db, site.orgId, t.userId)) ? await activeStamp(db, t.userId) : null;
+    if (site && t && pv !== null) {
+      res.set('Set-Cookie', siteCookieHeader(siteSessionValue(t.userId, site.name, pv, this.now()), { path: base || '/', secure: !!req.headers['x-site-root'], maxAgeSec: SITE_SESSION_MS / 1000 }));
+    }
+    res.redirect(303, `${base}/${path}`);
+  }
+
+  /** Signs out of the site: the cookie goes, the page asking to sign in comes. */
+  @Public()
+  @Get('site/_logout')
+  logout(@Req() req: Request, @Res() res: Response): void {
+    const base = this.base(req);
+    res.set({ 'Cache-Control': 'no-store', 'Set-Cookie': siteCookieHeader('', { path: base || '/', secure: !!req.headers['x-site-root'], maxAgeSec: 0 }) });
+    res.redirect(303, `${base}/`);
   }
 
   @Public()
@@ -438,6 +517,8 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('Not found');
       return;
     }
+    const viewer = await this.admitted(db, site, req, res, siteReturnPath(String(path ?? '').toLowerCase()));
+    if (viewer === false) return;
     const pages = await this.pages(db, site.orgId);
     const wanted = String(path ?? '').toLowerCase();
     // The home page is the one at '', else the first.
@@ -454,17 +535,20 @@ export class PublicSiteController {
     const shell = {
       lang, siteTitle, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
       template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: site.footer, paths,
-      icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null,
+      icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null, viewer,
     };
+    // A site only for members: nobody else keeps a copy, search engines take nothing.
+    const cache = (seconds: number) => (site.membersOnly ? 'private, no-store' : `public, max-age=${seconds}`);
+    if (site.membersOnly) res.set('X-Robots-Tag', 'noindex, nofollow');
     if (!page) {
       // The site around it (menu, footer), a line and a way home; search engines take nothing of it.
       const missing = notFoundPage(lang, base);
-      res.status(404).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60' })
+      res.status(404).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': cache(60) })
         .send(siteHtml({ ...shell, pageTitle: missing.title, path: wanted, bodyHtml: missing.bodyHtml }));
       return;
     }
     const blocks = websiteBlocksFor(await this.orgs.modules(db, site.orgId));
-    const ctx = await this.blockContext(db, site, req, page === home ? '' : page.path);
+    const ctx = await this.blockContext(db, site, req, page === home ? '' : page.path, viewer);
     if (posted) {
       ctx.query = { [posted.id]: posted.state.slice(0, 40) };
       ctx.form = posted.form;
@@ -475,7 +559,7 @@ export class PublicSiteController {
     const picture = page.hero_document_id ?? firstPicture(page.body);
     const image = picture ? `${origin}/images/${picture}` : icon && icon.ext !== 'svg' ? `${origin}/logo.${icon.ext}?v=${icon.version}` : null;
     const meta = { description: pageDescription(page.body, page.hero_text), url: `${origin}/${here}`, image, wide: !!picture };
-    res.status(posted ? 422 : 200).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': posted ? 'no-store' : 'public, max-age=60' })
+    res.status(posted ? 422 : 200).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': posted ? 'no-store' : cache(60) })
       .send(siteHtml({ ...shell, pageTitle: page.title, path: here, bodyHtml, meta,
         hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
   }

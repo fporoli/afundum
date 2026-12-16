@@ -33,6 +33,12 @@ export async function mintSessionToken(db: Db, userId: string, email: string, ex
   return mintLocalToken(userId, email, expiresInSec, scope, state?.pv, lk);
 }
 
+/** The password stamp of an active account, for a session kept elsewhere (a members' website, site-session.ts); null when not active. */
+export async function activeStamp(db: Db, userId: string): Promise<string | null> {
+  const state = await accountState(db, userId);
+  return state?.active ? state.pv : null;
+}
+
 const checked = new Map<string, { ok: boolean; at: number }>();
 
 /**

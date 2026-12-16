@@ -23,6 +23,7 @@ import { DatePickerLocalization } from './ConfigField';
 import { parseResetHash, parseVerifyHash } from './resetHash';
 import { PLUGIN_PUBLIC_ROUTES } from './plugins';
 import { parseLibraryHash } from './libraryHash';
+import { parseSiteLoginHash, rememberSiteLogin } from './siteLoginHash';
 
 // A plugin's page opened without signing in (e.g. the expenses plugin's phone upload for a QR code).
 const publicRoute = PLUGIN_PUBLIC_ROUTES.map((r) => ({ route: r, match: r.match(window.location.hash) })).find((r) => r.match);
@@ -35,6 +36,13 @@ const VerifyEmail = lazy(() => import('./VerifyEmail'));
 // An organization's public library folders (`#/library/<slug>`), without signing in.
 const publicLibrary = parseLibraryHash(window.location.hash);
 const PublicLibrary = lazy(() => import('./PublicLibrary'));
+// A website only for members sent someone to sign in (#/site-login/<name>): kept for after the sign-in (App.tsx),
+// and the address goes back to the app's start.
+const siteLogin = parseSiteLoginHash(window.location.hash);
+if (siteLogin) {
+  try { rememberSiteLogin(siteLogin, window.sessionStorage); } catch { /* private browsing */ }
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+}
 
 const THEME_STORAGE_KEY = 'worktime.themeMode';
 

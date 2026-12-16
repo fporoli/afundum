@@ -47,7 +47,7 @@ import { ListsController } from './lists.controller';
 import { PublicLibraryController } from './public-library.controller';
 import { OrgMoveController } from './org-move.controller';
 import { OrgMoveService } from './org-move.service';
-import { WebsiteController } from './website.controller';
+import { WebsiteController, WebsiteLoginController } from './website.controller';
 import { PublicSiteController } from './public-site.controller';
 import { EventMailService } from './event-mail.service';
 import { CalendarMailService } from './calendar-mail.service';
@@ -183,6 +183,7 @@ const plugins = loadApiPlugins();
     PublicLibraryController,
     OrgMoveController,
     WebsiteController,
+    WebsiteLoginController,
     PublicSiteController,
     PublicNewsController,
     DocumentsController,

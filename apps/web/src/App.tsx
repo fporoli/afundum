@@ -22,6 +22,9 @@ import {
   useTheme,
 } from '@mui/material';
 import { Button } from './Button';
+import { ApiErrorAlert } from './ApiErrorAlert';
+import { apiRequest } from './apiRequest';
+import { takeSiteLogin } from './siteLoginHash';
 import { useI18n, type Locale } from './i18n';
 import { useBranding } from './theme';
 import { navColor } from './colorful';
@@ -311,6 +314,23 @@ export default function App() {
     const token = session.token;
     return token ? { Authorization: `Bearer ${token}` } : {};
   }, [session]);
+
+  // A website only for members sent someone here (#/site-login/<name>, kept by main.tsx): once signed in, back to it
+  // with a ticket; who is not a member of its organization is told so.
+  const [siteLoginError, setSiteLoginError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!session) return;
+    let store: Storage | null = null;
+    try { store = window.sessionStorage; } catch { /* private browsing */ }
+    const pending = store ? takeSiteLogin(store) : null;
+    if (!pending) return;
+    void (async () => {
+      const r = await apiRequest<{ ok: true; url: string }>(`${API}/website-login`, { method: 'POST', headers: await authHeaders(), body: { site: pending.site, to: pending.to } });
+      if (r.ok && r.data.url) window.location.replace(r.data.url);
+      else setSiteLoginError(r.ok ? 'website-not-member' : r.error);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.userId]);
 
   useEffect(() => {
     setPermissions(null);
@@ -1157,6 +1177,7 @@ export default function App() {
               of tabs) and pushes the whole page wider than a phone screen. */}
           <Container maxWidth="xl" sx={{ py: 3, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
             {demoWelcome && <DemoWelcome name={demoWelcome} onClose={() => setDemoWelcome(null)} />}
+            {siteLoginError && <ApiErrorAlert error={siteLoginError} onClose={() => setSiteLoginError(null)} />}
             <CopyNotice />
             <DesignModeNotice />
             {/* A licensed module whose license ended: its pages stay readable, nothing can be changed. */}

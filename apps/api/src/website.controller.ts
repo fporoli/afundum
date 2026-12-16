@@ -14,6 +14,7 @@ import { AuditService } from './audit.service';
 import { OrganizationsService } from './organizations.service';
 import { websiteBlocksFor } from './website';
 import { clock } from './clock';
+import { siteReturnPath, siteTicket } from './site-session';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id`;
@@ -139,7 +140,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, template, language, contact_email, custom_css, custom_html, footer FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const modules = await this.orgs.modules(tx, orgId);
@@ -157,7 +158,7 @@ export class WebsiteController {
         ORDER BY starts_at DESC LIMIT 300`)).rows : [];
       return {
         ok: true as const,
-        site: site ? { name: site.name, title: site.title, published: site.published, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer), url: siteAddress(site.name) } : null,
+        site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer), url: siteAddress(site.name) } : null,
         domain: sitesDomain(),
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
@@ -172,7 +173,7 @@ export class WebsiteController {
 
   /** Sets the name (subdomain), title and whether it is published. */
   @Put()
-  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown }, @Req() req: AuthenticatedRequest) {
+  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; membersOnly?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
@@ -180,6 +181,9 @@ export class WebsiteController {
       if (!name || ownHostLabels().includes(name)) return { ok: false as const, error: 'website-invalid-name' };
       const title = typeof body?.title === 'string' ? body.title.trim().slice(0, MAX_PAGE_TITLE) : '';
       const published = body?.published === true;
+      // A page opened before the switch came sends none: the stored value stays.
+      const keepMembers = body?.membersOnly === undefined;
+      const membersOnly = body?.membersOnly === true;
       const template = cleanTemplate(body?.template);
       const language = cleanSiteLanguage(body?.language);
       const contactEmail = cleanContactEmail(body?.contactEmail);
@@ -193,14 +197,15 @@ export class WebsiteController {
       const keepFooter = body?.footer === undefined;
       const footer = cleanFooter(body?.footer);
       if (!footer) return { ok: false as const, error: 'website-invalid-footer' };
-      const [before] = (await tx.execute(sql`SELECT published, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { published: boolean; custom_css: string; custom_html: string }[];
+      const [before] = (await tx.execute(sql`SELECT published, members_only, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { published: boolean; members_only: boolean; custom_css: string; custom_html: string }[];
       // Unique across the instance: the row of another organization is out of sight here (RLS), its unique index is not.
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
         await tx.execute(sql`
-          INSERT INTO websites (organization_id, name, title, published, template, language, contact_email, custom_css, custom_html, footer)
-          VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''}, ${JSON.stringify(footer)}::jsonb)
-          ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published, template = EXCLUDED.template, language = EXCLUDED.language,
+          INSERT INTO websites (organization_id, name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer)
+          VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${membersOnly}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''}, ${JSON.stringify(footer)}::jsonb)
+          ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published,
+            members_only = CASE WHEN ${keepMembers} THEN websites.members_only ELSE EXCLUDED.members_only END, template = EXCLUDED.template, language = EXCLUDED.language,
             contact_email = EXCLUDED.contact_email, custom_css = EXCLUDED.custom_css, custom_html = EXCLUDED.custom_html, footer = CASE WHEN ${keepFooter} THEN websites.footer ELSE EXCLUDED.footer END`);
       } catch {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
@@ -208,15 +213,18 @@ export class WebsiteController {
       }
       const storedHtml = customHtml.trim() ? customHtml : '';
       return {
-        ok: true as const, callerId, name, title, published, template, language, own: customCss.trim() !== '' || customHtml.trim() !== '',
+        ok: true as const, callerId, name, title, published, membersOnly: keepMembers ? (before?.members_only ?? false) : membersOnly, template, language,
+        membersChanged: !keepMembers && (before?.members_only ?? false) !== membersOnly, own: customCss.trim() !== '' || customHtml.trim() !== '',
         publishedChanged: (before?.published ?? false) !== published,
         designChanged: (before?.custom_css ?? '') !== customCss || (before?.custom_html ?? '') !== storedHtml,
       };
     });
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
-    void this.versions.record('websites', orgId, 'update', result.callerId, { name: result.name, title: result.title, published: result.published, template: result.template, language: result.language, ownDesign: result.own }).catch(() => {});
+    void this.versions.record('websites', orgId, 'update', result.callerId, { name: result.name, title: result.title, published: result.published, membersOnly: result.membersOnly, template: result.template, language: result.language, ownDesign: result.own }).catch(() => {});
     this.log(orgId, result.callerId, 'website.update', 'website', orgId);
+    // Who opened the site to everyone, or closed it to members, apart.
+    if (result.membersChanged) this.log(orgId, result.callerId, result.membersOnly ? 'website.members-only' : 'website.public', 'website', orgId);
     if (result.publishedChanged) this.log(orgId, result.callerId, result.published ? 'website.publish' : 'website.unpublish', 'website', orgId);
     // Own CSS and HTML go out on the public site as they are: who changed them, apart.
     if (result.designChanged) this.log(orgId, result.callerId, 'website.design', 'website', orgId);
@@ -473,5 +481,32 @@ export class WebsiteController {
       return;
     }
     await this.documents.send(res, doc);
+  }
+}
+
+/**
+ * Signing in on a website only for members (site-session.ts): the app asks for a ticket to the site it was sent from
+ * (`#/site-login/<name>`); only an active member of the site's organization gets one, for a published site of an
+ * organization with the module on. The answer is the site's address that takes the ticket.
+ */
+@Controller('website-login')
+export class WebsiteLoginController {
+  constructor(private readonly db: DbService, private readonly orgs: OrganizationsService) {}
+
+  @Post()
+  async ticket(@Body() body: { site?: unknown; to?: unknown }, @Req() req: AuthenticatedRequest) {
+    const db = this.db.getDb();
+    if (!db) return { ok: false as const, error: 'offline' };
+    const userId = req.user ? await callerUserId(db, req.user) : null;
+    const name = cleanSiteName(body?.site);
+    if (!userId || !name) return { ok: false as const, error: 'website-not-member' };
+    // The site's row is another organization's than the session's: read without its RLS, by the name only.
+    const [site] = (await db.execute(sql`SELECT organization_id AS "orgId" FROM websites WHERE name = ${name} AND published AND members_only`)).rows as { orgId: string }[];
+    const address = site ? siteAddress(name) : null;
+    if (!site || !address || !(await this.orgs.moduleOn(db, site.orgId, 'website')) || !(await isOrgMember(db, site.orgId, userId))) {
+      return { ok: false as const, error: 'website-not-member' };
+    }
+    const to = siteReturnPath(body?.to);
+    return { ok: true as const, url: `${address}_login?ticket=${encodeURIComponent(siteTicket(userId, name))}${to ? `&to=${encodeURIComponent(to)}` : ''}` };
   }
 }

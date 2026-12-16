@@ -9,6 +9,8 @@ import type { Db } from './db.service';
 import { clock } from './clock';
 import { purposeKey } from './jwt';
 import { listsBlockHtml } from './list-website';
+import { can } from './access';
+import { directoryPeople } from './directory.controller';
 
 /** The four languages a block's name comes in (the editor's "Insert block"). */
 export interface BlockNames { en: string; de: string; fr: string; it: string }
@@ -41,7 +43,15 @@ export interface WebsiteBlockContext {
   form: Record<string, string> | null;
   /** The hidden fields a block's form puts first (when it was drawn, signed; the page; a field only bots fill in). */
   formFields: string;
+  /**
+   * Who looks at a site only for members (signed in through the app, a member of the organization); null on a site
+   * for everyone. A block that shows more to members checks their permissions as the app would.
+   */
+  viewer?: SiteViewer | null;
 }
+
+/** A member signed in on a site only for members. */
+export interface SiteViewer { userId: string; name: string }
 
 /** What a block's form is taken with: the page's context and the visitor's address (for limits). */
 export interface WebsitePostContext extends WebsiteBlockContext {
@@ -197,6 +207,53 @@ registerWebsiteBlocks('lists', [{
   names: { en: 'Lists', de: 'Listen', fr: 'Listes', it: 'Liste' },
   render: (ctx) => listsBlockHtml(ctx.db, ctx.orgId, ctx.lang, ctx.base),
 }]);
+
+const DIRECTORY_TEXTS: Record<string, Record<string, string>> = {
+  de: { search: 'Suchen', find: 'Name, Funktion, Abteilung …', name: 'Name', position: 'Funktion', department: 'Abteilung', location: 'Standort', phone: 'Telefon', email: 'E-Mail', none: 'Niemand gefunden.', members: 'Das Verzeichnis zeigt sich nur auf einer Website für Mitglieder.' },
+  fr: { search: 'Rechercher', find: 'Nom, fonction, service …', name: 'Nom', position: 'Fonction', department: 'Service', location: 'Site', phone: 'Téléphone', email: 'E-mail', none: 'Personne trouvé.', members: 'L’annuaire ne s’affiche que sur un site réservé aux membres.' },
+  it: { search: 'Cerca', find: 'Nome, funzione, reparto …', name: 'Nome', position: 'Funzione', department: 'Reparto', location: 'Sede', phone: 'Telefono', email: 'E-mail', none: 'Nessuno trovato.', members: 'L’elenco si vede solo su un sito riservato ai membri.' },
+  en: { search: 'Search', find: 'Name, position, department …', name: 'Name', position: 'Position', department: 'Department', location: 'Location', phone: 'Phone', email: 'E-mail', none: 'Nobody found.', members: 'The directory only shows on a website for members.' },
+};
+
+/**
+ * The organization's directory (`[[directory]]`), only on a site for members and only to a viewer who may see the
+ * app's directory (`nav.directory` see): name, position, department, location, phone and e-mail, as the app's
+ * Verzeichnis shows them (directory.controller.ts), never presence or absences; a search (`?q=`) without script.
+ */
+registerWebsiteBlocks('website', [{
+  id: 'directory',
+  names: { en: 'Directory (members only)', de: 'Verzeichnis (nur für Mitglieder)', fr: 'Annuaire (membres seulement)', it: 'Elenco (solo membri)' },
+  render: async (ctx) => {
+    const x = DIRECTORY_TEXTS[ctx.lang] ?? DIRECTORY_TEXTS.en;
+    if (!ctx.viewer) return '';
+    if (!(await can(ctx.db, ctx.orgId, ctx.viewer.userId, 'nav.directory', 'see'))) return '';
+    const q = (ctx.query.q ?? '').trim().toLowerCase();
+    const people = (await directoryPeople(ctx.db, ctx.orgId, '')).filter((p) => !q
+      || [p.name, p.position, p.department, p.location, p.email, p.phone].some((v) => (v ?? '').toLowerCase().includes(q)));
+    const cell = (v: string | null) => `<td>${v ? escapeHtml(v) : ''}</td>`;
+    const search = `<form class="directory-search" method="get" action="${escapeHtml(`${ctx.base}/${ctx.path}`)}"><label><span class="sr">${escapeHtml(x.search)}</span>`
+      + `<input type="search" name="q" value="${escapeHtml(ctx.query.q ?? '')}" maxlength="40" placeholder="${escapeHtml(x.find)}"></label> <button class="button" type="submit">${escapeHtml(x.search)}</button></form>`;
+    if (!people.length) return `<div class="directory">${search}<p class="muted">${escapeHtml(x.none)}</p></div>`;
+    return `<div class="directory">${search}<div class="list-table"><table><thead><tr><th>${escapeHtml(x.name)}</th><th>${escapeHtml(x.position)}</th><th>${escapeHtml(x.department)}</th>`
+      + `<th>${escapeHtml(x.location)}</th><th>${escapeHtml(x.phone)}</th><th>${escapeHtml(x.email)}</th></tr></thead><tbody>${people.map((p) => `<tr><td>${escapeHtml(p.name)}</td>`
+      + `${cell(p.position)}${cell(p.department)}${cell(p.location)}`
+      + `<td>${p.phone ? `<a href="tel:${escapeHtml(p.phone.replace(/[^+\d]/g, ''))}">${escapeHtml(p.phone)}</a>` : ''}</td>`
+      + `<td>${p.email ? `<a href="mailto:${escapeHtml(p.email)}">${escapeHtml(p.email)}</a>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+  },
+}]);
+
+const MEMBERS_TEXTS: Record<string, { title: string; text: string; login: string; signedIn: string; logout: string }> = {
+  de: { title: 'Nur für Mitglieder', text: 'Diese Website ist nur für die Mitglieder von {{site}}. Bitte melden Sie sich an, um sie zu sehen.', login: 'Anmelden', signedIn: 'Angemeldet als {{name}}', logout: 'Abmelden' },
+  fr: { title: 'Réservé aux membres', text: 'Ce site est réservé aux membres de {{site}}. Connectez-vous pour le voir.', login: 'Se connecter', signedIn: 'Connecté·e en tant que {{name}}', logout: 'Se déconnecter' },
+  it: { title: 'Solo per i membri', text: 'Questo sito è riservato ai membri di {{site}}. Acceda per vederlo.', login: 'Accedi', signedIn: 'Accesso come {{name}}', logout: 'Esci' },
+  en: { title: 'Members only', text: 'This website is for the members of {{site}} only. Sign in to see it.', login: 'Sign in', signedIn: 'Signed in as {{name}}', logout: 'Sign out' },
+};
+
+/** The page a site only for members shows to someone not signed in: a line and the way to sign in through the app. */
+export function membersOnlyPage(lang: string, siteTitle: string, loginUrl: string): { title: string; bodyHtml: string } {
+  const x = MEMBERS_TEXTS[lang] ?? MEMBERS_TEXTS.en;
+  return { title: x.title, bodyHtml: `<p>${escapeHtml(x.text.replace('{{site}}', siteTitle))}</p>\n<p><a class="button" href="${escapeHtml(loginUrl)}">${escapeHtml(x.login)}</a></p>` };
+}
 
 const CONTACT_TEXTS: Record<string, Record<string, string>> = {
   de: { name: 'Name', email: 'E-Mail', message: 'Nachricht', remarks: 'Bemerkungen', choose: 'Bitte wählen', yes: 'ja', send: 'Senden', sent: 'Danke! Ihre Nachricht ist angekommen.', failed: 'Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es später noch einmal.', expired: 'Die Seite war zu lange offen. Bitte senden Sie die Nachricht noch einmal.' },
@@ -369,6 +426,8 @@ export interface SiteShell {
   footer?: SiteFooter | null;
   /** The paths of the site's pages (the footer links its legal notice only when that page is there). */
   paths?: readonly string[];
+  /** Who is signed in on a site only for members: the footer names them with a way to sign out. */
+  viewer?: SiteViewer | null;
 }
 
 /** The footer's words in the site's language. */
@@ -392,7 +451,7 @@ const SOCIAL_ICONS: Record<string, string> = {
  * The footer ({{footer}}): its text (Markdown, links only, no pictures), its social links, then the site's title, the
  * legal notice (when that page is there) and the product.
  */
-export function footerHtml(footer: SiteFooter | null | undefined, siteTitle: string, base: string, lang: string, paths: readonly string[] = []): string {
+export function footerHtml(footer: SiteFooter | null | undefined, siteTitle: string, base: string, lang: string, paths: readonly string[] = [], viewer?: SiteViewer | null): string {
   const words = FOOTER_TEXTS[lang] ?? FOOTER_TEXTS.en;
   const out: string[] = [];
   if (footer?.text.trim()) {
@@ -408,7 +467,9 @@ export function footerHtml(footer: SiteFooter | null | undefined, siteTitle: str
   }
   const imprint = footer?.imprint && paths.includes(footer.imprint)
     ? ` · <a href="${escapeHtml(`${base}/${footer.imprint}`)}">${escapeHtml(words.imprint)}</a>` : '';
-  out.push(`<div class="footer-meta">${escapeHtml(siteTitle)}${imprint} · ${escapeHtml(PRODUCT.name)}</div>`);
+  const m = MEMBERS_TEXTS[lang] ?? MEMBERS_TEXTS.en;
+  const signedIn = viewer ? ` · ${escapeHtml(m.signedIn.replace('{{name}}', viewer.name))} · <a href="${escapeHtml(`${base}/_logout`)}">${escapeHtml(m.logout)}</a>` : '';
+  out.push(`<div class="footer-meta">${escapeHtml(siteTitle)}${imprint} · ${escapeHtml(PRODUCT.name)}${signedIn}</div>`);
   return out.join('\n');
 }
 
@@ -486,7 +547,7 @@ export function siteHtml(s: SiteShell): string {
     hero,
     heading: s.hero ? '' : `<h1>${escapeHtml(s.pageTitle)}</h1>\n`,
     content: s.bodyHtml,
-    footer: footerHtml(s.footer, s.siteTitle, s.base, s.lang, s.paths),
+    footer: footerHtml(s.footer, s.siteTitle, s.base, s.lang, s.paths, s.viewer),
     product: escapeHtml(PRODUCT.name),
   });
   return `<!DOCTYPE html>
@@ -561,8 +622,8 @@ main>:first-child{margin-top:0}
 .gallery .pictures img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
 .contact{display:grid;gap:14px;max-width:560px}
 .contact label{display:grid;gap:4px;font-weight:600}
-.contact input,.contact textarea,.contact select{font:inherit;font-weight:400;padding:10px 12px;border:1px solid #c9d1da;border-radius:8px;background:#fff;color:inherit}
-.contact input:focus,.contact textarea:focus,.contact select:focus{outline:2px solid ${accent};outline-offset:1px;border-color:transparent}
+.contact input,.contact textarea,.contact select,.directory-search input{font:inherit;font-weight:400;padding:10px 12px;border:1px solid #c9d1da;border-radius:8px;background:#fff;color:inherit}
+.contact input:focus,.contact textarea:focus,.contact select:focus,.directory-search input:focus{outline:2px solid ${accent};outline-offset:1px;border-color:transparent}
 .contact button{justify-self:start;border:none;cursor:pointer;font:inherit;font-weight:600}
 .contact .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
 .contact fieldset{border:none;padding:0;margin:0;display:grid;gap:8px}
@@ -581,6 +642,10 @@ main>:first-child{margin-top:0}
 .board dd{margin:2px 0 0;font-weight:600}
 .site-list+.site-list{margin-top:40px}
 .site-list h3{margin:24px 0 8px}
+.directory-search{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;margin:0 0 16px}
+.directory-search label{flex:0 1 22rem}
+.directory-search input{width:100%;box-sizing:border-box;height:100%}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .list-table{overflow-x:auto}
 .list-table table{width:100%;border-collapse:collapse;background:#fff}
 .list-table th,.list-table td{text-align:left;padding:8px 12px;border-bottom:1px solid #e3e8f0;vertical-align:top}
@@ -763,7 +828,7 @@ blockquote{background:#181c22}
 .events li,.board div,.list-card,.list-table table{background:#181c22;border-color:#262c35}
 .events li{border-radius:14px;box-shadow:0 0 0 1px #262c35,0 0 24px ${accent}14}
 .list-table th,.list-table td,.news article{border-color:#262c35}
-.contact input,.contact textarea,.contact select{background:#181c22;border-color:#2e3540;color:#e4e7eb}
+.contact input,.contact textarea,.contact select,.directory-search input{background:#181c22;border-color:#2e3540;color:#e4e7eb}
 .contact .text{background:#181c22}
 .contact .hint{color:#8e98a4}
 .tile{background:#181c22;border-color:#262c35}

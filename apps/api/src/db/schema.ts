@@ -1942,6 +1942,32 @@ export const library_files = pgTable("library_files", {
 	pgPolicy("library_files_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 ]);
 
+export const websites = pgTable("websites", {
+	organization_id: uuid().primaryKey().notNull(),
+	name: text().notNull(),
+	title: text().default('').notNull(),
+	published: boolean().default(false).notNull(),
+	template: text().default('classic').notNull(),
+	language: text().default('de').notNull(),
+	contact_email: text(),
+	custom_css: text().default('').notNull(),
+	custom_html: text().default('').notNull(),
+	footer: jsonb().default({}).notNull(),
+	members_only: boolean().default(false).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "websites_organization_id_fkey"
+		}).onDelete("cascade"),
+	unique("websites_name_key").on(table.name),
+	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
+	check("websites_language_check", sql`language = ANY (ARRAY['de'::text, 'fr'::text, 'it'::text, 'en'::text])`),
+	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
+	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text, 'sporty'::text, 'journal'::text, 'dark'::text, 'sidebar'::text, 'playful'::text, 'bold'::text])`),
+]);
+
 export const website_albums = pgTable("website_albums", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -2056,31 +2082,6 @@ export const website_pages = pgTable("website_pages", {
 	unique("uq_website_pages_path").on(table.organization_id, table.path),
 	pgPolicy("website_pages_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("website_pages_path_check", sql`(path = ''::text) OR (path ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)`),
-]);
-
-export const websites = pgTable("websites", {
-	organization_id: uuid().primaryKey().notNull(),
-	name: text().notNull(),
-	title: text().default('').notNull(),
-	published: boolean().default(false).notNull(),
-	template: text().default('classic').notNull(),
-	language: text().default('de').notNull(),
-	contact_email: text(),
-	custom_css: text().default('').notNull(),
-	custom_html: text().default('').notNull(),
-	footer: jsonb().default({}).notNull(),
-}, (table) => [
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "websites_organization_id_fkey"
-		}).onDelete("cascade"),
-	unique("websites_name_key").on(table.name),
-	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
-	check("websites_language_check", sql`language = ANY (ARRAY['de'::text, 'fr'::text, 'it'::text, 'en'::text])`),
-	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
-	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text, 'sporty'::text, 'journal'::text, 'dark'::text, 'sidebar'::text, 'playful'::text, 'bold'::text])`),
 ]);
 
 export const organization_mail = pgTable("organization_mail", {
