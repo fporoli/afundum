@@ -3,7 +3,7 @@ import {
   Alert, Box, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, LinearProgress, Link, Paper, Stack, Switch, Tab, Tabs,
   TextField, Tooltip, Typography,
 } from '@mui/material';
-import { SIGNUP_CAPACITY_MAX, type SignupStatus } from '@apensum/shared/eventSignup';
+import { SIGNUP_CAPACITY_MAX, SIGNUP_KEEP_DAYS, type SignupStatus } from '@apensum/shared/eventSignup';
 import type { ContactField } from '@apensum/shared/website';
 import { buildXlsx, type Cell, type SheetColumn } from '@apensum/shared/xlsx';
 import { Button } from './Button';
@@ -143,6 +143,7 @@ export function EventSignupsDialog({ orgId, authHeaders, event, onClose, onChang
                 <Button startIcon={<DownloadIcon />} disabled={!signups.length} onClick={exportXlsx}>{t('events.signups.export')}</Button>
               </Stack>
               {!signups.length && !api.loading && <Typography color="text.secondary">{t('events.signups.none')}</Typography>}
+              <Typography variant="body2" color="text.secondary">{t('events.signups.kept', { days: String(SIGNUP_KEEP_DAYS) })}</Typography>
               {signups.map((s) => (
                 <Paper key={s.id} variant="outlined" sx={{ p: 1.5, opacity: s.status === 'cancelled' ? 0.6 : 1 }}>
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>

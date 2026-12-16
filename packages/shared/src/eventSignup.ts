@@ -9,6 +9,8 @@ export const SIGNUP_STATUSES: readonly SignupStatus[] = ['pending', 'confirmed',
 
 /** The most seats a date offers. */
 export const SIGNUP_CAPACITY_MAX = 10_000;
+/** Days after a date ends (its start without an end) until its sign-ups are deleted (`core.signupPurge`). */
+export const SIGNUP_KEEP_DAYS = 30;
 /** How long the link of an unconfirmed sign-up holds (ms); then it is as if it had not been. */
 export const SIGNUP_PENDING_MS = 48 * 60 * 60 * 1000;
 

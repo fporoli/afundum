@@ -53,6 +53,7 @@ import { PublicSiteController } from './public-site.controller';
 import { EventMailService } from './event-mail.service';
 import { CalendarMailService } from './calendar-mail.service';
 import { EventInboxService } from './event-inbox.service';
+import { EventSignupsPurgeService } from './event-signups-purge.service';
 import { PublicNewsController } from './public-news.controller';
 import { DocumentsController, PersonDocumentsController } from './documents.controller';
 import { DirectoryController } from './directory.controller';
@@ -282,6 +283,7 @@ const plugins = loadApiPlugins();
     EventMailService,
     CalendarMailService,
     EventInboxService,
+    EventSignupsPurgeService,
     BasicDataService,
     FieldsService,
     { provide: API_PLUGINS, useValue: plugins.plugins },
