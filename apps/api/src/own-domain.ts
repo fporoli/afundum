@@ -45,30 +45,47 @@ export function instanceDomain(domain: string, env: NodeJS.ProcessEnv = process.
   return own.some((d) => domain === d || domain.endsWith(`.${d}`));
 }
 
-/** What DNS says about an own domain: the TXT record holds the token, the domain points to the site. */
-export interface OwnDomainCheck { txt: boolean; points: boolean }
+/**
+ * What DNS says about an own domain: the TXT record holds the token, the domain points to the site, and resolvers that
+ * check DNSSEC (as Let's Encrypt does) find it (`secure` false: they answer SERVFAIL, so no certificate comes).
+ */
+export interface OwnDomainCheck { txt: boolean; points: boolean; secure: boolean }
 
 /** The lookups a check makes (replaceable in tests). */
 export interface DnsLookups {
   txt(name: string): Promise<string[][]>;
   cname(name: string): Promise<string[]>;
   a(name: string): Promise<string[]>;
+  /** The domain's addresses through a resolver that checks DNSSEC: 'servfail' when it refuses to answer. */
+  validated(name: string): Promise<'ok' | 'servfail' | 'unknown'>;
 }
+
+/**
+ * Quad9 (a Swiss foundation) checks DNSSEC; the system's resolver may not, and found a domain whose signatures are
+ * broken (a `www` zone of its own below a signed domain) that Let's Encrypt then refused.
+ */
+const VALIDATING_RESOLVERS = ['9.9.9.9', '149.112.112.112'];
 
 function systemDns(): DnsLookups {
   const r = new Resolver({ timeout: 4000, tries: 2 });
-  return { txt: (n) => r.resolveTxt(n), cname: (n) => r.resolveCname(n), a: (n) => r.resolve4(n) };
+  const v = new Resolver({ timeout: 4000, tries: 2 });
+  v.setServers(VALIDATING_RESOLVERS);
+  return {
+    txt: (n) => r.resolveTxt(n), cname: (n) => r.resolveCname(n), a: (n) => r.resolve4(n),
+    validated: (n) => v.resolve4(n).then(() => 'ok' as const, (e: { code?: string }) => (e?.code === 'ESERVFAIL' ? 'servfail' : e?.code === 'ENODATA' || e?.code === 'ENOTFOUND' ? 'ok' : 'unknown')),
+  };
 }
 
 const none = <T>(p: Promise<T[]>): Promise<T[]> => p.catch(() => []);
 
 /**
  * Looks the domain up: its TXT record `_site-verify.<domain>` must hold `site-verify=<token>`; the domain must be a
- * CNAME to the site's address, or (a provider that flattens it) have the same IPv4 addresses. In development
- * (websites on localhost) nothing can be looked up: both count as found.
+ * CNAME to the site's address, or (a provider that flattens it) have the same IPv4 addresses; and a resolver that
+ * checks DNSSEC must not refuse it (`secure`). In development (websites on localhost) nothing can be looked up: all
+ * count as found.
  */
 export async function checkOwnDomain(domain: string, token: string, siteHost: string, dns: DnsLookups = systemDns(), env: NodeJS.ProcessEnv = process.env): Promise<OwnDomainCheck> {
-  if (sitesDomain(env) === 'localhost') return { txt: true, points: true };
+  if (sitesDomain(env) === 'localhost') return { txt: true, points: true, secure: true };
   const record = ownDomainRecord(domain, token);
   const txts = await none(dns.txt(record.name));
   const txt = txts.some((parts) => parts.join('').trim() === record.value);
@@ -78,5 +95,7 @@ export async function checkOwnDomain(domain: string, token: string, siteHost: st
     const [mine, ours] = await Promise.all([none(dns.a(domain)), none(dns.a(siteHost))]);
     points = mine.length > 0 && mine.every((ip) => ours.includes(ip));
   }
-  return { txt, points };
+  // Only a clear SERVFAIL counts: Quad9 out of reach must not hold a domain back.
+  const secure = (await dns.validated(domain).catch(() => 'unknown' as const)) !== 'servfail';
+  return { txt, points, secure };
 }

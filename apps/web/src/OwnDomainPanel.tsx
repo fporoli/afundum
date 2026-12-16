@@ -15,17 +15,26 @@ export interface OwnDomainInfo {
   txt: { name: string; value: string };
 }
 
+/**
+ * A record's name as most providers ask for it: without the domain they add themselves (`_site-verify.www` for
+ * `_site-verify.www.fc.ch` in the zone `fc.ch`); entered in full, it became `….fc.ch.fc.ch`.
+ */
+export function shortRecordName(name: string, domain: string): string {
+  const zone = domain.replace(/^www\./, '');
+  return name.endsWith(`.${zone}`) ? name.slice(0, -(zone.length + 1)) : name;
+}
+
 /** One DNS record to enter at the domain's provider: its kind, name and value, selectable to copy. */
-function DnsRecord({ kind, name, value, found }: { kind: string; name: string; value: string; found: boolean | null }) {
+function DnsRecord({ kind, name, short, value, found }: { kind: string; name: string; short: string; value: string; found: boolean | null }) {
   const { t } = useI18n();
-  const field = (label: string, v: string) => (
-    <TextField size="small" label={label} value={v} fullWidth onFocus={(e) => e.target.select()}
+  const field = (label: string, v: string, hint?: string) => (
+    <TextField size="small" label={label} value={v} fullWidth onFocus={(e) => e.target.select()} helperText={hint}
       slotProps={{ htmlInput: { readOnly: true, spellCheck: false, style: { fontFamily: 'monospace', fontSize: 13 } } }} />
   );
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-      <Chip label={kind} size="small" sx={{ minWidth: 64, fontFamily: 'monospace' }} />
-      {field(t('website.domain.recordName'), name)}
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
+      <Chip label={kind} size="small" sx={{ minWidth: 64, fontFamily: 'monospace', mt: { sm: 1 } }} />
+      {field(t('website.domain.recordName'), name, short !== name ? t('website.domain.shortName', { short }) : undefined)}
       {field(t('website.domain.recordValue'), value)}
       {found !== null && (found
         ? <CheckCircleIcon color="success" aria-label={t('website.domain.found')} />
@@ -45,7 +54,7 @@ export function OwnDomainPanel({ base, authHeaders, info, onChanged }: {
   const [domain, setDomain] = useState(info?.domain ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [check, setCheck] = useState<{ txt: boolean; points: boolean; verified: boolean } | null>(null);
+  const [check, setCheck] = useState<{ txt: boolean; points: boolean; secure: boolean; verified: boolean } | null>(null);
   useEffect(() => { setDomain(info?.domain ?? ''); setCheck(null); }, [info?.domain]);
   const cleaned = cleanOwnDomain(domain);
 
@@ -61,10 +70,10 @@ export function OwnDomainPanel({ base, authHeaders, info, onChanged }: {
   async function runCheck() {
     setBusy(true);
     setError(null);
-    const answer = await apiRequest<{ txt: boolean; points: boolean; verified: boolean }>(`${base}/domain/check`, { method: 'POST', headers: await authHeaders() });
+    const answer = await apiRequest<{ txt: boolean; points: boolean; secure?: boolean; verified: boolean }>(`${base}/domain/check`, { method: 'POST', headers: await authHeaders() });
     setBusy(false);
     if (!answer.ok) return setError(errorText(t, answer));
-    setCheck({ txt: answer.data.txt, points: answer.data.points, verified: answer.data.verified });
+    setCheck({ txt: answer.data.txt, points: answer.data.points, secure: answer.data.secure !== false, verified: answer.data.verified });
     if (answer.data.verified && !info?.verified) onChanged();
   }
 
@@ -92,10 +101,11 @@ export function OwnDomainPanel({ base, authHeaders, info, onChanged }: {
               {info.verified
                 ? <Alert severity="success">{t('website.domain.verified', { domain: info.domain })}</Alert>
                 : <Typography variant="body2">{t('website.domain.steps')}</Typography>}
-              <DnsRecord kind="CNAME" name={info.cname.name} value={info.cname.value} found={check ? check.points : null} />
-              <DnsRecord kind="TXT" name={info.txt.name} value={info.txt.value} found={check ? check.txt : null} />
+              <DnsRecord kind="CNAME" name={info.cname.name} short={shortRecordName(info.cname.name, info.domain)} value={info.cname.value} found={check ? check.points : null} />
+              <DnsRecord kind="TXT" name={info.txt.name} short={shortRecordName(info.txt.name, info.domain)} value={info.txt.value} found={check ? check.txt : null} />
               <Typography variant="body2" color="text.secondary">{t('website.domain.bare', { bare: info.domain.replace(/^www\./, ''), domain: info.domain })}</Typography>
-              {check && !check.verified && <Alert severity="info">{t('website.domain.notYet')}</Alert>}
+              {check && !check.secure && <Alert severity="error">{t('website.domain.dnssec', { domain: info.domain })}</Alert>}
+              {check && check.secure && !check.verified && <Alert severity="info">{t('website.domain.notYet')}</Alert>}
               <Box><Button disabled={busy} onClick={() => void runCheck()}>{t('website.domain.check')}</Button></Box>
             </Box>
           )}

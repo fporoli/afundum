@@ -289,7 +289,7 @@ export class WebsiteController {
     if (!read.ok) return read;
     // DNS is asked outside the transaction (it may take seconds).
     const found = await checkOwnDomain(read.domain, read.token, `${read.name}.${sitesDomain() ?? ''}`);
-    if (read.verified || !found.txt || !found.points) return { ok: true, ...found, verified: read.verified };
+    if (read.verified || !found.txt || !found.points || !found.secure) return { ok: true, ...found, verified: read.verified };
     const stored = await runInOrg(this.db, orgId, async (tx) => {
       try {
         await tx.execute(sql`SAVEPOINT own_domain`);
