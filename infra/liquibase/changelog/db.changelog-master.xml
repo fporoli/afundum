@@ -212,6 +212,7 @@
     <include file="195-website-footer.sql" relativeToChangelogFile="true"/>
     <include file="196-website-designs.sql" relativeToChangelogFile="true"/>
     <include file="197-drop-user-two-factor.sql" relativeToChangelogFile="true"/>
+    <include file="198-website-subpages.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

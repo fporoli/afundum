@@ -37,9 +37,13 @@ test('page paths', () => {
 test('a page is cut at its blocks', () => {
   assert.deepEqual(pageParts('# Hallo\n\nWillkommen\n[[events]]\n\nMehr\n  [[club_join]]  \n'), [
     { kind: 'text', markdown: '# Hallo\n\nWillkommen' },
-    { kind: 'block', id: 'events' },
+    { kind: 'block', id: 'events', params: [] },
     { kind: 'text', markdown: 'Mehr' },
-    { kind: 'block', id: 'club_join' },
+    { kind: 'block', id: 'club_join', params: [] },
+  ]);
+  // A block's line may carry parameters, in order and repeatable.
+  assert.deepEqual(pageParts('[[contact title="Kurs" choice="Tag*: Mo | Di" choice="Zeit: früh"]]'), [
+    { kind: 'block', id: 'contact', params: [['title', 'Kurs'], ['choice', 'Tag*: Mo | Di'], ['choice', 'Zeit: früh']] },
   ]);
   // Inside a line it is text.
   assert.deepEqual(pageParts('see [[events]] below'), [{ kind: 'text', markdown: 'see [[events]] below' }]);

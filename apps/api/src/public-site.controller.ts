@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteLanguage, cleanTemplate, firstPicture, MAX_CONTACT_MESSAGE, pageDescription, readFooter, siteNameOfHost, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteLanguage, cleanTemplate, contactSpec, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactTokenAge, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactTokenAge, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -34,16 +34,50 @@ export const CONTACT_EDITORS = 10;
 const oneLine = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 
 /** The mail a website's contact form sends to the organization's address (never to one from the form), the visitor as Reply-To; null when unusable. */
-export function siteContactMail(form: Record<string, unknown>, to: string, siteTitle: string, url: string): MailOptions | null {
+/**
+ * The answers to a contact form's questions (`f1`, `f2`, ... as `contactFormHtml` names them), checked against the
+ * questions the page asks (never what the form claims): a choice only one of its answers, several only theirs, a
+ * required one given; null when one is missing or not offered.
+ */
+export function contactAnswers(form: Record<string, unknown>, spec: ContactSpec): { label: string; answer: string }[] | null {
+  const out: { label: string; answer: string }[] = [];
+  for (const [i, f] of spec.fields.entries()) {
+    const raw = form[`f${i + 1}`];
+    const given = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter((v): v is string => typeof v === 'string').map((v) => oneLine(v, MAX_CONTACT_ANSWER)).filter(Boolean);
+    let answer: string;
+    if (f.type === 'text') answer = given[0] ?? '';
+    else if (f.type === 'check') answer = given.length ? 'ja' : 'nein';
+    else {
+      if (given.some((g) => !f.options.includes(g)) || (f.type === 'choice' && given.length > 1)) return null;
+      answer = f.options.filter((o) => given.includes(o)).join(', ');
+    }
+    if (f.required && (f.type === 'check' ? !given.length : !answer)) return null;
+    out.push({ label: f.label, answer: answer || '–' });
+  }
+  return out;
+}
+
+export function siteContactMail(form: Record<string, unknown>, to: string, siteTitle: string, url: string, spec: ContactSpec = { title: '', when: '', fields: [] }): MailOptions | null {
   const name = oneLine(form.name, 120);
   const email = oneLine(form.email, 200);
   const message = typeof form.message === 'string' ? form.message.trim().slice(0, MAX_CONTACT_MESSAGE) : '';
-  if (!name || !isValidEmail(email) || message.length < 2) return null;
+  const asks = spec.fields.length > 0;
+  // A form with questions has its message optional; a plain one needs it.
+  if (!name || !isValidEmail(email) || (!asks && message.length < 2)) return null;
+  const answers = contactAnswers(form, spec);
+  if (!answers) return null;
+  const what = spec.title ? oneLine(spec.title, 120) : 'Kontaktformular';
   return {
     to,
     replyTo: email,
-    subject: `[${oneLine(siteTitle, 80)}] Kontaktformular: ${name}`,
-    text: [`Name: ${name}`, `E-Mail: ${email}`, '', message, '', '-- ', `Gesendet über das Kontaktformular auf ${url}. "Antworten" geht direkt an die Absenderin/den Absender.`].join('\n'),
+    subject: `[${oneLine(siteTitle, 80)}] ${what}: ${name}`,
+    text: [
+      ...(spec.title ? [spec.title, ...(spec.when ? [spec.when] : []), ''] : []),
+      `Name: ${name}`, `E-Mail: ${email}`,
+      ...(answers.length ? ['', ...answers.map((a) => `${a.label}: ${a.answer}`)] : []),
+      ...(message ? ['', message] : []),
+      '', '-- ', `Gesendet über das Kontaktformular auf ${url}. "Antworten" geht direkt an die Absenderin/den Absender.`,
+    ].join('\n'),
   };
 }
 
@@ -60,6 +94,21 @@ export function siteLogo(branding: unknown): { ext: string; mime: string; bytes:
   if (!m || !ext) return null;
   const bytes = Buffer.from(m[2], 'base64');
   return { ext, mime: m[1], bytes, version: createHash('sha256').update(bytes).digest('hex').slice(0, 10) };
+}
+
+interface SitePageRow { id: string; parent_id: string | null; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }
+
+/**
+ * A page's subpages as tiles (`[[subpages]]`): those in the menu under it, each with its title picture (else its first
+ * own picture), its title, the line over its picture (else the start of its text) and its address.
+ */
+export function subpageTiles(page: { id: string }, pages: readonly SitePageRow[], base: string): Tile[] {
+  return pages.filter((p) => p.parent_id === page.id && p.in_menu && p.path !== '').map((p) => ({
+    title: p.title,
+    href: `${base}/${p.path}`,
+    picture: p.hero_document_id ?? firstPicture(p.body),
+    text: pageDescription(p.body, p.hero_text, 140),
+  }));
 }
 
 /**
@@ -113,9 +162,9 @@ export class PublicSiteController {
   }
 
   /** The site's pages in the menu's order. */
-  private async pages(db: Db, orgId: string): Promise<{ path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }[]> {
-    return (await db.execute(sql`SELECT path, title, body, in_menu, hero_document_id, hero_text FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`))
-      .rows as { path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }[];
+  private async pages(db: Db, orgId: string): Promise<SitePageRow[]> {
+    return (await db.execute(sql`SELECT id, parent_id, path, title, body, in_menu, hero_document_id, hero_text FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`))
+      .rows as unknown as SitePageRow[];
   }
 
   /** For the edge proxy's on-demand certificates: 200 for a published website's host, else 404. */
@@ -262,16 +311,23 @@ export class PublicSiteController {
       return;
     }
     const page = cleanPagePath(form?.page) ?? '';
-    const back = (state: string) => res.redirect(303, `${this.base(req)}/${page}?contact=${state}#contact`);
+    const index = Math.max(0, Math.min(50, Number.parseInt(String(form?.form ?? '0'), 10) || 0));
+    const back = (state: string) => res.redirect(303, `${this.base(req)}/${page}?contact=${state}${index ? `&form=${index}` : ''}#${contactAnchor(index)}`);
     if (oneLine(form?.website, 200)) return back('sent');
     const age = contactTokenAge(site.orgId, form?.t, this.now());
     if (age === null || age > SITE_CONTACT_MAX_MS) return back('expired');
-    if (age < SITE_CONTACT_MIN_MS || spamReason({ name: oneLine(form?.name, 120), message: typeof form?.message === 'string' ? form.message : '' })) {
+    // The questions are the page's own: its contact block of that place (the home page at '', else the first).
+    const pages = await this.pages(db, site.orgId);
+    const shown = page === '' ? pages.find((p) => p.path === '') ?? pages[0] : pages.find((p) => p.path === page);
+    const block = shown ? pageParts(shown.body).filter((x) => x.kind === 'block' && x.id === 'contact')[index] : undefined;
+    const spec = contactSpec(block?.kind === 'block' ? block.params : []);
+    const texts = Object.entries(form ?? {}).filter(([k]) => /^f\d{1,2}$/.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string').join('\n');
+    if (age < SITE_CONTACT_MIN_MS || spamReason({ name: oneLine(form?.name, 120), message: `${typeof form?.message === 'string' ? form.message : ''}\n${texts}` })) {
       // eslint-disable-next-line no-console
       console.log('website contact: message dropped as spam');
       return back('sent');
     }
-    const mail = siteContactMail(form ?? {}, row.contact_email, site.title || site.orgName, `${site.name}.${sitesDomain() ?? ''}`);
+    const mail = siteContactMail(form ?? {}, row.contact_email, site.title || site.orgName, `${site.name}.${sitesDomain() ?? ''}`, spec);
     if (!mail) return back('failed');
     if (!this.allow(clientIp(req), site.orgId)) return back('failed');
     try {
@@ -391,7 +447,7 @@ export class PublicSiteController {
     const siteTitle = site.title || site.orgName;
     const home = pages.find((p) => p.path === '') ?? pages[0];
     const paths = pages.map((p) => (p === home ? '' : p.path));
-    const menu = pages.filter((p) => p.in_menu || p === home).map((p) => ({ path: p === home ? '' : p.path, title: p.title }));
+    const menu = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null);
     const logo = (site.branding as { logo?: unknown } | null)?.logo;
     const icon = siteLogo(site.branding);
     const origin = this.origin(req, site);
@@ -413,7 +469,7 @@ export class PublicSiteController {
       ctx.query = { [posted.id]: posted.state.slice(0, 40) };
       ctx.form = posted.form;
     }
-    const bodyHtml = await pageBodyHtml(page.body, ctx, blocks);
+    const bodyHtml = await pageBodyHtml(page.body, ctx, blocks, { subpages: subpageTiles(page, pages, base) });
     const here = page === home ? '' : page.path;
     // A link preview's picture: the page's title picture, else its first own picture, else the logo (not an SVG: previews skip those).
     const picture = page.hero_document_id ?? firstPicture(page.body);

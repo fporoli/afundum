@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_MESSAGE, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageParts, type SiteFooter, type SiteTemplate } from '@apensum/shared/website';
+import { CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageParts, splitTiles, type MenuItem, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -57,10 +57,13 @@ export interface WebsitePostContext extends WebsiteBlockContext {
  * `sent` (the visitor comes back to the page with `?<id>=sent#<id>`) or an error code (the page is drawn again with
  * `query[<id>]` the code and `form` what was sent).
  */
+/** Where a block stands: its line's parameters (`[[contact title="..."]]`) and which of the page's blocks of its id it is (0 the first). */
+export interface WebsiteBlockPlace { params: BlockParams; index: number }
+
 export interface WebsiteBlock {
   id: string;
   names: BlockNames;
-  render: (ctx: WebsiteBlockContext) => Promise<string>;
+  render: (ctx: WebsiteBlockContext, place?: WebsiteBlockPlace) => Promise<string>;
   post?: (ctx: WebsitePostContext, form: Record<string, string>) => Promise<string>;
 }
 
@@ -178,10 +181,13 @@ registerWebsiteBlocks('website', [{
 }, {
   id: 'contact',
   names: { en: 'Contact form', de: 'Kontaktformular', fr: 'Formulaire de contact', it: 'Modulo di contatto' },
-  render: async (ctx) => {
+  render: async (ctx, place) => {
     const [site] = (await ctx.db.execute(sql`SELECT contact_email FROM websites WHERE organization_id = ${ctx.orgId}::uuid`)).rows as { contact_email: string | null }[];
     if (!site?.contact_email) return '';
-    return contactFormHtml(ctx.lang, ctx.base, ctx.path, ctx.query.contact ?? '', contactToken(ctx.orgId));
+    const index = place?.index ?? 0;
+    // The state after sending is this form's only (the page may have several).
+    const mine = (ctx.query.form ?? '0') === String(index);
+    return contactFormHtml(ctx.lang, ctx.base, ctx.path, mine ? ctx.query.contact ?? '' : '', contactToken(ctx.orgId), contactSpec(place?.params ?? []), index);
   },
 }]);
 
@@ -193,23 +199,50 @@ registerWebsiteBlocks('lists', [{
 }]);
 
 const CONTACT_TEXTS: Record<string, Record<string, string>> = {
-  de: { name: 'Name', email: 'E-Mail', message: 'Nachricht', send: 'Senden', sent: 'Danke! Ihre Nachricht ist angekommen.', failed: 'Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es später noch einmal.', expired: 'Die Seite war zu lange offen. Bitte senden Sie die Nachricht noch einmal.' },
-  fr: { name: 'Nom', email: 'E-mail', message: 'Message', send: 'Envoyer', sent: 'Merci ! Votre message est bien arrivé.', failed: 'Le message n’a pas pu être envoyé. Veuillez réessayer plus tard.', expired: 'La page est restée ouverte trop longtemps. Veuillez renvoyer le message.' },
-  it: { name: 'Nome', email: 'E-mail', message: 'Messaggio', send: 'Invia', sent: 'Grazie! Il suo messaggio è arrivato.', failed: 'Non è stato possibile inviare il messaggio. Riprovi più tardi.', expired: 'La pagina è rimasta aperta troppo a lungo. Invii di nuovo il messaggio.' },
-  en: { name: 'Name', email: 'E-mail', message: 'Message', send: 'Send', sent: 'Thank you! Your message has arrived.', failed: 'The message could not be sent. Please try again later.', expired: 'The page was open too long. Please send the message again.' },
+  de: { name: 'Name', email: 'E-Mail', message: 'Nachricht', remarks: 'Bemerkungen', choose: 'Bitte wählen', yes: 'ja', send: 'Senden', sent: 'Danke! Ihre Nachricht ist angekommen.', failed: 'Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es später noch einmal.', expired: 'Die Seite war zu lange offen. Bitte senden Sie die Nachricht noch einmal.' },
+  fr: { name: 'Nom', email: 'E-mail', message: 'Message', remarks: 'Remarques', choose: 'Veuillez choisir', yes: 'oui', send: 'Envoyer', sent: 'Merci ! Votre message est bien arrivé.', failed: 'Le message n’a pas pu être envoyé. Veuillez réessayer plus tard.', expired: 'La page est restée ouverte trop longtemps. Veuillez renvoyer le message.' },
+  it: { name: 'Nome', email: 'E-mail', message: 'Messaggio', remarks: 'Osservazioni', choose: 'Scelga', yes: 'sì', send: 'Invia', sent: 'Grazie! Il suo messaggio è arrivato.', failed: 'Non è stato possibile inviare il messaggio. Riprovi più tardi.', expired: 'La pagina è rimasta aperta troppo a lungo. Invii di nuovo il messaggio.' },
+  en: { name: 'Name', email: 'E-mail', message: 'Message', remarks: 'Remarks', choose: 'Please choose', yes: 'yes', send: 'Send', sent: 'Thank you! Your message has arrived.', failed: 'The message could not be sent. Please try again later.', expired: 'The page was open too long. Please send the message again.' },
 };
 
-/** The contact form (no script): a hidden field only bots fill in, a signed time to tell a bot's speed; after sending a line saying how it went. */
-export function contactFormHtml(lang: string, base: string, path: string, state: string, token: string): string {
+/** A contact form's anchor: `contact` for the page's first, `contact-<n>` for the others. */
+export function contactAnchor(index: number): string {
+  return index ? `contact-${index}` : 'contact';
+}
+
+/** A question's field (`f<n>`, n from 1): a line, choices of one or several, a tick; escaped, required ones marked. */
+function contactFieldHtml(f: ContactSpec['fields'][number], n: number, x: Record<string, string>): string {
+  const name = `f${n}`;
+  const label = `${escapeHtml(f.label)}${f.required ? ' *' : ''}`;
+  const req = f.required ? ' required' : '';
+  if (f.type === 'text') return `<label>${label}<input name="${name}" maxlength="${MAX_CONTACT_ANSWER}"${req}></label>`;
+  if (f.type === 'check') return `<label class="check"><input type="checkbox" name="${name}" value="${escapeHtml(x.yes)}"${req}> <span>${label}</span></label>`;
+  if (f.type === 'choice' && f.options.length > 5) {
+    return `<label>${label}<select name="${name}"${req}><option value="">${escapeHtml(x.choose)}</option>${f.options.map((o) => `<option>${escapeHtml(o)}</option>`).join('')}</select></label>`;
+  }
+  const kind = f.type === 'choice' ? 'radio' : 'checkbox';
+  // A required choice of one: the browser asks for one of the radios; of several: the server checks it.
+  return `<fieldset><legend>${label}</legend>${f.options.map((o) => `<label class="check"><input type="${kind}" name="${name}" value="${escapeHtml(o)}"${kind === 'radio' ? req : ''}> <span>${escapeHtml(o)}</span></label>`).join('')}</fieldset>`;
+}
+
+/**
+ * The contact form (no script): a hidden field only bots fill in, a signed time to tell a bot's speed; after sending a
+ * line saying how it went. With a spec (`[[contact title="..." choice="..."]]`): its title, its line and its questions
+ * before the message, which is then optional ("Remarks"); `index` tells the page's forms apart.
+ */
+export function contactFormHtml(lang: string, base: string, path: string, state: string, token: string, spec: ContactSpec = { title: '', when: '', fields: [] }, index = 0): string {
   const x = CONTACT_TEXTS[lang] ?? CONTACT_TEXTS.en;
-  if (state === 'sent') return `<p class="notice" id="contact" role="status">${escapeHtml(x.sent)}</p>`;
+  const id = contactAnchor(index);
+  const head = `${spec.title ? `<h3>${escapeHtml(spec.title)}</h3>` : ''}${spec.when ? `<p class="hint">${escapeHtml(spec.when)}</p>` : ''}`;
+  if (state === 'sent') return `<div class="contact-done" id="${id}">${head}<p class="notice" role="status">${escapeHtml(x.sent)}</p></div>`;
   const notice = state === 'failed' || state === 'expired' ? `<p class="notice error" role="alert">${escapeHtml(x[state])}</p>` : '';
-  return `<form class="contact" id="contact" method="post" action="${escapeHtml(`${base}/contact`)}">${notice}
-<input type="hidden" name="t" value="${escapeHtml(token)}"><input type="hidden" name="page" value="${escapeHtml(path)}">
+  const asks = spec.fields.length > 0;
+  return `<form class="contact" id="${id}" method="post" action="${escapeHtml(`${base}/contact`)}">${head}${notice}
+<input type="hidden" name="t" value="${escapeHtml(token)}"><input type="hidden" name="page" value="${escapeHtml(path)}"><input type="hidden" name="form" value="${index}">
 <p class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></p>
-<label>${escapeHtml(x.name)}<input name="name" required maxlength="120" autocomplete="name"></label>
-<label>${escapeHtml(x.email)}<input type="email" name="email" required maxlength="200" autocomplete="email"></label>
-<label>${escapeHtml(x.message)}<textarea name="message" required rows="6" maxlength="${MAX_CONTACT_MESSAGE}"></textarea></label>
+<div class="row"><label>${escapeHtml(x.name)}<input name="name" required maxlength="120" autocomplete="name"></label>
+<label>${escapeHtml(x.email)}<input type="email" name="email" required maxlength="200" autocomplete="email"></label></div>
+${spec.fields.map((f, i) => contactFieldHtml(f, i + 1, x)).join('\n')}${asks ? '\n' : ''}<label>${escapeHtml(asks ? x.remarks : x.message)}<textarea name="message"${asks ? '' : ' required'} rows="${asks ? 3 : 6}" maxlength="${MAX_CONTACT_MESSAGE}"></textarea></label>
 <button class="button" type="submit">${escapeHtml(x.send)}</button></form>`;
 }
 
@@ -244,13 +277,49 @@ export function pageTextHtml(markdown: string, base: string): string {
   });
 }
 
+/**
+ * Tiles as HTML: each a card with its picture, its title (a link when it leads somewhere: the whole card answers a
+ * click through the link's ::after, so no link holds another) and its text. `picture` gives a picture's address.
+ */
+export function tilesHtml(tiles: readonly Tile[], base: string, picture: (id: string) => string, kind = 'tiles'): string {
+  if (!tiles.length) return '';
+  return `<div class="${escapeHtml(kind)}">${tiles.map((t) => {
+    const linked = !!t.href && safeHref(t.href);
+    const title = linked ? `<a href="${escapeHtml(t.href!)}">${escapeHtml(t.title)}</a>` : escapeHtml(t.title);
+    // A tile with a picture and no text is a logo: its picture shown whole.
+    const kind = `tile${linked ? ' linked' : ''}${t.picture && !t.text ? ' logo' : ''}`;
+    return `<article class="${kind}">${t.picture ? `<img src="${escapeHtml(picture(t.picture))}" alt="" loading="lazy" decoding="async">` : ''}`
+      + `<div class="tile-body"><h3>${title}</h3>${t.text ? pageTextHtml(t.text, base) : ''}</div></article>`;
+  }).join('')}</div>`;
+}
+
+/** What a page's body may show beyond its own text: its subpages as tiles (`[[subpages]]`). */
+export interface PageExtras { subpages?: readonly Tile[] }
+
 /** A page's body with its blocks drawn: unknown blocks (a module switched off) leave nothing. */
-export async function pageBodyHtml(body: string, ctx: WebsiteBlockContext, blocks: readonly WebsiteBlock[]): Promise<string> {
+export async function pageBodyHtml(body: string, ctx: WebsiteBlockContext, blocks: readonly WebsiteBlock[], extras: PageExtras = {}): Promise<string> {
   const out: string[] = [];
+  const picture = (id: string) => `${ctx.base}/images/${id}`;
   // Two columns: [[columns]] opens them, [[next]] the second, [[end]] (or the page's end) closes them.
+  // Tiles: [[tiles]] gathers the text up to [[end]] (or the page's end) and draws it as tiles (splitTiles).
   let columns = 0;
+  let tiles: string[] | null = null;
+  // How many blocks of each id came before (a page's second contact form is told apart from its first).
+  const seen = new Map<string, number>();
+  const closeTiles = () => {
+    if (!tiles) return;
+    const { intro, tiles: list } = splitTiles(tiles.join('\n\n'));
+    if (intro) out.push(pageTextHtml(intro, ctx.base));
+    out.push(tilesHtml(list, ctx.base, picture));
+    tiles = null;
+  };
   for (const part of pageParts(body)) {
+    if (tiles && part.kind === 'text') { tiles.push(part.markdown); continue; }
+    if (tiles && part.kind === 'block' && part.id === 'end') { closeTiles(); continue; }
+    closeTiles();
     if (part.kind === 'text') out.push(pageTextHtml(part.markdown, ctx.base));
+    else if (part.id === 'tiles') tiles = [];
+    else if (part.id === 'subpages') out.push(tilesHtml(extras.subpages ?? [], ctx.base, picture, 'tiles subpages'));
     else if (part.id === 'columns') {
       if (columns) out.push('</div></div>');
       out.push('<div class="columns"><div class="column">');
@@ -262,10 +331,13 @@ export async function pageBodyHtml(body: string, ctx: WebsiteBlockContext, block
       columns = 0;
     } else {
       const block = blocks.find((b) => b.id === part.id);
-      const html = block ? await block.render(ctx).catch(() => '') : '';
+      const index = seen.get(part.id) ?? 0;
+      seen.set(part.id, index + 1);
+      const html = block ? await block.render(ctx, { params: part.params, index }).catch(() => '') : '';
       if (html) out.push(`<section class="block block-${escapeHtml(part.id)}">${html}</section>`);
     }
   }
+  closeTiles();
   if (columns) out.push('</div></div>');
   return out.join('\n');
 }
@@ -276,7 +348,8 @@ export interface SiteShell {
   pageTitle: string;
   /** The page's path ('' = home). */
   path: string;
-  menu: { path: string; title: string }[];
+  /** The menu (`siteMenu`): its pages, each maybe with pages under it. */
+  menu: (Pick<MenuItem, 'path' | 'title'> & { children?: Pick<MenuItem, 'path' | 'title'>[] })[];
   base: string;
   logo: string | null;
   bodyHtml: string;
@@ -306,6 +379,15 @@ const FOOTER_TEXTS: Record<string, { imprint: string; social: string }> = {
   en: { imprint: 'Legal notice', social: 'Social networks' },
 };
 
+/** The social networks' signs: drawn in the text's color, inline (the site's policy loads no picture from elsewhere). */
+const SOCIAL_ICONS: Record<string, string> = {
+  instagram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
+  facebook: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 8.6V11h3.4l-.5 3.6H14V22h-3.8v-7.4H7.5V11h2.7V8.3C10.2 5.6 11.8 4 14.4 4c1.2 0 2.3.1 2.6.1v3.1h-1.8c-.9 0-1.2.5-1.2 1.4z"/></svg>',
+  youtube: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M6 5h12a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4zm4 3.8v6.4l5.4-3.2z"/></svg>',
+  tiktok: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 3h3c.3 2 1.7 3.5 4 3.8v3.1c-1.5 0-2.9-.5-4-1.2V15a6 6 0 1 1-6-6v3.2a2.8 2.8 0 1 0 3 2.8z"/></svg>',
+  linkedin: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM3 9h3v12H3zM9 9h3v1.7c.6-1 1.9-2 3.8-2 3.2 0 4.2 2 4.2 5V21h-3v-6.3c0-1.6-.4-3-2.1-3-1.9 0-2.9 1.2-2.9 3.2V21H9z"/></svg>',
+};
+
 /**
  * The footer ({{footer}}): its text (Markdown, links only, no pictures), its social links, then the site's title, the
  * legal notice (when that page is there) and the product.
@@ -322,7 +404,7 @@ export function footerHtml(footer: SiteFooter | null | undefined, siteTitle: str
   const links = SOCIAL_NETWORKS.filter((n) => footer?.links[n]);
   if (links.length) {
     out.push(`<ul class="social" aria-label="${escapeHtml(words.social)}">${links
-      .map((n) => `<li><a href="${escapeHtml(footer!.links[n]!)}" rel="noopener me">${escapeHtml(SOCIAL_NAMES[n])}</a></li>`).join('')}</ul>`);
+      .map((n) => `<li><a href="${escapeHtml(footer!.links[n]!)}" rel="noopener me" aria-label="${escapeHtml(SOCIAL_NAMES[n])}" title="${escapeHtml(SOCIAL_NAMES[n])}">${SOCIAL_ICONS[n] ?? escapeHtml(SOCIAL_NAMES[n])}</a></li>`).join('')}</ul>`);
   }
   const imprint = footer?.imprint && paths.includes(footer.imprint)
     ? ` · <a href="${escapeHtml(`${base}/${footer.imprint}`)}">${escapeHtml(words.imprint)}</a>` : '';
@@ -383,8 +465,13 @@ function headMeta(s: SiteShell): string {
 export function siteHtml(s: SiteShell): string {
   const href = (path: string) => escapeHtml(`${s.base}/${path}`);
   const title = s.path === '' ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`;
-  const menu = s.menu.length > 1
-    ? `<nav><ul>${s.menu.map((m) => `<li><a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}>${escapeHtml(m.title)}</a></li>`).join('')}</ul></nav>`
+  // A page with pages under it: a submenu (shown on hover or focus; on a narrow screen open in the page's own part).
+  const link = (m: { path: string; title: string }) => `<a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}>${escapeHtml(m.title)}</a>`;
+  const entry = (m: SiteShell['menu'][number]) => (m.children?.length
+    ? `<li class="has-sub${m.path === s.path || m.children.some((c) => c.path === s.path) ? ' open' : ''}">${link(m)}<ul>${m.children.map((c) => `<li>${link(c)}</li>`).join('')}</ul></li>`
+    : `<li>${link(m)}</li>`);
+  const menu = s.menu.length > 1 || s.menu.some((m) => m.children?.length)
+    ? `<nav><ul>${s.menu.map(entry).join('')}</ul></nav>`
     : '';
   const hero = s.hero
     ? `<section class="hero"><img src="${escapeHtml(s.hero.src)}" alt=""><div class="hero-text"><div class="wrap"><h1>${escapeHtml(s.pageTitle)}</h1>${s.hero.text ? `<p>${escapeHtml(s.hero.text)}</p>` : ''}</div></div></section>\n`
@@ -483,6 +570,7 @@ main>:first-child{margin-top:0}
 .contact label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
 .contact label.check input{padding:0;margin-top:4px}
 .contact .hint{font-size:.9rem;color:#5b6573;margin:0}
+.contact h3,.contact-done h3{margin:0}
 .contact details summary{cursor:pointer;font-weight:600}
 .contact details[open] summary{margin-bottom:10px}
 .contact details .row+.row{margin-top:10px}
@@ -510,6 +598,26 @@ main>:first-child{margin-top:0}
 .list-card .text{font-size:.95rem}
 .list-card .text>:first-child{margin-top:0}
 .list-card .text>:last-child{margin-bottom:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px;margin:20px 0 40px}
+.tile{position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid #e3e8f0;border-radius:10px;overflow:hidden;transition:transform .15s,box-shadow .15s}
+.tile img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:0}
+.tile.logo img{aspect-ratio:12/5;object-fit:contain;padding:16px 20px;background:#fff}
+.tile-body{padding:14px 18px 18px}
+.tile h3{margin:0 0 6px;font-size:1.1rem;line-height:1.3}
+.tile h3 a{color:inherit;text-decoration:none}
+.tile h3 a::after{content:"";position:absolute;inset:0}
+.tile-body p{margin:0 0 6px;color:#5b6573}
+.tile-body>:last-child{margin-bottom:0}
+.tile.linked:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(0,0,0,.12)}
+.tile.linked:focus-within{outline:2px solid ${accent};outline-offset:2px}
+.tile-body a{position:relative;z-index:1}
+nav li{position:relative}
+nav li>ul{display:none;position:absolute;top:100%;left:0;z-index:20;min-width:210px;flex-direction:column;flex-wrap:nowrap;gap:0;padding:6px;background:#fff;color:#1d232b;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);text-align:left}
+nav li:hover>ul,nav li:focus-within>ul{display:flex}
+nav li>ul a{color:#1d232b;margin:0;padding:8px 12px;border:none;border-radius:6px;transform:none;white-space:nowrap;text-transform:none;letter-spacing:normal;font-size:.95rem;font-style:normal;background:none;box-shadow:none}
+nav li>ul a:hover,nav li>ul a[aria-current=page]{background:#eef1f5;color:#1d232b}
+nav .has-sub>a::after{content:"";display:inline-block;margin-left:6px;vertical-align:.2em;border:4px solid transparent;border-top-color:currentColor;border-bottom-width:0}
+@media (max-width:720px){nav li>ul{position:static;display:none;min-width:0;padding:0 0 4px 14px;background:none;box-shadow:none;color:inherit}nav li.open>ul{display:flex}nav li>ul a{color:inherit}nav li>ul a:hover,nav li>ul a[aria-current=page]{background:rgba(127,127,127,.15);color:inherit}}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .notice{padding:12px 16px;border-radius:8px;background:#e8f5ee;color:#14532d}
 .notice.error{background:#fdecec;color:#7f1d1d}
@@ -523,7 +631,10 @@ main>:first-child{margin-top:0}
 footer{color:#5b6573;font-size:.9rem;padding:8px 0 32px}
 .footer-text>:first-child{margin-top:0}
 .footer-text p{margin:0 0 6px}
-footer .social{list-style:none;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:4px 16px}
+footer .social{list-style:none;padding:0;margin:12px 0;display:flex;flex-wrap:wrap;gap:10px}
+footer .social a{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:rgba(127,127,127,.16);color:inherit;transition:background .15s}
+footer .social a:hover{background:rgba(127,127,127,.3)}
+footer .social svg{width:20px;height:20px}
 .footer-meta{margin-top:8px}
 `;
 }
@@ -572,6 +683,7 @@ main.wrap{background:#fff;margin-top:24px;margin-bottom:24px;padding-top:28px;pa
 .hero-text .wrap{padding-bottom:0}
 .hero p{margin:0 auto}
 .events li{border:none;border-left:6px solid ${accent};border-radius:16px;background:${tint(accent, 0.94)}}
+.tile{border-radius:18px;border-color:${tint(accent, 0.8)}}
 blockquote{border-radius:0 12px 12px 0;background:${tint(accent, 0.92)}}
 footer{text-align:center}
 footer .social{justify-content:center}
@@ -593,6 +705,8 @@ h1::after{content:"";display:block;width:72px;height:6px;margin-top:12px;backgro
 main.wrap{padding-top:16px;padding-bottom:40px}
 .events li{border:none;border-left:8px solid ${accent};border-radius:0;box-shadow:0 2px 10px rgba(0,0,0,.08)}
 .events .what{text-transform:uppercase;font-style:italic;font-weight:900}
+.tile{border:none;border-radius:0;border-bottom:6px solid ${accent};box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.tile h3{text-transform:uppercase;font-style:italic;font-weight:900}
 .button{border-radius:2px;text-transform:uppercase;letter-spacing:.06em;font-style:italic;transform:skewX(-10deg)}
 footer{background:#15181d;color:#aab2bd;padding:24px 0 36px}
 footer a{color:#fff}
@@ -620,6 +734,11 @@ blockquote{border-left:none;background:none;font-style:italic;font-size:1.2rem;t
 .events li{border:none;border-bottom:1px solid #d9d4c7;border-radius:0;background:none;padding:14px 0}
 .events .when,.news .when,.gallery .when{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-transform:uppercase;font-size:.75rem;letter-spacing:.1em;color:${accent}}
 .board div,.list-card{border-radius:0;background:none;border-color:#d9d4c7}
+.tile{border:none;border-top:1px solid #d9d4c7;border-radius:0;background:none}
+.tile img{filter:saturate(.85)}
+.tile-body{padding:12px 0 0}
+.tile.linked:hover{transform:none;box-shadow:none}
+.tile.linked:hover h3{color:${accent}}
 .button{border-radius:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-transform:uppercase;letter-spacing:.1em;font-size:.85rem}
 footer{border-top:4px double #222;text-align:center;padding-top:20px}
 footer .social{justify-content:center}
@@ -647,6 +766,12 @@ blockquote{background:#181c22}
 .contact input,.contact textarea,.contact select{background:#181c22;border-color:#2e3540;color:#e4e7eb}
 .contact .text{background:#181c22}
 .contact .hint{color:#8e98a4}
+.tile{background:#181c22;border-color:#262c35}
+.tile-body p{color:#8e98a4}
+.tile.linked:hover{box-shadow:0 0 24px ${accent}44}
+nav li>ul{background:#181c22;color:#e4e7eb;box-shadow:0 10px 28px rgba(0,0,0,.6),0 0 0 1px #262c35}
+nav li>ul a{color:#e4e7eb}
+nav li>ul a:hover,nav li>ul a[aria-current=page]{background:#262c35;color:#fff}
 .shifts .free{color:#86efac}
 .shifts .full{color:#8e98a4}
 .notice{background:#12301f;color:#b7f0cd}
@@ -671,6 +796,10 @@ header .wrap{flex-direction:column;align-items:stretch;justify-content:flex-star
 nav ul{flex-direction:column;gap:2px}
 nav a{padding:9px 14px}
 nav a[aria-current=page]{font-weight:700}
+nav li>ul{position:static;display:flex;min-width:0;padding:2px 0 6px 14px;background:none;box-shadow:none;color:inherit}
+nav li>ul a{color:inherit;padding:6px 12px}
+nav li>ul a:hover,nav li>ul a[aria-current=page]{background:rgba(255,255,255,.2);color:inherit}
+nav .has-sub>a::after{display:none}
 .hero{margin:24px 24px 0;border-radius:16px}
 main.wrap{margin:24px;max-width:960px}
 footer .wrap{margin:0 24px;max-width:960px}
@@ -692,11 +821,49 @@ main.wrap{background:#fff;margin-top:32px;margin-bottom:28px;padding-top:28px;pa
 .events li:nth-child(even){transform:rotate(.4deg)}
 .events li:nth-child(odd){transform:rotate(-.4deg)}
 .board div,.list-card{border-radius:20px;border-width:3px}
+.tile{border:3px solid ${tint(accent, 0.7)};border-radius:20px}
+.tile:nth-child(even){transform:rotate(.5deg)}
+.tile:nth-child(odd){transform:rotate(-.5deg)}
 img{border-radius:18px}
 .button{padding:12px 26px;font-weight:800;box-shadow:0 5px 0 ${shade(accent, 0.3)}}
 footer{text-align:center}
 footer .social{justify-content:center}
 `,
+  /** A deep bar in the color, wide capitals, a large title picture with its line in the light color, cards with pictures. */
+  bold: (accent) => {
+    const deep = shade(accent, 0.55);
+    const light = isDarkColor(accent) ? tint(accent, 0.45) : accent;
+    const onLight = isDarkColor(light) ? '#ffffff' : '#111111';
+    const heavy = '"Arial Black","Helvetica Neue",Arial,system-ui,sans-serif';
+    return `body{background:#f4f6fa;color:#1e2740}
+.wrap{max-width:1140px}
+header{background:${deep};color:#fff;position:sticky;top:0;z-index:5;box-shadow:0 2px 12px rgba(0,0,0,.25)}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;padding-bottom:10px}
+.brand{font-family:${heavy};text-transform:uppercase;letter-spacing:.12em;font-size:1rem}
+.brand img{height:56px;border-radius:50%;border:3px solid ${light};background:#fff}
+nav>ul>li>a{font-family:${heavy};text-transform:uppercase;letter-spacing:.12em;font-size:.72rem;padding:8px 6px;margin:0 4px;border-bottom:3px solid transparent}
+nav>ul>li>a:hover{color:${light}}
+nav>ul>li>a[aria-current=page],nav>ul>li.open>a{color:${light};border-bottom-color:${light}}
+h1,h2,h3{font-family:${heavy};text-transform:uppercase;letter-spacing:.1em}
+h1{color:${deep};font-size:clamp(1.6rem,4vw,2.4rem);margin-top:36px}
+h2{font-size:1.2rem;color:${deep};margin-top:52px;padding-bottom:10px;border-bottom:3px solid ${light};display:inline-block}
+h3{font-size:.95rem;color:${deep}}
+.hero{height:clamp(300px,46vw,560px)}
+.hero-text{align-items:center;background:linear-gradient(to top,${deep}e6,${deep}1a 75%)}
+.hero h1{color:#fff;letter-spacing:.18em;font-size:clamp(1.8rem,5vw,3.6rem)}
+.hero p{color:${light};text-transform:uppercase;letter-spacing:.3em;font-size:clamp(.95rem,2vw,1.25rem);font-weight:600}
+main.wrap{padding-top:24px;padding-bottom:48px}
+.tile{border:none;border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.1)}
+.tile h3{font-size:.88rem}
+.events{grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.events li{border:none;border-left:5px solid ${light};border-radius:2px;box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.events .what{color:${deep}}
+blockquote{border-left-color:${light}}
+.button{background:${light};color:${onLight};border-radius:3px;font-family:${heavy};text-transform:uppercase;letter-spacing:.12em;font-size:.78rem;padding:12px 24px}
+footer{background:${deep};color:#d3d8e4;padding:36px 0;margin-top:48px}
+footer a{color:${light}}
+`;
+  },
 };
 
 /** The site's stylesheet: the design, in the organization's colors (its header color, else the product's), then its own CSS. */

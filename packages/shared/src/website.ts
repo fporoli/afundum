@@ -76,9 +76,10 @@ export function cleanSiteLanguage(v: unknown): SiteLanguage {
  * The designs a site is drawn in: classic (a colored bar, the page on a card), modern (white, wide, large type),
  * friendly (soft colors, rounded, serif titles), sporty (a dark bar, bold capitals, slanted stripes), journal (a serif
  * newspaper column, rules instead of cards), dark (a dark page, the color as a glow), sidebar (logo and menu in a
- * column on the left), playful (a dotted color, white rounded cards, a tilted title picture).
+ * column on the left), playful (a dotted color, white rounded cards, a tilted title picture), bold (a deep bar in the
+ * color, wide capitals, a large title picture, cards with pictures).
  */
-export const SITE_TEMPLATES = ['classic', 'modern', 'friendly', 'sporty', 'journal', 'dark', 'sidebar', 'playful'] as const;
+export const SITE_TEMPLATES = ['classic', 'modern', 'friendly', 'sporty', 'journal', 'dark', 'sidebar', 'playful', 'bold'] as const;
 export type SiteTemplate = (typeof SITE_TEMPLATES)[number];
 
 /** A design's id, else the classic one. */
@@ -86,10 +87,18 @@ export function cleanTemplate(v: unknown): SiteTemplate {
   return (SITE_TEMPLATES as readonly unknown[]).includes(v) ? (v as SiteTemplate) : 'classic';
 }
 
-/** A block on its own line, `[[events]]`: the next dates, the public documents, a module's (e.g. `club_join`). */
-const BLOCK = /^\[\[([a-z][a-z0-9_]{1,40})\]\]$/;
+/**
+ * A block on its own line, `[[events]]`: the next dates, the public documents, a module's (e.g. `club_join`); it may
+ * have parameters, `[[contact title="Kursanmeldung" choice="Tag: 29.09. | 30.09."]]` (`key="value"`, a key again and
+ * again, values without double quotes).
+ */
+const BLOCK = /^\[\[([a-z][a-z0-9_]{1,40})((?:\s+[a-z]{1,20}="[^"\n]*")*)\s*\]\]$/;
+const BLOCK_PARAM = /([a-z]{1,20})="([^"\n]*)"/g;
 
-export type PagePart = { kind: 'text'; markdown: string } | { kind: 'block'; id: string };
+/** A block's parameters in their order (a key may come more than once). */
+export type BlockParams = readonly (readonly [string, string])[];
+
+export type PagePart = { kind: 'text'; markdown: string } | { kind: 'block'; id: string; params: BlockParams };
 
 /** A page's text cut at its blocks (lines that hold only `[[id]]`), in order; empty text between them left out. */
 export function pageParts(body: string): PagePart[] {
@@ -104,7 +113,7 @@ export function pageParts(body: string): PagePart[] {
     const m = BLOCK.exec(line.trim());
     if (m) {
       flush();
-      out.push({ kind: 'block', id: m[1] });
+      out.push({ kind: 'block', id: m[1], params: [...m[2].matchAll(BLOCK_PARAM)].map((p) => [p[1], p[2]] as const) });
     } else {
       text.push(line);
     }
@@ -113,14 +122,143 @@ export function pageParts(body: string): PagePart[] {
   return out;
 }
 
+/** A block's line with its parameters (values: double quotes and line breaks become plain ones, empty ones left out). */
+export function blockLine(id: string, params: BlockParams = []): string {
+  const kept = params.map(([k, v]) => [k, v.replace(/"/g, '\u201d').replace(/\s*\n\s*/g, ' ').trim()] as const).filter(([, v]) => v);
+  return `[[${id}${kept.map(([k, v]) => ` ${k}="${v}"`).join('')}]]`;
+}
+
+/**
+ * A question of the contact form (`[[contact ...]]`): a line of text (`text="Question"`), a choice of one
+ * (`choice="Question: a | b | c"`), of several (`multi="Question: a | b"`) or a tick (`check="Statement"`); a `*` at
+ * the end of the question makes it required.
+ */
+export const CONTACT_FIELD_TYPES = ['text', 'choice', 'multi', 'check'] as const;
+export type ContactFieldType = (typeof CONTACT_FIELD_TYPES)[number];
+export interface ContactField { type: ContactFieldType; label: string; required: boolean; options: string[] }
+
+/** The contact form a block's parameters ask for: a title, a line under it (when, what), its questions. */
+export interface ContactSpec { title: string; when: string; fields: ContactField[] }
+
+/** The most questions a contact form asks, answers a choice offers, and how long a question, an answer, a title may be. */
+export const MAX_CONTACT_FIELDS = 12;
+export const MAX_CONTACT_OPTIONS = 20;
+export const MAX_CONTACT_LABEL = 200;
+export const MAX_CONTACT_OPTION = 100;
+export const MAX_CONTACT_ANSWER = 500;
+
+/** The contact form of a block's parameters; unknown keys, empty questions and choices without answers left out. */
+export function contactSpec(params: BlockParams): ContactSpec {
+  const spec: ContactSpec = { title: '', when: '', fields: [] };
+  for (const [key, raw] of params) {
+    const value = raw.trim();
+    if (key === 'title') spec.title = value.slice(0, MAX_CONTACT_LABEL);
+    else if (key === 'when') spec.when = value.slice(0, MAX_CONTACT_LABEL);
+    else if ((CONTACT_FIELD_TYPES as readonly string[]).includes(key) && spec.fields.length < MAX_CONTACT_FIELDS) {
+      const type = key as ContactFieldType;
+      const withOptions = type === 'choice' || type === 'multi';
+      const colon = withOptions ? value.indexOf(':') : -1;
+      let label = (colon >= 0 ? value.slice(0, colon) : value).trim();
+      const required = label.endsWith('*');
+      if (required) label = label.slice(0, -1).trim();
+      const options = colon >= 0 ? [...new Set(value.slice(colon + 1).split('|').map((o) => o.trim().slice(0, MAX_CONTACT_OPTION)).filter(Boolean))].slice(0, MAX_CONTACT_OPTIONS) : [];
+      if (!label || (withOptions && !options.length)) continue;
+      spec.fields.push({ type, label: label.slice(0, MAX_CONTACT_LABEL), required, options });
+    }
+  }
+  return spec;
+}
+
+/** A contact form's parameters, as `contactSpec` reads them back. */
+export function contactParams(spec: ContactSpec): [string, string][] {
+  const clean = (v: string) => v.replace(/[|:]/g, ' ').replace(/\s+/g, ' ').trim();
+  const out: [string, string][] = [];
+  if (spec.title.trim()) out.push(['title', spec.title.trim()]);
+  if (spec.when.trim()) out.push(['when', spec.when.trim()]);
+  for (const f of spec.fields) {
+    const label = (f.type === 'choice' || f.type === 'multi' ? clean(f.label) : f.label.trim()) + (f.required ? '*' : '');
+    if (!label.replace('*', '')) continue;
+    const options = f.options.map((o) => o.replace(/\|/g, '/').trim()).filter(Boolean);
+    if ((f.type === 'choice' || f.type === 'multi') && !options.length) continue;
+    out.push([f.type, f.type === 'choice' || f.type === 'multi' ? `${label}: ${options.join(' | ')}` : label]);
+  }
+  return out;
+}
+
 /** The core's blocks: the dates and news posts marked for the website, the library's public documents, the albums, the contact form, the lists marked for it. */
 export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'news', 'library', 'gallery', 'contact', 'lists'];
 
 /**
  * Lines that lay a page out rather than show something: `[[columns]]` starts two columns, `[[next]]` goes on in the
- * second, `[[end]]` ends them (an unended one ends with the page). No block may take these ids.
+ * second, `[[end]]` ends them (an unended one ends with the page); `[[tiles]]` starts tiles (`splitTiles`), which
+ * `[[end]]` ends too; `[[subpages]]` shows the page's subpages as tiles. No block may take these ids.
  */
-export const LAYOUT_BLOCKS: readonly string[] = ['columns', 'next', 'end'];
+export const LAYOUT_BLOCKS: readonly string[] = ['columns', 'next', 'end', 'tiles', 'subpages'];
+
+/** A tile: its title, where it leads (a link in its heading), its picture (a page's own, `doc:<id>`) and its text (Markdown). */
+export interface Tile { title: string; href: string | null; picture: string | null; text: string }
+
+const TILE_HEADING = /^\s{0,3}###\s+(.*)$/;
+const HEADING_LINK = /^\[([^\]]+)\]\(([^)\s]+)\)\s*$/;
+const PICTURE = /!\[[^\]]*\]\((doc:[0-9a-f-]{36})\)/i;
+
+/**
+ * The text between `[[tiles]]` and `[[end]]` as tiles: each `### heading` starts one (`### [Title](/path)` makes the
+ * tile lead there), its first own picture goes on top, the rest is its text; what comes before the first heading
+ * stays text above them (`intro`).
+ */
+export function splitTiles(markdown: string): { intro: string; tiles: Tile[] } {
+  const intro: string[] = [];
+  const tiles: { head: string; lines: string[] }[] = [];
+  for (const line of markdown.replace(/\r\n?/g, '\n').split('\n')) {
+    const m = TILE_HEADING.exec(line);
+    if (m) tiles.push({ head: m[1].trim(), lines: [] });
+    else if (tiles.length) tiles[tiles.length - 1].lines.push(line);
+    else intro.push(line);
+  }
+  return {
+    intro: intro.join('\n').trim(),
+    tiles: tiles.map(({ head, lines }) => {
+      const link = HEADING_LINK.exec(head);
+      let body = lines.join('\n');
+      const pic = PICTURE.exec(body);
+      if (pic) body = body.replace(pic[0], '');
+      return { title: link ? link[1].trim() : head, href: link ? link[2] : null, picture: pic ? pic[1].slice(4).toLowerCase() : null, text: body.trim() };
+    }),
+  };
+}
+
+/** A page as the menu and the subpages' tiles see it. */
+export interface MenuPage { id: string; path: string; title: string; inMenu: boolean; parentId: string | null }
+export interface MenuItem { id: string; path: string; title: string; children: MenuItem[] }
+
+/**
+ * The site's menu: the pages in the menu in their order (the home page always, at ''), each page with a parent in
+ * the menu under it (one level); a page whose parent is not in the menu, or is itself under one, stands on its own.
+ */
+export function siteMenu(pages: readonly MenuPage[], homeId: string | null): MenuItem[] {
+  const shown = pages.filter((p) => p.inMenu || p.id === homeId);
+  const top = (p: MenuPage) => p.id === homeId || !p.parentId || !shown.some((q) => q.id === p.parentId && q.id !== homeId && !q.parentId);
+  const item = (p: MenuPage): MenuItem => ({ id: p.id, path: p.id === homeId ? '' : p.path, title: p.title, children: [] });
+  const out = shown.filter(top).map(item);
+  for (const p of shown) {
+    if (top(p)) continue;
+    out.find((m) => m.id === p.parentId)?.children.push(item(p));
+  }
+  return out;
+}
+
+/**
+ * Whether a page may stand under `parentId` (null: on its own always): not the home page, not under itself, not under
+ * a page that stands under another or is the home page, and not when pages stand under it (one level).
+ */
+export function parentProblem(page: { id: string | null; path: string }, parentId: string | null, pages: readonly { id: string; path: string; parentId: string | null }[]): string | null {
+  if (!parentId) return null;
+  const parent = pages.find((p) => p.id === parentId);
+  if (!parent || parent.id === page.id || parent.path === '' || parent.parentId) return 'website-parent-invalid';
+  if (page.path === '' || (page.id && pages.some((p) => p.parentId === page.id))) return 'website-parent-invalid';
+  return null;
+}
 
 /** The most pictures an album holds; a contact message's longest text. */
 export const MAX_ALBUM_PICTURES = 60;

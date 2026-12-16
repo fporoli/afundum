@@ -35,7 +35,7 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, cleanPagePath, cleanSiteName, pageParts, pathFromTitle, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, CONTACT_FIELD_TYPES, MAX_CONTACT_FIELDS, MAX_CONTACT_LABEL, MAX_CONTACT_OPTIONS, blockLine, cleanPagePath, contactParams, contactSpec, type ContactField, type ContactFieldType, type ContactSpec, cleanSiteName, pageParts, parentProblem, pathFromTitle, splitTiles, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
@@ -50,7 +50,7 @@ import { formatLocaleDate, orgTimeZone } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string }
+interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null }
 interface BlockInfo { id: string; names: Record<string, string> }
 interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[] }
 interface EventInfo { id: string; title: string; startsAt: string }
@@ -115,12 +115,23 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
     }
   }
 
-  async function move(index: number, by: -1 | 1) {
-    const pages = [...(data?.pages ?? [])];
-    const to = index + by;
-    if (to < 0 || to >= pages.length) return;
-    [pages[index], pages[to]] = [pages[to], pages[index]];
-    await send(`${base}/pages-order`, 'PUT', { ids: pages.map((p) => p.id) });
+  /** Moves a page before or after its neighbour of the same level (subpages stay under their page). */
+  async function move(page: SitePage, by: -1 | 1) {
+    const order = treeOrder(data?.pages ?? []);
+    const siblings = order.filter((p) => p.level === levelOf(page, order) && (p.page.parentId ?? null) === (levelOf(page, order) ? page.parentId : null)).map((p) => p.page);
+    const at = siblings.findIndex((p) => p.id === page.id);
+    const other = siblings[at + by];
+    if (!other) return;
+    // Swap the two (each with its subpages) in the tree's order.
+    const block = (p: SitePage) => order.filter((o) => o.page.id === p.id || o.page.parentId === p.id).map((o) => o.page.id);
+    const first = by < 0 ? other : page;
+    const second = by < 0 ? page : other;
+    const ids = order.map((o) => o.page.id);
+    const a = block(first);
+    const b = block(second);
+    const start = ids.indexOf(a[0]);
+    ids.splice(start, a.length + b.length, ...b, ...a);
+    await send(`${base}/pages-order`, 'PUT', { ids });
   }
 
   async function removePage(p: SitePage) {
@@ -132,6 +143,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const linksOk = settings ? SOCIAL_NETWORKS.every((n) => cleanSocialLink(settings.footer.links[n] ?? '') !== null) : true;
   const setFooter = (footer: Partial<SiteFooter>) => settings && setSettings({ ...settings, footer: { ...settings.footer, ...footer } });
   const pages = data?.pages ?? [];
+  const tree = treeOrder(pages);
 
   return (
     <Stack spacing={2}>
@@ -245,7 +257,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
           <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="h6" sx={{ flex: 1 }}>{t('website.pages')}</Typography>
             <Button startIcon={<AddIcon />} variant="contained" disabled={busy}
-              onClick={() => setEditing({ id: '', path: '', title: pages.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true, heroDocumentId: null, heroText: '' })}>
+              onClick={() => setEditing({ id: '', path: '', title: pages.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true, heroDocumentId: null, heroText: '', parentId: null })}>
               {t('website.page.new')}
             </Button>
           </Stack>
@@ -263,17 +275,17 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {pages.map((p, i) => (
+                  {tree.map(({ page: p, level, first, last }) => (
                     <TableRow key={p.id} hover>
-                      <TableCell>
-                        {p.title}
+                      <TableCell sx={{ pl: level ? 5 : undefined }}>
+                        {level ? '↳ ' : ''}{p.title}
                         {p.path === '' && <Chip size="small" label={t('website.page.home')} sx={{ ml: 1 }} />}
                         {!p.inMenu && p.path !== '' && <Chip size="small" variant="outlined" label={t('website.page.hidden')} sx={{ ml: 1 }} />}
                       </TableCell>
                       <TableCell sx={{ fontFamily: 'monospace' }}>/{p.path}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Tooltip title={t('website.page.up')}><span><IconButton size="small" aria-label={t('website.page.up')} disabled={busy || i === 0} onClick={() => void move(i, -1)}>↑</IconButton></span></Tooltip>
-                        <Tooltip title={t('website.page.down')}><span><IconButton size="small" aria-label={t('website.page.down')} disabled={busy || i === pages.length - 1} onClick={() => void move(i, 1)}>↓</IconButton></span></Tooltip>
+                        <Tooltip title={t('website.page.up')}><span><IconButton size="small" aria-label={t('website.page.up')} disabled={busy || first} onClick={() => void move(p, -1)}>↑</IconButton></span></Tooltip>
+                        <Tooltip title={t('website.page.down')}><span><IconButton size="small" aria-label={t('website.page.down')} disabled={busy || last} onClick={() => void move(p, 1)}>↓</IconButton></span></Tooltip>
                         <Tooltip title={t('website.page.edit')}><IconButton size="small" aria-label={t('website.page.edit')} onClick={() => setEditing(p)}><EditIcon fontSize="small" /></IconButton></Tooltip>
                         <Tooltip title={t('website.page.delete')}><IconButton size="small" aria-label={t('website.page.delete')} disabled={busy} onClick={() => void removePage(p)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
                       </TableCell>
@@ -326,6 +338,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
       {editing && data && (
         <PageDialog
           page={editing}
+          pages={pages}
           blocks={data.blocks}
           base={base}
           authHeaders={authHeaders}
@@ -336,6 +349,27 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
       )}
     </Stack>
   );
+}
+
+/** Where a page stands: under another (1) or on its own (0), as the site's menu takes it (`siteMenu`). */
+function levelOf(page: SitePage, order: { page: SitePage; level: number }[]): number {
+  return order.find((o) => o.page.id === page.id)?.level ?? 0;
+}
+
+/**
+ * The pages as the editor lists them: each page on its own in its order, the pages under it right after it (one
+ * level; a page whose parent is gone or itself under one stands on its own); first and last among its level's.
+ */
+function treeOrder(pages: SitePage[]): { page: SitePage; level: number; first: boolean; last: boolean }[] {
+  const isTop = (p: SitePage) => !p.parentId || !pages.some((q) => q.id === p.parentId && !q.parentId && q.path !== '') || p.path === '';
+  const tops = pages.filter(isTop);
+  const out: { page: SitePage; level: number; first: boolean; last: boolean }[] = [];
+  tops.forEach((top, i) => {
+    out.push({ page: top, level: 0, first: i === 0, last: i === tops.length - 1 });
+    const kids = pages.filter((p) => !isTop(p) && p.parentId === top.id);
+    kids.forEach((k, j) => out.push({ page: k, level: 1, first: j === 0, last: j === kids.length - 1 }));
+  });
+  return out;
 }
 
 /** A design to choose: a small sketch of its header, title picture and page, its name and what it is like. */
@@ -364,6 +398,7 @@ function TemplateCard({ template, selected, onSelect }: { template: SiteTemplate
     journal: { bg: '#fbfaf6', header: { height: 14, mx: 2, borderBottom: '3px double #222' }, hero: { height: 24, mx: 2.5, mt: 0.75 }, card: { mx: 2.5, borderBottom: '1px solid #d9d4c7' }, serif: true },
     dark: { bg: '#101317', header: { height: 14, borderBottom: '1px solid #2a3038' }, hero: { height: 30, bgcolor: '#46515c' }, card: { bgcolor: '#1b1f25', borderRadius: '6px', mx: 1, boxShadow: `0 0 8px ${accent}55` }, title: '#e4e7eb', line: '#3a414b' },
     sidebar: { bg: '#f5f6f8', header: {}, hero: { height: 30, mx: 0.75, mt: 0.75, borderRadius: '4px' }, card: { bgcolor: '#fff', borderRadius: '4px', mx: 0.75 }, side: true },
+    bold: { bg: '#f4f6fa', header: { bgcolor: '#1c2a4a', height: 14 }, hero: { height: 34, mx: 0, borderRadius: 0, bgcolor: '#3d5a80' }, card: { bgcolor: '#fff', borderLeft: `3px solid ${accent}`, mx: 1, boxShadow: '0 2px 6px rgba(0,0,0,.12)' } },
     playful: { bg: `${accent}22`, dots: `radial-gradient(${accent}44 1px, transparent 1px)`, header: { bgcolor: '#fff', height: 12, borderRadius: '999px', mx: 1, mt: 0.75 }, hero: { height: 26, mx: 1.5, mt: 0.75, borderRadius: '8px', border: '2px solid #fff', transform: 'rotate(-2deg)' }, card: { bgcolor: '#fff', borderRadius: '10px', mx: 1 } },
   };
   const sketch = sketches[template];
@@ -430,7 +465,32 @@ function PagePicture({ url, authHeaders, alt, sx }: { url: string; authHeaders: 
 /** The editor's preview of a page's text: Markdown as the site shows it, pictures loaded with the caller's credentials. */
 function previewHtml(body: string, blockName: (id: string) => string): string {
   let columns = 0;
+  let tiles: string[] | null = null;
+  const text = (markdown: string) => renderMarkdown(markdown, {
+    image: (src, alt) => {
+      const id = newsImageId(unescapeHtml(src));
+      return id ? `<img data-site-image="${id}" alt="${alt}">` : alt;
+    },
+    link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : label),
+  });
+  const closeTiles = () => {
+    if (!tiles) return '';
+    const { intro, tiles: list } = splitTiles(tiles.join('\n\n'));
+    tiles = null;
+    return (intro ? text(intro) : '') + `<div class="tiles">${list.map((x) => `<div class="tile">${x.picture ? `<img data-site-image="${x.picture}" alt="">` : ''}`
+      + `<div class="tile-body"><strong>${escapeHtml(x.title)}</strong>${x.href ? ` <small>→ ${escapeHtml(x.href)}</small>` : ''}${x.text ? text(x.text) : ''}</div></div>`).join('')}</div>`;
+  };
   const out = pageParts(body).map((part) => {
+    if (tiles && part.kind === 'text') { tiles.push(part.markdown); return ''; }
+    if (tiles && part.kind === 'block' && part.id === 'end') return closeTiles();
+    const before = closeTiles();
+    if (part.kind === 'block' && part.id === 'tiles') { tiles = []; return before; }
+    if (part.kind === 'block' && part.id === 'subpages') return `${before}<div class="block">▦ ${escapeHtml(blockName('subpages'))}</div>`;
+    return before + one(part);
+  });
+  return out.join('') + closeTiles() + (columns ? '</div></div>' : '');
+
+  function one(part: ReturnType<typeof pageParts>[number]): string {
     if (part.kind === 'block' && part.id === 'columns') {
       const close = columns ? '</div></div>' : '';
       columns = 1;
@@ -446,21 +506,18 @@ function previewHtml(body: string, blockName: (id: string) => string): string {
       columns = 0;
       return close;
     }
+    if (part.kind === 'block' && part.id === 'contact' && part.params.length) {
+      const spec = contactSpec(part.params);
+      return `<div class="block">▦ ${escapeHtml(blockName(part.id))}${spec.title ? `: ${escapeHtml(spec.title)}` : ''}${spec.fields.length ? ` (${spec.fields.map((f) => escapeHtml(f.label)).join(', ')})` : ''}</div>`;
+    }
     return part.kind === 'block'
-    ? `<div class="block">▦ ${escapeHtml(blockName(part.id))}</div>`
-    : renderMarkdown(part.markdown, {
-      image: (src, alt) => {
-        const id = newsImageId(unescapeHtml(src));
-        return id ? `<img data-site-image="${id}" alt="${alt}">` : alt;
-      },
-      link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : label),
-    });
-  });
-  return out.join('') + (columns ? '</div></div>' : '');
+      ? `<div class="block">▦ ${escapeHtml(blockName(part.id))}</div>`
+      : text(part.markdown);
+  }
 }
 
-function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved }: {
-  page: SitePage; blocks: BlockInfo[]; base: string; authHeaders: () => Promise<Record<string, string>>; isFirst: boolean;
+function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, onSaved }: {
+  page: SitePage; pages: SitePage[]; blocks: BlockInfo[]; base: string; authHeaders: () => Promise<Record<string, string>>; isFirst: boolean;
   onClose: () => void; onSaved: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -472,12 +529,18 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [blockMenu, setBlockMenu] = useState<HTMLElement | null>(null);
+  // The contact form being set up: its questions and, when the cursor stood on one, the line it replaces.
+  const [contact, setContact] = useState<{ spec: ContactSpec; range: [number, number] | null } | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const heroRef = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const lang = locale.slice(0, 2);
-  const blockName = (id: string) => blocks.find((b) => b.id === id)?.names[lang] ?? blocks.find((b) => b.id === id)?.names.en ?? id;
+  const blockName = (id: string) => (id === 'subpages' ? t('website.block.subpages') : blocks.find((b) => b.id === id)?.names[lang] ?? blocks.find((b) => b.id === id)?.names.en ?? id);
+  // The pages it may stand under: on their own, not the home page, not itself; none when pages stand under it.
+  const tree = pages.map((p) => ({ id: p.id, path: p.path, parentId: p.parentId }));
+  const parents = pages.filter((p) => p.id !== draft.id && parentProblem({ id: draft.id || null, path: draft.path }, p.id, tree) === null);
+  const hasSubpages = !!draft.id && pages.some((p) => p.parentId === draft.id);
   const html = useMemo(() => previewHtml(draft.body, blockName), [draft.body, blocks, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const home = draft.path === '';
   const pathOk = cleanPagePath(draft.path) !== null;
@@ -514,6 +577,27 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
     setDraft((d) => ({ ...d, title, path: pathTouched || keepsHome ? d.path : pathFromTitle(title) }));
   }
 
+  /** Opens the contact form's dialog: the form on the cursor's line, else a new one. */
+  function openContact() {
+    const body = draft.body;
+    const at = Math.min(bodyRef.current?.selectionStart ?? body.length, body.length);
+    const start = body.lastIndexOf('\n', at - 1) + 1;
+    const nl = body.indexOf('\n', at);
+    const end = nl < 0 ? body.length : nl;
+    const part = pageParts(body.slice(start, end))[0];
+    setContact(part?.kind === 'block' && part.id === 'contact'
+      ? { spec: contactSpec(part.params), range: [start, end] }
+      : { spec: { title: '', when: '', fields: [] }, range: null });
+  }
+
+  function placeContact(spec: ContactSpec) {
+    const line = blockLine('contact', contactParams(spec));
+    const range = contact?.range;
+    setContact(null);
+    if (range) setDraft((d) => ({ ...d, body: `${d.body.slice(0, range[0])}${line}${d.body.slice(range[1])}` }));
+    else insert(`\n\n${line}\n\n`);
+  }
+
   function insert(snippet: string) {
     const at = bodyRef.current?.selectionStart ?? draft.body.length;
     setDraft((d) => ({ ...d, body: `${d.body.slice(0, at)}${snippet}${d.body.slice(at)}`.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '') }));
@@ -524,7 +608,7 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
     setBusy(true);
     setError(null);
     try {
-      const body = { title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText };
+      const body = { title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText, parentId: draft.parentId };
       const res = await apiRequest<{ ok: true; id?: string }>(draft.id ? `${base}/pages/${draft.id}` : `${base}/pages`, { method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
       if (!res.ok) {
         const key = `website.error.${res.error}`;
@@ -604,11 +688,22 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
         </Stack>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <FormControlLabel control={<Switch checked={draft.inMenu || home} disabled={home} onChange={(e) => setDraft({ ...draft, inMenu: e.target.checked })} />} label={t('website.page.inMenu')} />
+          {!home && (
+            <TextField select size="small" label={t('website.page.parent')} value={draft.parentId ?? ''} sx={{ minWidth: 220 }}
+              disabled={hasSubpages} helperText={hasSubpages ? t('website.page.parentHasSubpages') : t('website.page.parentHint')}
+              onChange={(e) => setDraft({ ...draft, parentId: e.target.value || null })}>
+              <MenuItem value="">{t('website.page.parentNone')}</MenuItem>
+              {parents.map((p) => <MenuItem key={p.id} value={p.id}>{p.title}</MenuItem>)}
+              {draft.parentId && !parents.some((p) => p.id === draft.parentId) && <MenuItem value={draft.parentId}>{pages.find((p) => p.id === draft.parentId)?.title ?? '—'}</MenuItem>}
+            </TextField>
+          )}
           <Box sx={{ flex: 1 }} />
           <Button size="small" disabled={busy} onClick={(e) => setBlockMenu(e.currentTarget)}>{t('website.block.add')}</Button>
           <Menu anchorEl={blockMenu} open={!!blockMenu} onClose={() => setBlockMenu(null)}>
-            {blocks.map((b) => <MenuItem key={b.id} onClick={() => { setBlockMenu(null); insert(`\n\n[[${b.id}]]\n\n`); }}>{blockName(b.id)}</MenuItem>)}
+            {blocks.map((b) => <MenuItem key={b.id} onClick={() => { setBlockMenu(null); if (b.id === 'contact') openContact(); else insert(`\n\n[[${b.id}]]\n\n`); }}>{blockName(b.id)}</MenuItem>)}
             <MenuItem divider={false} onClick={() => { setBlockMenu(null); insert(`\n\n[[columns]]\n\n${t('website.columns.first')}\n\n[[next]]\n\n${t('website.columns.second')}\n\n[[end]]\n\n`); }}>{t('website.block.columns')}</MenuItem>
+            <MenuItem onClick={() => { setBlockMenu(null); insert(`\n\n[[tiles]]\n\n${[1, 2, 3].map((n) => `### ${t('website.tiles.title', { n: String(n) })}\n\n${t('website.tiles.text')}`).join('\n\n')}\n\n[[end]]\n\n`); }}>{t('website.block.tiles')}</MenuItem>
+            <MenuItem onClick={() => { setBlockMenu(null); insert('\n\n[[subpages]]\n\n'); }}>{t('website.block.subpages')}</MenuItem>
           </Menu>
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f); }} />
           <Button size="small" disabled={busy || !draft.title.trim()} onClick={() => fileRef.current?.click()}>{t('website.image.add')}</Button>
@@ -625,6 +720,10 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
             border: 1, borderColor: 'divider', borderRadius: 1, p: 2, minHeight: 300,
             '& img': { maxWidth: '100%', height: 'auto', borderRadius: 1 },
             '& .columns': { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 3, alignItems: 'start' },
+            '& .tiles': { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 2, my: 2 },
+            '& .tile': { border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' },
+            '& .tile img': { display: 'block', width: '100%', aspectRatio: '16 / 10', objectFit: 'cover', borderRadius: 0 },
+            '& .tile-body': { p: 1.5 },
             '& .block': { border: 1, borderStyle: 'dashed', borderColor: 'primary.main', borderRadius: 1, p: 1.5, my: 2, color: 'primary.main' },
             '& blockquote': { m: 0, my: 1.5, pl: 2, borderLeft: 3, borderColor: 'primary.main' },
           }}>
@@ -645,10 +744,70 @@ function PageDialog({ page, blocks, base, authHeaders, isFirst, onClose, onSaved
           </Box>
         )}
         <MarkdownHelp />
+        {contact && <ContactDialog spec={contact.spec} editing={!!contact.range} onClose={() => setContact(null)} onDone={placeContact} />}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
         <Button variant="contained" disabled={busy || !draft.title.trim() || !pathOk} onClick={() => void save(true)}>{t('common.save')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/**
+ * The contact form's questions (`[[contact ...]]`): a title, a line under it, then each question with its kind (a line,
+ * one of several answers, several of them, a tick), whether it is required and its answers; name, e-mail and a field
+ * for remarks are always there. Writes the block's line (`blockLine`), never asking anyone to know its spelling.
+ */
+function ContactDialog({ spec, editing, onClose, onDone }: { spec: ContactSpec; editing: boolean; onClose: () => void; onDone: (spec: ContactSpec) => void }) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState<ContactSpec>(spec);
+  // The answers as typed, one per line (kept apart so an empty line while typing is not dropped).
+  const [answers, setAnswers] = useState<string[]>(spec.fields.map((f) => f.options.join('\n')));
+  const setField = (i: number, f: Partial<ContactField>) => setDraft((d) => ({ ...d, fields: d.fields.map((x, j) => (j === i ? { ...x, ...f } : x)) }));
+  const withOptions = (type: ContactFieldType) => type === 'choice' || type === 'multi';
+  const done = () => onDone({ ...draft, fields: draft.fields.map((f, i) => ({ ...f, options: withOptions(f.type) ? (answers[i] ?? '').split('\n').map((o) => o.trim()).filter(Boolean).slice(0, MAX_CONTACT_OPTIONS) : [] })) });
+  const incomplete = draft.fields.some((f, i) => !f.label.trim() || (withOptions(f.type) && !(answers[i] ?? '').trim()));
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{t('website.contact.title')}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
+        <Typography variant="body2" color="text.secondary">{t('website.contact.hint')}</Typography>
+        <TextField label={t('website.contact.formTitle')} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} slotProps={{ htmlInput: { maxLength: MAX_CONTACT_LABEL } }} />
+        <TextField label={t('website.contact.when')} value={draft.when} onChange={(e) => setDraft({ ...draft, when: e.target.value })} slotProps={{ htmlInput: { maxLength: MAX_CONTACT_LABEL } }} />
+        {draft.fields.map((f, i) => (
+          <Paper key={i} variant="outlined" sx={{ p: 1.5 }}>
+            <Stack spacing={1.5}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <TextField select size="small" label={t('website.contact.type')} value={f.type} sx={{ minWidth: 170 }}
+                  onChange={(e) => setField(i, { type: e.target.value as ContactFieldType })}>
+                  {CONTACT_FIELD_TYPES.map((type) => <MenuItem key={type} value={type}>{t(`website.contact.type.${type}`)}</MenuItem>)}
+                </TextField>
+                <FormControlLabel control={<Switch size="small" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} />} label={t('website.contact.required')} />
+                <Box sx={{ flex: 1 }} />
+                <Tooltip title={t('website.contact.remove')}>
+                  <IconButton size="small" aria-label={t('website.contact.remove')} onClick={() => { setDraft((d) => ({ ...d, fields: d.fields.filter((_, j) => j !== i) })); setAnswers((a) => a.filter((_, j) => j !== i)); }}><DeleteIcon fontSize="small" /></IconButton>
+                </Tooltip>
+              </Stack>
+              <TextField size="small" label={f.type === 'check' ? t('website.contact.statement') : t('website.contact.question')} value={f.label}
+                onChange={(e) => setField(i, { label: e.target.value })} slotProps={{ htmlInput: { maxLength: MAX_CONTACT_LABEL } }} />
+              {withOptions(f.type) && (
+                <TextField size="small" multiline minRows={3} label={t('website.contact.answers')} value={answers[i] ?? ''} helperText={t('website.contact.answersHint')}
+                  onChange={(e) => setAnswers((a) => { const next = [...a]; next[i] = e.target.value; return next; })} />
+              )}
+            </Stack>
+          </Paper>
+        ))}
+        <Box>
+          <Button startIcon={<AddIcon />} disabled={draft.fields.length >= MAX_CONTACT_FIELDS}
+            onClick={() => { setDraft((d) => ({ ...d, fields: [...d.fields, { type: 'text', label: '', required: false, options: [] }] })); setAnswers((a) => [...a, '']); }}>
+            {t('website.contact.add')}
+          </Button>
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="contained" disabled={incomplete} onClick={done}>{editing ? t('website.contact.apply') : t('website.contact.insert')}</Button>
       </DialogActions>
     </Dialog>
   );

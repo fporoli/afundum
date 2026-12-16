@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
-import { siteContactMail, siteLogo } from '../../apps/api/src/public-site.controller';
-import { DEFAULT_FRAME, SITE_TEMPLATES, cleanTemplate, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { contactAnswers, siteContactMail, siteLogo, subpageTiles } from '../../apps/api/src/public-site.controller';
+import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
 import { blockFormFields, blockFormValues, contactFormHtml, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
@@ -21,7 +21,11 @@ test('the instance\'s own hosts stay free', () => {
 });
 
 test('a page is checked', () => {
-  assert.deepEqual(cleanPage({ title: ' Über uns ', path: 'ueber-uns', body: 'x' }), { ok: true, value: { title: 'Über uns', path: 'ueber-uns', body: 'x', inMenu: true, heroDocumentId: null, heroText: '' } });
+  assert.deepEqual(cleanPage({ title: ' Über uns ', path: 'ueber-uns', body: 'x' }), { ok: true, value: { title: 'Über uns', path: 'ueber-uns', body: 'x', inMenu: true, heroDocumentId: null, heroText: '', parentId: null } });
+  const under = cleanPage({ title: 'a', parentId: 'AAAAAAAA-2222-3333-4444-555555555555' });
+  assert.ok(under.ok && under.value.parentId === 'aaaaaaaa-2222-3333-4444-555555555555');
+  assert.deepEqual(cleanPage({ title: 'a', parentId: '../x' }), { ok: false, error: 'website-parent-invalid' });
+  assert.ok(cleanPage({ title: 'a', parentId: '' }).ok);
   const hero = cleanPage({ title: 'a', heroDocumentId: '11111111-2222-3333-4444-555555555555', heroText: ' Willkommen ' });
   assert.ok(hero.ok && hero.value.heroDocumentId === '11111111-2222-3333-4444-555555555555' && hero.value.heroText === 'Willkommen');
   assert.ok(cleanPage({ title: 'a', heroDocumentId: '../x' }).ok && (cleanPage({ title: 'a', heroDocumentId: '../x' }) as { value: { heroDocumentId: null } }).value.heroDocumentId === null);
@@ -89,7 +93,7 @@ test('each design has its own look in the organization\'s color', () => {
   assert.ok(siteCss({ headerColor: '#c6e639' }).includes(`a{color:${shade('#c6e639', 0.45)}}`));
 });
 
-test('the eight designs: each its own, in the organization\'s color, none loading from elsewhere', () => {
+test('the nine designs: each its own, in the organization\'s color, none loading from elsewhere', () => {
   const b = { headerColor: '#123456' };
   const css = Object.fromEntries(SITE_TEMPLATES.map((t) => [t, siteCss(b, t)]));
   assert.equal(new Set(Object.values(css)).size, SITE_TEMPLATES.length);
@@ -104,6 +108,8 @@ test('the eight designs: each its own, in the organization\'s color, none loadin
   assert.ok(css.dark.includes(`a{color:${tint('#123456', 0.45)}}`));
   assert.ok(css.sidebar.includes('@media (min-width:900px)') && css.sidebar.includes('position:fixed'));
   assert.ok(css.playful.includes('radial-gradient') && css.playful.includes('rotate(-1.2deg)'));
+  // Bold: a deep bar in the color's dark shade, its light shade for what stands out on it.
+  assert.ok(css.bold.includes(`header{background:${shade('#123456', 0.55)}`) && css.bold.includes(tint('#123456', 0.45)) && css.bold.includes('letter-spacing:.18em'));
   // An unknown one is the classic design.
   assert.equal(cleanTemplate('sporty'), 'sporty');
   assert.equal(cleanTemplate('neon'), 'classic');
@@ -237,7 +243,9 @@ test('the footer: its text (links, no pictures), the social links, the legal not
   assert.ok(html.includes('<a href="mailto:info@fc.ch" rel="noopener">Mail</a>'));
   assert.ok(!html.includes('<img'));
   assert.ok(html.indexOf('Instagram') < html.indexOf('Facebook'), 'in the networks\' order');
-  assert.ok(html.includes('<a href="https://instagram.com/fc" rel="noopener me">Instagram</a>'));
+  // Each network as its sign, named for screen readers and on hover.
+  assert.ok(html.includes('<a href="https://instagram.com/fc" rel="noopener me" aria-label="Instagram" title="Instagram"><svg viewBox="0 0 24 24"'));
+  for (const svg of html.match(/<svg[\s\S]*?<\/svg>/g) ?? []) assert.ok(!/\son[a-z]+=|<script|href=|url\(/i.test(svg), 'the signs load and run nothing');
   assert.ok(html.includes('FC &lt;M&gt; · <a href="/impressum">Impressum</a> · '));
   assert.ok(!footerHtml(footer, 'FC', '', 'de', ['']).includes('Impressum'), 'no link to a page that is gone');
   assert.ok(footerHtml(footer, 'FC', '', 'fr', ['impressum']).includes('Mentions légales'));
@@ -281,4 +289,108 @@ test('a block\'s own form: the hidden fields first (signed time, page, the bots\
   assert.ok(html.includes('class="hp" aria-hidden="true"') && html.includes('name="website"'));
   assert.deepEqual(blockFormValues({ t, page: 'x', website: '', firstName: 'Lea', 'bad key': 'x', list: ['a'], n: 3, long: 'a'.repeat(3000) }),
     { firstName: 'Lea', long: 'a'.repeat(2000) });
+});
+
+test('tiles: [[tiles]] up to [[end]], one per ### heading, its first own picture on top, a link in the heading leads there', async () => {
+  const pic = '11111111-2222-3333-4444-555555555555';
+  assert.deepEqual(splitTiles(`Vorweg\n### [Kurse](/kurse)\n![x](doc:${pic})\nFür alle\n### Training\nDienstags`), {
+    intro: 'Vorweg',
+    tiles: [{ title: 'Kurse', href: '/kurse', picture: pic, text: 'Für alle' }, { title: 'Training', href: null, picture: null, text: 'Dienstags' }],
+  });
+  const html = await pageBodyHtml(`[[tiles]]\n### [Kurse](/kurse)\n![x](doc:${pic})\nFür <alle>\n[[end]]\nDarunter`, ctx, []);
+  assert.ok(html.startsWith(`<div class="tiles"><article class="tile linked"><img src="/images/${pic}"`));
+  assert.ok(html.includes('<h3><a href="/kurse">Kurse</a></h3><p>Für &lt;alle&gt;</p>'));
+  assert.ok(html.endsWith('<p>Darunter</p>'));
+  // A picture without text: a logo, shown whole.
+  assert.ok((await pageBodyHtml(`[[tiles]]\n### Partner\n![p](doc:${pic})`, ctx, [])).includes('<article class="tile logo">'));
+  // A link that could run something leads nowhere; tiles left open end with the page.
+  assert.ok((await pageBodyHtml('[[tiles]]\n### [x](javascript:void)', ctx, [])).includes('<article class="tile"><div class="tile-body"><h3>x</h3>'));
+  assert.throws(() => registerWebsiteBlocks('x', [{ id: 'tiles', names: { en: '', de: '', fr: '', it: '' }, render: async () => '' }]));
+});
+
+test('subpages: the pages in the menu under a page, as tiles with their title picture and line', async () => {
+  const row = (id: string, parent: string | null, extra: object = {}) => ({ id, parent_id: parent, path: id, title: id.toUpperCase(), body: '', in_menu: true, hero_document_id: null, hero_text: '', ...extra });
+  const pages = [row('kurse', null), row('einsteiger', 'kurse', { hero_document_id: 'p1', hero_text: 'Der Start' }), row('versteckt', 'kurse', { in_menu: false }), row('andere', null)];
+  const tiles = subpageTiles({ id: 'kurse' }, pages, '/b');
+  assert.deepEqual(tiles, [{ title: 'EINSTEIGER', href: '/b/einsteiger', picture: 'p1', text: 'Der Start' }]);
+  const html = await pageBodyHtml('[[subpages]]', ctx, [], { subpages: tiles });
+  assert.ok(html.startsWith('<div class="tiles subpages"><article class="tile linked"><img src="/images/p1"'));
+  assert.equal(await pageBodyHtml('[[subpages]]', ctx, []), '');
+});
+
+test('the menu: pages under another in its submenu, one level; the current part open', () => {
+  const p = (id: string, parentId: string | null, inMenu = true) => ({ id, path: id === 'home' ? '' : id, title: id, inMenu, parentId });
+  const menu = siteMenu([p('home', null), p('kurse', null), p('a', 'kurse'), p('b', 'a'), p('c', 'home'), p('d', 'weg'), p('e', 'kurse', false)], 'home');
+  assert.deepEqual(menu.map((m) => [m.path, m.children.map((c) => c.path)]), [['', []], ['kurse', ['a']], ['b', []], ['c', []], ['d', []]]);
+  const html = siteHtml({ lang: 'de', siteTitle: 's', pageTitle: 'a', path: 'a', base: '', logo: null, bodyHtml: '', menu });
+  assert.ok(html.includes('<li class="has-sub open"><a href="/kurse">kurse</a><ul><li><a href="/a" aria-current="page">a</a></li></ul></li>'));
+  assert.ok(siteCss({}, 'classic').includes('nav li:hover>ul,nav li:focus-within>ul{display:flex}'));
+});
+
+test('where a page may stand: one level, never the home page', () => {
+  const pages = [{ id: 'h', path: '', parentId: null }, { id: 'k', path: 'kurse', parentId: null }, { id: 'a', path: 'a', parentId: 'k' }];
+  assert.equal(parentProblem({ id: null, path: 'neu' }, 'k', pages), null);
+  assert.equal(parentProblem({ id: 'k', path: 'kurse' }, null, pages), null);
+  assert.equal(parentProblem({ id: null, path: 'neu' }, 'a', pages), 'website-parent-invalid');
+  assert.equal(parentProblem({ id: null, path: 'neu' }, 'h', pages), 'website-parent-invalid');
+  assert.equal(parentProblem({ id: 'k', path: 'kurse' }, 'k', pages), 'website-parent-invalid');
+  assert.equal(parentProblem({ id: 'h', path: '' }, 'k', pages), 'website-parent-invalid');
+  assert.equal(parentProblem({ id: 'k', path: 'kurse' }, 'x', pages), 'website-parent-invalid');
+  // A page with pages under it stays on its own.
+  assert.equal(parentProblem({ id: 'k', path: 'kurse' }, 'z', [...pages, { id: 'z', path: 'z', parentId: null }]), 'website-parent-invalid');
+});
+
+test('a block\'s line may have parameters; the contact form reads its questions from them and writes them back', () => {
+  const line = '[[contact title="Kursanmeldung: Nacht" when="Sept./Okt. 2027" choice="Trainingstag*: 29.09.2027 | 30.09.2027 | 01.10.2027" multi="Ausrüstung: Maske, Flossen | Anzug" text="Ich nehme selber mit" check="PADI-Zertifizierung*" nonsense="x"]]';
+  const [part] = pageParts(line);
+  assert.ok(part.kind === 'block' && part.id === 'contact');
+  const spec = contactSpec(part.kind === 'block' ? part.params : []);
+  assert.deepEqual(spec, {
+    title: 'Kursanmeldung: Nacht', when: 'Sept./Okt. 2027',
+    fields: [
+      { type: 'choice', label: 'Trainingstag', required: true, options: ['29.09.2027', '30.09.2027', '01.10.2027'] },
+      { type: 'multi', label: 'Ausrüstung', required: false, options: ['Maske, Flossen', 'Anzug'] },
+      { type: 'text', label: 'Ich nehme selber mit', required: false, options: [] },
+      { type: 'check', label: 'PADI-Zertifizierung', required: true, options: [] },
+    ],
+  });
+  // Written back and read again: the same form; quotes in a value cannot end it.
+  assert.deepEqual(contactSpec((pageParts(blockLine('contact', contactParams(spec)))[0] as { params: [string, string][] }).params), spec);
+  assert.equal(blockLine('contact', [['title', 'Der "Kurs"'], ['when', '']]), '[[contact title="Der \u201dKurs\u201d"]]');
+  // A plain block keeps no parameters; a broken line is text.
+  assert.deepEqual(pageParts('[[events]]'), [{ kind: 'block', id: 'events', params: [] }]);
+  assert.equal(pageParts('[[contact title="offen]]')[0].kind, 'text');
+});
+
+test('a contact form with questions: its fields escaped, the message optional, each form of a page on its own', async () => {
+  const token = contactToken('o');
+  const spec = contactSpec([['title', 'Kurs <A>'], ['choice', 'Tag*: Mo | Di'], ['multi', 'Was: a | b'], ['check', 'Zertifikat*'], ['text', 'Bemerkung zur Anreise']]);
+  const html = contactFormHtml('de', '', 'kurse', '', token, spec, 1);
+  assert.ok(html.includes('id="contact-1"') && html.includes('<input type="hidden" name="form" value="1">'));
+  assert.ok(html.includes('<h3>Kurs &lt;A&gt;</h3>'));
+  assert.ok(html.includes('<legend>Tag *</legend><label class="check"><input type="radio" name="f1" value="Mo" required>'));
+  assert.ok(html.includes('<input type="checkbox" name="f2" value="a">'));
+  assert.ok(html.includes('<input type="checkbox" name="f3" value="ja" required>'));
+  assert.ok(html.includes('<input name="f4" maxlength="500">'));
+  assert.ok(html.includes('Bemerkungen<textarea name="message" rows="3"'));
+  assert.ok(!/<script/i.test(html));
+  // The state after sending is the form's own.
+  const page = await pageBodyHtml('[[contact]]\n[[contact title="Zwei"]]', { ...ctx, db: { execute: async () => ({ rows: [{ contact_email: 'a@b.ch' }] }) }, query: { contact: 'sent', form: '1' } } as unknown as WebsiteBlockContext, websiteBlocksFor({ website: true }));
+  assert.ok(page.includes('<form class="contact" id="contact"') && page.includes('<div class="contact-done" id="contact-1"><h3>Zwei</h3>'));
+});
+
+test('the answers are checked against the page\'s own questions and go into the mail', () => {
+  const spec = contactSpec([['title', 'Kurs'], ['when', 'Okt.'], ['choice', 'Tag*: Mo | Di'], ['multi', 'Was: a | b'], ['check', 'Zertifikat*'], ['text', 'Anreise']]);
+  const form = { name: 'Anna', email: 'anna@example.ch', f1: 'Di', f2: ['b', 'a'], f3: 'ja', f4: 'Zug' };
+  assert.deepEqual(contactAnswers(form, spec), [{ label: 'Tag', answer: 'Di' }, { label: 'Was', answer: 'a, b' }, { label: 'Zertifikat', answer: 'ja' }, { label: 'Anreise', answer: 'Zug' }]);
+  assert.equal(contactAnswers({ ...form, f1: 'Fr' }, spec), null, 'an answer not offered');
+  assert.equal(contactAnswers({ ...form, f1: ['Mo', 'Di'] }, spec), null, 'two for one');
+  assert.equal(contactAnswers({ ...form, f3: undefined }, spec), null, 'a required tick');
+  assert.equal(contactAnswers({ ...form, f1: '' }, spec), null, 'a required choice');
+  const mail = siteContactMail(form, 'info@club.ch', 'Club', 'club.sites.example.ch', spec)!;
+  assert.equal(mail.subject, '[Club] Kurs: Anna');
+  assert.ok(mail.text!.startsWith('Kurs\nOkt.\n\nName: Anna\nE-Mail: anna@example.ch\n\nTag: Di\nWas: a, b\nZertifikat: ja\nAnreise: Zug\n'));
+  // Without questions the message is required, as before; with them it may stay empty.
+  assert.equal(siteContactMail({ name: 'Anna', email: 'anna@example.ch' }, 'x@y.ch', 'C', 'u'), null);
+  assert.ok(siteContactMail(form, 'x@y.ch', 'C', 'u', spec));
 });

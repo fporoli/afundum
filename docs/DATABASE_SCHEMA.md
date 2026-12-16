@@ -983,6 +983,7 @@ erDiagram
         integer sort_order
         uuid hero_document_id FK "title picture, one of its own"
         text hero_text
+        uuid parent_id FK "the page it stands under, one level; null: on its own (198)"
     }
     website_albums {
         uuid id PK

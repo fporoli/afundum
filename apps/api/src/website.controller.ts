@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, siteUrl } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, siteUrl } from '@apensum/shared/website';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -16,7 +16,7 @@ import { websiteBlocksFor } from './website';
 import { clock } from './clock';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text`;
+const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id`;
 const MAX_PAGE_IMAGES = 30;
 
 /** The domain the websites live under (`SITES_DOMAIN`, e.g. apensum.ch); in development `localhost` (`<name>.localhost`). */
@@ -47,9 +47,9 @@ export function ownHostLabels(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
-interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string }
+interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null }
 
-export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string }
+export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null }
 
 /** A page from the editor, checked. */
 export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: false; error: string } {
@@ -64,7 +64,9 @@ export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: 
   const heroText = typeof r.heroText === 'string' ? r.heroText.trim() : '';
   if (heroText.length > MAX_HERO_TEXT) return { ok: false, error: 'website-text-too-long' };
   const heroDocumentId = typeof r.heroDocumentId === 'string' && UUID.test(r.heroDocumentId) ? r.heroDocumentId.toLowerCase() : null;
-  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText } };
+  if (r.parentId !== undefined && r.parentId !== null && r.parentId !== '' && !(typeof r.parentId === 'string' && UUID.test(r.parentId))) return { ok: false, error: 'website-parent-invalid' };
+  const parentId = typeof r.parentId === 'string' && r.parentId ? r.parentId.toLowerCase() : null;
+  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText, parentId } };
 }
 
 /** An album from the editor, checked: a title, a day, maybe a date (event) of the organization's. */
@@ -119,6 +121,12 @@ export class WebsiteController {
     return (await db.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_pages' AND source_table_id = ${pageId} AND id = ${documentId}::uuid`)).rows.length > 0;
   }
 
+  /** The organization's pages with where each stands (for `parentProblem`). */
+  private async tree(db: Db, orgId: string): Promise<{ id: string; path: string; parentId: string | null }[]> {
+    return ((await db.execute(sql`SELECT id, path, parent_id FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { id: string; path: string; parent_id: string | null }[])
+      .map((p) => ({ id: p.id, path: p.path, parentId: p.parent_id }));
+  }
+
   private async page(db: Db, orgId: string, id: string): Promise<PageRow | null> {
     if (!UUID.test(id)) return null;
     const [row] = (await db.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as unknown as PageRow[];
@@ -153,7 +161,7 @@ export class WebsiteController {
         domain: sitesDomain(),
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
-        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text })),
+        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id })),
         blocks,
         albums,
         events,
@@ -227,9 +235,11 @@ export class WebsiteController {
       if (n.n >= MAX_PAGES) return { ok: false as const, error: 'website-too-many-pages' };
       const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path}`)).rows.length > 0;
       if (taken) return { ok: false as const, error: 'website-path-taken' };
+      const parent = parentProblem({ id: null, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId));
+      if (parent) return { ok: false as const, error: parent };
       const [row] = (await tx.execute(sql`
-        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text)
-        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}) RETURNING id`)).rows as { id: string }[];
+        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, parent_id)
+        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}, ${c.value.parentId}::uuid) RETURNING id`)).rows as { id: string }[];
       return { ok: true as const, id: row.id, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -252,8 +262,10 @@ export class WebsiteController {
       const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path} AND id <> ${row.id}::uuid`)).rows.length > 0;
       if (taken) return { ok: false as const, error: 'website-path-taken' };
       if (c.value.heroDocumentId && !(await this.pagePicture(tx, orgId, row.id, c.value.heroDocumentId))) return { ok: false as const, error: 'not-found' };
+      const parent = parentProblem({ id: row.id, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId));
+      if (parent) return { ok: false as const, error: parent };
       await tx.execute(sql`UPDATE website_pages SET path = ${c.value.path}, title = ${c.value.title}, body = ${c.value.body}, in_menu = ${c.value.inMenu},
-        hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText} WHERE id = ${row.id}::uuid`);
+        hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText}, parent_id = ${c.value.parentId}::uuid WHERE id = ${row.id}::uuid`);
       return { ok: true as const, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
