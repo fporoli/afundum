@@ -42,6 +42,7 @@ import { LocationsController } from './locations.controller';
 import { FlowsController } from './flows.controller';
 import { NewsController } from './news.controller';
 import { EventsController } from './events.controller';
+import { EventSignupsController } from './event-signups.controller';
 import { LibraryController } from './library.controller';
 import { ListsController } from './lists.controller';
 import { PublicLibraryController } from './public-library.controller';
@@ -178,6 +179,7 @@ const plugins = loadApiPlugins();
     FlowTriggersController,
     NewsController,
     EventsController,
+    EventSignupsController,
     LibraryController,
     ListsController,
     PublicLibraryController,

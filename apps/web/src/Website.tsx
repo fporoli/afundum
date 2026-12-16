@@ -35,8 +35,9 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, CONTACT_FIELD_TYPES, MAX_CONTACT_FIELDS, MAX_CONTACT_LABEL, MAX_CONTACT_OPTIONS, blockLine, cleanPagePath, contactParams, contactSpec, type ContactField, type ContactFieldType, type ContactSpec, cleanSiteName, pageParts, parentProblem, pathFromTitle, splitTiles, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, pageParts, parentProblem, pathFromTitle, splitTiles, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
+import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
 import { AddIcon, ArticleIcon, CodeIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon } from './icons';
@@ -765,12 +766,8 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
 function ContactDialog({ spec, editing, onClose, onDone }: { spec: ContactSpec; editing: boolean; onClose: () => void; onDone: (spec: ContactSpec) => void }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<ContactSpec>(spec);
-  // The answers as typed, one per line (kept apart so an empty line while typing is not dropped).
-  const [answers, setAnswers] = useState<string[]>(spec.fields.map((f) => f.options.join('\n')));
-  const setField = (i: number, f: Partial<ContactField>) => setDraft((d) => ({ ...d, fields: d.fields.map((x, j) => (j === i ? { ...x, ...f } : x)) }));
-  const withOptions = (type: ContactFieldType) => type === 'choice' || type === 'multi';
-  const done = () => onDone({ ...draft, fields: draft.fields.map((f, i) => ({ ...f, options: withOptions(f.type) ? (answers[i] ?? '').split('\n').map((o) => o.trim()).filter(Boolean).slice(0, MAX_CONTACT_OPTIONS) : [] })) });
-  const incomplete = draft.fields.some((f, i) => !f.label.trim() || (withOptions(f.type) && !(answers[i] ?? '').trim()));
+  const [answers, setAnswers] = useState<string[]>(typedAnswers(spec.fields));
+  const done = () => onDone({ ...draft, fields: questionsOf(draft.fields, answers) });
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('website.contact.title')}</DialogTitle>
@@ -778,39 +775,11 @@ function ContactDialog({ spec, editing, onClose, onDone }: { spec: ContactSpec; 
         <Typography variant="body2" color="text.secondary">{t('website.contact.hint')}</Typography>
         <TextField label={t('website.contact.formTitle')} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} slotProps={{ htmlInput: { maxLength: MAX_CONTACT_LABEL } }} />
         <TextField label={t('website.contact.when')} value={draft.when} onChange={(e) => setDraft({ ...draft, when: e.target.value })} slotProps={{ htmlInput: { maxLength: MAX_CONTACT_LABEL } }} />
-        {draft.fields.map((f, i) => (
-          <Paper key={i} variant="outlined" sx={{ p: 1.5 }}>
-            <Stack spacing={1.5}>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <TextField select size="small" label={t('website.contact.type')} value={f.type} sx={{ minWidth: 170 }}
-                  onChange={(e) => setField(i, { type: e.target.value as ContactFieldType })}>
-                  {CONTACT_FIELD_TYPES.map((type) => <MenuItem key={type} value={type}>{t(`website.contact.type.${type}`)}</MenuItem>)}
-                </TextField>
-                <FormControlLabel control={<Switch size="small" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} />} label={t('website.contact.required')} />
-                <Box sx={{ flex: 1 }} />
-                <Tooltip title={t('website.contact.remove')}>
-                  <IconButton size="small" aria-label={t('website.contact.remove')} onClick={() => { setDraft((d) => ({ ...d, fields: d.fields.filter((_, j) => j !== i) })); setAnswers((a) => a.filter((_, j) => j !== i)); }}><DeleteIcon fontSize="small" /></IconButton>
-                </Tooltip>
-              </Stack>
-              <TextField size="small" label={f.type === 'check' ? t('website.contact.statement') : t('website.contact.question')} value={f.label}
-                onChange={(e) => setField(i, { label: e.target.value })} slotProps={{ htmlInput: { maxLength: MAX_CONTACT_LABEL } }} />
-              {withOptions(f.type) && (
-                <TextField size="small" multiline minRows={3} label={t('website.contact.answers')} value={answers[i] ?? ''} helperText={t('website.contact.answersHint')}
-                  onChange={(e) => setAnswers((a) => { const next = [...a]; next[i] = e.target.value; return next; })} />
-              )}
-            </Stack>
-          </Paper>
-        ))}
-        <Box>
-          <Button startIcon={<AddIcon />} disabled={draft.fields.length >= MAX_CONTACT_FIELDS}
-            onClick={() => { setDraft((d) => ({ ...d, fields: [...d.fields, { type: 'text', label: '', required: false, options: [] }] })); setAnswers((a) => [...a, '']); }}>
-            {t('website.contact.add')}
-          </Button>
-        </Box>
+        <ContactQuestions fields={draft.fields} answers={answers} onChange={(fields, next) => { setDraft((d) => ({ ...d, fields })); setAnswers(next); }} />
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="contained" disabled={incomplete} onClick={done}>{editing ? t('website.contact.apply') : t('website.contact.insert')}</Button>
+        <Button variant="contained" disabled={questionsIncomplete(draft.fields, answers)} onClick={done}>{editing ? t('website.contact.apply') : t('website.contact.insert')}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -12,7 +12,8 @@ import { errorText } from './errorText';
 import { useI18n } from './i18n';
 import { regionalLocale, orgTimeZone } from './localeFormat';
 import { PageHeader } from './components';
-import { AddIcon, BlockIcon, CalendarMonthIcon, DeleteIcon, EditIcon, EventIcon, GroupIcon, HistoryIcon, PlaceIcon } from './icons';
+import { AddIcon, BlockIcon, CalendarMonthIcon, DeleteIcon, EditIcon, EventIcon, GroupIcon, HistoryIcon, HowToRegIcon, PlaceIcon } from './icons';
+import { EventSignupsDialog } from './EventSignupsDialog';
 import { EventsCalendar, monthGrid, type CalendarFilter } from './EventsCalendar';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -41,6 +42,8 @@ export interface EventRow {
   editable: boolean;
   /** Who it is for and what they answered (only on dates the caller may edit). */
   invitees?: { userId: string; answer: EventAnswer | null }[];
+  /** Sign-ups from the website (on a date the caller may edit that takes or took them). */
+  signups?: { open: boolean; capacity: number | null; confirmed: number; waiting: number };
 }
 
 /** A module's entry in the calendar (e.g. a published shift): shown on its day, a click opens the module's page. */
@@ -130,6 +133,7 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
   const [answering, setAnswering] = useState<{ event: EventRow; answer: EventAnswer } | null>(null);
   const [answeringItem, setAnsweringItem] = useState<{ item: CalendarItem; answer: EventAnswer } | null>(null);
   const [responsesOf, setResponsesOf] = useState<EventRow | null>(null);
+  const [signupsOf, setSignupsOf] = useState<EventRow | null>(null);
   const [removing, setRemoving] = useState<{ event: EventRow; action: 'cancel' | 'delete' } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -227,6 +231,14 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
                         {t('events.answers', { yes: String(e.counts.yes), maybe: String(e.counts.maybe), no: String(e.counts.no) })}
                       </Button>
                     )}
+                    {e.editable && api.data?.website && e.signups && (
+                      <Button size="small" startIcon={<HowToRegIcon fontSize="small" />} onClick={() => setSignupsOf(e)}>
+                        {t('events.signups.button', { n: e.signups.capacity ? `${e.signups.confirmed}/${e.signups.capacity}` : String(e.signups.confirmed) }) + (e.signups.waiting ? ` (+${e.signups.waiting})` : '')}
+                      </Button>
+                    )}
+                    {e.editable && api.data?.website && e.onWebsite && !e.signups && (
+                      <Tooltip title={t('events.signups.setUp')}><IconButton size="small" aria-label={t('events.signups.setUp')} onClick={() => setSignupsOf(e)}><HowToRegIcon fontSize="small" /></IconButton></Tooltip>
+                    )}
                     {e.editable && <>
                     <Tooltip title={t('common.edit')}><IconButton size="small" onClick={() => setEditing(e)}><EditIcon fontSize="small" /></IconButton></Tooltip>
                     <Tooltip title={t(e.cancelled ? 'events.uncancel' : 'events.cancel')}>
@@ -314,6 +326,7 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
         <ReasonDialog answer={answering.answer} initial={answering.event.myAnswer === answering.answer ? answering.event.myReason : ''} busy={busy}
           onClose={() => setAnswering(null)} onSave={(reason) => { const a = answering; setAnswering(null); void respond(a.event, a.answer, reason); }} />
       )}
+      {signupsOf && <EventSignupsDialog orgId={orgId} authHeaders={authHeaders} event={signupsOf} onClose={() => setSignupsOf(null)} onChanged={api.reload} />}
       {responsesOf && <ResponsesDialog orgId={orgId} authHeaders={authHeaders} event={responsesOf} onClose={() => setResponsesOf(null)} />}
       {removing && (
         <Dialog open onClose={() => setRemoving(null)} maxWidth="xs" fullWidth>

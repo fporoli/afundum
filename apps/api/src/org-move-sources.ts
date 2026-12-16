@@ -138,7 +138,7 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
   {
     // Termine with their teams and the answers given.
     id: 'core.events', module: 'events', schema: 'public', objects: ['nav.events'],
-    tables: ['events', 'event_teams', 'event_responses'],
+    tables: ['events', 'event_teams', 'event_responses', 'event_signups'],
     scopedVia: { event_teams: 'event_id', event_responses: 'event_id' },
     json: { 'events.series_id': (v, id) => moveSeriesId(v, id) },
   },

@@ -11,6 +11,8 @@ import { purposeKey } from './jwt';
 import { listsBlockHtml } from './list-website';
 import { can } from './access';
 import { directoryPeople } from './directory.controller';
+import { signupTakes } from '@apensum/shared/eventSignup';
+import { seatsLine, signUpLabel } from './event-signups';
 
 /** The four languages a block's name comes in (the editor's "Insert block"). */
 export interface BlockNames { en: string; de: string; fr: string; it: string }
@@ -111,7 +113,7 @@ export function websiteBlocksFor(modules: Record<string, boolean>): WebsiteBlock
 const t = (lang: string, texts: Record<string, string>) => texts[lang] ?? texts.en;
 
 /** A day and time as the visitor reads them (the organization's time zone). */
-function when(startsAt: string, endsAt: string | null, allDay: boolean, lang: string, timeZone: string): string {
+export function eventWhen(startsAt: string, endsAt: string | null, allDay: boolean, lang: string, timeZone: string): string {
   const locale = { de: 'de-CH', fr: 'fr-CH', it: 'it-CH' }[lang] ?? 'en-GB';
   const day = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(new Date(startsAt));
   if (allDay) return day;
@@ -120,26 +122,36 @@ function when(startsAt: string, endsAt: string | null, allDay: boolean, lang: st
 }
 
 /** A day as the visitor reads it. */
-function dayText(iso: string, lang: string, timeZone = 'UTC'): string {
+export function dayText(iso: string, lang: string, timeZone = 'UTC'): string {
   const locale = { de: 'de-CH', fr: 'fr-CH', it: 'it-CH' }[lang] ?? 'en-GB';
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso));
 }
 
-/** The dates marked for the website from today, at most 12 (title, time, place, text; never who comes). */
+/** The dates marked for the website from today, at most 12 (title, time, place, text; never who comes); a sign-up's way to its page. */
 registerWebsiteBlocks('events', [{
   id: 'events',
   names: { en: 'Upcoming dates', de: 'Nächste Termine', fr: 'Prochains rendez-vous', it: 'Prossimi appuntamenti' },
   render: async (ctx) => {
     const rows = (await ctx.db.execute(sql`
-      SELECT title, description, location, to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS starts_at,
-             to_char(ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS ends_at, all_day
+      SELECT id, title, description, location, to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS starts_at,
+             to_char(ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS ends_at, all_day, signup_open,
+             signup_capacity, to_char(signup_deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS signup_deadline,
+             (SELECT count(*)::int FROM event_signups s WHERE s.event_id = events.id AND s.status = 'confirmed') AS confirmed
       FROM events WHERE organization_id = ${ctx.orgId}::uuid AND on_website AND cancelled_at IS NULL
         AND COALESCE(ends_at, starts_at) >= ${clock.now().toISOString()}::timestamptz - interval '1 day'
-      ORDER BY starts_at LIMIT 12`)).rows as { title: string; description: string; location: string; starts_at: string; ends_at: string | null; all_day: boolean }[];
+      ORDER BY starts_at LIMIT 12`)).rows as { id: string; title: string; description: string; location: string; starts_at: string; ends_at: string | null; all_day: boolean;
+        signup_open: boolean; signup_capacity: number | null; signup_deadline: string | null; confirmed: number }[];
+    const now = clock.now().toISOString();
+    // A date that takes sign-ups: its seats and deadline, and the way to its page (event-signups.ts).
+    const signup = (e: (typeof rows)[number]) => {
+      if (!signupTakes({ open: e.signup_open, onWebsite: true, cancelled: false, startsAt: e.starts_at, deadline: e.signup_deadline }, now)) return '';
+      const line = seatsLine({ capacity: e.signup_capacity, confirmed: e.confirmed, deadline: e.signup_deadline }, ctx.lang, ctx.timeZone);
+      return `<div class="signup-line">${line ? `<span class="hint">${escapeHtml(line)}</span> ` : ''}<a class="button" href="${escapeHtml(`${ctx.base}/signup/${e.id}`)}">${escapeHtml(signUpLabel(ctx.lang))}</a></div>`;
+    };
     if (!rows.length) return `<p class="muted">${escapeHtml(t(ctx.lang, { en: 'No dates planned at the moment.', de: 'Zurzeit sind keine Termine geplant.', fr: 'Aucun rendez-vous prévu pour le moment.', it: 'Al momento non ci sono appuntamenti.' }))}</p>`;
-    return `<ul class="events">${rows.map((e) => `<li><div class="when">${escapeHtml(when(e.starts_at, e.ends_at, e.all_day, ctx.lang, ctx.timeZone))}</div>`
+    return `<ul class="events">${rows.map((e) => `<li><div class="when">${escapeHtml(eventWhen(e.starts_at, e.ends_at, e.all_day, ctx.lang, ctx.timeZone))}</div>`
       + `<div class="what">${escapeHtml(e.title)}</div>${e.location ? `<div class="where">${escapeHtml(e.location)}</div>` : ''}`
-      + `${e.description ? `<div class="text">${escapeHtml(e.description).replace(/\n/g, '<br>')}</div>` : ''}</li>`).join('')}</ul>`;
+      + `${e.description ? `<div class="text">${escapeHtml(e.description).replace(/\n/g, '<br>')}</div>` : ''}${signup(e)}</li>`).join('')}</ul>`;
   },
 }]);
 
@@ -255,7 +267,7 @@ export function membersOnlyPage(lang: string, siteTitle: string, loginUrl: strin
   return { title: x.title, bodyHtml: `<p>${escapeHtml(x.text.replace('{{site}}', siteTitle))}</p>\n<p><a class="button" href="${escapeHtml(loginUrl)}">${escapeHtml(x.login)}</a></p>` };
 }
 
-const CONTACT_TEXTS: Record<string, Record<string, string>> = {
+export const CONTACT_TEXTS: Record<string, Record<string, string>> = {
   de: { name: 'Name', email: 'E-Mail', message: 'Nachricht', remarks: 'Bemerkungen', choose: 'Bitte wählen', yes: 'ja', send: 'Senden', sent: 'Danke! Ihre Nachricht ist angekommen.', failed: 'Die Nachricht konnte nicht gesendet werden. Bitte versuchen Sie es später noch einmal.', expired: 'Die Seite war zu lange offen. Bitte senden Sie die Nachricht noch einmal.' },
   fr: { name: 'Nom', email: 'E-mail', message: 'Message', remarks: 'Remarques', choose: 'Veuillez choisir', yes: 'oui', send: 'Envoyer', sent: 'Merci ! Votre message est bien arrivé.', failed: 'Le message n’a pas pu être envoyé. Veuillez réessayer plus tard.', expired: 'La page est restée ouverte trop longtemps. Veuillez renvoyer le message.' },
   it: { name: 'Nome', email: 'E-mail', message: 'Messaggio', remarks: 'Osservazioni', choose: 'Scelga', yes: 'sì', send: 'Invia', sent: 'Grazie! Il suo messaggio è arrivato.', failed: 'Non è stato possibile inviare il messaggio. Riprovi più tardi.', expired: 'La pagina è rimasta aperta troppo a lungo. Invii di nuovo il messaggio.' },
@@ -268,7 +280,7 @@ export function contactAnchor(index: number): string {
 }
 
 /** A question's field (`f<n>`, n from 1): a line, choices of one or several, a tick; escaped, required ones marked. */
-function contactFieldHtml(f: ContactSpec['fields'][number], n: number, x: Record<string, string>): string {
+export function contactFieldHtml(f: ContactSpec['fields'][number], n: number, x: Record<string, string>): string {
   const name = `f${n}`;
   const label = `${escapeHtml(f.label)}${f.required ? ' *' : ''}`;
   const req = f.required ? ' required' : '';
@@ -609,6 +621,12 @@ main>:first-child{margin-top:0}
 .events .shifts li{border:none;border-radius:0;box-shadow:none;background:none;padding:0}
 .shifts .free{color:#15803d;font-size:.9rem}
 .shifts .full{color:#5b6573;font-size:.9rem}
+.events .signup-line{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:8px}
+.events .signup-line .hint,.signup .hint,.signup .when,.signup .where{font-size:.9rem;color:#5b6573}
+.signup .when{font-weight:600;margin-bottom:0}
+.signup .where{margin-top:2px}
+.signup form{margin-top:24px}
+.contact h2{margin:0}
 .library h3{margin-bottom:4px}
 .columns{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
 .column>:first-child{margin-top:0}

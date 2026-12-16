@@ -46,6 +46,8 @@ export interface EventRow {
   editable: boolean;
   /** Who it is for and what they answered: on a date the caller may edit, or one whose answers its people see (the calendar's filter by people). */
   invitees?: { userId: string; answer: EventAnswer | null }[];
+  /** Sign-ups from the website, on a date the caller may edit that takes or took them: open, seats, how many have one, wait. */
+  signups?: { open: boolean; capacity: number | null; confirmed: number; waiting: number };
 }
 
 /** What the caller may do with dates: whether at all, for everyone (`all`), for the teams they lead (`own`). */
@@ -153,7 +155,10 @@ export class EventsController {
         r.answer AS my_answer, r.reason AS my_reason,
         (SELECT count(*) FILTER (WHERE x.answer = 'yes') FROM event_responses x WHERE x.event_id = e.id)::int AS yes,
         (SELECT count(*) FILTER (WHERE x.answer = 'no') FROM event_responses x WHERE x.event_id = e.id)::int AS no,
-        (SELECT count(*) FILTER (WHERE x.answer = 'maybe') FROM event_responses x WHERE x.event_id = e.id)::int AS maybe
+        (SELECT count(*) FILTER (WHERE x.answer = 'maybe') FROM event_responses x WHERE x.event_id = e.id)::int AS maybe,
+        e.signup_open, e.signup_capacity,
+        (SELECT count(*) FROM event_signups s WHERE s.event_id = e.id AND s.status = 'confirmed')::int AS signed_up,
+        (SELECT count(*) FROM event_signups s WHERE s.event_id = e.id AND s.status = 'waiting')::int AS waiting
       FROM events e
       LEFT JOIN event_responses r ON r.event_id = e.id AND r.user_id = ${a.callerId}::uuid
       WHERE e.organization_id = ${orgId}::uuid
@@ -171,6 +176,8 @@ export class EventsController {
         startsAt: new Date(e.starts_at).toISOString(), endsAt: e.ends_at ? new Date(e.ends_at).toISOString() : null,
         allDay: e.all_day, askResponse: e.ask_response, mailInvite: e.mail_invite, answersPublic: e.answers_public, onWebsite: e.on_website, cancelled: e.cancelled, teams, invited,
         myAnswer: e.my_answer ?? null, myReason: e.my_reason ?? '', counts: { yes: e.yes, no: e.no, maybe: e.maybe }, editable,
+        // Sign-ups from the website (event-signups.controller.ts): their numbers, only for who may edit the date.
+        ...(editable && (e.signup_open || e.signed_up || e.waiting) ? { signups: { open: e.signup_open, capacity: e.signup_capacity, confirmed: e.signed_up, waiting: e.waiting } } : {}),
       });
     }
     // The teams the caller may set dates for (all of the organization's, or the ones they lead).

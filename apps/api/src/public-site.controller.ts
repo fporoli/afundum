@@ -9,7 +9,7 @@ import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactAnchor, contactTokenAge, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -20,6 +20,7 @@ import { can, isOrgMember } from './access';
 import { activeStamp, sessionHolds } from './session-state';
 import { cookieOf, readSiteSession, readSiteTicket, SITE_COOKIE, SITE_SESSION_MS, siteCookieHeader, siteReturnPath, siteSessionValue, UsedTickets } from './site-session';
 import { isWebsiteListPhoto } from './list-website';
+import { addSignup, cancelSignup, confirmSignup, signupEvent, signupHash, signupLinkPageHtml, signupLinkTitle, signupMail, signupPageHtml, signupSecretAge, takesSignups, type SignupEvent, type SignupFormValues, type SignupSite } from './event-signups';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Nothing runs on a website page; it loads its stylesheet and pictures from itself, logos as data: URLs. */
@@ -493,6 +494,160 @@ export class PublicSiteController {
     res.redirect(303, `${base}/`);
   }
 
+  /** What every page of the site is drawn in: its menu (of these pages), logo, design, frame and footer. */
+  private shellOf(site: Site, req: Request, pages: readonly SitePageRow[], viewer: SiteViewer | null) {
+    const base = this.base(req);
+    const home = pages.find((p) => p.path === '') ?? pages[0];
+    const logo = (site.branding as { logo?: unknown } | null)?.logo;
+    const icon = siteLogo(site.branding);
+    return {
+      lang: site.language, siteTitle: site.title || site.orgName, base,
+      menu: siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null),
+      logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
+      template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: site.footer,
+      paths: pages.map((p) => (p === home ? '' : p.path)),
+      icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null, viewer,
+    };
+  }
+
+  /**
+   * A page of the site that is no page of its own (a date's sign-up, a sign-up's link): in the site's frame, never
+   * kept by anyone (it carries a form's signed time or a link's secret). On a site only for members someone not
+   * signed in (who follows a mailed link) sees it without the menu.
+   */
+  private async ownPage(db: Db, site: Site, req: Request, res: Response, viewer: SiteViewer | null, page: { title: string; bodyHtml: string; status?: number }): Promise<void> {
+    const pages = site.membersOnly && !viewer ? [] : await this.pages(db, site.orgId);
+    const shell = this.shellOf(site, req, pages, viewer);
+    res.status(page.status ?? 200).set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' })
+      .send(siteHtml({ ...shell, ...(pages.length ? {} : { footer: { text: '', links: {}, imprint: '' } as unknown as SiteFooter }), pageTitle: page.title, path: '', bodyHtml: page.bodyHtml }));
+  }
+
+  /** The site as sign-up mails speak for it: its own address, language, name and contact address. */
+  private async signupSite(db: Db, site: Site, req: Request): Promise<SignupSite> {
+    const [row] = (await db.execute(sql`SELECT contact_email FROM websites WHERE organization_id = ${site.orgId}::uuid`)).rows as { contact_email: string | null }[];
+    return { address: this.origin(req, site), lang: site.language, title: site.title || site.orgName, replyTo: row?.contact_email || null };
+  }
+
+  /** The site of the host and the date on it (marked for the website) with its sign-up; null when either is not there. */
+  private async signupTarget(id: string, req: Request): Promise<{ db: Db; site: Site; e: SignupEvent } | null> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    if (!db || !site || !(await this.orgs.moduleOn(db, site.orgId, 'events'))) return null;
+    const e = await signupEvent(db, site.orgId, String(id ?? ''));
+    return e && e.onWebsite ? { db, site, e } : null;
+  }
+
+  /** A date's page with its sign-up form (`?state=sent` after sending); on a site only for members only for them. */
+  @Public()
+  @Get('site/signup/:id')
+  async signupForm(@Param('id') id: string, @Query('state') state: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = await this.signupTarget(id, req);
+    if (!t) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const viewer = await this.admitted(t.db, t.site, req, res, siteReturnPath(`signup/${t.e.id}`));
+    if (viewer === false) return;
+    await this.signupFormPage(t, req, res, viewer, state === 'sent' ? 'sent' : '');
+  }
+
+  private async signupFormPage(t: { db: Db; site: Site; e: SignupEvent }, req: Request, res: Response, viewer: SiteViewer | null, state: string, form?: SignupFormValues): Promise<void> {
+    const timeZone = await orgTimeZone(t.db, t.site.orgId);
+    const bodyHtml = signupPageHtml(t.e, { lang: t.site.language, base: this.base(req), timeZone, token: contactToken(t.site.orgId, this.now()), takes: takesSignups(t.e), state, form });
+    await this.ownPage(t.db, t.site, req, res, viewer, { title: t.e.title, bodyHtml, status: state === 'failed' || state === 'expired' ? 422 : 200 });
+  }
+
+  /**
+   * A sign-up sent: checked as the contact form is (the hidden field, the signed time, spam, the limits per sender and
+   * site; the questions the date's own), stored unconfirmed and its link mailed; then the page says to look in the
+   * mailbox. Bots are told it went and nothing is stored.
+   */
+  @Public()
+  @Post('site/signup/:id')
+  async signup(@Param('id') id: string, @Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = await this.signupTarget(id, req);
+    const viewer = t ? await this.viewer(t.db, t.site, req) : null;
+    if (!t || (t.site.membersOnly && !viewer)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const sent = () => res.redirect(303, `${this.base(req)}/signup/${t.e.id}?state=sent`);
+    const values: SignupFormValues = { name: oneLine(form?.name, 120), email: oneLine(form?.email, 200), phone: oneLine(form?.phone, 40), message: typeof form?.message === 'string' ? form.message.trim().slice(0, MAX_CONTACT_MESSAGE) : '' };
+    if (!takesSignups(t.e)) return this.signupFormPage(t, req, res, viewer, '');
+    if (oneLine(form?.website, 200)) return sent();
+    const age = contactTokenAge(t.site.orgId, form?.t, this.now());
+    if (age === null || age > SITE_CONTACT_MAX_MS) return this.signupFormPage(t, req, res, viewer, 'expired', values);
+    const texts = Object.entries(form ?? {}).filter(([k]) => /^f\d{1,2}$/.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string').join('\n');
+    if (age < SITE_CONTACT_MIN_MS || spamReason({ name: values.name!, message: `${values.message}\n${texts}` })) {
+      // eslint-disable-next-line no-console
+      console.log('website sign-up: dropped as spam');
+      return sent();
+    }
+    const answers = contactAnswers(form ?? {}, { title: '', when: '', fields: t.e.fields });
+    if (!values.name || !isValidEmail(values.email!) || !answers || !this.allow(clientIp(req), t.site.orgId)) return this.signupFormPage(t, req, res, viewer, 'failed', values);
+    const secret = await addSignup(t.db, t.e, { name: values.name, email: values.email!, phone: values.phone!, answers, message: values.message! }, this.now());
+    try {
+      await this.send(signupMail('confirm', await this.signupSite(t.db, t.site, req), t.e, { name: values.name, email: values.email! }, secret, await orgTimeZone(t.db, t.site.orgId)));
+    } catch {
+      // Without its mail nobody can confirm it: it goes again.
+      await t.db.execute(sql`DELETE FROM event_signups WHERE token_hash = ${signupHash(secret)}`);
+      return this.signupFormPage(t, req, res, viewer, 'failed', values);
+    }
+    sent();
+  }
+
+  /** A sign-up's link (`confirm` or `cancel`, the secret in `s`): a page with the button that does it. */
+  @Public()
+  @Get('site/signup/:id/:kind')
+  async signupLinkPage(@Param('id') id: string, @Param('kind') kind: string, @Query('s') secret: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = kind === 'confirm' || kind === 'cancel' ? await this.signupTarget(id, req) : null;
+    if (!t) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const s = typeof secret === 'string' ? secret.slice(0, 80) : '';
+    const viewer = await this.viewer(t.db, t.site, req);
+    const o = { lang: t.site.language, base: this.base(req), timeZone: await orgTimeZone(t.db, t.site.orgId), secret: s };
+    await this.ownPage(t.db, t.site, req, res, viewer, {
+      title: signupLinkTitle(kind as 'confirm' | 'cancel', t.site.language),
+      bodyHtml: signupLinkPageHtml(kind as 'confirm' | 'cancel', t.e, signupSecretAge(s, this.now()) === null ? { ...o, done: 'invalid' } : o),
+    });
+  }
+
+  /**
+   * The button of a sign-up's link: confirms it (a seat or the waiting list, and a mail saying which, once) or cancels
+   * it (whoever waits first gets the seat and a mail with their own new link).
+   */
+  @Public()
+  @Post('site/signup/:id/:kind')
+  async signupLinkDo(@Param('id') id: string, @Param('kind') kind: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = kind === 'confirm' || kind === 'cancel' ? await this.signupTarget(id, req) : null;
+    if (!t) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const secret = typeof body?.s === 'string' ? body.s.slice(0, 80) : '';
+    const viewer = await this.viewer(t.db, t.site, req);
+    const timeZone = await orgTimeZone(t.db, t.site.orgId);
+    const o = { lang: t.site.language, base: this.base(req), timeZone, secret };
+    const title = signupLinkTitle(kind as 'confirm' | 'cancel', t.site.language);
+    if (kind === 'confirm') {
+      const r = await confirmSignup(t.db, t.e, secret, this.now());
+      if (r.fresh && r.row && (r.state === 'confirmed' || r.state === 'waiting')) {
+        const mail = signupMail(r.state, await this.signupSite(t.db, t.site, req), t.e, r.row, secret, timeZone);
+        void this.send(mail).catch(() => {});
+      }
+      return this.ownPage(t.db, t.site, req, res, viewer, { title, bodyHtml: signupLinkPageHtml('confirm', t.e, { ...o, done: r.state, place: r.place }) });
+    }
+    const r = await cancelSignup(t.db, t.e, secret, this.now());
+    if (r.movedUp.length) {
+      const where = await this.signupSite(t.db, t.site, req);
+      for (const m of r.movedUp) void this.send(signupMail('moved', where, t.e, m, m.secret, timeZone)).catch(() => {});
+    }
+    await this.ownPage(t.db, t.site, req, res, viewer, { title, bodyHtml: signupLinkPageHtml('cancel', t.e, { ...o, done: r.state }) });
+  }
+
   @Public()
   @Get('site')
   home(@Req() req: Request, @Res() res: Response): Promise<void> {
@@ -525,18 +680,10 @@ export class PublicSiteController {
     const page = wanted === '' ? pages.find((p) => p.path === '') ?? pages[0] : pages.find((p) => p.path === wanted);
     const lang = site.language;
     const base = this.base(req);
-    const siteTitle = site.title || site.orgName;
     const home = pages.find((p) => p.path === '') ?? pages[0];
-    const paths = pages.map((p) => (p === home ? '' : p.path));
-    const menu = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null);
-    const logo = (site.branding as { logo?: unknown } | null)?.logo;
     const icon = siteLogo(site.branding);
     const origin = this.origin(req, site);
-    const shell = {
-      lang, siteTitle, menu, base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
-      template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: site.footer, paths,
-      icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null, viewer,
-    };
+    const shell = this.shellOf(site, req, pages, viewer);
     // A site only for members: nobody else keeps a copy, search engines take nothing.
     const cache = (seconds: number) => (site.membersOnly ? 'private, no-store' : `public, max-age=${seconds}`);
     if (site.membersOnly) res.set('X-Robots-Tag', 'noindex, nofollow');

@@ -77,6 +77,11 @@
       "types": "./dist/events.d.ts",
       "default": "./dist/events.js"
     },
+    "./eventSignup": {
+      "source": "./src/eventSignup.ts",
+      "types": "./dist/eventSignup.d.ts",
+      "default": "./dist/eventSignup.js"
+    },
     "./vacation": {
       "source": "./src/vacation.ts",
       "types": "./dist/vacation.d.ts",
