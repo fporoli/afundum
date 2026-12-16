@@ -38,6 +38,7 @@ import { newsImageId } from '@apensum/shared/news';
 import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, pageParts, parentProblem, pathFromTitle, splitTiles, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
+import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
@@ -60,6 +61,8 @@ interface WebsiteData {
   ok: true;
   site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; url: string | null } | null;
   domain: string | null;
+  ownDomainsOn?: boolean;
+  ownDomain?: OwnDomainInfo | null;
   suggestedName: string;
   orgName: string;
   pages: SitePage[];
@@ -256,6 +259,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             {data.site?.url && data.site.published && !data.site.membersOnly && (
               <EmbedCode label={t('website.embed.events')} hint={t('website.embed.eventsHint')} src={`${data.site.url}_embed/events`} title={t('website.embed.eventsTitle')} height={700} />
             )}
+            {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} onChanged={reload} />}
           </Stack>
         </Paper>
       )}

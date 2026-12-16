@@ -28,6 +28,34 @@ export function siteNameOfHost(host: string | null | undefined, domain: string |
   return NAME.test(label) ? label : null;
 }
 
+/** A host as a request names it: lower case, without its port and a final dot. */
+export function plainHost(host: string | null | undefined): string {
+  return (host ?? '').trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+}
+
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * A website's own domain as entered (`www.fc-beispiel.ch`, also with `https://`, a path or upper case): always
+ * `www.` and at least a name and a top-level domain below it, at most 253 characters; '' for none, null when it is no
+ * such domain. Only `www.`: it can point to the site by a CNAME, which still holds when the server's address changes
+ * (the bare domain is forwarded to it by its registrar).
+ */
+export function cleanOwnDomain(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const v = raw.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/\.$/, '');
+  if (v === '') return '';
+  if (v.length > 253 || !v.startsWith('www.')) return null;
+  const labels = v.split('.');
+  if (labels.length < 3 || !labels.every((l) => LABEL.test(l)) || !/^[a-z]{2,63}$/.test(labels[labels.length - 1])) return null;
+  return v;
+}
+
+/** The TXT record that proves an own domain is the organization's: its name and the value it must hold. */
+export function ownDomainRecord(domain: string, token: string): { name: string; value: string } {
+  return { name: `_site-verify.${domain}`, value: `site-verify=${token}` };
+}
+
 /** A website's address. */
 export function siteUrl(name: string, domain: string, secure = true): string {
   return `${secure ? 'https' : 'http'}://${name}.${domain}/`;

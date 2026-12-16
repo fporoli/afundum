@@ -1,0 +1,82 @@
+import { randomBytes } from 'node:crypto';
+import { Resolver } from 'node:dns/promises';
+import { ownDomainRecord } from '@apensum/shared/website';
+import { sitesDomain, siteAddress } from './website.controller';
+
+/*
+ * A website's own domain (docs/dev/FEATURES.md "Website", "Own domain"; changeset 201): `www.<domain>` points to the
+ * site by a CNAME to its own address `<name>.<SITES_DOMAIN>`, and a TXT record `_site-verify.www.<domain>` holds the
+ * site's token. Both found, the domain is verified: the site answers there, the edge fetches its certificate
+ * (`public/site-ask`), its links and mails use it, and its old address forwards to it.
+ * On a server several instances share one edge, which can send hosts it does not know to only one of them: the
+ * instance with `SITES_OWN_DOMAINS=on` (docs/OPERATIONS.md "Organizations' websites").
+ */
+
+/** Whether this instance serves own domains: `SITES_OWN_DOMAINS=on` and websites at all; in development always. */
+export function ownDomainsOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  const domain = sitesDomain(env);
+  if (!domain) return false;
+  return domain === 'localhost' || (env.SITES_OWN_DOMAINS ?? '').trim() === 'on';
+}
+
+/** A new token for the TXT record. */
+export function newOwnDomainToken(): string {
+  return randomBytes(18).toString('base64url');
+}
+
+/** A website's address: its own domain once verified, else `<name>.<SITES_DOMAIN>` (development: on the API's port). */
+export function websiteAddress(name: string, ownDomain: string | null | undefined, env: NodeJS.ProcessEnv = process.env): string | null {
+  if (ownDomain && ownDomainsOn(env)) {
+    return sitesDomain(env) === 'localhost' ? `http://${ownDomain}:${env.API_PORT ?? env.PORT ?? '8001'}/api/v1/public/site/` : `https://${ownDomain}/`;
+  }
+  return siteAddress(name, env);
+}
+
+/** Whether a domain is this instance's own or below its websites' domain (never a website's own domain). */
+export function instanceDomain(domain: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const own = [env.DOMAIN, sitesDomain(env)].filter((d): d is string => !!d && d !== 'localhost').map((d) => d.toLowerCase());
+  for (const url of [env.APP_BASE_URL, env.PUBLIC_API_URL]) {
+    try {
+      if (url) own.push(new URL(url).hostname.toLowerCase());
+    } catch {
+      /* not a URL */
+    }
+  }
+  return own.some((d) => domain === d || domain.endsWith(`.${d}`));
+}
+
+/** What DNS says about an own domain: the TXT record holds the token, the domain points to the site. */
+export interface OwnDomainCheck { txt: boolean; points: boolean }
+
+/** The lookups a check makes (replaceable in tests). */
+export interface DnsLookups {
+  txt(name: string): Promise<string[][]>;
+  cname(name: string): Promise<string[]>;
+  a(name: string): Promise<string[]>;
+}
+
+function systemDns(): DnsLookups {
+  const r = new Resolver({ timeout: 4000, tries: 2 });
+  return { txt: (n) => r.resolveTxt(n), cname: (n) => r.resolveCname(n), a: (n) => r.resolve4(n) };
+}
+
+const none = <T>(p: Promise<T[]>): Promise<T[]> => p.catch(() => []);
+
+/**
+ * Looks the domain up: its TXT record `_site-verify.<domain>` must hold `site-verify=<token>`; the domain must be a
+ * CNAME to the site's address, or (a provider that flattens it) have the same IPv4 addresses. In development
+ * (websites on localhost) nothing can be looked up: both count as found.
+ */
+export async function checkOwnDomain(domain: string, token: string, siteHost: string, dns: DnsLookups = systemDns(), env: NodeJS.ProcessEnv = process.env): Promise<OwnDomainCheck> {
+  if (sitesDomain(env) === 'localhost') return { txt: true, points: true };
+  const record = ownDomainRecord(domain, token);
+  const txts = await none(dns.txt(record.name));
+  const txt = txts.some((parts) => parts.join('').trim() === record.value);
+  const cnames = (await none(dns.cname(domain))).map((c) => c.toLowerCase().replace(/\.$/, ''));
+  let points = cnames.includes(siteHost);
+  if (!points) {
+    const [mine, ours] = await Promise.all([none(dns.a(domain)), none(dns.a(siteHost))]);
+    points = mine.length > 0 && mine.every((ip) => ours.includes(ip));
+  }
+  return { txt, points };
+}

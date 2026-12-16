@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, siteUrl } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -15,6 +15,7 @@ import { OrganizationsService } from './organizations.service';
 import { websiteBlocksFor } from './website';
 import { clock } from './clock';
 import { siteReturnPath, siteTicket } from './site-session';
+import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainsOn, websiteAddress } from './own-domain';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id`;
@@ -140,7 +141,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const modules = await this.orgs.modules(tx, orgId);
@@ -158,8 +159,14 @@ export class WebsiteController {
         ORDER BY starts_at DESC LIMIT 300`)).rows : [];
       return {
         ok: true as const,
-        site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer), url: siteAddress(site.name) } : null,
+        site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer), url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
         domain: sitesDomain(),
+        // The site's own domain (own-domain.ts): what DNS must say for it, whether it is verified.
+        ownDomainsOn: ownDomainsOn(),
+        ownDomain: site?.own_domain && site.own_domain_token ? {
+          domain: site.own_domain, verified: !!site.own_domain_verified_at,
+          cname: { name: site.own_domain, value: `${site.name}.${sitesDomain() ?? ''}` }, txt: ownDomainRecord(site.own_domain, site.own_domain_token),
+        } : null,
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
         pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id })),
@@ -228,7 +235,77 @@ export class WebsiteController {
     if (result.publishedChanged) this.log(orgId, result.callerId, result.published ? 'website.publish' : 'website.unpublish', 'website', orgId);
     // Own CSS and HTML go out on the public site as they are: who changed them, apart.
     if (result.designChanged) this.log(orgId, result.callerId, 'website.design', 'website', orgId);
-    return { ok: true, url: siteAddress(result.name) };
+    return { ok: true, url: await this.addressOf(orgId, result.name) };
+  }
+
+  /** The site's address: its own domain once verified. */
+  private async addressOf(orgId: string, name: string): Promise<string | null> {
+    const db = this.db.getDb();
+    const [w] = db ? (await db.execute(sql`SELECT own_domain, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { own_domain: string | null; own_domain_verified_at: string | null }[] : [];
+    return websiteAddress(name, w?.own_domain_verified_at ? w.own_domain : null);
+  }
+
+  /**
+   * Sets the site's own domain (`www.` only, never one of this instance's) or takes it away (''): a new one gets a
+   * new token and is not verified; the same one keeps both.
+   */
+  @Put('domain')
+  async setDomain(@Param('orgId') orgId: string, @Body() body: { domain?: unknown }, @Req() req: AuthenticatedRequest) {
+    if (!ownDomainsOn()) return { ok: false as const, error: 'website-own-domains-off' };
+    const domain = cleanOwnDomain(body?.domain);
+    if (domain === null || (domain && instanceDomain(domain))) return { ok: false as const, error: 'website-invalid-domain' };
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const [w] = (await tx.execute(sql`SELECT own_domain FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { own_domain: string | null }[];
+      if (!w) return { ok: false as const, error: 'website-not-found' };
+      if ((w.own_domain ?? '') === domain) return { ok: true as const, callerId, changed: false };
+      await tx.execute(sql`UPDATE websites SET own_domain = ${domain || null}, own_domain_token = ${domain ? newOwnDomainToken() : null}, own_domain_verified_at = NULL
+        WHERE organization_id = ${orgId}::uuid`);
+      return { ok: true as const, callerId, changed: true };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    if (result.changed) this.log(orgId, result.callerId, 'website.domain', 'website', orgId);
+    return { ok: true };
+  }
+
+  /**
+   * Looks the own domain up in DNS (own-domain.ts): with its TXT record and pointing to the site it is verified, and
+   * the site answers there. A domain another organization has verified stays theirs; one verified stays so when a later
+   * look fails (DNS that hiccups must not take a site down).
+   */
+  @Post('domain/check')
+  async checkDomain(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    if (!ownDomainsOn()) return { ok: false as const, error: 'website-own-domains-off' };
+    const read = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const [w] = (await tx.execute(sql`SELECT name, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
+      if (!w?.own_domain || !w.own_domain_token) return { ok: false as const, error: 'website-not-found' };
+      return { ok: true as const, callerId, name: w.name, domain: w.own_domain, token: w.own_domain_token, verified: !!w.own_domain_verified_at };
+    });
+    if (!read) return { ok: true, offline: true };
+    if (!read.ok) return read;
+    // DNS is asked outside the transaction (it may take seconds).
+    const found = await checkOwnDomain(read.domain, read.token, `${read.name}.${sitesDomain() ?? ''}`);
+    if (read.verified || !found.txt || !found.points) return { ok: true, ...found, verified: read.verified };
+    const stored = await runInOrg(this.db, orgId, async (tx) => {
+      try {
+        await tx.execute(sql`SAVEPOINT own_domain`);
+        // Still the domain and token that were looked up (not changed meanwhile).
+        const done = (await tx.execute(sql`UPDATE websites SET own_domain_verified_at = ${clock.now().toISOString()}::timestamptz
+          WHERE organization_id = ${orgId}::uuid AND own_domain = ${read.domain} AND own_domain_token = ${read.token} RETURNING 1`)).rows.length > 0;
+        return done ? 'ok' : 'changed';
+      } catch {
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT own_domain`);
+        return 'taken';
+      }
+    });
+    if (stored === 'taken') return { ok: false as const, error: 'website-domain-taken' };
+    if (stored !== 'ok') return { ok: true, ...found, verified: false };
+    this.log(orgId, read.callerId, 'website.domain-verified', 'website', orgId);
+    return { ok: true, ...found, verified: true };
   }
 
   /** A new page at the end. */
@@ -501,8 +578,9 @@ export class WebsiteLoginController {
     const name = cleanSiteName(body?.site);
     if (!userId || !name) return { ok: false as const, error: 'website-not-member' };
     // The site's row is another organization's than the session's: read without its RLS, by the name only.
-    const [site] = (await db.execute(sql`SELECT organization_id AS "orgId" FROM websites WHERE name = ${name} AND published AND members_only`)).rows as { orgId: string }[];
-    const address = site ? siteAddress(name) : null;
+    const [site] = (await db.execute(sql`SELECT organization_id AS "orgId", CASE WHEN own_domain_verified_at IS NOT NULL THEN own_domain END AS "ownDomain" FROM websites WHERE name = ${name} AND published AND members_only`)).rows as { orgId: string; ownDomain: string | null }[];
+    // Its own domain once verified: the site's cookie is the host's that takes the ticket.
+    const address = site ? websiteAddress(name, site.ownDomain) : null;
     if (!site || !address || !(await this.orgs.moduleOn(db, site.orgId, 'website')) || !(await isOrgMember(db, site.orgId, userId))) {
       return { ok: false as const, error: 'website-not-member' };
     }

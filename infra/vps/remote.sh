@@ -147,7 +147,7 @@ write_app_env() {
       COPY_API_URL COPY_WEB_URL COPY_LOGIN_KEY COPY_LOGIN_PUBLIC_KEY \
       EVENTS_MAILBOX EVENTS_INBOX IMAP_HOST IMAP_PORT IMAP_SECURE IMAP_USER IMAP_PASSWORD IMAP_FOLDER IMAP_DONE_FOLDER \
       BULK_SMTP_HOST BULK_SMTP_PORT BULK_SMTP_FROM BULK_SMTP_USER BULK_SMTP_PASSWORD BULK_SMTP_SECURE MAIL_BULK_PER_DAY_ORG MAIL_BULK_PER_DAY MAIL_BULK_PER_RUN MAIL_OUTBOX MAIL_PRIVATE_HOSTS \
-      REALM_FILE DEX_CONFIG CONTAINER_PREFIX PG_PORT WEB_HOST API_HOST AUTH_HOST SITES_DOMAIN SSO_PROVIDER SSO_ISSUER SSO_JWKS_URL COMPOSE_PROFILES; do
+      REALM_FILE DEX_CONFIG CONTAINER_PREFIX PG_PORT WEB_HOST API_HOST AUTH_HOST SITES_DOMAIN SITES_OWN_DOMAINS SSO_PROVIDER SSO_ISSUER SSO_JWKS_URL COMPOSE_PROFILES; do
       printf "%s='%s'\n" "$name" "$(printenv "$name" || true)"
     done > "$ROOT/compose/.env"
   )
@@ -196,6 +196,20 @@ edge_up() {
       "$ROOT/infra/caddy/edge/sites/worktime3-sites.caddy.tpl" >> "$EDGE/sites/$PREFIX.caddy"
     sed -e "s/__SITES_RE__/$sites_re/g" -e "s/__PREFIX__/$PREFIX/g" -e "s/__PREFIX_ID__/$(printf '%s' "$PREFIX" | tr -c 'a-zA-Z0-9\n' '_')/g" \
       "$ROOT/infra/caddy/edge/sites/worktime3-sites.ask.tpl" > "$EDGE/sites/$PREFIX.ask"
+    # Own domains (www.<a club's domain>): every host the edge does not know goes to this instance. Only one
+    # instance per server may take them: Caddy refuses two catch-all site blocks.
+    if [ "${SITES_OWN_DOMAINS:-}" = "on" ]; then
+      local file
+      for file in "$EDGE"/sites/*.caddy; do
+        [ -f "$file" ] && [ "$file" != "$EDGE/sites/$PREFIX.caddy" ] || continue
+        if grep -q '^https:// {' "$file"; then
+          echo "SITES_OWN_DOMAINS=on: $file already takes the own domains on this server; only one instance may. Not deployed." >&2
+          exit 1
+        fi
+      done
+      sed -e "s/__PREFIX__/$PREFIX/g" "$ROOT/infra/caddy/edge/sites/worktime3-own-domains.caddy.tpl" >> "$EDGE/sites/$PREFIX.caddy"
+      sed -e "s/__PREFIX__/$PREFIX/g" "$ROOT/infra/caddy/edge/sites/worktime3-own-domains.ask.tpl" >> "$EDGE/sites/$PREFIX.ask"
+    fi
   fi
   # Optional inbox UI of this instance's Mailpit, at MAIL_SUB.DOMAIN (needs a DNS record).
   if [ -n "${MAIL_SUB:-}" ]; then

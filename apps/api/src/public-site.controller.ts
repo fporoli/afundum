@@ -3,7 +3,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteLanguage, cleanTemplate, contactSpec, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteLanguage, cleanTemplate, contactSpec, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -16,6 +16,7 @@ import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
 import { spamReason } from './site-contact.controller';
 import { sitesDomain } from './website.controller';
+import { ownDomainsOn } from './own-domain';
 import { NotificationsService } from './notifications.service';
 import { can, isOrgMember } from './access';
 import { activeStamp, sessionHolds } from './session-state';
@@ -87,7 +88,7 @@ export function siteContactMail(form: Record<string, unknown>, to: string, siteT
   };
 }
 
-interface Site { orgId: string; slug: string; name: string; membersOnly: boolean; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown }
+interface Site { orgId: string; slug: string; name: string; membersOnly: boolean; ownDomain: string | null; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown }
 
 /** The logo's types the site serves, by the name it gives them. */
 const LOGO_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml' };
@@ -132,15 +133,17 @@ export class PublicSiteController {
     private readonly notifications: NotificationsService,
   ) {}
 
-  /** The published website of a host. */
+  /** The published website of a host: `<name>.<SITES_DOMAIN>`, or its own domain once verified (own-domain.ts). */
   private async site(db: Db, host: string | undefined): Promise<Site | null> {
     const name = siteNameOfHost(host, sitesDomain());
-    if (!name) return null;
+    const own = name ? null : plainHost(host);
+    if (!name && !(own && ownDomainsOn())) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, o.name AS "orgName", o.settings -> 'branding' AS branding
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, o.name AS "orgName", o.settings -> 'branding' AS branding,
+        CASE WHEN w.own_domain_verified_at IS NOT NULL THEN w.own_domain END AS "ownDomain"
       FROM websites w JOIN organizations o ON o.id = w.organization_id
-      WHERE w.name = ${name} AND w.published`)).rows as unknown as Site[];
-    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer) } : null;
+      WHERE w.published AND ${name ? sql`w.name = ${name}` : sql`w.own_domain = ${own} AND w.own_domain_verified_at IS NOT NULL`}`)).rows as unknown as Site[];
+    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer) } : null;
   }
 
   private host(req: Request): string | undefined {
@@ -158,11 +161,13 @@ export class PublicSiteController {
   }
 
   /**
-   * The site's own address with no slash at the end, for search engines and link previews: its name below the sites'
-   * domain behind the proxy (never what a request claims), the API's path in development.
+   * The site's own address with no slash at the end, for search engines, link previews and mails: its own domain once
+   * verified, else its name below the sites' domain behind the proxy (never what a request claims), the API's path in
+   * development.
    */
   private origin(req: Request, site: Site): string {
     const domain = sitesDomain();
+    if (req.headers['x-site-root'] && site.ownDomain) return `https://${site.ownDomain}`;
     if (req.headers['x-site-root'] && domain) return `https://${site.name}.${domain}`;
     return `${req.protocol}://${this.host(req) ?? `${site.name}.localhost`}${this.base(req)}`;
   }
@@ -741,6 +746,13 @@ export class PublicSiteController {
     res.set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
     if (!db || !site) {
       res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    // A site with its own domain is there: its old address leads to it (behind the proxy; in development the own
+    // domain is not reachable).
+    if (site.ownDomain && req.headers['x-site-root'] && plainHost(this.host(req)) !== site.ownDomain) {
+      const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+      res.redirect(301, `https://${site.ownDomain}/${String(path ?? '')}${query}`);
       return;
     }
     const viewer = await this.admitted(db, site, req, res, siteReturnPath(String(path ?? '').toLowerCase()));

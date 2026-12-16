@@ -988,6 +988,9 @@ erDiagram
         text title
         boolean published
         boolean members_only "only the organization's members, signed in through the app (199)"
+        text own_domain "www.<domain>, nullable (201)"
+        text own_domain_token "the TXT record's code"
+        timestamptz own_domain_verified_at "nullable: not verified; unique among verified"
         text template "classic | modern | friendly | sporty | journal | dark | sidebar | playful (SITE_TEMPLATES)"
         text language "de | fr | it | en"
         text contact_email "the contact form's; none: no form"

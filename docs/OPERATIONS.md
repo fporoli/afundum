@@ -306,6 +306,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `SMTP_HOST/PORT/FROM/USER/SECURE` | Optional |
 | `BULK_SMTP_HOST/PORT/FROM/USER/SECURE`, `MAIL_BULK_PER_DAY_ORG`, `MAIL_BULK_PER_DAY`, `MAIL_BULK_PER_RUN`, `MAIL_OUTBOX` | Optional, bulk mail's own account and its limits (see Email) |
 | `SITES_DOMAIN` | Optional, the domain of the organizations' websites (`<name>.<SITES_DOMAIN>`, see "Organizations' websites"); empty = no websites on the instance |
+| `SITES_OWN_DOMAINS` | Optional, `on`: the websites' own domains (`www.<a club's domain>`) come to this instance (see "Organizations' websites"); only one instance per server. |
 | `MAIL_PRIVATE_HOSTS` | Optional, `on` lets an organization's own SMTP host be on a private network (`public-host.ts`; development, Mailpit on localhost); unset, such hosts are refused |
 | `CONTACT_SITE_ORIGINS`, `CONTACT_EMAIL` | Optional, website contact form / newsletter allowed origins and recipient address |
 | `MAIL_SUB`, `MAILPIT_ADMIN_PASSWORD` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`, password `MAILPIT_ADMIN_PASSWORD` or default `admin`) |
@@ -495,6 +496,10 @@ An organization's website (module "website", docs/dev/FEATURES.md "Website") liv
 `infra/vps/remote.sh` appends `infra/caddy/edge/sites/worktime3-sites.caddy.tpl` to the instance's site file (every `*.<SITES_DOMAIN>` to its API, rewritten to `public/site/...`) and writes `sites/<prefix>.ask` from `worktime3-sites.ask.tpl`.\
 Certificates come on demand (Let's Encrypt, HTTP challenge), the first time a host is asked for, and only for a host the edge's ask server confirms (`infra/caddy/edge/Caddyfile`, `localhost:9123`): each `.ask` file sends the hosts one label below its instance's `SITES_DOMAIN` to that API's `public/site-ask`, which answers 200 only for a published website of an organization with the module on; any other host gets a 404 and no certificate.\
 The names `app`, `api`, `www` and the like (`RESERVED_SITE_NAMES`) and the instance's own app and API hosts are never a website's.\
+Own domains (`www.<a club's domain>`, docs/dev/FEATURES.md "Website", "Own domain"): the edge cannot tell which instance a host it does not know belongs to, so on a server only one instance takes them, the one with the Environment variable `SITES_OWN_DOMAINS=on` (`remote.sh` refuses a second: two catch-all site blocks break Caddy).\
+For it `remote.sh` appends `worktime3-own-domains.caddy.tpl` (a catch-all `https://` site to its API with on-demand certificates, and `http://` redirecting to https) and `worktime3-own-domains.ask.tpl` (a handle without matcher in its `.ask` file, which Caddy puts after every instance's own matchers): a certificate comes only for a domain a published website has verified by DNS.\
+A club points `www.<domain>` by CNAME to its site's `<name>.<SITES_DOMAIN>` (the wildcard record leads it to this server) and adds the TXT record the Website page shows; a site of another instance on the same server cannot have an own domain there.\
+To test on the demo before prod: `SITES_OWN_DOMAINS=on` in the demo's Environment, a CNAME `www.<a test domain>` -> `<site>.demo.<DOMAIN>` and the TXT record, then "Check DNS"; move it to prod by switching it off there first.\
 In development `SITES_DOMAIN` defaults to `localhost`: `http://<name>.localhost:<API_PORT>/api/v1/public/site/` (browsers send `*.localhost` to this machine).
 
 ### Azure environment

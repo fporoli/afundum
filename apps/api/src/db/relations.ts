@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { events, event_signups, organizations, users, organization_invitations, roles, organization_memberships, audit_logs, project_times, projects, subprojects, customer_contacts, customers, static_data, timesheet_periods, teams, workflows, workflow_definitions, versions, documents, absences, work_times, field_config, departments, work_time_months, vacation_entitlements, locations, org_holidays, employee_assignments, timesheet_documents, saved_reports, flow_messages, flows, report_schedules, report_runs, exchange_rates, assistant_prompts, flow_trigger_runs, flow_triggers, organization_ai_keys, vault_user_keys, demo_companies, organization_esign_keys, scim_tokens, support_conversations, support_messages, organization_domains, vault_groups, balance_adjustments, ai_usage, balance_years, notifications, customer_documents, project_time_periods, work_schedules, personnel_documents, core_events, esign_requests, absence_blocks, news_posts, customer_notes, library_folders, library_files, websites, website_albums, mail_outbox, website_pages, organization_mail, lists, list_entries, list_counts, permissions, role_permissions, project_teams, event_teams, newsletter_deliveries, newsletter_subscribers, team_members, backup_tombstones, membership_roles, organization_licenses, vault_group_members, news_post_reads, vault_object_escrow, organization_module_trials, vault_object_group_keys, event_responses, list_entry_interests, vault_object_keys } from "./schema";
+import { events, event_signups, organizations, users, organization_invitations, roles, organization_memberships, audit_logs, project_times, projects, subprojects, customer_contacts, customers, static_data, timesheet_periods, teams, workflows, workflow_definitions, versions, documents, absences, work_times, field_config, departments, work_time_months, vacation_entitlements, locations, org_holidays, employee_assignments, timesheet_documents, saved_reports, flow_messages, flows, report_schedules, report_runs, exchange_rates, assistant_prompts, flow_trigger_runs, flow_triggers, organization_ai_keys, vault_user_keys, demo_companies, organization_esign_keys, scim_tokens, support_conversations, support_messages, organization_domains, vault_groups, balance_adjustments, ai_usage, balance_years, notifications, customer_documents, project_time_periods, work_schedules, personnel_documents, core_events, esign_requests, absence_blocks, news_posts, customer_notes, library_folders, library_files, website_albums, websites, mail_outbox, website_pages, organization_mail, lists, list_entries, list_counts, permissions, role_permissions, project_teams, event_teams, newsletter_deliveries, newsletter_subscribers, team_members, backup_tombstones, membership_roles, organization_licenses, vault_group_members, news_post_reads, vault_object_escrow, organization_module_trials, vault_object_group_keys, event_responses, list_entry_interests, vault_object_keys } from "./schema";
 
 export const event_signupsRelations = relations(event_signups, ({one}) => ({
 	event: one(events, {
@@ -101,8 +101,8 @@ export const organizationsRelations = relations(organizations, ({one, many}) => 
 	customer_notes: many(customer_notes),
 	library_folders: many(library_folders),
 	library_files: many(library_files),
-	websites: many(websites),
 	website_albums: many(website_albums),
+	websites: many(websites),
 	mail_outboxes: many(mail_outbox),
 	website_pages: many(website_pages),
 	events: many(events),
@@ -1121,13 +1121,6 @@ export const library_filesRelations = relations(library_files, ({one}) => ({
 	}),
 }));
 
-export const websitesRelations = relations(websites, ({one}) => ({
-	organization: one(organizations, {
-		fields: [websites.organization_id],
-		references: [organizations.id]
-	}),
-}));
-
 export const website_albumsRelations = relations(website_albums, ({one}) => ({
 	event: one(events, {
 		fields: [website_albums.event_id],
@@ -1135,6 +1128,13 @@ export const website_albumsRelations = relations(website_albums, ({one}) => ({
 	}),
 	organization: one(organizations, {
 		fields: [website_albums.organization_id],
+		references: [organizations.id]
+	}),
+}));
+
+export const websitesRelations = relations(websites, ({one}) => ({
+	organization: one(organizations, {
+		fields: [websites.organization_id],
 		references: [organizations.id]
 	}),
 }));

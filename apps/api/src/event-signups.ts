@@ -7,7 +7,7 @@ import type { Db } from './db.service';
 import { clock } from './clock';
 import type { MailOptions } from './mailer';
 import { CONTACT_TEXTS, contactFieldHtml, dayText, eventWhen } from './website';
-import { siteAddress } from './website.controller';
+import { websiteAddress } from './own-domain';
 
 /*
  * Sign-ups to a date from the website (module "events", changeset 200, docs/dev/FEATURES.md "Events", "Sign-ups").
@@ -283,9 +283,10 @@ export interface SignupSite { address: string; lang: string; title: string; repl
 /** The organization's published website, as sign-up mails need it; null without one. */
 export async function signupSiteOf(db: Db, orgId: string): Promise<SignupSite | null> {
   const [w] = (await db.execute(sql`
-    SELECT w.name, w.language, coalesce(nullif(w.title, ''), o.name) AS title, w.contact_email, w.members_only FROM websites w JOIN organizations o ON o.id = w.organization_id
-    WHERE w.organization_id = ${orgId}::uuid AND w.published`)).rows as { name: string; language: string; title: string; contact_email: string | null; members_only: boolean }[];
-  const address = w ? siteAddress(w.name) : null;
+    SELECT w.name, w.language, coalesce(nullif(w.title, ''), o.name) AS title, w.contact_email, w.members_only,
+      CASE WHEN w.own_domain_verified_at IS NOT NULL THEN w.own_domain END AS own_domain FROM websites w JOIN organizations o ON o.id = w.organization_id
+    WHERE w.organization_id = ${orgId}::uuid AND w.published`)).rows as { name: string; language: string; title: string; contact_email: string | null; members_only: boolean; own_domain: string | null }[];
+  const address = w ? websiteAddress(w.name, w.own_domain) : null;
   return w && address ? { address: address.replace(/\/+$/, ''), lang: w.language, title: w.title, replyTo: w.contact_email || null, membersOnly: w.members_only } : null;
 }
 

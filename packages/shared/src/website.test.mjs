@@ -55,3 +55,18 @@ test('a design is one of the templates, else the classic one', () => {
   assert.equal(cleanTemplate('drupal'), 'classic');
   assert.equal(cleanTemplate(undefined), 'classic');
 });
+
+test('own domains: www. only, cleaned, its proof record', async () => {
+  const { cleanOwnDomain, ownDomainRecord, plainHost } = await import('./website.ts');
+  assert.equal(cleanOwnDomain(' https://WWW.FC-Beispiel.ch/kontakt '), 'www.fc-beispiel.ch');
+  assert.equal(cleanOwnDomain('www.verein.co.uk.'), 'www.verein.co.uk');
+  assert.equal(cleanOwnDomain(''), '');
+  assert.equal(cleanOwnDomain('fc-beispiel.ch'), null, 'no bare domain');
+  assert.equal(cleanOwnDomain('www.ch'), null);
+  assert.equal(cleanOwnDomain('www.-bad.ch'), null);
+  assert.equal(cleanOwnDomain('www.fc_x.ch'), null);
+  assert.equal(cleanOwnDomain('www.fc.c1'), null);
+  assert.equal(cleanOwnDomain(42), null);
+  assert.deepEqual(ownDomainRecord('www.fc.ch', 'abc'), { name: '_site-verify.www.fc.ch', value: 'site-verify=abc' });
+  assert.equal(plainHost('WWW.FC.CH.:443'), 'www.fc.ch');
+});

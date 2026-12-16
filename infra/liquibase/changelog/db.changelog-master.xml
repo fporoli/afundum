@@ -215,6 +215,7 @@
     <include file="198-website-subpages.sql" relativeToChangelogFile="true"/>
     <include file="199-website-members-only.sql" relativeToChangelogFile="true"/>
     <include file="200-event-signups.sql" relativeToChangelogFile="true"/>
+    <include file="201-website-own-domain.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 
