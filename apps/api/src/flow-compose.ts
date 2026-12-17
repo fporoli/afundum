@@ -130,7 +130,7 @@ export class FlowComposeService {
       const cc = copies.map((r) => r.email).filter((e): e is string => !!e);
       try {
         if (to.length) {
-          await sendMail({ ...mail, to, cc }, 15_000);
+          await sendMail({ ...mail, to, cc, organizationId: orgId }, 15_000);
           sent = to.length + cc.length;
         }
       } catch (err) {
@@ -140,7 +140,7 @@ export class FlowComposeService {
       for (const r of recipients) {
         if (!r.email) continue;
         try {
-          await sendMail({ ...mail, to: r.email }, 15_000);
+          await sendMail({ ...mail, to: r.email, organizationId: orgId }, 15_000);
           sent++;
         } catch (err) {
           console.warn(`compose mail failed after ${sent} of ${recipients.length}: ${err instanceof Error ? err.message : err}`);

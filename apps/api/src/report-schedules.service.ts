@@ -175,7 +175,7 @@ export class ReportSchedulesService implements OnModuleInit {
       void this.notifications
         .notifyMany({ organizationId: orgId, recipientUserIds: [r.id], type: 'report.delivered', title: subject, body: period, sourceTable: 'report_runs', sourceTableUuid: runId, data: { documentId } })
         .catch(() => {});
-      void sendMail({ to: r.email, subject, text: `${t('reports.mail.body', { name: saved.name, period })}\n\n${t('reports.mail.open')}: ${appBaseUrl()}/#/documents\n` }).catch(() => {});
+      void sendMail({ to: r.email, organizationId: orgId, subject, text: `${t('reports.mail.body', { name: saved.name, period })}\n\n${t('reports.mail.open')}: ${appBaseUrl()}/#/documents\n` }).catch(() => {});
     }
     return outcome;
   }

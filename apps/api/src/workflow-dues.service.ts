@@ -367,7 +367,7 @@ export class WorkflowDuesService implements OnModuleInit {
       const m = addressed(form, TEXT[langOf(u.locale)], INFORMAL[langOf(u.locale)]);
       const subject = fill(u.id === personId ? m.own : m.other, { name, date });
       try {
-        await sendMail({ to: u.email, subject, text: `${subject}.\n\n${m.body}\n\n${appBaseUrl()}\n` }, 15_000);
+        await sendMail({ to: u.email, organizationId: orgId, subject, text: `${subject}.\n\n${m.body}\n\n${appBaseUrl()}\n` }, 15_000);
       } catch (err) {
         this.log.warn(`permit mail to ${u.id} failed: ${err instanceof Error ? err.message : err}`);
       }
@@ -446,7 +446,7 @@ export class WorkflowDuesService implements OnModuleInit {
       const subject = `${kind === 'remind' ? m.remind : m.escalate}${name ? ` (${name})` : ''}`.slice(0, 250);
       const body = fill(kind === 'remind' ? m.remindBody : m.escalateBody, vars);
       try {
-        await sendMail({ to: u.email, subject, text: `${body}\n\n${m.open}: ${appBaseUrl()}/#/flows\n` }, 15_000);
+        await sendMail({ to: u.email, organizationId: orgId, subject, text: `${body}\n\n${m.open}: ${appBaseUrl()}/#/flows\n` }, 15_000);
       } catch (err) {
         this.log.warn(`${kind} mail to ${u.id} failed: ${err instanceof Error ? err.message : err}`);
       }

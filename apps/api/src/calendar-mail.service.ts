@@ -56,7 +56,7 @@ export class CalendarMailService {
     });
     try {
       await sendMail({
-        to: who.email, from: `"${organizerName}" <${mailbox}>`, subject: m.subject.replace(/[\r\n]+/g, ' '), text: m.text,
+        to: who.email, organizationId: m.orgId, from: `"${organizerName}" <${mailbox}>`, subject: m.subject.replace(/[\r\n]+/g, ' '), text: m.text,
         icalEvent: { method: m.method, content },
       });
       return true;

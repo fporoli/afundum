@@ -606,7 +606,7 @@ export class OrgsController {
     // The link only ever goes to the invited address: an inviter who knew it could become that person.
     // So the mail is the action itself, and an invitation nobody received is taken back.
     try {
-      await sendMail({ to: email, ...mail });
+      await sendMail({ to: email, ...mail, organizationId: id, personalLink: true });
     } catch {
       await db.delete(organization_invitations).where(eq(organization_invitations.id, inserted.id));
       return { ok: false, error: 'invitation-mail-failed' };

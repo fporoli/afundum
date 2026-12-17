@@ -36,6 +36,27 @@ export interface MailOptions {
    * (Termine invitations, whose answers come back to the instance's address).
    */
   bulk?: { organizationId: string; shared?: boolean };
+  /**
+   * The organization a mail (not `bulk`, which names its own) is about: an invitation, a Flow's mail, a reminder. Its
+   * mails to test addresses, and all of them in its test mode, are held in its test mailbox instead of sent
+   * (test-mailbox.ts). Sign-in mails (verification, password, linked logins) and the operator's name none: they belong
+   * to a person or to the instance, not to an organization.
+   */
+  organizationId?: string;
+  /** It carries a link only its recipient may follow (an invitation, a helper's link): hidden in the test mailbox for a real address. */
+  personalLink?: boolean;
+  /** Sent as it is, never held (the test mailbox's "send for real"). */
+  release?: boolean;
+}
+
+/**
+ * Where an organization's mails are held (the test mailbox, registered at the API's start): it keeps what it holds
+ * and gives back the mail for the recipients left, or null when none is left.
+ */
+type HeldMailHandler = (organizationId: string, options: MailOptions) => Promise<MailOptions | null>;
+let heldMailHandler: HeldMailHandler | null = null;
+export function setHeldMailHandler(handler: HeldMailHandler | null): void {
+  heldMailHandler = handler;
 }
 
 /** What takes the organizations' bulk mail (the outbox, registered at the API's start); none: sent at once. */
@@ -180,7 +201,21 @@ export function redirectedAddress(address: string, rule: string | undefined = pr
   return named ? `${named[1]}<${swap(named[2])}>` : swap(address);
 }
 
+/**
+ * For a mail an organization sends some other way (a person's own mailbox, the sales module): what the test mailbox
+ * holds of it is kept there; answers the mail for the recipients left, or null when none is left.
+ */
+export async function holdForTestMailbox(organizationId: string, options: MailOptions): Promise<MailOptions | null> {
+  return heldMailHandler ? heldMailHandler(organizationId, options) : options;
+}
+
 export async function sendMail(options: MailOptions, timeoutMs = 5000): Promise<void> {
+  const orgId = options.bulk?.organizationId ?? options.organizationId;
+  if (orgId && heldMailHandler && !options.release) {
+    const rest = await heldMailHandler(orgId, options);
+    if (!rest) return;
+    options = rest;
+  }
   if (options.bulk && bulkHandler) return bulkHandler(options as MailOptions & { bulk: NonNullable<MailOptions['bulk']> });
   return sendMailVia(smtpConfig(), options, timeoutMs);
 }

@@ -120,7 +120,7 @@ export class LicenseRemindersService implements OnModuleInit {
     }
     for (const m of managers) {
       const mail = licenseReminderMail(m.locale, organization, modules, lastDay);
-      await sendMail({ to: m.email, subject: mail.subject, text: mail.text }).catch(() => {});
+      await sendMail({ to: m.email, subject: mail.subject, text: mail.text, organizationId: orgId }).catch(() => {});
     }
     const operators = (await db.execute(sql`
       SELECT u.id FROM organization_memberships m JOIN users u ON u.id = m.user_id

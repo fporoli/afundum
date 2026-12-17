@@ -58,7 +58,7 @@ export class EventSignupsController {
     const site = await signupSiteOf(db, e.orgId);
     if (!site) return;
     const timeZone = await orgTimeZone(db, e.orgId);
-    for (const m of moved) await this.send(signupMail('moved', site, e, m, m.secret, timeZone)).catch(() => {});
+    for (const m of moved) await this.send({ ...signupMail('moved', site, e, m, m.secret, timeZone), organizationId: e.orgId }).catch(() => {});
   }
 
   @Get()

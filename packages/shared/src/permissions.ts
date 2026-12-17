@@ -123,6 +123,9 @@ export const ADMIN_SECTION_OBJECTS: readonly PermissionObject[] = [
   // The Flow-Designer: changing who does a step of whose flows (absences, expenses, the flow types). Only the owner by
   // default (113), who may give it to a role (admins, developers): whoever has it routes other people's flows.
   { id: 'section.admin.workflows', kind: 'section', scopes: ORG_SCOPES, caption: 'workflowConfig.title', parent: { own: 'nav.admin', others: 'nav.admin' } },
+  // The test mailbox (test-mailbox.ts, 202): `see` reads every held mail of the organization (not only one's own),
+  // `edit` also switches its test mode. Only the owner by default, who may give it to a role (the one who tests).
+  { id: 'section.admin.testMailbox', kind: 'section', scopes: ['all'], caption: 'testMailbox.permission', parent: { own: 'nav.admin', others: 'nav.admin' } },
 ];
 
 /** Sections the plugins add (registerPermissionObjects); navbar objects of plugins join NAV_OBJECTS. */
@@ -141,6 +144,7 @@ export const OWNER_PERMISSIONS: readonly string[] = [
   'nav.admin:see:all',
   'section.admin.roles:edit:all',
   'section.admin.workflows:edit:all',
+  'section.admin.testMailbox:edit:all',
   'nav.audit:see:all',
   'nav.events:edit:all',
   'nav.library:edit:all',

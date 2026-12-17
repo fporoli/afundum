@@ -489,7 +489,7 @@ export class FlowsService implements OnModuleInit {
             .catch(() => {});
           if (!u.email) continue;
           try {
-            await sendMail({ to: u.email, subject: mail.subject, text: mail.text }, 15_000);
+            await sendMail({ to: u.email, subject: mail.subject, text: mail.text, organizationId: r.organization_id }, 15_000);
             sent++;
           } catch (err) {
             this.log.warn(`overdue alert for request ${r.id} to ${u.id} failed: ${err instanceof Error ? err.message : err}`);
@@ -542,7 +542,7 @@ export class FlowsService implements OnModuleInit {
             .catch(() => {});
           if (!u.email) continue;
           try {
-            await sendMail({ to: u.email, subject: mail.subject, text: mail.text }, 15_000);
+            await sendMail({ to: u.email, subject: mail.subject, text: mail.text, organizationId: r.organization_id }, 15_000);
             sent++;
           } catch (err) {
             this.log.warn(`urgent reminder for flow ${r.id} to ${u.id} failed: ${err instanceof Error ? err.message : err}`);

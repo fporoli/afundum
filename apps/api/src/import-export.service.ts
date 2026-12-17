@@ -912,5 +912,5 @@ export async function inviteExistingAccount(db: Pick<Db, 'select' | 'insert'>, o
 export async function mailInvitations(db: Db, orgId: string, invitations: readonly { email: string; token: string }[]): Promise<void> {
   if (invitations.length === 0) return;
   const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, orgId));
-  for (const i of invitations) void sendMail({ to: i.email, ...buildInviteEmail(org?.name ?? '', i.token) }).catch(() => {});
+  for (const i of invitations) void sendMail({ to: i.email, ...buildInviteEmail(org?.name ?? '', i.token), organizationId: orgId, personalLink: true }).catch(() => {});
 }

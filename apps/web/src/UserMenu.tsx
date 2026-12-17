@@ -45,6 +45,7 @@ import { useThemeMode } from './theme';
 import { SecurityDialog } from './SecurityDialog';
 import { useFinishSsoLink } from './LinkedLogins';
 import DemoMailbox from './DemoMailbox';
+import TestMailbox, { useTestMailboxSummary } from './TestMailbox';
 import { demoLink } from './demoCompanies';
 import { loadKeyring } from './vaultKeyring';
 import { VaultUnlockPrompt } from './VaultControl';
@@ -83,6 +84,10 @@ export default function UserMenu({ session, authHeaders, currentOrgId, canDesign
   const [linkResult, clearLinkResult] = useFinishSsoLink(authHeaders);
   useEffect(() => { if (linkResult) setSecurityOpen(true); }, [linkResult]);
   const [mailboxOpen, setMailboxOpen] = useState(false);
+  const [testMailboxOpen, setTestMailboxOpen] = useState(false);
+  // The test mailbox: shown in test mode, to who may switch it, or while it holds mails one may read.
+  const testMailbox = useTestMailboxSummary(currentOrgId, authHeaders).data;
+  const showTestMailbox = !!testMailbox && (testMailbox.testMode || testMailbox.canSwitch || testMailbox.count > 0);
   useEffect(() => {
     if (currentOrgId) loadKeyring(currentOrgId, authHeaders).catch(() => {});
   }, [currentOrgId, authHeaders]);
@@ -230,6 +235,12 @@ export default function UserMenu({ session, authHeaders, currentOrgId, canDesign
             {t('screenShare.title')}
           </MenuItem>
         )}
+        {showTestMailbox && (
+          <MenuItem onClick={() => { setAnchorEl(null); setTestMailboxOpen(true); }}>
+            <ListItemIcon sx={{ minWidth: 32 }}><MailIcon fontSize="small" /></ListItemIcon>
+            {t('testMailbox.menu')}{testMailbox!.count > 0 ? ` (${testMailbox!.count})` : ''}
+          </MenuItem>
+        )}
         <MenuItem onClick={() => { setAnchorEl(null); onLogout(); }}>
           <ListItemIcon sx={{ minWidth: 32 }}><LogoutIcon fontSize="small" /></ListItemIcon>
           {t('usermenu.logout')}
@@ -263,6 +274,7 @@ export default function UserMenu({ session, authHeaders, currentOrgId, canDesign
             )),
         ]}
       </Menu>
+      {testMailboxOpen && currentOrgId && <TestMailbox orgId={currentOrgId} authHeaders={authHeaders} onClose={() => setTestMailboxOpen(false)} />}
       {mailboxOpen && currentOrgId && <DemoMailbox orgId={currentOrgId} authHeaders={authHeaders} onClose={() => setMailboxOpen(false)} />}
       {currentOrgId && <VaultUnlockPrompt orgId={currentOrgId} authHeaders={authHeaders} />}
       <SecurityDialog open={securityOpen} onClose={() => { setSecurityOpen(false); clearLinkResult(); }} email={session.email} orgId={currentOrgId ?? null} authHeaders={authHeaders} linkResult={linkResult} />

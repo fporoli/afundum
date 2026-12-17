@@ -168,7 +168,7 @@ export class FlowSteps implements OnModuleInit {
         // Answers for the requester only go to the requester alone.
         const theirs = answers.filter((a) => !a.private || u.id === r.requester_user_id).map(({ private: _p, ...a }) => a);
         const mail = workflowMail({ message: messageFor(u.locale), request: { id: r.id, subject: r.subject, confidential: !!r.confidential }, answers: theirs }, u.locale, r.country);
-        await sendMail({ to: u.email, subject: mail.subject, text: mail.text }, 15_000).catch((err) => console.warn(`workflow mail for request ${r.id} failed: ${err instanceof Error ? err.message : err}`));
+        await sendMail({ to: u.email, subject: mail.subject, text: mail.text, organizationId: r.organization_id }, 15_000).catch((err) => console.warn(`workflow mail for request ${r.id} failed: ${err instanceof Error ? err.message : err}`));
       }
       await threadEvent(db, ctx, 'mailed');
     });

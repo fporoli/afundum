@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createServer } from 'node:net';
-import { redirectedAddress, sendMail, senderOf, smtpConfig } from '../../apps/api/src/mailer';
+import { redirectedAddress, sendMail, senderOf, setHeldMailHandler, smtpConfig } from '../../apps/api/src/mailer';
 
 /** Minimal fake SMTP catcher: records envelope + message, then accepts. */
 async function withFakeSmtp(fn: (port: number, seen: { mailFrom: string; rcptTo: string; data: string }) => Promise<void>) {
@@ -181,5 +181,33 @@ test('sendMail sends a demo seed\'s address to MAIL_REDIRECT', async (t) => {
     delete process.env.SMTP_HOST;
     delete process.env.SMTP_PORT;
     delete process.env.MAIL_REDIRECT;
+  }
+});
+
+test('an organization\'s mail passes the test mailbox first: held, sent on for the rest, or sent as it is', async () => {
+  process.env.SMTP_HOST = '127.0.0.1';
+  process.env.SMTP_PORT = '1'; // nothing listens: a mail that is sent fails
+  const asked: { orgId: string; to: unknown }[] = [];
+  try {
+    setHeldMailHandler(async (orgId, mail) => {
+      asked.push({ orgId, to: mail.to });
+      return null; // all held
+    });
+    await sendMail({ to: 'anna@club.example', subject: 'Invitation', text: 'Hi', organizationId: 'org-1' }, 1000);
+    await sendMail({ to: 'x@club.example', subject: 'News', text: 'Hi', bulk: { organizationId: 'org-2' } }, 1000);
+    assert.deepEqual(asked, [{ orgId: 'org-1', to: 'anna@club.example' }, { orgId: 'org-2', to: 'x@club.example' }]);
+
+    // A mail of no organization (sign-in, the operator's) and a released one are not asked about: sent (and fail here).
+    await assert.rejects(() => sendMail({ to: 'a@b.ch', subject: 'x', text: 'y' }, 1000));
+    await assert.rejects(() => sendMail({ to: 'a@b.ch', subject: 'x', text: 'y', organizationId: 'org-1', release: true }, 1000));
+    assert.equal(asked.length, 2);
+
+    // What the mailbox gives back is sent.
+    setHeldMailHandler(async (_orgId, mail) => ({ ...mail, to: 'real@club.ch' }));
+    await assert.rejects(() => sendMail({ to: ['real@club.ch', 'anna@club.example'], subject: 'x', text: 'y', organizationId: 'org-1' }, 1000));
+  } finally {
+    setHeldMailHandler(null);
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_PORT;
   }
 });

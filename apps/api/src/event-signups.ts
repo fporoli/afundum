@@ -313,6 +313,8 @@ export function signupMail(kind: SignupMailKind, site: SignupSite, e: SignupEven
   };
   return {
     to: to.email, fromName: site.title, ...(site.replyTo ? { replyTo: site.replyTo } : {}),
+    // Its confirm and cancel links are the person's: hidden in a test mailbox unless the address is a test one.
+    personalLink: true,
     subject: `[${site.title}] ${fill(x[`${key}Subject`], vars)}`,
     text: `${fill(x[key], vars)}\n\n-- \n${site.title} · ${site.address}`,
   };

@@ -1,4 +1,4 @@
-import { pgTable, index, uniqueIndex, foreignKey, pgPolicy, check, uuid, text, jsonb, timestamp, type AnyPgColumn, unique, varchar, boolean, integer, inet, date, numeric, char, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, pgPolicy, uuid, text, boolean, jsonb, timestamp, uniqueIndex, check, type AnyPgColumn, unique, varchar, integer, inet, date, numeric, char, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -18,6 +18,24 @@ export const subproject_type = pgEnum("subproject_type", ['phase', 'work_package
 export const timesheet_status = pgEnum("timesheet_status", ['open', 'submitted', 'approved', 'rejected'])
 export const user_status = pgEnum("user_status", ['active', 'suspended', 'deactivated'])
 
+
+export const test_mails = pgTable("test_mails", {
+	id: uuid().primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	recipients: text().array().notNull(),
+	personal_link: boolean().default(false).notNull(),
+	payload: jsonb().notNull(),
+	held_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	index("idx_test_mails_held_at").using("btree", table.held_at.asc().nullsLast()),
+	index("idx_test_mails_org").using("btree", table.organization_id.asc().nullsLast(), table.held_at.desc().nullsFirst()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "test_mails_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("test_mails_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+]);
 
 export const event_signups = pgTable("event_signups", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
@@ -2050,6 +2068,35 @@ export const mail_outbox = pgTable("mail_outbox", {
 	check("mail_outbox_status_check", sql`status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text])`),
 ]);
 
+export const organization_mail = pgTable("organization_mail", {
+	organization_id: uuid().primaryKey().notNull(),
+	smtp_host: text(),
+	smtp_port: integer(),
+	smtp_secure: boolean().default(false).notNull(),
+	smtp_user: text(),
+	smtp_password: jsonb(),
+	from_address: text(),
+	from_name: text(),
+	use_own: boolean().default(false).notNull(),
+	own_daily_limit: integer(),
+	shared_daily_limit: integer(),
+	test_mode: boolean().default(false).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "organization_mail_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("organization_mail_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("organization_mail_from_address_check", sql`char_length(from_address) <= 200`),
+	check("organization_mail_from_name_check", sql`char_length(from_name) <= 120`),
+	check("organization_mail_own_daily_limit_check", sql`(own_daily_limit >= 1) AND (own_daily_limit <= 100000)`),
+	check("organization_mail_shared_daily_limit_check", sql`(shared_daily_limit >= 0) AND (shared_daily_limit <= 100000)`),
+	check("organization_mail_smtp_host_check", sql`char_length(smtp_host) <= 200`),
+	check("organization_mail_smtp_port_check", sql`(smtp_port >= 1) AND (smtp_port <= 65535)`),
+	check("organization_mail_smtp_user_check", sql`char_length(smtp_user) <= 200`),
+]);
+
 export const website_pages = pgTable("website_pages", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -2121,34 +2168,6 @@ export const events = pgTable("events", {
 	pgPolicy("events_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("chk_events_end", sql`(ends_at IS NULL) OR (ends_at >= starts_at)`),
 	check("events_signup_capacity_check", sql`(signup_capacity IS NULL) OR (signup_capacity > 0)`),
-]);
-
-export const organization_mail = pgTable("organization_mail", {
-	organization_id: uuid().primaryKey().notNull(),
-	smtp_host: text(),
-	smtp_port: integer(),
-	smtp_secure: boolean().default(false).notNull(),
-	smtp_user: text(),
-	smtp_password: jsonb(),
-	from_address: text(),
-	from_name: text(),
-	use_own: boolean().default(false).notNull(),
-	own_daily_limit: integer(),
-	shared_daily_limit: integer(),
-}, (table) => [
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "organization_mail_organization_id_fkey"
-		}).onDelete("cascade"),
-	pgPolicy("organization_mail_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("organization_mail_from_address_check", sql`char_length(from_address) <= 200`),
-	check("organization_mail_from_name_check", sql`char_length(from_name) <= 120`),
-	check("organization_mail_own_daily_limit_check", sql`(own_daily_limit >= 1) AND (own_daily_limit <= 100000)`),
-	check("organization_mail_shared_daily_limit_check", sql`(shared_daily_limit >= 0) AND (shared_daily_limit <= 100000)`),
-	check("organization_mail_smtp_host_check", sql`char_length(smtp_host) <= 200`),
-	check("organization_mail_smtp_port_check", sql`(smtp_port >= 1) AND (smtp_port <= 65535)`),
-	check("organization_mail_smtp_user_check", sql`char_length(smtp_user) <= 200`),
 ]);
 
 export const lists = pgTable("lists", {

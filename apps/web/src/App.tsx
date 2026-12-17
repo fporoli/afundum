@@ -69,6 +69,7 @@ import { demoAsOfHash } from './demoLinks';
 import { setInSharedDemo } from './demoReset';
 import DemoStart, { DemoWelcome } from './DemoStart';
 import { CopyNotice } from './CopyNotice';
+import { TestModeNotice } from './TestMailbox';
 
 const Assistant = lazy(() => import('./Assistant'));
 
@@ -1179,6 +1180,7 @@ export default function App() {
             {demoWelcome && <DemoWelcome name={demoWelcome} onClose={() => setDemoWelcome(null)} />}
             {siteLoginError && <ApiErrorAlert error={siteLoginError} onClose={() => setSiteLoginError(null)} />}
             <CopyNotice />
+            <TestModeNotice orgId={orgId} authHeaders={authHeaders} />
             <DesignModeNotice />
             {/* A licensed module whose license ended: its pages stay readable, nothing can be changed. */}
             {currentPage && <ReadOnlyModuleNotice orgId={orgId} object={currentPage.object} authHeaders={authHeaders} version={permissionsVersion} />}

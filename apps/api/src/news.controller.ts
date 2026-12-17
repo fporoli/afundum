@@ -550,7 +550,7 @@ export class NewsController {
       const issue = newsletterIssue(post, { lang }, { apiRoot, siteUrl: sitePostUrl(siteOrigin, lang, id), unsubscribeUrl: sitePostUrl(siteOrigin, lang, id).replace(/\?post=.*$/, '') });
       if (!issue) return { ok: false, error: 'news-text-required' };
       try {
-        await sendMail({ to: me.email, subject: `[Test] ${issue.subject}`, text: issue.text, html: issue.html }, 15_000);
+        await sendMail({ to: me.email, subject: `[Test] ${issue.subject}`, text: issue.text, html: issue.html, ...(orgId ? { organizationId: orgId } : {}) }, 15_000);
       } catch {
         return { ok: false, error: 'mail-failed' };
       }

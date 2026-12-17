@@ -50,7 +50,8 @@ Mailpit has no auth and nothing real is sent.
 **Bulk mail** (docs/dev/FEATURES.md "Mail sending"): mail to many of an organization's people waits in a queue and goes out within limits a day, so one club's mailing never uses up the sending account's own limit (an Infomaniak mailbox sends some hundred mails a day, each recipient counting).\
 `BULK_SMTP_HOST/PORT/FROM/USER/SECURE` (variables) and `BULK_SMTP_PASSWORD` (secret) give it an account of its own, e.g. Amazon SES in Zurich (`email-smtp.eu-central-2.amazonaws.com`, port 587, `BULK_SMTP_FROM` a verified identity, SPF and DKIM on the domain, out of the sandbox); without them it goes over `SMTP_*`.\
 `MAIL_BULK_PER_DAY_ORG` (100), `MAIL_BULK_PER_DAY` (300 over `SMTP_*`, none over a bulk account) and `MAIL_BULK_PER_RUN` (20 a minute) set the limits, Super Admin -> E-Mail-Versand one organization's; `MAIL_OUTBOX=off` stops sending.\
-An organization may use its own SMTP account instead (Organization settings -> E-Mail-Versand).
+An organization may use its own SMTP account instead (Organization settings -> E-Mail-Versand).\
+An organization's mails to test addresses (`.example`, `.test`, ...) never go out on an instance with a real relay; they land in its test mailbox, and with its test mode on all of its mails do (docs/dev/FEATURES.md "Mail sending"): a customer tries a setup there without anyone getting mail.
 
 **Endpoints that trigger mail or account flows**
 

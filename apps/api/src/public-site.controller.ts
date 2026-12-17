@@ -387,7 +387,7 @@ export class PublicSiteController {
     if (!mail) return back('failed');
     if (!this.allow(clientIp(req), site.orgId)) return back('failed');
     try {
-      await this.send(mail);
+      await this.send({ ...mail, organizationId: site.orgId });
       back('sent');
       void this.tellEditors(db, site, mail, row.contact_email).catch(() => {});
     } catch {
@@ -422,7 +422,7 @@ export class PublicSiteController {
     const own = contactEmail.trim().toLowerCase();
     for (const e of editors) {
       if (!e.email || e.email.trim().toLowerCase() === own) continue;
-      await this.send({ ...mail, to: e.email }).catch(() => {});
+      await this.send({ ...mail, to: e.email, organizationId: site.orgId }).catch(() => {});
     }
   }
 
@@ -608,7 +608,7 @@ export class PublicSiteController {
     if (!values.name || !isValidEmail(values.email!) || !answers || !this.allow(clientIp(req), t.site.orgId)) return this.signupFormPage(t, req, res, viewer, 'failed', values, embed);
     const secret = await addSignup(t.db, t.e, { name: values.name, email: values.email!, phone: values.phone!, answers, message: values.message! }, this.now());
     try {
-      await this.send(signupMail('confirm', await this.signupSite(t.db, t.site, req), t.e, { name: values.name, email: values.email! }, secret, await orgTimeZone(t.db, t.site.orgId)));
+      await this.send({ ...signupMail('confirm', await this.signupSite(t.db, t.site, req), t.e, { name: values.name, email: values.email! }, secret, await orgTimeZone(t.db, t.site.orgId)), organizationId: t.site.orgId });
     } catch {
       // Without its mail nobody can confirm it: it goes again.
       await t.db.execute(sql`DELETE FROM event_signups WHERE token_hash = ${signupHash(secret)}`);
@@ -712,14 +712,14 @@ export class PublicSiteController {
       const r = await confirmSignup(t.db, t.e, secret, this.now());
       if (r.fresh && r.row && (r.state === 'confirmed' || r.state === 'waiting')) {
         const mail = signupMail(r.state, await this.signupSite(t.db, t.site, req), t.e, r.row, secret, timeZone);
-        void this.send(mail).catch(() => {});
+        void this.send({ ...mail, organizationId: t.site.orgId }).catch(() => {});
       }
       return this.ownPage(t.db, t.site, req, res, viewer, { title, bodyHtml: signupLinkPageHtml('confirm', t.e, { ...o, done: r.state, place: r.place }) });
     }
     const r = await cancelSignup(t.db, t.e, secret, this.now());
     if (r.movedUp.length) {
       const where = await this.signupSite(t.db, t.site, req);
-      for (const m of r.movedUp) void this.send(signupMail('moved', where, t.e, m, m.secret, timeZone)).catch(() => {});
+      for (const m of r.movedUp) void this.send({ ...signupMail('moved', where, t.e, m, m.secret, timeZone), organizationId: t.site.orgId }).catch(() => {});
     }
     await this.ownPage(t.db, t.site, req, res, viewer, { title, bodyHtml: signupLinkPageHtml('cancel', t.e, { ...o, done: r.state }) });
   }

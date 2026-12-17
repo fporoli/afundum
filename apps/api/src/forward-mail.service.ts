@@ -80,7 +80,7 @@ export class ForwardMailService {
     try {
       for (const r of recipients) {
         // Someone is waiting on the result: allow a slow relay more time than background mail.
-        await sendMail({ to: r.email, replyTo: sender.email, subject: input.subject, text: forwardMailText(input.message, link, sender.name, r.locale) }, 15_000);
+        await sendMail({ to: r.email, organizationId: orgId, replyTo: sender.email, subject: input.subject, text: forwardMailText(input.message, link, sender.name, r.locale) }, 15_000);
         sent += 1;
       }
     } catch (err) {

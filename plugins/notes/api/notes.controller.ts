@@ -218,7 +218,7 @@ export class NotesController {
     for (const address of parsed.addresses) {
       const member = members.find((m) => m.email === address);
       const mail = noteMail(mailLang(member?.locale ?? me.locale), { sender: me.name, senderEmail: me.email, text: note.text, message, link: member ? link : null });
-      await sendMail({ to: address, subject: mail.subject, text: mail.text, replyTo: me.email }).catch(() => { failed++; });
+      await sendMail({ to: address, organizationId: orgId, subject: mail.subject, text: mail.text, replyTo: me.email }).catch(() => { failed++; });
     }
     const recordId = note.id;
     void this.audit.record(orgId, userId, 'notes.mail', 'notes', recordId, { addresses: parsed.addresses.length }).catch(() => {});
