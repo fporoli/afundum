@@ -10,6 +10,7 @@ A pack leaves out a holiday that applies only in some municipalities (Switzerlan
   Rules several countries share (Easter, a fixed day, the nth weekday of a month) are in `country/calendar.ts`; dates in `packages/shared/src/dates.ts`.\
   Shared files import each other by their `.ts` name (Node's tests run the sources; the build's `rewriteRelativeImportExtensions` writes `.js`).
 - An organization's country is `organizations.country` (ISO 3166-1 alpha-2, one of `COUNTRY_CODES`; Organization settings → Country, `PATCH organizations/:id` `country`, `invalid-country`).\
+  `countryCodeOf` reads a country as people write it in a list (its code, or its name in German, French, Italian or English, by `Intl.DisplayNames`), for imports.\
   None set = `DEFAULT_COUNTRY` (CH): changeset 151 gave every organization from before Switzerland and makes it the column's default.\
   `countryPack(country)` is its pack, or null for a country without one; `countryOf`, `isRegionOf`, `regionName` and `packText` are the helpers, and `orgCountry(db, orgId)` (`apps/api/src/country.ts`) reads it.
 - Holidays (docs/dev/TIME.md): `holidaysBetween(from, to, region, orgRows, country)` takes the region's built-in days from the country's pack (none without a pack or a region of it) and puts the organization's rows on top.\

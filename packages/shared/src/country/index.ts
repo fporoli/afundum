@@ -13,7 +13,7 @@ export type {
   VacationLaw, WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding,
 } from './types.ts';
 export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
-export { COUNTRY_CODES } from './codes.ts';
+export { COUNTRY_CODES, countryCodeOf } from './codes.ts';
 
 /** Every country with a pack, by code. */
 export const COUNTRY_PACKS: Readonly<Record<string, CountryPack>> = { CH, DE };

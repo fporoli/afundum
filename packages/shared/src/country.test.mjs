@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTRY_CODES, COUNTRY_PACKS, FALLBACK_CURRENCY, FALLBACK_TIME_ZONE, countryCurrency, countryTimeZone, countryValidator, countryValidators, payrollExports, regionalLocale, residencePermits, vacationLaw, workingTimeChecks, exemptionReasons, extraTimeRules, hasWorkingTimeChecks, isLateEntry, recordKeeping, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
+import { COUNTRY_CODES, countryCodeOf, COUNTRY_PACKS, FALLBACK_CURRENCY, FALLBACK_TIME_ZONE, countryCurrency, countryTimeZone, countryValidator, countryValidators, payrollExports, regionalLocale, residencePermits, vacationLaw, workingTimeChecks, exemptionReasons, extraTimeRules, hasWorkingTimeChecks, isLateEntry, recordKeeping, DEFAULT_COUNTRY, countryOf, countryPack, isCountryCode, isRegionOf, packText, regionName } from './country/index.ts';
 import { applyValidator } from './fields.ts';
 
 test('an organization\'s country picks its pack; none set = the default, unknown = no pack', () => {
@@ -148,4 +148,13 @@ test('each pack\'s personal numbers: postcode and social security number, the ol
   assert.equal(applyValidator('ssn:CH', '756.9217.0769.85'), applyValidator('ahv', '756.9217.0769.85'));
   assert.notEqual(applyValidator('ahv', '756.9217.0769.85'), null);
   assert.equal(countryValidator('ssn:US'), null);
+});
+
+test('countryCodeOf: a code or a name in four languages, else null', () => {
+  for (const s of ['CH', 'ch', 'Schweiz', 'Suisse', 'svizzera', 'Switzerland']) assert.equal(countryCodeOf(s), 'CH', s);
+  assert.equal(countryCodeOf('Österreich'), 'AT');
+  assert.equal(countryCodeOf('Liechtenstein'), 'LI');
+  assert.equal(countryCodeOf('XX'), null);
+  assert.equal(countryCodeOf('Atlantis'), null);
+  assert.equal(countryCodeOf(''), null);
 });

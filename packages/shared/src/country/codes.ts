@@ -16,3 +16,27 @@ export const COUNTRY_CODES: readonly string[] = [
   'TG', 'TH', 'TJ', 'TK', 'TL', 'TM', 'TN', 'TO', 'TR', 'TT', 'TV', 'TW', 'TZ', 'UA', 'UG', 'UM', 'US', 'UY',
   'UZ', 'VA', 'VC', 'VE', 'VG', 'VI', 'VN', 'VU', 'WF', 'WS', 'YE', 'YT', 'ZA', 'ZM', 'ZW',
 ];
+
+let byName: Map<string, string> | null = null;
+const bare = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/gi, '').toLowerCase();
+
+/**
+ * The code of a country as people write it in a list: the code itself ("ch"), or its name in German, French, Italian
+ * or English ("Schweiz", "Suisse", "Svizzera", "Switzerland"; case, accents and punctuation aside). Null when unknown.
+ */
+export function countryCodeOf(cell: string): string | null {
+  const s = cell.trim();
+  if (!s) return null;
+  if (/^[a-z]{2}$/i.test(s)) return COUNTRY_CODES.includes(s.toUpperCase()) ? s.toUpperCase() : null;
+  if (!byName) {
+    byName = new Map();
+    for (const lang of ['de', 'fr', 'it', 'en']) {
+      const names = new Intl.DisplayNames([lang], { type: 'region' });
+      for (const code of COUNTRY_CODES) {
+        const name = names.of(code);
+        if (name && name !== code) byName.set(bare(name), code);
+      }
+    }
+  }
+  return byName.get(bare(s)) ?? null;
+}

@@ -8,7 +8,7 @@ import { buildXlsx, parseCsv } from '@apensum/shared/xlsx';
 import { Button } from './Button';
 import { useI18n } from './i18n';
 import { DownloadIcon, UploadIcon } from './icons';
-import { assignTarget, guessTargets, missingColumns, splitTable, type ImportColumn } from './importFile';
+import { assignTarget, decodeText, guessTargets, missingColumns, splitTable, type ImportColumn } from './importFile';
 import { excelDayIso, readXlsx } from './readXlsx';
 import { saveFile } from './tableExport';
 
@@ -64,7 +64,7 @@ export function ImportDialog({ title, hint, columns, maxRows, dateColumns, send,
     setReadError(null);
     try {
       const xlsx = /\.xlsx$/i.test(f.name);
-      const { headers, rows } = splitTable(xlsx ? await readXlsx(await f.arrayBuffer()) : parseCsv(await f.text()));
+      const { headers, rows } = splitTable(xlsx ? await readXlsx(await f.arrayBuffer()) : parseCsv(decodeText(await f.arrayBuffer())));
       if (!headers.length || !rows.length) { setFile(null); setReadError(t('import.empty')); return; }
       const guessed = guessTargets(headers, columns);
       const dates = new Set(dateColumns ?? []);
@@ -135,7 +135,7 @@ export function ImportDialog({ title, hint, columns, maxRows, dateColumns, send,
                     <TableCell>{h || '—'}</TableCell>
                     <TableCell sx={{ minWidth: 220 }}>
                       <TextField select size="small" fullWidth value={targets[i] ?? ''} slotProps={{ htmlInput: { 'aria-label': t('import.goesToColumn', { column: h || String(i + 1) }) } }}
-                        onChange={(e) => { setCheck(null); setTargets(assignTarget(targets, i, e.target.value)); }}>
+                        onChange={(e) => { setCheck(null); setTargets(assignTarget(targets, i, e.target.value, !!columns.find((c) => c.key === e.target.value)?.several)); }}>
                         <MenuItem value=""><em>{t('import.ignore')}</em></MenuItem>
                         {columns.map((c) => <MenuItem key={c.key} value={c.key}>{c.label}{c.required ? ' *' : ''}</MenuItem>)}
                       </TextField>

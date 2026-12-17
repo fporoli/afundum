@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CUSTOMER_FILE_COLUMNS } from '@apensum/shared/customers';
-import { assignTarget, bareHeader, guessTargets, missingColumns, splitTable } from './importFile.ts';
+import { assignTarget, bareHeader, decodeText, guessTargets, missingColumns, splitTable } from './importFile.ts';
 import { excelDayIso } from './readXlsx.ts';
 
 const columns = [
@@ -14,6 +14,20 @@ test('bareHeader: case, accents, brackets and punctuation do not count', () => {
   assert.equal(bareHeader(' PLZ: '), 'plz');
   assert.equal(bareHeader('Localité (CH)'), 'localite');
   assert.equal(bareHeader('E-Mail*'), 'e mail');
+  // A header all in brackets counts by what is inside.
+  assert.equal(bareHeader('[Gruppen]'), 'gruppen');
+  assert.equal(bareHeader('[Erstellt am]'), 'erstellt am');
+});
+
+test('guessTargets and assignTarget: a column that takes several keeps every file column', () => {
+  const cols = [{ key: 'phone', label: 'Telefon', several: true, words: ['Telefon Privat', 'Telefon Mobil'] }, ...columns];
+  assert.deepEqual(guessTargets(['Telefon Privat', 'PLZ', 'Telefon Mobil'], cols), ['phone', 'zip', 'phone']);
+  assert.deepEqual(assignTarget(['phone', 'zip', ''], 2, 'phone', true), ['phone', 'zip', 'phone']);
+});
+
+test('decodeText: UTF-8, else Windows-1252', () => {
+  assert.equal(decodeText(new TextEncoder().encode('Zürich')), 'Zürich');
+  assert.equal(decodeText(new Uint8Array([0x5a, 0xfc, 0x72, 0x69, 0x63, 0x68])), 'Zürich');
 });
 
 test('guessTargets: by key, label or word, each column once, unknown headers left out', () => {
