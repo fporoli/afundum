@@ -36,14 +36,14 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, buttonHref, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, buttonHref, pageDescription, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon } from './icons';
+import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon, SearchIcon, SwapHorizIcon } from './icons';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -54,13 +54,13 @@ import { formatLocaleDate, orgTimeZone } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null }
+interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string }
 interface BlockInfo { id: string; names: Record<string, string> }
 interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[] }
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; redirects?: SiteRedirect[]; url: string | null } | null;
   domain: string | null;
   ownDomainsOn?: boolean;
   ownDomain?: OwnDomainInfo | null;
@@ -194,6 +194,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const setFooter = (footer: Partial<SiteFooter>) => settings && setSettings({ ...settings, footer: { ...settings.footer, ...footer } });
   const pages = data?.pages ?? [];
   const tree = treeOrder(pages);
+  // Links of the pages that lead to no page and no redirect.
+  const dead = useMemo(() => deadLinks(pages, data?.site?.redirects ?? []), [pages, data?.site?.redirects]);
 
   return (
     <Stack spacing={2}>
@@ -326,6 +328,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 events={!data.site.membersOnly && data.blocks.some((b) => b.id === 'events')} membersUrl={data.membersUrl ?? null} />
             )}
             {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} onChanged={reload} />}
+            {data.site && <RedirectsPanel redirects={data.site.redirects ?? []} busy={busy} onSave={(text) => send(`${base}/redirects`, 'PUT', { text })} />}
           </Stack>
         </Paper>
       )}
@@ -335,7 +338,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
           <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="h6" sx={{ flex: 1 }}>{t('website.pages')}</Typography>
             <Button startIcon={<AddIcon />} variant="contained" disabled={busy}
-              onClick={() => setEditing({ id: '', path: '', title: pages.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true, heroDocumentId: null, heroText: '', parentId: null })}>
+              onClick={() => setEditing({ id: '', path: '', title: pages.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true, heroDocumentId: null, heroText: '', parentId: null, seoTitle: '', seoDescription: '' })}>
               {t('website.page.new')}
             </Button>
           </Stack>
@@ -359,6 +362,11 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                         {level ? '↳ ' : ''}{p.title}
                         {p.path === '' && <Chip size="small" label={t('website.page.home')} sx={{ ml: 1 }} />}
                         {!p.inMenu && p.path !== '' && <Chip size="small" variant="outlined" label={t('website.page.hidden')} sx={{ ml: 1 }} />}
+                        {dead.some((d) => d.pageId === p.id) && (
+                          <Tooltip title={t('website.deadLinksHint', { links: dead.filter((d) => d.pageId === p.id).map((d) => d.link).join(', ') })}>
+                            <Chip size="small" color="warning" variant="outlined" label={t('website.deadLinks')} sx={{ ml: 1 }} />
+                          </Tooltip>
+                        )}
                       </TableCell>
                       <TableCell sx={{ fontFamily: 'monospace' }}>/{p.path}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -421,6 +429,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
           base={base}
           authHeaders={authHeaders}
           isFirst={pages.length === 0}
+          address={data.site?.url ?? null}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); void reload(); }}
         />
@@ -448,6 +457,37 @@ function treeOrder(pages: SitePage[]): { page: SitePage; level: number; first: b
     kids.forEach((k, j) => out.push({ page: k, level: 1, first: j === 0, last: j === kids.length - 1 }));
   });
   return out;
+}
+
+/** The old site's addresses and where they lead now: a line each, checked as it is typed (`parseRedirects`). */
+function RedirectsPanel({ redirects, busy, onSave }: { redirects: SiteRedirect[]; busy: boolean; onSave: (text: string) => Promise<boolean> }) {
+  const { t } = useI18n();
+  const stored = useMemo(() => redirectsText(redirects), [redirects]);
+  const [text, setText] = useState(stored);
+  // Open from the start when there are some; it stays as the person leaves it.
+  const [openAtFirst] = useState(redirects.length > 0);
+  useEffect(() => setText(stored), [stored]);
+  const { redirects: read, problems } = parseRedirects(text);
+  const first = problems[0];
+  return (
+    <Accordion variant="outlined" disableGutters defaultExpanded={openAtFirst}>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Stack direction="row" spacing={1} alignItems="center"><SwapHorizIcon fontSize="small" /><Typography>{t('website.redirects')}</Typography></Stack>
+      </AccordionSummary>
+      <AccordionDetails>
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">{t('website.redirects.hint')}</Typography>
+          <TextField multiline minRows={4} maxRows={20} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('website.redirects.example')}
+            error={!!first}
+            helperText={first ? `${t('website.redirects.line', { line: String(first.line) })} ${t(`website.error.${first.error}`)}` : t('website.redirects.count', { n: String(read.length) })}
+            slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: 'monospace', fontSize: 13 } } }} />
+          <Stack direction="row" justifyContent="flex-end">
+            <Button variant="contained" disabled={busy || !!first || text === stored} onClick={() => void onSave(text)}>{t('website.redirects.save')}</Button>
+          </Stack>
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
 }
 
 /** A design to choose: a small sketch of its header, title picture and page, its name and what it is like. */
@@ -581,8 +621,10 @@ function previewHtml(body: string, blockName: (id: string) => string): string {
   return draw(pageTree(body));
 }
 
-function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, onSaved }: {
+function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, onClose, onSaved }: {
   page: SitePage; pages: SitePage[]; blocks: BlockInfo[]; base: string; authHeaders: () => Promise<Record<string, string>>; isFirst: boolean;
+  /** The site's address (the search result's line under the title). */
+  address: string | null;
   onClose: () => void; onSaved: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -674,7 +716,7 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
     setBusy(true);
     setError(null);
     try {
-      const body = { title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText, parentId: draft.parentId };
+      const body = { title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText, parentId: draft.parentId, seoTitle: draft.seoTitle, seoDescription: draft.seoDescription };
       const res = await apiRequest<{ ok: true; id?: string }>(draft.id ? `${base}/pages/${draft.id}` : `${base}/pages`, { method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
       if (!res.ok) {
         const key = `website.error.${res.error}`;
@@ -790,6 +832,33 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f); }} />
           <Button size="small" disabled={busy || !draft.title.trim()} onClick={() => fileRef.current?.click()}>{t('website.image.add')}</Button>
         </Stack>
+        <Accordion variant="outlined" disableGutters defaultExpanded={!!(page.seoTitle || page.seoDescription)} sx={{ flexShrink: 0 }}>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+            <Stack direction="row" spacing={1} alignItems="center"><SearchIcon fontSize="small" /><Typography>{t('website.seo')}</Typography></Stack>
+          </AccordionSummary>
+          <AccordionDetails>
+            <Stack spacing={2}>
+              <TextField size="small" label={t('website.seo.title')} value={draft.seoTitle} placeholder={draft.title}
+                onChange={(e) => setDraft({ ...draft, seoTitle: e.target.value })} helperText={`${t('website.seo.hint')} ${draft.seoTitle.length}/${MAX_SEO_TITLE}`}
+                slotProps={{ htmlInput: { maxLength: MAX_SEO_TITLE } }} />
+              <TextField size="small" multiline minRows={2} label={t('website.seo.description')} value={draft.seoDescription}
+                onChange={(e) => setDraft({ ...draft, seoDescription: e.target.value })}
+                helperText={draft.seoDescription.length > SEO_DESCRIPTION_SHOWN ? t('website.seo.long', { n: String(SEO_DESCRIPTION_SHOWN) }) : `${draft.seoDescription.length}/${SEO_DESCRIPTION_SHOWN}`}
+                slotProps={{ htmlInput: { maxLength: MAX_SEO_DESCRIPTION } }} />
+              {/* As a search engine lists it: the title, the address, the description (its first 160 characters). */}
+              <Box sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1, fontFamily: 'Arial, sans-serif' }} aria-hidden>
+                <Typography sx={{ color: '#1a0dab', fontSize: 18, lineHeight: 1.3, fontFamily: 'inherit' }}>{draft.seoTitle.trim() || draft.title}</Typography>
+                <Typography sx={{ color: '#006621', fontSize: 13, fontFamily: 'inherit' }}>{(address ?? '').replace(/\/+$/, '')}/{draft.path}</Typography>
+                <Typography sx={{ color: '#4d5156', fontSize: 14, fontFamily: 'inherit' }}>
+                  {(() => {
+                    const d = draft.seoDescription.trim() || pageDescription(draft.body, draft.heroText);
+                    return d.length > SEO_DESCRIPTION_SHOWN ? `${d.slice(0, SEO_DESCRIPTION_SHOWN - 1)}…` : d;
+                  })()}
+                </Typography>
+              </Box>
+            </Stack>
+          </AccordionDetails>
+        </Accordion>
         <Tabs value={tab} onChange={(_, v) => setTab(v)}>
           <Tab value="write" label={t('website.page.write')} icon={<EditIcon fontSize="small" />} iconPosition="start" />
           <Tab value="preview" label={t('website.page.preview')} icon={<PublicIcon fontSize="small" />} iconPosition="start" />

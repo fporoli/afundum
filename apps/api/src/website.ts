@@ -446,6 +446,8 @@ export interface SiteShell {
   hero?: { src: string; text: string } | null;
   /** The organization's own frame (DEFAULT_FRAME's placeholders); empty or unusable: the design's. */
   frame?: string;
+  /** The tab's and search engines' title when the page has its own (else `<page> – <site>`, the home page the site's). */
+  headTitle?: string;
   /** For search engines and link previews: the page's description, its own address and a picture (absolute addresses). */
   meta?: { description: string; url: string; image: string | null; wide?: boolean } | null;
   /** The browser tab's icon (the organization's logo, served by the site). */
@@ -539,7 +541,7 @@ function headMeta(s: SiteShell): string {
     lines.push(`<link rel="canonical" href="${attr(m.url)}">`);
     lines.push('<meta property="og:type" content="website">');
     lines.push(`<meta property="og:site_name" content="${attr(s.siteTitle)}">`);
-    lines.push(`<meta property="og:title" content="${attr(s.path === '' ? s.siteTitle : s.pageTitle)}">`);
+    lines.push(`<meta property="og:title" content="${attr(s.headTitle || (s.path === '' ? s.siteTitle : s.pageTitle))}">`);
     if (m.description) lines.push(`<meta property="og:description" content="${attr(m.description)}">`);
     lines.push(`<meta property="og:url" content="${attr(m.url)}">`);
     lines.push(`<meta property="og:locale" content="${OG_LOCALE[s.lang] ?? 'en_GB'}">`);
@@ -553,7 +555,7 @@ function headMeta(s: SiteShell): string {
 /** The whole page: the site's head (its stylesheet, no script), then the frame (header, title picture, page, footer) filled in. */
 export function siteHtml(s: SiteShell): string {
   const href = (path: string) => escapeHtml(`${s.base}/${path}`);
-  const title = s.path === '' ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`;
+  const title = s.headTitle || (s.path === '' ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`);
   // A page with pages under it: a submenu (shown on hover or focus; on a narrow screen open in the page's own part).
   const link = (m: { path: string; title: string }) => `<a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}>${escapeHtml(m.title)}</a>`;
   const entry = (m: SiteShell['menu'][number]) => (m.children?.length

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { contactAnswers, siteContactMail, siteLogo, subpageTiles } from '../../apps/api/src/public-site.controller';
-import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, pageTree, siteFonts, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
 import { blockFormFields, blockFormValues, contactFormHtml, fontsCss, siteFontFile, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
@@ -21,7 +21,7 @@ test('the instance\'s own hosts stay free', () => {
 });
 
 test('a page is checked', () => {
-  assert.deepEqual(cleanPage({ title: ' Über uns ', path: 'ueber-uns', body: 'x' }), { ok: true, value: { title: 'Über uns', path: 'ueber-uns', body: 'x', inMenu: true, heroDocumentId: null, heroText: '', parentId: null } });
+  assert.deepEqual(cleanPage({ title: ' Über uns ', path: 'ueber-uns', body: 'x' }), { ok: true, value: { title: 'Über uns', path: 'ueber-uns', body: 'x', inMenu: true, heroDocumentId: null, heroText: '', parentId: null, seoTitle: '', seoDescription: '' } });
   const under = cleanPage({ title: 'a', parentId: 'AAAAAAAA-2222-3333-4444-555555555555' });
   assert.ok(under.ok && under.value.parentId === 'aaaaaaaa-2222-3333-4444-555555555555');
   assert.deepEqual(cleanPage({ title: 'a', parentId: '../x' }), { ok: false, error: 'website-parent-invalid' });
@@ -453,4 +453,60 @@ test('typefaces: the site\'s own, else its design\'s; files only of the five, fr
   assert.equal(siteFontFile('lato-300.woff2'), null);
   // A design whose page is a card: bands span the card.
   assert.ok(siteCss({}, 'classic').includes('main .band{margin-left:-20px') && !siteCss({}, 'modern').includes('main .band{margin-left:-20px'));
+});
+
+test('an old address: path and query, no host, decoded, in small letters, no slash at the end; not the home page', () => {
+  assert.equal(oldAddress('https://www.meinverein.ch/Verein/Vorstand.html'), '/verein/vorstand.html');
+  assert.equal(oldAddress('verein/vorstand/'), '/verein/vorstand');
+  assert.equal(oldAddress('/index.php?id=12#oben'), '/index.php?id=12');
+  assert.equal(oldAddress('/%C3%BCber-uns'), '/über-uns');
+  assert.equal(oldAddress('/?page_id=7'), '/?page_id=7');
+  assert.equal(oldAddress('/'), null);
+  assert.equal(oldAddress('https://www.meinverein.ch'), null);
+  assert.equal(oldAddress('/a b'), null);
+  assert.equal(oldAddress('/%E0%A4%A'), null);
+  assert.equal(redirectTarget('/Vorstand/'), '/vorstand');
+  assert.equal(redirectTarget('/'), '/');
+  assert.equal(redirectTarget('mitglieder'), '/mitglieder');
+  assert.equal(redirectTarget('https://verband.ch/clubs?x=1'), 'https://verband.ch/clubs?x=1');
+  assert.equal(redirectTarget('/a/b'), null);
+  assert.equal(redirectTarget('javascript:alert(1)'), null);
+});
+
+test('redirects as written: a line each, apart by spaces or ->, comments and empty lines skipped, problems by line', () => {
+  const { redirects, problems } = parseRedirects('# vom alten Auftritt\n/verein/vorstand.html  /vorstand\n\n/kontakt.php -> /\nnur-eine-spalte\n/verein/vorstand.html /andere\n/x /a/b');
+  assert.deepEqual(redirects, [{ from: '/verein/vorstand.html', to: '/vorstand' }, { from: '/kontakt.php', to: '/' }]);
+  assert.deepEqual(problems, [{ line: 5, error: 'website-redirect-from' }, { line: 6, error: 'website-redirect-twice' }, { line: 7, error: 'website-redirect-to' }]);
+  assert.deepEqual(parseRedirects(redirectsText(redirects)).redirects, redirects);
+  assert.equal(parseRedirects(Array.from({ length: 501 }, (_, i) => `/a${i} /`).join('\n')).problems[0].error, 'website-redirect-too-many');
+  assert.deepEqual(readRedirects([{ from: '/a', to: '/b' }, { from: 'x' }, 'nonsense', { from: '/', to: '/b' }]), [{ from: '/a', to: '/b' }]);
+  assert.deepEqual(readRedirects(null), []);
+});
+
+test('a request that is no page: its redirect by path and query, else by path; an old start page file the folder\'s or home', () => {
+  const r = [{ from: '/index.php?id=12', to: '/vorstand' }, { from: '/verein/vorstand.html', to: '/vorstand' }, { from: '/verein', to: '/ueber-uns' }, { from: '/alt', to: 'https://verband.ch' }];
+  assert.equal(findRedirect(r, 'index.php', 'id=12'), '/vorstand');
+  assert.equal(findRedirect(r, 'Verein/Vorstand.html', 'utm=x'), '/vorstand');
+  assert.equal(findRedirect(r, 'alt'), 'https://verband.ch');
+  assert.equal(findRedirect(r, 'index.html'), '/');
+  assert.equal(findRedirect(r, 'index.php', 'id=99'), '/');
+  assert.equal(findRedirect(r, 'verein/index.htm'), '/ueber-uns');
+  assert.equal(findRedirect(r, 'anderes/index.html'), null);
+  assert.equal(findRedirect(r, 'nichts'), null);
+});
+
+test('links that lead nowhere: to no page, members\' page, picture, file or redirect', () => {
+  const body = '[Vorstand](/vorstand) [Alt](/verein/kontakt.html?x=1) [Weg](/weg) ![Bild](doc:11111111-2222-3333-4444-555555555555) [Extern](https://x.ch) [Mail](mailto:a@b.ch) [Oben](#top) [Mitglieder](/mitglieder) [Datei](/files/abc)\n[[button text="Los" link="kontakt"]]\n[[tiles]]\n### [Kachel](/kachel)';
+  assert.deepEqual(pageLinks(body), ['vorstand', 'verein/kontakt.html', 'weg', 'mitglieder', 'files/abc', 'kachel', 'kontakt']);
+  const pages = [{ id: 'h', path: '', body }, { id: 'v', path: 'vorstand', body: '[Start](/)' }, { id: 'k', path: 'kontakt', body: '' }];
+  assert.deepEqual(deadLinks(pages, [{ from: '/verein/kontakt.html', to: '/kontakt' }]), [{ pageId: 'h', link: '/weg' }, { pageId: 'h', link: '/kachel' }]);
+});
+
+test('a page\'s own title and description for search engines', async () => {
+  const ok = cleanPage({ title: 'Vorstand', path: 'vorstand', seoTitle: '  Unser Vorstand \n 2027 ', seoDescription: 'Wer den Verein führt.' });
+  assert.ok(ok.ok && ok.value.seoTitle === 'Unser Vorstand 2027' && ok.value.seoDescription === 'Wer den Verein führt.');
+  assert.deepEqual(cleanPage({ title: 'X', path: 'x', seoTitle: 'a'.repeat(71) }), { ok: false, error: 'website-text-too-long' });
+  const html = siteHtml({ lang: 'de', siteTitle: 'FC', pageTitle: 'Vorstand', headTitle: 'Unser Vorstand', path: 'vorstand', menu: [], base: '', logo: null, bodyHtml: '', meta: { description: 'D', url: 'https://fc.ch/vorstand', image: null } });
+  assert.ok(html.includes('<title>Unser Vorstand</title>') && html.includes('<meta property="og:title" content="Unser Vorstand">'));
+  assert.ok(siteHtml({ lang: 'de', siteTitle: 'FC', pageTitle: 'Vorstand', path: 'vorstand', menu: [], base: '', logo: null, bodyHtml: '' }).includes('<title>Vorstand – FC</title>'));
 });

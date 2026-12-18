@@ -623,3 +623,145 @@ export function firstPicture(body: string): string | null {
   const m = /!\[[^\]]*\]\((doc:[0-9a-f-]{36})\)/i.exec(body);
   return m ? m[1].slice(4).toLowerCase() : null;
 }
+
+/** A page's own title and description for search engines (empty: its title, and the start of its text). */
+export const MAX_SEO_TITLE = 70;
+export const MAX_SEO_DESCRIPTION = 300;
+/** What search engines show of a description; longer ones are cut there. */
+export const SEO_DESCRIPTION_SHOWN = 160;
+
+/**
+ * Moving a site here: the old site's addresses (`/verein/vorstand.html`, `/index.php?id=12`) and where each leads now,
+ * a page of the site (`/vorstand`) or another website (https); the site answers them with a 301.
+ */
+export const MAX_REDIRECTS = 500;
+export const MAX_REDIRECT_LENGTH = 500;
+export interface SiteRedirect { from: string; to: string }
+
+/**
+ * An old address as the site compares it: its path and query, without the host of a whole address or what follows
+ * a `#`, decoded, in small letters, without a slash at the end; null for the home page or what is no address.
+ */
+export function oldAddress(raw: string): string | null {
+  let v = raw.trim().replace(/#.*$/, '');
+  v = v.replace(/^https?:\/\/[^/?#]*/i, '');
+  if (!v || /\s/.test(v) || v.length > MAX_REDIRECT_LENGTH) return null;
+  if (!v.startsWith('/')) v = `/${v}`;
+  const q = v.indexOf('?');
+  let path = q < 0 ? v : v.slice(0, q);
+  const query = q < 0 ? '' : v.slice(q + 1);
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+  path = path.toLowerCase().replace(/\/+$/, '');
+  if (!path && !query) return null;
+  return `${path || '/'}${query ? `?${query.toLowerCase()}` : ''}`;
+}
+
+/** Where an old address leads: a page of the site (`/path`, in small letters, no slash at the end) or another website; null otherwise. */
+export function redirectTarget(raw: string): string | null {
+  const v = raw.trim();
+  if (/^https?:\/\/[^\s/?#]+[^\s]*$/i.test(v)) return v.length <= MAX_REDIRECT_LENGTH ? v : null;
+  const path = v.replace(/^\/+/, '').replace(/\/+$/, '').toLowerCase();
+  return path === '' || cleanPagePath(path) !== null || membersPathLanguage(path) ? `/${path}` : null;
+}
+
+export type RedirectProblem = 'website-redirect-from' | 'website-redirect-to' | 'website-redirect-twice' | 'website-redirect-too-many';
+
+/**
+ * The redirects as written on the Website page: a line each, the old address and where it leads, apart by spaces or
+ * `->`; empty lines and lines starting with `#` say nothing. The problems by line (from 1).
+ */
+export function parseRedirects(text: string): { redirects: SiteRedirect[]; problems: { line: number; error: RedirectProblem }[] } {
+  const redirects: SiteRedirect[] = [];
+  const problems: { line: number; error: RedirectProblem }[] = [];
+  const seen = new Set<string>();
+  text.replace(/\r\n?/g, '\n').split('\n').forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) return;
+    const parts = line.split(/\s*->\s*|\s+/).filter(Boolean);
+    const from = parts.length === 2 ? oldAddress(parts[0]) : null;
+    const to = parts.length === 2 ? redirectTarget(parts[1]) : null;
+    if (!from) problems.push({ line: i + 1, error: 'website-redirect-from' });
+    else if (!to) problems.push({ line: i + 1, error: 'website-redirect-to' });
+    else if (seen.has(from)) problems.push({ line: i + 1, error: 'website-redirect-twice' });
+    else if (redirects.length >= MAX_REDIRECTS) problems.push({ line: i + 1, error: 'website-redirect-too-many' });
+    else {
+      seen.add(from);
+      redirects.push({ from, to });
+    }
+  });
+  return { redirects, problems };
+}
+
+/** The stored redirects as text to edit (`parseRedirects` reads it back). */
+export function redirectsText(redirects: readonly SiteRedirect[]): string {
+  return redirects.map((r) => `${r.from}  ${r.to}`).join('\n');
+}
+
+/** The stored redirects, anything unusable left out. */
+export function readRedirects(v: unknown): SiteRedirect[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((r) => {
+    const from = typeof r?.from === 'string' ? oldAddress(r.from) : null;
+    const to = typeof r?.to === 'string' ? redirectTarget(r.to) : null;
+    return from && to ? [{ from, to }] : [];
+  }).slice(0, MAX_REDIRECTS);
+}
+
+/** An old site's start page by its file (`/index.html`, `/verein/index.php`): the folder it stands for. */
+const INDEX_FILE = /\/index\.(?:html?|php|aspx?|jsp|cfm|shtml)$/;
+
+/**
+ * Where a request for an address that is no page leads: its redirect, by path and query, else by path alone; an old
+ * start page file (`/index.html`) the folder's redirect, or the home page; null when none.
+ */
+export function findRedirect(redirects: readonly SiteRedirect[], path: string, query = ''): string | null {
+  const full = oldAddress(`/${path}${query ? `?${query.replace(/^\?/, '')}` : ''}`);
+  const bare = oldAddress(`/${path}`);
+  const hit = (a: string | null) => (a ? redirects.find((r) => r.from === a)?.to ?? null : null);
+  const direct = hit(full) ?? hit(bare);
+  if (direct) return direct;
+  const lower = `/${path}`.toLowerCase();
+  if (!INDEX_FILE.test(lower)) return null;
+  const folder = lower.replace(INDEX_FILE, '');
+  return folder ? hit(oldAddress(folder)) : '/';
+}
+
+/** The page links of a page's text: Markdown links, tiles' headings and buttons that lead within the site, as paths ('' = home). */
+export function pageLinks(body: string): string[] {
+  const out: string[] = [];
+  const add = (href: string) => {
+    const h = href.trim();
+    if (/^(https?:|mailto:|tel:|#)/i.test(h) || h.startsWith('//')) return;
+    if (!h.startsWith('/') && !/^[a-z0-9-]+$/i.test(h)) return;
+    out.push(h.replace(/[?#].*$/, '').replace(/^\/+/, '').replace(/\/+$/, '').toLowerCase());
+  };
+  for (const m of body.matchAll(/(?<!!)\[[^\]]+\]\(([^)\s]+)\)/g)) add(m[1]);
+  for (const part of pageParts(body)) {
+    if (part.kind === 'block' && part.id === 'button') {
+      const b = buttonOf(part.params);
+      if (b) add(b.link);
+    }
+  }
+  return out;
+}
+
+/**
+ * The links of the site's pages that lead nowhere: to no page, no members' page, no picture or file of the site and
+ * no redirect; each with the page it is on.
+ */
+export function deadLinks(pages: readonly { id: string; path: string; body: string }[], redirects: readonly SiteRedirect[] = []): { pageId: string; link: string }[] {
+  const known = new Set(['', ...pages.map((p) => p.path), ...Object.values(MEMBERS_PATHS)]);
+  const out: { pageId: string; link: string }[] = [];
+  for (const p of pages) {
+    for (const link of new Set(pageLinks(p.body))) {
+      if (known.has(link) || /^(images|files|_[a-z]+)\//.test(link) || ['sitemap.xml', 'robots.txt'].includes(link)) continue;
+      if (findRedirect(redirects, link)) continue;
+      out.push({ pageId: p.id, link: `/${link}` });
+    }
+  }
+  return out;
+}

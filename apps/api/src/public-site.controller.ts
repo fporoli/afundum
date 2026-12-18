@@ -5,7 +5,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteFont, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -97,6 +97,8 @@ interface Site {
   font: SiteFont | null; headingFont: SiteFont | null;
   /** The members' page in the menu, under its own title ('' : the language's). */
   membersMenu: boolean; membersTitle: string;
+  /** The old site's addresses and where they lead (a 301). */
+  redirects: SiteRedirect[];
 }
 
 /** The logo's types the site serves, by the name it gives them. */
@@ -112,7 +114,7 @@ export function siteLogo(branding: unknown): { ext: string; mime: string; bytes:
   return { ext, mime: m[1], bytes, version: createHash('sha256').update(bytes).digest('hex').slice(0, 10) };
 }
 
-interface SitePageRow { id: string; parent_id: string | null; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string }
+interface SitePageRow { id: string; parent_id: string | null; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string; seo_title: string; seo_description: string }
 
 /**
  * A page's subpages as tiles (`[[subpages]]`): those in the menu under it, each with its title picture (else its first
@@ -148,12 +150,12 @@ export class PublicSiteController {
     const own = name ? null : plainHost(host);
     if (!name && !(own && ownDomainsOn())) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", o.name AS "orgName", o.settings -> 'branding' AS branding,
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", w.redirects, o.name AS "orgName", o.settings -> 'branding' AS branding,
         CASE WHEN w.own_domain_verified_at IS NOT NULL THEN w.own_domain END AS "ownDomain"
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE w.published AND ${name ? sql`w.name = ${name}` : sql`w.own_domain = ${own} AND w.own_domain_verified_at IS NOT NULL`}`)).rows as unknown as Site[];
     return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer),
-      font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE) } : null;
+      font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE), redirects: readRedirects(row.redirects) } : null;
   }
 
   private host(req: Request): string | undefined {
@@ -185,7 +187,7 @@ export class PublicSiteController {
 
   /** The site's pages in the menu's order. */
   private async pages(db: Db, orgId: string): Promise<SitePageRow[]> {
-    return (await db.execute(sql`SELECT id, parent_id, path, title, body, in_menu, hero_document_id, hero_text FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`))
+    return (await db.execute(sql`SELECT id, parent_id, path, title, body, in_menu, hero_document_id, hero_text, seo_title, seo_description FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`))
       .rows as unknown as SitePageRow[];
   }
 
@@ -852,6 +854,16 @@ export class PublicSiteController {
   }
 
   /**
+   * An address of several parts (`/verein/vorstand.html`): no page has one, but an old site's address may lead to one
+   * (its redirect). Declared last, so every other route of the site goes first.
+   */
+  @Public()
+  @Get('site/*rest')
+  async deeper(@Param('rest') rest: string[] | string, @Req() req: Request, @Res() res: Response): Promise<void> {
+    return this.page((Array.isArray(rest) ? rest : [rest]).join('/'), req, res);
+  }
+
+  /**
    * A page as HTML: the menu, its text with its blocks; 404 for a page that is not there. `posted`: a block's form that
    * was not taken, drawn again with its state and what was sent (422).
    */
@@ -891,6 +903,13 @@ export class PublicSiteController {
     const cache = (seconds: number) => (site.membersOnly ? 'private, no-store' : `public, max-age=${seconds}`);
     if (site.membersOnly) res.set('X-Robots-Tag', 'noindex, nofollow');
     if (!page) {
+      // An old site's address: on to where it leads now, for good (search engines move what they knew).
+      const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?') + 1) : '';
+      const to = findRedirect(site.redirects, String(path ?? ''), query);
+      if (to) {
+        res.set('Cache-Control', cache(3600)).redirect(301, /^https?:/i.test(to) ? to : `${base}${to}`);
+        return;
+      }
       // The site around it (menu, footer), a line and a way home; search engines take nothing of it.
       const missing = notFoundPage(lang, base);
       res.status(404).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': cache(60) })
@@ -908,9 +927,9 @@ export class PublicSiteController {
     // A link preview's picture: the page's title picture, else its first own picture, else the logo (not an SVG: previews skip those).
     const picture = page.hero_document_id ?? firstPicture(page.body);
     const image = picture ? `${origin}/images/${picture}` : icon && icon.ext !== 'svg' ? `${origin}/logo.${icon.ext}?v=${icon.version}` : null;
-    const meta = { description: pageDescription(page.body, page.hero_text), url: `${origin}/${here}`, image, wide: !!picture };
+    const meta = { description: page.seo_description.trim() || pageDescription(page.body, page.hero_text), url: `${origin}/${here}`, image, wide: !!picture };
     res.status(posted ? 422 : 200).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': posted ? 'no-store' : cache(60) })
-      .send(siteHtml({ ...shell, pageTitle: page.title, path: here, bodyHtml, meta,
+      .send(siteHtml({ ...shell, pageTitle: page.title, headTitle: page.seo_title.trim() || undefined, path: here, bodyHtml, meta,
         hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
   }
 }

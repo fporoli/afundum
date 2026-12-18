@@ -996,6 +996,7 @@ erDiagram
         text heading_font "the titles' typeface, nullable: the design's"
         boolean members_menu "the members' page in the menu (204)"
         text members_title "its entry's own title, nullable: the language's"
+        jsonb redirects "the old site's addresses and where they lead (from, to; at most 500, 205)"
         text language "de | fr | it | en"
         text contact_email "the contact form's; none: no form"
         text custom_css "after the design's"
@@ -1013,6 +1014,8 @@ erDiagram
         uuid hero_document_id FK "title picture, one of its own"
         text hero_text
         uuid parent_id FK "the page it stands under, one level; null: on its own (198)"
+        text seo_title "for search engines, at most 70; empty: its title (205)"
+        text seo_description "for search engines, at most 300; empty: the start of its text"
     }
     website_albums {
         uuid id PK

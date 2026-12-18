@@ -2030,6 +2030,7 @@ export const websites = pgTable("websites", {
 	heading_font: text(),
 	members_menu: boolean().default(true).notNull(),
 	members_title: text(),
+	redirects: jsonb().default([]).notNull(),
 }, (table) => [
 	uniqueIndex("idx_websites_own_domain").using("btree", table.own_domain.asc().nullsLast()).where(sql`(own_domain_verified_at IS NOT NULL)`),
 	foreignKey({
@@ -2115,6 +2116,8 @@ export const website_pages = pgTable("website_pages", {
 	hero_document_id: uuid(),
 	hero_text: text().default('').notNull(),
 	parent_id: uuid(),
+	seo_title: text().default('').notNull(),
+	seo_description: text().default('').notNull(),
 }, (table) => [
 	index("website_pages_parent_id_idx").using("btree", table.parent_id.asc().nullsLast()),
 	foreignKey({
@@ -2135,6 +2138,8 @@ export const website_pages = pgTable("website_pages", {
 	unique("uq_website_pages_path").on(table.organization_id, table.path),
 	pgPolicy("website_pages_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("website_pages_path_check", sql`(path = ''::text) OR (path ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)`),
+	check("website_pages_seo_description_check", sql`length(seo_description) <= 300`),
+	check("website_pages_seo_title_check", sql`length(seo_title) <= 70`),
 ]);
 
 export const events = pgTable("events", {

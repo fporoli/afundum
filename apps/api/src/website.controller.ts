@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteFont, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteFont, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -19,7 +19,7 @@ import { siteReturnPath, siteTicket } from './site-session';
 import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainsOn, websiteAddress } from './own-domain';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id`;
+const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, seo_title, seo_description`;
 const MAX_PAGE_IMAGES = 30;
 
 /** The domain the websites live under (`SITES_DOMAIN`, e.g. apensum.ch); in development `localhost` (`<name>.localhost`). */
@@ -50,9 +50,9 @@ export function ownHostLabels(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
-interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null }
+interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null; seo_title: string; seo_description: string }
 
-export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null }
+export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string }
 
 /** A page from the editor, checked. */
 export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: false; error: string } {
@@ -70,7 +70,12 @@ export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: 
   const heroDocumentId = typeof r.heroDocumentId === 'string' && UUID.test(r.heroDocumentId) ? r.heroDocumentId.toLowerCase() : null;
   if (r.parentId !== undefined && r.parentId !== null && r.parentId !== '' && !(typeof r.parentId === 'string' && UUID.test(r.parentId))) return { ok: false, error: 'website-parent-invalid' };
   const parentId = typeof r.parentId === 'string' && r.parentId ? r.parentId.toLowerCase() : null;
-  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText, parentId } };
+  // For search engines: one line each (empty: the page's title, the start of its text).
+  const line = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+  const seoTitle = line(r.seoTitle);
+  const seoDescription = line(r.seoDescription);
+  if (seoTitle.length > MAX_SEO_TITLE || seoDescription.length > MAX_SEO_DESCRIPTION) return { ok: false, error: 'website-text-too-long' };
+  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText, parentId, seoTitle, seoDescription } };
 }
 
 /** An album from the editor, checked: a title, a day, maybe a date (event) of the organization's. */
@@ -143,7 +148,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; font: string | null; heading_font: string | null; members_menu: boolean; members_title: string | null; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, redirects, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; font: string | null; heading_font: string | null; members_menu: boolean; members_title: string | null; redirects: unknown; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const modules = await this.orgs.modules(tx, orgId);
@@ -162,7 +167,7 @@ export class WebsiteController {
       return {
         ok: true as const,
         site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer),
-          font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), membersMenu: site.members_menu, membersTitle: site.members_title ?? '', url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
+          font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), membersMenu: site.members_menu, membersTitle: site.members_title ?? '', redirects: readRedirects(site.redirects), url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
         domain: sitesDomain(),
         // The site's own domain (own-domain.ts): what DNS must say for it, whether it is verified.
         ownDomainsOn: ownDomainsOn(),
@@ -172,7 +177,7 @@ export class WebsiteController {
         } : null,
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
-        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id })),
+        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description })),
         blocks,
         // For other websites (Website.tsx "On your own website"): the blocks they may frame, the members' page.
         embeds: embeddableBlocks(modules),
@@ -325,6 +330,28 @@ export class WebsiteController {
     return { ok: true, ...found, verified: true };
   }
 
+  /**
+   * The old site's addresses and where each leads now (`parseRedirects`: a line each); refused with the first
+   * unusable line. The website must be there.
+   */
+  @Put('redirects')
+  async saveRedirects(@Param('orgId') orgId: string, @Body() body: { text?: unknown }, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const { redirects, problems } = parseRedirects(typeof body?.text === 'string' ? body.text.slice(0, 200_000) : '');
+      if (problems.length) return { ok: false as const, error: problems[0].error, line: problems[0].line };
+      const done = await tx.execute(sql`UPDATE websites SET redirects = ${JSON.stringify(redirects)}::jsonb WHERE organization_id = ${orgId}::uuid RETURNING 1`);
+      if (!done.rows.length) return { ok: false as const, error: 'not-found' };
+      return { ok: true as const, callerId, count: redirects.length };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    void this.versions.record('websites', orgId, 'update', result.callerId, { redirects: result.count }).catch(() => {});
+    this.log(orgId, result.callerId, 'website.redirects', 'website', orgId);
+    return { ok: true, count: result.count };
+  }
+
   /** A new page at the end. */
   @Post('pages')
   async addPage(@Param('orgId') orgId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
@@ -340,8 +367,8 @@ export class WebsiteController {
       const parent = parentProblem({ id: null, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId));
       if (parent) return { ok: false as const, error: parent };
       const [row] = (await tx.execute(sql`
-        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, parent_id)
-        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}, ${c.value.parentId}::uuid) RETURNING id`)).rows as { id: string }[];
+        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, parent_id, seo_title, seo_description)
+        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}, ${c.value.parentId}::uuid, ${c.value.seoTitle}, ${c.value.seoDescription}) RETURNING id`)).rows as { id: string }[];
       return { ok: true as const, id: row.id, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -367,7 +394,8 @@ export class WebsiteController {
       const parent = parentProblem({ id: row.id, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId));
       if (parent) return { ok: false as const, error: parent };
       await tx.execute(sql`UPDATE website_pages SET path = ${c.value.path}, title = ${c.value.title}, body = ${c.value.body}, in_menu = ${c.value.inMenu},
-        hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText}, parent_id = ${c.value.parentId}::uuid WHERE id = ${row.id}::uuid`);
+        hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText}, parent_id = ${c.value.parentId}::uuid,
+        seo_title = ${c.value.seoTitle}, seo_description = ${c.value.seoDescription} WHERE id = ${row.id}::uuid`);
       return { ok: true as const, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
