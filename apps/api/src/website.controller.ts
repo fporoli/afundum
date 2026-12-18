@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteFont, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -17,9 +17,12 @@ import { membersPageAddress, membersPageModules } from './members-page';
 import { clock } from './clock';
 import { siteReturnPath, siteTicket } from './site-session';
 import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainsOn, websiteAddress } from './own-domain';
+import { azureOpenAiAvailable } from './ai-budget.service';
+import { fetchableUrl } from './safe-fetch';
+import { WebsiteImportService } from './website-import.service';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, seo_title, seo_description`;
+const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, seo_title, seo_description, draft, imported_from`;
 const MAX_PAGE_IMAGES = 30;
 
 /** The domain the websites live under (`SITES_DOMAIN`, e.g. apensum.ch); in development `localhost` (`<name>.localhost`). */
@@ -50,7 +53,7 @@ export function ownHostLabels(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
-interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null; seo_title: string; seo_description: string }
+interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null; seo_title: string; seo_description: string; draft: boolean; imported_from: string | null }
 
 export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string }
 
@@ -110,6 +113,7 @@ export class WebsiteController {
     private readonly versions: VersionsService,
     private readonly orgs: OrganizationsService,
     private readonly audit: AuditService,
+    private readonly imports: WebsiteImportService,
   ) {}
 
   /** The audit log's line: that something happened to the website, never what it says. */
@@ -130,9 +134,9 @@ export class WebsiteController {
     return (await db.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_pages' AND source_table_id = ${pageId} AND id = ${documentId}::uuid`)).rows.length > 0;
   }
 
-  /** The organization's pages with where each stands (for `parentProblem`). */
-  private async tree(db: Db, orgId: string): Promise<{ id: string; path: string; parentId: string | null }[]> {
-    return ((await db.execute(sql`SELECT id, path, parent_id FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { id: string; path: string; parent_id: string | null }[])
+  /** The organization's live pages, or its drafts, with where each stands (for `parentProblem`). */
+  private async tree(db: Db, orgId: string, drafts = false): Promise<{ id: string; path: string; parentId: string | null }[]> {
+    return ((await db.execute(sql`SELECT id, path, parent_id FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts}`)).rows as { id: string; path: string; parent_id: string | null }[])
       .map((p) => ({ id: p.id, path: p.path, parentId: p.parent_id }));
   }
 
@@ -177,7 +181,10 @@ export class WebsiteController {
         } : null,
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
-        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description })),
+        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description, draft: p.draft, importedFrom: p.imported_from })),
+        // Bringing the old site along: the last import, whether the AI tidies the pages.
+        import: await this.importState(tx, orgId),
+        importTidies: azureOpenAiAvailable(),
         blocks,
         // For other websites (Website.tsx "On your own website"): the blocks they may frame, the members' page.
         embeds: embeddableBlocks(modules),
@@ -360,9 +367,9 @@ export class WebsiteController {
       if (!callerId) return { ok: false as const, error: 'forbidden' };
       const c = cleanPage(body);
       if (!c.ok) return c;
-      const [n] = (await tx.execute(sql`SELECT count(*)::int AS n, COALESCE(max(sort_order) + 1, 0)::int AS next FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { n: number; next: number }[];
+      const [n] = (await tx.execute(sql`SELECT count(*) FILTER (WHERE NOT draft)::int AS n, COALESCE(max(sort_order) + 1, 0)::int AS next FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { n: number; next: number }[];
       if (n.n >= MAX_PAGES) return { ok: false as const, error: 'website-too-many-pages' };
-      const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path}`)).rows.length > 0;
+      const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path} AND NOT draft`)).rows.length > 0;
       if (taken) return { ok: false as const, error: 'website-path-taken' };
       const parent = parentProblem({ id: null, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId));
       if (parent) return { ok: false as const, error: parent };
@@ -388,10 +395,10 @@ export class WebsiteController {
       if (!row) return { ok: false as const, error: 'not-found' };
       const c = cleanPage(body);
       if (!c.ok) return c;
-      const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path} AND id <> ${row.id}::uuid`)).rows.length > 0;
+      const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path} AND id <> ${row.id}::uuid AND draft = ${row.draft}`)).rows.length > 0;
       if (taken) return { ok: false as const, error: 'website-path-taken' };
       if (c.value.heroDocumentId && !(await this.pagePicture(tx, orgId, row.id, c.value.heroDocumentId))) return { ok: false as const, error: 'not-found' };
-      const parent = parentProblem({ id: row.id, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId));
+      const parent = parentProblem({ id: row.id, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId, row.draft));
       if (parent) return { ok: false as const, error: parent };
       await tx.execute(sql`UPDATE website_pages SET path = ${c.value.path}, title = ${c.value.title}, body = ${c.value.body}, in_menu = ${c.value.inMenu},
         hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText}, parent_id = ${c.value.parentId}::uuid,
@@ -441,6 +448,117 @@ export class WebsiteController {
     void this.versions.record('website_pages', id, 'delete', result.callerId, { path: result.row.path, title: result.row.title }).catch(() => {});
     this.log(orgId, result.callerId, 'website.page.delete', 'website_page', id);
     return { ok: true };
+  }
+
+  /** The organization's last import of its old website, for the Website page; null without one. */
+  private async importState(db: Db, orgId: string) {
+    const [row] = (await db.execute(sql`SELECT address, status, step, pages_found, pages_done, pictures, tidied, error, problems,
+        to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at, to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at,
+        heartbeat_at < now() - interval '5 minutes' AS stale -- real time: a process's sign of life
+      FROM website_imports WHERE organization_id = ${orgId}::uuid`)).rows as { address: string; status: string; step: string; pages_found: number; pages_done: number; pictures: number; tidied: boolean; error: string | null; problems: unknown; started_at: string; finished_at: string | null; stale: boolean }[];
+    if (!row) return null;
+    const problems = Array.isArray(row.problems) ? (row.problems as { address?: unknown; error?: unknown }[])
+      .filter((p) => typeof p?.address === 'string' && typeof p?.error === 'string').map((p) => ({ address: p.address as string, error: p.error as string })) : [];
+    return {
+      address: row.address, status: row.status === 'running' && row.stale ? 'failed' : row.status, step: row.step,
+      pagesFound: row.pages_found, pagesDone: row.pages_done, pictures: row.pictures, tidied: row.tidied,
+      error: row.status === 'running' && row.stale ? 'website-import-interrupted' : row.error, problems, startedAt: row.started_at, finishedAt: row.finished_at,
+    };
+  }
+
+  /**
+   * Brings the old website along (website-import.service.ts): reads the site at `address` into drafts, which replace
+   * earlier ones; the live site stays as it is until they are published.
+   */
+  @Post('import')
+  async startImport(@Param('orgId') orgId: string, @Body() body: { address?: unknown }, @Req() req: AuthenticatedRequest) {
+    const raw = typeof body?.address === 'string' ? body.address.trim().slice(0, 2000) : '';
+    const url = raw ? fetchableUrl(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null;
+    if (!url) return { ok: false, error: 'website-import-address' };
+    const ready = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const [site] = (await tx.execute(sql`SELECT language FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { language: string }[];
+      if (!site) return { ok: false as const, error: 'not-found' };
+      return { ok: true as const, callerId, language: cleanSiteLanguage(site.language) };
+    });
+    if (!ready) return { ok: true, offline: true };
+    if (!ready.ok) return ready;
+    // Given without http(s): https first, http when the site has no https.
+    const started = await this.imports.start(orgId, ready.callerId, url, ready.language, !/^https?:\/\//i.test(raw));
+    if (!started.ok) return started;
+    this.log(orgId, ready.callerId, 'website.import', 'website', orgId);
+    return { ok: true };
+  }
+
+  /**
+   * Publishes the drafts: they become the site's pages (`replace`: in place of the pages it had, which go with their
+   * pictures; else beside them, `website-import-paths-taken` with the paths both have), and their old addresses
+   * lead to them (redirects, those set by hand win).
+   */
+  @Post('import/publish')
+  async publishImport(@Param('orgId') orgId: string, @Body() body: { replace?: unknown }, @Req() req: AuthenticatedRequest) {
+    const replace = body?.replace === true;
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      if (await this.imports.running(tx, orgId)) return { ok: false as const, error: 'website-import-running' };
+      const all = (await tx.execute(sql`SELECT id, path, title, draft, imported_from, sort_order FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as { id: string; path: string; title: string; draft: boolean; imported_from: string | null; sort_order: number }[];
+      const drafts = all.filter((p) => p.draft);
+      const live = all.filter((p) => !p.draft);
+      if (!drafts.length) return { ok: false as const, error: 'website-import-no-drafts' };
+      const gone: { id: string; path: string; title: string }[] = [];
+      if (replace) {
+        for (const p of live) {
+          const pictures = (await tx.execute(sql`SELECT id FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_pages' AND source_table_id = ${p.id}`)).rows as { id: string }[];
+          for (const d of pictures) await this.documents.remove(tx, d.id);
+          gone.push(p);
+        }
+        await tx.execute(sql`DELETE FROM website_pages WHERE organization_id = ${orgId}::uuid AND NOT draft`);
+      } else {
+        const taken = drafts.filter((d) => live.some((p) => p.path === d.path)).map((d) => d.path);
+        if (taken.length) return { ok: false as const, error: 'website-import-paths-taken', paths: taken };
+        if (live.length + drafts.length > MAX_PAGES) return { ok: false as const, error: 'website-too-many-pages' };
+        const after = live.reduce((m, p) => Math.max(m, p.sort_order + 1), 0);
+        await tx.execute(sql`UPDATE website_pages SET sort_order = sort_order + ${after} WHERE organization_id = ${orgId}::uuid AND draft`);
+      }
+      await tx.execute(sql`UPDATE website_pages SET draft = false WHERE organization_id = ${orgId}::uuid AND draft`);
+      // The old addresses lead to the pages they became; a redirect already there (set by hand) stays.
+      const [site] = (await tx.execute(sql`SELECT redirects FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { redirects: unknown }[];
+      const redirects = readRedirects(site?.redirects);
+      for (const d of drafts) {
+        const from = d.imported_from ? oldAddress(d.imported_from) : null;
+        const to = `/${d.path}`;
+        if (!from || from === to || redirects.some((r) => r.from === from) || redirects.length >= MAX_REDIRECTS) continue;
+        redirects.push({ from, to });
+      }
+      await tx.execute(sql`UPDATE websites SET redirects = ${JSON.stringify(redirects)}::jsonb WHERE organization_id = ${orgId}::uuid`);
+      await tx.execute(sql`DELETE FROM website_imports WHERE organization_id = ${orgId}::uuid`);
+      return { ok: true as const, callerId, drafts, gone, redirects: redirects.length };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    for (const p of result.gone) void this.versions.record('website_pages', p.id, 'delete', result.callerId, { path: p.path, title: p.title }).catch(() => {});
+    for (const p of result.drafts) void this.versions.record('website_pages', p.id, 'insert', result.callerId, { path: p.path, title: p.title }).catch(() => {});
+    this.log(orgId, result.callerId, 'website.import.publish', 'website', orgId);
+    return { ok: true, pages: result.drafts.length, replaced: result.gone.length, redirects: result.redirects };
+  }
+
+  /** Discards the drafts of an import, with their pictures. */
+  @Delete('import')
+  async discardImport(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      if (await this.imports.running(tx, orgId)) return { ok: false as const, error: 'website-import-running' };
+      const dropped = await this.imports.dropDrafts(tx, orgId);
+      await tx.execute(sql`DELETE FROM website_imports WHERE organization_id = ${orgId}::uuid`);
+      return { ok: true as const, callerId, dropped };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'website.import.discard', 'website', orgId);
+    return { ok: true, pages: result.dropped };
   }
 
   /** A picture for a page's text, which then shows it as `![alt](doc:<id>)`. */

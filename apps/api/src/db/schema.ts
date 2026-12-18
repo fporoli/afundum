@@ -2049,6 +2049,39 @@ export const websites = pgTable("websites", {
 	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text, 'sporty'::text, 'journal'::text, 'dark'::text, 'sidebar'::text, 'playful'::text, 'bold'::text, 'landing'::text, 'elegant'::text])`),
 ]);
 
+export const website_imports = pgTable("website_imports", {
+	organization_id: uuid().primaryKey().notNull(),
+	address: text().notNull(),
+	status: text().notNull(),
+	started_by: uuid(),
+	started_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	finished_at: timestamp({ withTimezone: true, mode: 'string' }),
+	heartbeat_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	step: text().default('read').notNull(),
+	pages_found: integer().default(0).notNull(),
+	pages_done: integer().default(0).notNull(),
+	pictures: integer().default(0).notNull(),
+	tidied: boolean().default(false).notNull(),
+	error: text(),
+	problems: jsonb().default([]).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "website_imports_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.started_by],
+			foreignColumns: [users.id],
+			name: "website_imports_started_by_fkey"
+		}).onDelete("set null"),
+	pgPolicy("website_imports_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("website_imports_address_check", sql`length(address) <= 2000`),
+	check("website_imports_status_check", sql`status = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text])`),
+	check("website_imports_step_check", sql`step = ANY (ARRAY['read'::text, 'pictures'::text, 'tidy'::text, 'done'::text])`),
+]);
+
+
 export const mail_outbox = pgTable("mail_outbox", {
 	id: uuid().primaryKey().notNull(),
 	organization_id: uuid().notNull(),
@@ -2118,7 +2151,11 @@ export const website_pages = pgTable("website_pages", {
 	parent_id: uuid(),
 	seo_title: text().default('').notNull(),
 	seo_description: text().default('').notNull(),
+	draft: boolean().default(false).notNull(),
+	imported_from: text(),
 }, (table) => [
+	uniqueIndex("uq_website_pages_draft_path").using("btree", table.organization_id.asc().nullsLast(), table.path.asc().nullsLast()).where(sql`draft`),
+	uniqueIndex("uq_website_pages_path").using("btree", table.organization_id.asc().nullsLast(), table.path.asc().nullsLast()).where(sql`(NOT draft)`),
 	index("website_pages_parent_id_idx").using("btree", table.parent_id.asc().nullsLast()),
 	foreignKey({
 			columns: [table.hero_document_id],
@@ -2135,8 +2172,8 @@ export const website_pages = pgTable("website_pages", {
 			foreignColumns: [table.id],
 			name: "website_pages_parent_id_fkey"
 		}).onDelete("set null"),
-	unique("uq_website_pages_path").on(table.organization_id, table.path),
 	pgPolicy("website_pages_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("website_pages_imported_from_check", sql`(imported_from IS NULL) OR (length(imported_from) <= 2000)`),
 	check("website_pages_path_check", sql`(path = ''::text) OR (path ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)`),
 	check("website_pages_seo_description_check", sql`length(seo_description) <= 300`),
 	check("website_pages_seo_title_check", sql`length(seo_title) <= 70`),

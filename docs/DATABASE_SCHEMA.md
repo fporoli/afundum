@@ -973,13 +973,14 @@ An entry's photos are core documents (`source_table` `list_entries`); the API re
 192 adds an entry's status and end (`status`, `expires_at`) and who is interested in it (`list_entry_interests`, one per person and entry, with a message for its author).\
 193 adds the inventory: an entry's running number (`number`, unique per list where set) and stock (`stock`, a JSON object: quantity, place, who keeps it, the last count) and the stocktakings (`list_counts`, one open per list, its counts in `lines` by entry id; removed with the list).
 
-## Website (3 tables)
+## Website (4 tables)
 
 ```mermaid
 erDiagram
     organizations ||--o| websites : "has"
     organizations ||--o{ website_pages : "has"
     organizations ||--o{ website_albums : "has"
+    organizations ||--o| website_imports : "has"
     events ||--o{ website_albums : "of"
 
     websites {
@@ -1006,7 +1007,7 @@ erDiagram
     website_pages {
         uuid id PK
         uuid organization_id FK
-        text path "'' = home; unique per organization"
+        text path "'' = home; unique per organization among the live pages and among the drafts (206)"
         text title
         text body "Markdown, pictures doc:<id>, blocks [[id]]"
         boolean in_menu
@@ -1016,6 +1017,23 @@ erDiagram
         uuid parent_id FK "the page it stands under, one level; null: on its own (198)"
         text seo_title "for search engines, at most 70; empty: its title (205)"
         text seo_description "for search engines, at most 300; empty: the start of its text"
+
+        boolean draft "an import's, not on the site until published (206)"
+        text imported_from "the old address it was read from (206)"
+    }
+    website_imports {
+        uuid organization_id PK
+        text address "the old site"
+        text status "running | done | failed"
+        uuid started_by FK
+        text step "read | pictures | tidy | done"
+        integer pages_found
+        integer pages_done
+        integer pictures
+        boolean tidied
+        text error
+        jsonb problems "address and error code each, at most 100"
+        timestamptz heartbeat_at "real time: one broken off is seen as such"
     }
     website_albums {
         uuid id PK
@@ -1028,7 +1046,7 @@ erDiagram
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
 unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
-its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
 posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)

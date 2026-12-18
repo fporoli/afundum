@@ -11,6 +11,15 @@ import type { Locale } from './dictionaries';
 // prettier-ignore
 export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
   de: {
+    "website.import.hint": "Gib die Adresse eurer bisherigen Website an: Deren Seiten (höchstens 40) und Bilder werden gelesen und zu Entwürfen, mit dem Menü. Eure Website bleibt, wie sie ist, bis du die Entwürfe veröffentlichst.",
+    "website.import.ai": "Die KI räumt die Seiten auf (Überbleibsel weg, Überschriften und Listen in Ordnung); das zählt zum KI-Limit eurer Organisation.",
+    "website.import.noAi": "Ohne KI auf dieser Installation kommen die Seiten so, wie sie gelesen wurden: Prüfe sie vor dem Veröffentlichen.",
+    "website.import.done": "{{pages}} Seiten und {{pictures}} Bilder als Entwürfe gelesen. Öffne jede zum Prüfen (auch als ganze Seite) und veröffentliche sie dann.",
+    "website.error.website-import-address": "Gib die Adresse der Website an, z. B. www.mein-verein.ch.",
+    "website.error.website-import-paths-taken": "Einige Entwürfe haben die Adresse einer bestehenden Seite: Ersetze die jetzigen Seiten oder ändere die Adressen der Entwürfe.",
+    "website.error.website-import-failed": "Das Lesen der Website brach ab. Versuche es noch einmal.",
+    "website.error.website-import-interrupted": "Das Lesen der Website wurde unterbrochen (der Server startete neu). Starte es noch einmal.",
+    "website.error.ai-org-limit-reached": "das KI-Limit eurer Organisation ist diesen Monat erreicht; die Seiten sind so, wie sie gelesen wurden.",
     "lists.subtitle": "Geteilte Listen für alle oder einige Abteilungen, und deine privaten.",
     "lists.empty": "Für dich gibt es noch keine Liste.",
     "lists.emptyCreate": "Beginne mit einer Vorlage: Inventar, Bücher, Mitarbeiter-Markt, Einkaufsliste oder eine leere Liste mit eigenen Feldern.",

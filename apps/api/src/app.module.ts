@@ -137,6 +137,7 @@ import { EsignService } from './esign.service';
 import { MonitorService } from './monitor.service';
 import { AiBudgetService } from './ai-budget.service';
 import { ReceiptReaderService } from './receipt-reader.service';
+import { WebsiteImportService } from './website-import.service';
 import { loadApiPlugins } from './plugins';
 import { TemplatesSyncService } from './templates-sync';
 import { OrgScopeInterceptor } from './org-scope.interceptor';
@@ -238,6 +239,7 @@ const plugins = loadApiPlugins();
     DbService,
     AiBudgetService,
     ReceiptReaderService,
+    WebsiteImportService,
     ImportExportService,
     CalendarFeedService,
     ProjectTimeService,

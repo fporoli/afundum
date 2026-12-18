@@ -43,7 +43,7 @@ import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
+import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, DownloadIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
 import { insertBlock, insertLink, lineAt, toggleLines, toggleMark, type Edit } from './markdownEdit';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
@@ -55,7 +55,7 @@ import { formatLocaleDate, orgTimeZone } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string }
+interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string; draft?: boolean; importedFrom?: string | null }
 interface BlockInfo { id: string; names: Record<string, string> }
 interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[] }
 interface EventInfo { id: string; title: string; startsAt: string }
@@ -75,6 +75,14 @@ interface WebsiteData {
   membersUrl?: string | null;
   albums: Album[];
   events: EventInfo[];
+  /** Bringing the old site along: the last import; whether the AI tidies the pages. */
+  import?: ImportState | null;
+  importTidies?: boolean;
+}
+interface ImportState {
+  address: string; status: 'running' | 'done' | 'failed'; step: 'read' | 'pictures' | 'tidy' | 'done';
+  pagesFound: number; pagesDone: number; pictures: number; tidied: boolean; error: string | null;
+  problems: { address: string; error: string }[]; startedAt: string; finishedAt: string | null;
 }
 
 /**
@@ -126,7 +134,7 @@ function OnOtherWebsite({ site, url, embeds, events, membersUrl }: { site: { lan
 export default function Website({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
-  const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders);
+  const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders, { live: ['website_imports'] });
   const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string } | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
@@ -193,7 +201,10 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const nameOk = settings ? cleanSiteName(settings.name) !== null : false;
   const linksOk = settings ? SOCIAL_NETWORKS.every((n) => cleanSocialLink(settings.footer.links[n] ?? '') !== null) : true;
   const setFooter = (footer: Partial<SiteFooter>) => settings && setSettings({ ...settings, footer: { ...settings.footer, ...footer } });
-  const pages = data?.pages ?? [];
+  const all = data?.pages ?? [];
+  // The site's pages; the drafts of an import are shown apart until they are published.
+  const pages = useMemo(() => all.filter((p) => !p.draft), [all]);
+  const drafts = useMemo(() => all.filter((p) => p.draft), [all]);
   const tree = treeOrder(pages);
   // Links of the pages that lead to no page and no redirect.
   const dead = useMemo(() => deadLinks(pages, data?.site?.redirects ?? []), [pages, data?.site?.redirects]);
@@ -334,6 +345,14 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
         </Paper>
       )}
 
+      {data?.site && (
+        <ImportPanel state={data.import ?? null} drafts={drafts} livePages={pages.length} tidies={!!data.importTidies} busy={busy}
+          onStart={(address) => send(`${base}/import`, 'POST', { address })}
+          onPublish={(replace) => send(`${base}/import/publish`, 'POST', { replace })}
+          onDiscard={() => send(`${base}/import`, 'DELETE')}
+          onEdit={setEditing} onRemove={(p) => void removePage(p)} />
+      )}
+
       {data && (
         <Paper sx={{ p: 2 }}>
           <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
@@ -425,7 +444,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
       {editing && data && (
         <PageDialog
           page={editing}
-          pages={pages}
+          pages={editing.draft ? drafts : pages}
           blocks={data.blocks}
           base={base}
           authHeaders={authHeaders}
@@ -458,6 +477,133 @@ function treeOrder(pages: SitePage[]): { page: SitePage; level: number; first: b
     kids.forEach((k, j) => out.push({ page: k, level: 1, first: j === 0, last: j === kids.length - 1 }));
   });
   return out;
+}
+
+/**
+ * Bringing the old site along (website-import.service.ts): its address, the import as it goes, the drafts it made
+ * (each opens like a page), what could not be brought along, publishing them (in place of the pages or beside them)
+ * or discarding them.
+ */
+function ImportPanel({ state, drafts, livePages, tidies, busy, onStart, onPublish, onDiscard, onEdit, onRemove }: {
+  state: ImportState | null; drafts: SitePage[]; livePages: number; tidies: boolean; busy: boolean;
+  onStart: (address: string) => Promise<boolean>; onPublish: (replace: boolean) => Promise<boolean>; onDiscard: () => Promise<boolean>;
+  onEdit: (p: SitePage) => void; onRemove: (p: SitePage) => void;
+}) {
+  const { t } = useI18n();
+  const [address, setAddress] = useState(state?.address ?? '');
+  const [publishing, setPublishing] = useState(false);
+  const [replace, setReplace] = useState(true);
+  const running = state?.status === 'running';
+  const tree = treeOrder(drafts);
+  const progress = !state || !running ? null
+    : state.step === 'read' ? { text: t('website.import.reading', { done: state.pagesDone, found: Math.max(state.pagesFound, state.pagesDone) }), value: null }
+    : state.step === 'pictures' ? { text: t('website.import.pictures', { n: state.pictures }), value: null }
+    : { text: t('website.import.tidying', { done: state.pagesDone, total: drafts.length }), value: drafts.length ? (100 * state.pagesDone) / drafts.length : 0 };
+  const problemText = (code: string) => {
+    const key = `website.error.${code}`;
+    return t(key) === key ? errorText(t, { error: code }) : t(key);
+  };
+  return (
+    <Paper sx={{ p: 2 }}>
+      <Stack spacing={2}>
+        <Box>
+          <Typography variant="h6">{t('website.import.title')}</Typography>
+          <Typography variant="body2" color="text.secondary">{t('website.import.hint')} {tidies ? t('website.import.ai') : t('website.import.noAi')}</Typography>
+        </Box>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
+          <TextField size="small" fullWidth label={t('website.import.address')} placeholder="www.mein-verein.ch" value={address} disabled={running}
+            onChange={(e) => setAddress(e.target.value)} slotProps={{ htmlInput: { inputMode: 'url', spellCheck: false, maxLength: 2000 } }}
+            helperText={drafts.length && !running ? t('website.import.again') : ' '} />
+          <Button variant={drafts.length ? 'outlined' : 'contained'} startIcon={<DownloadIcon />} disabled={busy || running || !address.trim()}
+            onClick={() => void onStart(address.trim())} sx={{ flexShrink: 0, mt: { sm: '4px' } }}>{t('website.import.start')}</Button>
+        </Stack>
+        {progress && (
+          <Box>
+            <Typography variant="body2" sx={{ mb: 0.5 }}>{progress.text}</Typography>
+            <LinearProgress variant={progress.value === null ? 'indeterminate' : 'determinate'} value={progress.value ?? 0} />
+          </Box>
+        )}
+        {state?.status === 'failed' && <Alert severity="error">{problemText(state.error ?? 'website-import-failed')}</Alert>}
+        {state?.status === 'done' && !drafts.length && <Alert severity="info">{t('website.import.nothing')}</Alert>}
+        {!running && drafts.length > 0 && (
+          <>
+            <Alert severity={state?.tidied || !tidies ? 'success' : 'warning'}>
+              {t('website.import.done', { pages: drafts.length, pictures: state?.pictures ?? 0 })} {state && !state.tidied && tidies ? t('website.import.notTidied') : ''}
+            </Alert>
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t('website.page.title')}</TableCell>
+                    <TableCell>{t('website.page.path')}</TableCell>
+                    <TableCell>{t('website.import.from')}</TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {tree.map(({ page: p, level }) => (
+                    <TableRow key={p.id} hover>
+                      <TableCell sx={{ pl: level ? 5 : undefined }}>
+                        {level ? '↳ ' : ''}{p.title}
+                        {p.path === '' && <Chip size="small" label={t('website.page.home')} sx={{ ml: 1 }} />}
+                        {!p.inMenu && p.path !== '' && <Chip size="small" variant="outlined" label={t('website.page.hidden')} sx={{ ml: 1 }} />}
+                      </TableCell>
+                      <TableCell sx={{ fontFamily: 'monospace' }}>/{p.path}</TableCell>
+                      <TableCell sx={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'text.secondary' }} title={p.importedFrom ?? ''}>
+                        {p.importedFrom?.replace(/^https?:\/\/(www\.)?/, '')}
+                      </TableCell>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                        <Tooltip title={t('website.page.edit')}><IconButton size="small" aria-label={t('website.page.edit')} onClick={() => onEdit(p)}><EditIcon fontSize="small" /></IconButton></Tooltip>
+                        <Tooltip title={t('website.page.delete')}><IconButton size="small" aria-label={t('website.page.delete')} disabled={busy} onClick={() => onRemove(p)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            <Stack direction="row" spacing={1} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
+              <Button color="error" startIcon={<DeleteIcon />} disabled={busy}
+                onClick={() => { if (window.confirm(t('website.import.confirmDiscard', { n: drafts.length }))) void onDiscard(); }}>{t('website.import.discard')}</Button>
+              <Button variant="contained" startIcon={<PublicIcon />} disabled={busy} onClick={() => setPublishing(true)}>{t('website.import.publish')}</Button>
+            </Stack>
+          </>
+        )}
+        {state && state.problems.length > 0 && !running && (
+          <Accordion disableGutters variant="outlined">
+            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+              <Typography variant="body2">{t('website.import.problems', { n: state.problems.length })}</Typography>
+            </AccordionSummary>
+            <AccordionDetails>
+              <Stack spacing={0.5}>
+                {state.problems.map((p, i) => (
+                  <Typography key={i} variant="body2" sx={{ wordBreak: 'break-all' }}>
+                    <Box component="span" sx={{ fontFamily: 'monospace' }}>{p.address}</Box>: {problemText(p.error)}
+                  </Typography>
+                ))}
+              </Stack>
+            </AccordionDetails>
+          </Accordion>
+        )}
+      </Stack>
+      {publishing && (
+        <Dialog open onClose={() => setPublishing(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>{t('website.import.publish')}</DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            <Typography variant="body2">{t('website.import.publishHint', { n: drafts.length })}</Typography>
+            {livePages > 0 && (
+              <FormControlLabel control={<Switch checked={replace} onChange={(e) => setReplace(e.target.checked)} />}
+                label={t('website.import.replace', { n: livePages })} />
+            )}
+            {livePages > 0 && <Typography variant="body2" color="text.secondary">{replace ? t('website.import.replaceHint') : t('website.import.besideHint')}</Typography>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setPublishing(false)}>{t('common.cancel')}</Button>
+            <Button variant="contained" disabled={busy} onClick={() => void onPublish(replace && livePages > 0).then((ok) => { if (ok) setPublishing(false); })}>{t('website.import.publishNow')}</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+    </Paper>
+  );
 }
 
 /** The old site's addresses and where they lead now: a line each, checked as it is typed (`parseRedirects`). */

@@ -207,9 +207,9 @@ export class PublicSiteController {
     return `${req.protocol}://${this.host(req) ?? `${site.name}.localhost`}${this.base(req)}`;
   }
 
-  /** The site's pages in the menu's order. */
-  private async pages(db: Db, orgId: string): Promise<SitePageRow[]> {
-    return (await db.execute(sql`SELECT id, parent_id, path, title, body, in_menu, hero_document_id, hero_text, seo_title, seo_description FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`))
+  /** The site's pages in the menu's order; `drafts`: the drafts of an import instead (the site they will make). */
+  private async pages(db: Db, orgId: string, drafts = false): Promise<SitePageRow[]> {
+    return (await db.execute(sql`SELECT id, parent_id, path, title, body, in_menu, hero_document_id, hero_text, seo_title, seo_description FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts} ORDER BY sort_order, title`))
       .rows as unknown as SitePageRow[];
   }
 
@@ -353,7 +353,8 @@ export class PublicSiteController {
     // The pictures of its pages and albums, of its news posts shown on the website and of its lists' entries there.
     const linked = db && site
       ? (await db.execute(sql`SELECT 1 FROM documents d WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND (
-            d.source_table IN ('website_pages', 'website_albums')
+            d.source_table = 'website_albums'
+            OR (d.source_table = 'website_pages' AND EXISTS (SELECT 1 FROM website_pages p WHERE p.id::text = d.source_table_id AND NOT p.draft))
             OR (d.source_table = 'news_posts' AND EXISTS (SELECT 1 FROM news_posts n WHERE n.id = d.source_table_id
               AND n.organization_id = ${site.orgId}::uuid AND n.on_website AND n.published_at IS NOT NULL)))`)).rows.length > 0
       : false;
@@ -893,7 +894,9 @@ export class PublicSiteController {
     if (!site) return { ok: false, error: 'not-found' };
     // The draft in place of its page (a new one at the end), the menu as it would be.
     const id = typeof (body as { id?: unknown })?.id === 'string' && UUID.test((body as { id: string }).id) ? (body as { id: string }).id : 'draft';
-    const stored = await this.pages(db, orgId);
+    // A draft of an import is shown among the other drafts: the site they will make.
+    const isDraft = id !== 'draft' && (await db.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid AND draft`)).rows.length > 0;
+    const stored = await this.pages(db, orgId, isDraft);
     const draft: SitePageRow = { id, parent_id: c.value.parentId, path: c.value.path, title: c.value.title, body: c.value.body, in_menu: c.value.inMenu,
       hero_document_id: c.value.heroDocumentId, hero_text: c.value.heroText, seo_title: c.value.seoTitle, seo_description: c.value.seoDescription };
     const pages = stored.some((p) => p.id === id) ? stored.map((p) => (p.id === id ? draft : p)) : [...stored, draft];
