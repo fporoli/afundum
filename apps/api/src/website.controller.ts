@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
@@ -20,6 +20,8 @@ import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainsOn, websit
 import { azureOpenAiAvailable } from './ai-budget.service';
 import { fetchableUrl } from './safe-fetch';
 import { WebsiteImportService } from './website-import.service';
+import { viewsRange } from './website-views';
+import { WebsiteViewsService } from './website-views.service';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, seo_title, seo_description, draft, imported_from`;
@@ -114,6 +116,7 @@ export class WebsiteController {
     private readonly orgs: OrganizationsService,
     private readonly audit: AuditService,
     private readonly imports: WebsiteImportService,
+    private readonly views: WebsiteViewsService,
   ) {}
 
   /** The audit log's line: that something happened to the website, never what it says. */
@@ -448,6 +451,20 @@ export class WebsiteController {
     void this.versions.record('website_pages', id, 'delete', result.callerId, { path: result.row.path, title: result.row.title }).catch(() => {});
     this.log(orgId, result.callerId, 'website.page.delete', 'website_page', id);
     return { ok: true };
+  }
+
+  /**
+   * The site's visitor counts (website-views.service.ts): the last 30 days by day (`range=30d`) or the last 12 months
+   * by month (`12m`), the total and the one of the range before, the most viewed pages; for who may edit the website.
+   */
+  @Get('views')
+  async viewCounts(@Param('orgId') orgId: string, @Query('range') range: unknown, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      return { ok: true as const, ...(await this.views.report(tx, orgId, viewsRange(range))) };
+    });
+    return result ?? { ok: true, offline: true, range: viewsRange(range), buckets: [], total: 0, before: 0, pages: [] };
   }
 
   /** The organization's last import of its old website, for the Website page; null without one. */

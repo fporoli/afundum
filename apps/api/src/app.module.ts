@@ -138,6 +138,7 @@ import { MonitorService } from './monitor.service';
 import { AiBudgetService } from './ai-budget.service';
 import { ReceiptReaderService } from './receipt-reader.service';
 import { WebsiteImportService } from './website-import.service';
+import { WebsiteViewsService } from './website-views.service';
 import { loadApiPlugins } from './plugins';
 import { TemplatesSyncService } from './templates-sync';
 import { OrgScopeInterceptor } from './org-scope.interceptor';
@@ -240,6 +241,7 @@ const plugins = loadApiPlugins();
     AiBudgetService,
     ReceiptReaderService,
     WebsiteImportService,
+    WebsiteViewsService,
     ImportExportService,
     CalendarFeedService,
     ProjectTimeService,

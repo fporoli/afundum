@@ -21,6 +21,8 @@ import { cleanPage, sitesDomain } from './website.controller';
 import { membersPageAddress, membersPageModules } from './members-page';
 import { ownDomainsOn } from './own-domain';
 import { NotificationsService } from './notifications.service';
+import { isVisit } from './website-views';
+import { WebsiteViewsService } from './website-views.service';
 import { callerUserId, can, isOrgMember } from './access';
 import { activeStamp, sessionHolds } from './session-state';
 import { cookieOf, readSiteSession, readSiteTicket, SITE_COOKIE, SITE_SESSION_MS, siteCookieHeader, siteReturnPath, siteSessionValue, UsedTickets } from './site-session';
@@ -159,6 +161,7 @@ export class PublicSiteController {
     private readonly documents: DocumentsService,
     private readonly orgs: OrganizationsService,
     private readonly notifications: NotificationsService,
+    private readonly views: WebsiteViewsService,
   ) {}
 
   /** The published website of a host: `<name>.<SITES_DOMAIN>`, or its own domain once verified (own-domain.ts). */
@@ -992,5 +995,7 @@ export class PublicSiteController {
     res.status(posted ? 422 : 200).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': posted ? 'no-store' : cache(60) })
       .send(siteHtml({ ...shell, pageTitle: page.title, headTitle: page.seo_title.trim() || undefined, path: here, bodyHtml, meta,
         hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
+    // A visitor's view of the page (by its path; nothing of the visitor is kept), after it is sent.
+    if (!posted && isVisit(req.method, req.headers)) void this.views.count(db, site.orgId, here).catch(() => {});
   }
 }

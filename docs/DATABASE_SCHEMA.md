@@ -973,7 +973,7 @@ An entry's photos are core documents (`source_table` `list_entries`); the API re
 192 adds an entry's status and end (`status`, `expires_at`) and who is interested in it (`list_entry_interests`, one per person and entry, with a message for its author).\
 193 adds the inventory: an entry's running number (`number`, unique per list where set) and stock (`stock`, a JSON object: quantity, place, who keeps it, the last count) and the stocktakings (`list_counts`, one open per list, its counts in `lines` by entry id; removed with the list).
 
-## Website (4 tables)
+## Website (5 tables)
 
 ```mermaid
 erDiagram
@@ -981,6 +981,7 @@ erDiagram
     organizations ||--o{ website_pages : "has"
     organizations ||--o{ website_albums : "has"
     organizations ||--o| website_imports : "has"
+    organizations ||--o{ website_views : "has"
     events ||--o{ website_albums : "of"
 
     websites {
@@ -1035,6 +1036,12 @@ erDiagram
         jsonb problems "address and error code each, at most 100"
         timestamptz heartbeat_at "real time: one broken off is seen as such"
     }
+    website_views {
+        uuid organization_id PK
+        date day PK "the organization's day"
+        text path PK "the page's path as viewed; '' = home"
+        integer views "nothing of the visitor kept; 25 months (207)"
+    }
     website_albums {
         uuid id PK
         uuid organization_id FK
@@ -1046,7 +1053,7 @@ erDiagram
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
 unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
-its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206, the visitor counts (`website_views`) with 207; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
 posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)

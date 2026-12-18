@@ -46,6 +46,7 @@ import { PageHeader } from './components';
 import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, DownloadIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
 import { insertBlock, insertLink, lineAt, toggleLines, toggleMark, type Edit } from './markdownEdit';
 import { useApi } from './useApi';
+import { WebsiteViews } from './WebsiteViews';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { errorText } from './errorText';
@@ -205,6 +206,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The site's pages; the drafts of an import are shown apart until they are published.
   const pages = useMemo(() => all.filter((p) => !p.draft), [all]);
   const drafts = useMemo(() => all.filter((p) => p.draft), [all]);
+  const titlesByPath = useMemo(() => new Map(pages.map((p) => [p.path, p.title])), [pages]);
   const tree = treeOrder(pages);
   // Links of the pages that lead to no page and no redirect.
   const dead = useMemo(() => deadLinks(pages, data?.site?.redirects ?? []), [pages, data?.site?.redirects]);
@@ -344,6 +346,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
           </Stack>
         </Paper>
       )}
+
+      {data?.site && <WebsiteViews base={base} authHeaders={authHeaders} titles={titlesByPath} />}
 
       {data?.site && (
         <ImportPanel state={data.import ?? null} drafts={drafts} livePages={pages.length} tidies={!!data.importTidies} busy={busy}

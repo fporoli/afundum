@@ -1256,6 +1256,19 @@ ON CONFLICT DO NOTHING;
 UPDATE website_pages SET body = E'Wir sind **Social**, ein kleiner Verein mit Training jeden Dienstag auf dem Sportplatz Allmend. Neue Gesichter sind immer willkommen.\n\n## Nächste Termine\n\n[[events]]\n\n## Mitmachen\n\nKomm unverbindlich an ein Training oder melde dich gleich an.\n\n[[club_join]]\n\n## Mithelfen\n\nFür unsere Anlässe brauchen wir Helferinnen und Helfer. Hier siehst du, wo noch Plätze frei sind; als Mitglied bekommst du deinen Link zum Eintragen per Mail.\n\n[[club_helpers]]\n\n[[library]]'
 WHERE id = pg_temp.seed_id('social:site:home') AND body = E'Wir sind **Social**, ein kleiner Verein mit Training jeden Dienstag auf dem Sportplatz Allmend. Neue Gesichter sind immer willkommen.\n\n## Nächste Termine\n\n[[events]]\n\n## Mitmachen\n\nKomm unverbindlich an ein Training oder melde dich gleich an.\n\n[[club_join]]\n\n[[library]]';
 
+-- Visitor counts (207): Social's site on the days before today (today counts real visits), so the Website page's chart
+-- shows something; made-up numbers without random() (a second seed gives the same), more on Tuesdays (training) and in
+-- the summer (the fest). A day already counted keeps its number.
+INSERT INTO website_views (organization_id, day, path, views)
+SELECT '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c'::uuid, CURRENT_DATE - d, p.path,
+       p.base + (d * 7 + p.k * 3) % 9
+         + CASE WHEN extract(isodow FROM CURRENT_DATE - d) = 2 THEN p.base ELSE 0 END
+         + CASE WHEN extract(month FROM CURRENT_DATE - d) IN (6, 7) THEN p.base / 2 ELSE 0 END
+FROM generate_series(1, 400) AS d,
+     (VALUES ('', 14, 1), ('ueber-uns', 5, 2), ('material', 2, 3)) AS p(path, base, k)
+WHERE EXISTS (SELECT 1 FROM websites WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c')
+ON CONFLICT DO NOTHING;
+
 -- Lists (190, module "lists"): Acme's office library, its shared shopping list (checked off) and its staff market,
 -- Social's material (who manages lists adds to it: the board). Fixed ids; a list seeded before keeps what its people changed since.
 INSERT INTO lists (id, organization_id, owner_user_id, name, description, icon, entries_by, fields, categories, functions, template)
