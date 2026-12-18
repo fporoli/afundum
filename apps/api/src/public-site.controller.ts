@@ -3,19 +3,20 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteLanguage, cleanTemplate, contactSpec, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteLanguage, cleanTemplate, contactSpec, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
 import { spamReason } from './site-contact.controller';
 import { sitesDomain } from './website.controller';
+import { membersPageAddress, membersPageModules } from './members-page';
 import { ownDomainsOn } from './own-domain';
 import { NotificationsService } from './notifications.service';
 import { can, isOrgMember } from './access';
@@ -444,25 +445,37 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('Not found');
       return;
     }
-    const page = cleanPagePath(body?.page) ?? '';
-    const back = () => res.redirect(303, `${this.base(req)}/${page}?${encodeURIComponent(id)}=sent#${encodeURIComponent(id)}`);
+    await this.takeBlock({ db, site, block }, viewer, body, req, res, false);
+  }
+
+  /**
+   * A block's form as sent, on the site's page or in another website's frame (`embed`): `sent` back to where it was
+   * (`?<id>=sent#<id>`), anything else draws it again with the state and what was sent.
+   */
+  private async takeBlock(t: { db: Db; site: Site; block: WebsiteBlock }, viewer: SiteViewer | null, body: Record<string, unknown>, req: Request, res: Response, embed: boolean): Promise<void> {
+    const { db, site, block } = t;
+    const id = block.id;
+    const page = embed ? '' : cleanPagePath(body?.page) ?? '';
+    const where = embed ? `${this.base(req)}/_embed/block/${encodeURIComponent(id)}` : `${this.base(req)}/${page}`;
+    const back = () => res.redirect(303, `${where}?${encodeURIComponent(id)}=sent#${encodeURIComponent(id)}`);
+    const again = (state: string, form: Record<string, string>) => (embed ? this.sendEmbedBlock(t, req, res, { state, form }) : this.page(page, req, res, { id, state, form }));
     if (oneLine(body?.website, 200)) return back();
     const form = blockFormValues(body);
     const age = contactTokenAge(site.orgId, body?.t, this.now());
-    if (age === null || age > SITE_CONTACT_MAX_MS) return this.page(page, req, res, { id, state: 'expired', form });
+    if (age === null || age > SITE_CONTACT_MAX_MS) return again('expired', form);
     if (age < SITE_CONTACT_MIN_MS) {
       // eslint-disable-next-line no-console
       console.log(`website block ${id}: form dropped as a bot's`);
       return back();
     }
-    const ctx = { ...(await this.blockContext(db, site, req, page, viewer)), form, ip: clientIp(req) };
-    const state = await block.post(ctx, form).catch(() => 'failed');
+    const ctx = { ...(await this.blockContext(db, site, req, page, viewer, embed)), ...(embed ? { base: `${this.base(req)}/_embed` } : {}), form, ip: clientIp(req) };
+    const state = await block.post!(ctx, form).catch(() => 'failed');
     if (state === 'sent') return back();
-    return this.page(page, req, res, { id, state, form });
+    return again(state, form);
   }
 
   /** What a page's blocks are drawn with. */
-  private async blockContext(db: Db, site: Site, req: Request, path: string, viewer: SiteViewer | null = null) {
+  private async blockContext(db: Db, site: Site, req: Request, path: string, viewer: SiteViewer | null = null, embed = false) {
     const query = Object.fromEntries(Object.entries(req.query ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string').map(([k, v]) => [k, v.slice(0, 40)]));
     const timeZone = await orgTimeZone(db, site.orgId);
     return {
@@ -470,7 +483,31 @@ export class PublicSiteController {
       base: this.base(req), timeZone, today: todayIn(timeZone), path, query, form: null as Record<string, string> | null,
       formFields: blockFormFields(site.orgId, path, this.now()),
       viewer,
+      membersUrl: (await this.hasMembersPage(db, site)) ? membersPageAddress(site) : null,
+      embed,
     };
+  }
+
+  /** Whether a module on in the site's organization has a members' page (members-page.ts). */
+  private async hasMembersPage(db: Db, site: Site): Promise<boolean> {
+    return membersPageModules(await this.orgs.modules(db, site.orgId)).length > 0;
+  }
+
+  /**
+   * For the members' page (the app's public.html at `<site>/mitglieder`, publicMain.tsx): the organization of a site's
+   * host (`host`, as the browser shows it) or of its name (`name`, in development), its language and the modules on
+   * that have a members' page; `{ ok: false }` for none. Only what the site itself shows.
+   */
+  @Public()
+  @Get('site-members')
+  async siteMembers(@Query('host') host: unknown, @Query('name') name: unknown): Promise<{ ok: boolean; slug?: string; lang?: string; modules?: string[] }> {
+    const db = this.db.getDb();
+    const domain = sitesDomain();
+    const asked = typeof name === 'string' && name ? (domain ? `${name.slice(0, 63)}.${domain}` : '') : typeof host === 'string' ? host.slice(0, 253) : '';
+    const site = db && asked ? await this.site(db, asked) : null;
+    if (!db || !site) return { ok: false };
+    const modules = membersPageModules(await this.orgs.modules(db, site.orgId));
+    return modules.length ? { ok: true, slug: site.slug, lang: site.language, modules } : { ok: false };
   }
 
   /**
@@ -503,14 +540,17 @@ export class PublicSiteController {
   }
 
   /** What every page of the site is drawn in: its menu (of these pages), logo, design, frame and footer. */
-  private shellOf(site: Site, req: Request, pages: readonly SitePageRow[], viewer: SiteViewer | null) {
+  private shellOf(site: Site, req: Request, pages: readonly SitePageRow[], viewer: SiteViewer | null, members = false) {
     const base = this.base(req);
     const home = pages.find((p) => p.path === '') ?? pages[0];
     const logo = (site.branding as { logo?: unknown } | null)?.logo;
     const icon = siteLogo(site.branding);
+    const menu = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null);
+    // The members' page (members-page.ts) last, while a module on has one and the site shows its pages.
+    if (members && pages.length) menu.push({ id: 'members', path: MEMBERS_PATHS[site.language], title: MEMBERS_TITLES[site.language], children: [] });
     return {
       lang: site.language, siteTitle: site.title || site.orgName, base,
-      menu: siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null),
+      menu,
       logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
       template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: site.footer,
       paths: pages.map((p) => (p === home ? '' : p.path)),
@@ -525,7 +565,7 @@ export class PublicSiteController {
    */
   private async ownPage(db: Db, site: Site, req: Request, res: Response, viewer: SiteViewer | null, page: { title: string; bodyHtml: string; status?: number }): Promise<void> {
     const pages = site.membersOnly && !viewer ? [] : await this.pages(db, site.orgId);
-    const shell = this.shellOf(site, req, pages, viewer);
+    const shell = this.shellOf(site, req, pages, viewer, await this.hasMembersPage(db, site));
     res.status(page.status ?? 200).set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' })
       .send(siteHtml({ ...shell, ...(pages.length ? {} : { footer: { text: '', links: {}, imprint: '' } as unknown as SiteFooter }), pageTitle: page.title, path: '', bodyHtml: page.bodyHtml }));
@@ -650,6 +690,49 @@ export class PublicSiteController {
     this.sendEmbed(t.site, req, res, { title: t.site.title || t.site.orgName, bodyHtml: await block.render(ctx), cache: 'public, max-age=60' });
   }
 
+  /** The site of the host when it is for everyone, and its block `id` when other websites may frame it (`WebsiteBlock.embed`). */
+  private async embedBlockTarget(id: string, req: Request): Promise<{ db: Db; site: Site; block: WebsiteBlock } | null> {
+    const db = this.db.getDb();
+    const site = db ? await this.site(db, this.host(req)) : null;
+    if (!db || !site || site.membersOnly) return null;
+    const block = websiteBlocksFor(await this.orgs.modules(db, site.orgId)).find((b) => b.id === id && b.embed);
+    return block ? { db, site, block } : null;
+  }
+
+  /** A block alone, for another website's frame; `posted`: its form drawn again with the state and what was sent (422). */
+  private async sendEmbedBlock(t: { db: Db; site: Site; block: WebsiteBlock }, req: Request, res: Response, posted?: { state: string; form: Record<string, string> }): Promise<void> {
+    const ctx = { ...(await this.blockContext(t.db, t.site, req, '', null, true)), base: `${this.base(req)}/_embed` };
+    if (posted) {
+      ctx.query = { [t.block.id]: posted.state.slice(0, 40) };
+      ctx.form = posted.form;
+    }
+    const plain = !posted && !Object.keys(ctx.query).length;
+    this.sendEmbed(t.site, req, res, { title: t.site.title || t.site.orgName, bodyHtml: await t.block.render(ctx), status: posted ? 422 : 200, cache: plain ? 'public, max-age=60' : 'no-store' });
+  }
+
+  /** A module's block for another website (e.g. the club's helpers); its form comes back into the frame. */
+  @Public()
+  @Get('site/_embed/block/:id')
+  async embedBlock(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = await this.embedBlockTarget(String(id ?? ''), req);
+    if (!t) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    await this.sendEmbedBlock(t, req, res);
+  }
+
+  @Public()
+  @Post('site/_embed/block/:id')
+  async embedBlockPost(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const t = await this.embedBlockTarget(String(id ?? ''), req);
+    if (!t?.block.post) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    await this.takeBlock(t, null, body, req, res, true);
+  }
+
   /** A date's sign-up form for another website (`?state=sent` after sending). */
   @Public()
   @Get('site/_embed/signup/:id')
@@ -755,6 +838,11 @@ export class PublicSiteController {
       res.redirect(301, `https://${site.ownDomain}/${String(path ?? '')}${query}`);
       return;
     }
+    // The members' page: the proxy serves it at the site's address; without the proxy (development) the app's stands in.
+    if (!req.headers['x-site-root'] && membersPathLanguage(String(path ?? '')) && (await this.hasMembersPage(db, site))) {
+      res.redirect(302, membersPageAddress(site));
+      return;
+    }
     const viewer = await this.admitted(db, site, req, res, siteReturnPath(String(path ?? '').toLowerCase()));
     if (viewer === false) return;
     const pages = await this.pages(db, site.orgId);
@@ -766,7 +854,7 @@ export class PublicSiteController {
     const home = pages.find((p) => p.path === '') ?? pages[0];
     const icon = siteLogo(site.branding);
     const origin = this.origin(req, site);
-    const shell = this.shellOf(site, req, pages, viewer);
+    const shell = this.shellOf(site, req, pages, viewer, await this.hasMembersPage(db, site));
     // A site only for members: nobody else keeps a copy, search engines take nothing.
     const cache = (seconds: number) => (site.membersOnly ? 'private, no-store' : `public, max-age=${seconds}`);
     if (site.membersOnly) res.set('X-Robots-Tag', 'noindex, nofollow');

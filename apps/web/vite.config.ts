@@ -63,6 +63,8 @@ function apensumPlugins(): Plugin {
     server: { port: webPort, strictPort: true, proxy: { '/api': `http://localhost:${apiPort}` } },
     build: {
       rolldownOptions: {
+        // The app, and a website's members' page (public.html, publicMain.tsx), which runs only the plugins' public routes.
+        input: { main: resolve(import.meta.dirname, 'index.html'), public: resolve(import.meta.dirname, 'public.html') },
         output: {
           codeSplitting: {
             groups: [

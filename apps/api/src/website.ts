@@ -50,6 +50,13 @@ export interface WebsiteBlockContext {
    * for everyone. A block that shows more to members checks their permissions as the app would.
    */
   viewer?: SiteViewer | null;
+  /**
+   * The site's members' page (`<site>/mitglieder`, members-page.ts) while a module on has one, else null: where a
+   * block's links to the module's public page lead.
+   */
+  membersUrl?: string | null;
+  /** Drawn for another website's frame (`/_embed/block/<id>`): links that leave the piece open in a new tab. */
+  embed?: boolean;
 }
 
 /** A member signed in on a site only for members. */
@@ -77,6 +84,11 @@ export interface WebsiteBlock {
   names: BlockNames;
   render: (ctx: WebsiteBlockContext, place?: WebsiteBlockPlace) => Promise<string>;
   post?: (ctx: WebsitePostContext, form: Record<string, string>) => Promise<string>;
+  /**
+   * Other websites may show it in a frame (`<site>/_embed/block/<id>`, public-site.controller.ts): its form then posts
+   * to `${ctx.base}/block/<id>` as on the site (`ctx.base` ends in `/_embed`) and comes back into the frame.
+   */
+  embed?: boolean;
 }
 
 /** The hidden fields a block's form starts with: when it was drawn (signed), the page to come back to, the bots' field. */
@@ -103,6 +115,11 @@ export function registerWebsiteBlocks(module: string, blocks: readonly WebsiteBl
     if (LAYOUT_BLOCKS.includes(block.id)) throw new Error(`website block ${block.id}: a layout line's id`);
     BLOCKS.set(block.id, { module, block });
   }
+}
+
+/** The blocks other websites may frame (`WebsiteBlock.embed`) of the modules on, with their names. */
+export function embeddableBlocks(modules: Record<string, boolean>): { id: string; names: BlockNames }[] {
+  return websiteBlocksFor(modules).filter((b) => b.embed).map((b) => ({ id: b.id, names: b.names }));
 }
 
 /** The blocks of the modules on in the organization (the core's with their module: events, library). */

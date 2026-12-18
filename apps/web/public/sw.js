@@ -27,7 +27,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
-  if (request.mode === 'navigate') {
+  // Only the app's own page: the members' page (public.html, publicMain.tsx) is not kept as the app's start.
+  if (request.mode === 'navigate' && url.pathname !== '/public.html') {
     event.respondWith(
       fetch(request)
         .then((response) => {

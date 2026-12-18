@@ -193,7 +193,7 @@ edge_up() {
     local sites_re
     # The domain as a pattern without backslashes (dots as [.]), so the two sed passes leave it as it is.
     sites_re="$(printf '%s' "$SITES_DOMAIN" | sed 's/[.]/[.]/g')"
-    sed -e "s/__SITES_DOMAIN__/$SITES_DOMAIN/g" -e "s/__PREFIX__/$PREFIX/g" \
+    sed -e "s/__SITES_DOMAIN__/$SITES_DOMAIN/g" -e "s/__API_HOST__/$API_HOST/g" -e "s/__PREFIX__/$PREFIX/g" \
       "$ROOT/infra/caddy/edge/sites/worktime3-sites.caddy.tpl" >> "$EDGE/sites/$PREFIX.caddy"
     sed -e "s/__SITES_RE__/$sites_re/g" -e "s/__PREFIX__/$PREFIX/g" -e "s/__PREFIX_ID__/$(printf '%s' "$PREFIX" | tr -c 'a-zA-Z0-9\n' '_')/g" \
       "$ROOT/infra/caddy/edge/sites/worktime3-sites.ask.tpl" > "$EDGE/sites/$PREFIX.ask"
@@ -208,7 +208,7 @@ edge_up() {
           exit 1
         fi
       done
-      sed -e "s/__PREFIX__/$PREFIX/g" "$ROOT/infra/caddy/edge/sites/worktime3-own-domains.caddy.tpl" >> "$EDGE/sites/$PREFIX.caddy"
+      sed -e "s/__API_HOST__/$API_HOST/g" -e "s/__PREFIX__/$PREFIX/g" "$ROOT/infra/caddy/edge/sites/worktime3-own-domains.caddy.tpl" >> "$EDGE/sites/$PREFIX.caddy"
       sed -e "s/__PREFIX__/$PREFIX/g" "$ROOT/infra/caddy/edge/sites/worktime3-own-domains.ask.tpl" >> "$EDGE/sites/$PREFIX.ask"
     fi
   fi

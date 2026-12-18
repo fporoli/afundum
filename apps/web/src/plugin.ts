@@ -135,6 +135,12 @@ export interface PluginSettingsSection {
 export interface PluginPublicRoute {
   match: (hash: string) => unknown;
   render: (match: unknown) => ReactNode;
+  /**
+   * The route is the members' page of an organization's website (`/mitglieder` at the site's address, publicMain.tsx):
+   * the hash it opens there for the organization's slug, e.g. the club's `#/help/<slug>`. The first route of a module
+   * on in the organization that has one is it (the API's `membersPage` names the modules, `public/site-members`).
+   */
+  siteHome?: (slug: string) => string;
 }
 
 /** The record a workflow action item is about, as GET workflows/assigned-to-me returns it. */

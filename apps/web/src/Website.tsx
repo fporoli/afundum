@@ -35,14 +35,14 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, pageParts, parentProblem, pathFromTitle, splitTiles, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_TITLES, pageParts, parentProblem, pathFromTitle, splitTiles, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, ArticleIcon, CodeIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon } from './icons';
+import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon } from './icons';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -67,8 +67,52 @@ interface WebsiteData {
   orgName: string;
   pages: SitePage[];
   blocks: BlockInfo[];
+  /** The blocks other websites may frame (`<site>/_embed/block/<id>`). */
+  embeds?: BlockInfo[];
+  /** The members' page at the site's address (`<site>/mitglieder`) while a module on has one. */
+  membersUrl?: string | null;
   albums: Album[];
   events: EventInfo[];
+}
+
+/**
+ * "On your own website": what a club with a website of its own shows there, the dates and the blocks other websites
+ * may frame (EmbedCode), and the link to the members' page (docs/dev/FEATURES.md "Website", "Embedding").
+ */
+function OnOtherWebsite({ site, url, embeds, events, membersUrl }: { site: { language: SiteLanguage }; url: string; embeds: BlockInfo[]; events: boolean; membersUrl: string | null }) {
+  const { t, locale } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const nameOf = (b: BlockInfo) => b.names[locale] ?? b.names.en ?? b.id;
+  return (
+    <Accordion disableGutters variant="outlined">
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Stack direction="row" spacing={1} alignItems="center"><CodeIcon fontSize="small" /><Typography>{t('website.embed.title')}</Typography></Stack>
+      </AccordionSummary>
+      <AccordionDetails>
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">{t('website.embed.intro')}</Typography>
+          {membersUrl && (
+            <Box sx={{ display: 'grid', gap: 0.5 }}>
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                <TextField label={t('website.embed.members')} value={membersUrl} size="small" fullWidth
+                  slotProps={{ htmlInput: { readOnly: true, spellCheck: false, style: { fontFamily: 'monospace', fontSize: 12 } } }} onFocus={(e) => e.target.select()} />
+                <Tooltip title={copied ? t('website.embed.copied') : t('website.embed.copyLink')}>
+                  <IconButton aria-label={t('website.embed.copyLink')} onClick={() => void navigator.clipboard.writeText(membersUrl).then(() => setCopied(true), () => setCopied(false))}>
+                    <ContentCopyIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+              <Typography variant="caption" color="text.secondary">{t('website.embed.membersHint', { title: MEMBERS_TITLES[site.language] })}</Typography>
+            </Box>
+          )}
+          {events && <EmbedCode label={t('website.embed.events')} hint={t('website.embed.eventsHint')} src={`${url}_embed/events`} title={t('website.embed.eventsTitle')} height={700} />}
+          {embeds.map((b) => (
+            <EmbedCode key={b.id} label={t('website.embed.block', { name: nameOf(b) })} hint={t('website.embed.blockHint')} src={`${url}_embed/block/${b.id}`} title={nameOf(b)} height={900} />
+          ))}
+        </Stack>
+      </AccordionDetails>
+    </Accordion>
+  );
 }
 
 /**
@@ -256,8 +300,9 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             </Stack>
             <Typography variant="body2" color="text.secondary">{settings.membersOnly ? t('website.membersOnlyHint') : t('website.publicHint')}</Typography>
             {data.site?.url && <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{data.site.url}</Typography>}
-            {data.site?.url && data.site.published && !data.site.membersOnly && (
-              <EmbedCode label={t('website.embed.events')} hint={t('website.embed.eventsHint')} src={`${data.site.url}_embed/events`} title={t('website.embed.eventsTitle')} height={700} />
+            {data.site?.url && data.site.published && (data.membersUrl || !data.site.membersOnly) && (
+              <OnOtherWebsite site={data.site} url={data.site.url} embeds={data.site.membersOnly ? [] : data.embeds ?? []}
+                events={!data.site.membersOnly && data.blocks.some((b) => b.id === 'events')} membersUrl={data.membersUrl ?? null} />
             )}
             {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} onChanged={reload} />}
           </Stack>

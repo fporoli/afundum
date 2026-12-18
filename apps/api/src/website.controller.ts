@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -12,7 +12,8 @@ import type { AuthenticatedRequest } from './jwt.guard';
 import { VersionsService } from './versions.service';
 import { AuditService } from './audit.service';
 import { OrganizationsService } from './organizations.service';
-import { websiteBlocksFor } from './website';
+import { embeddableBlocks, websiteBlocksFor } from './website';
+import { membersPageAddress, membersPageModules } from './members-page';
 import { clock } from './clock';
 import { siteReturnPath, siteTicket } from './site-session';
 import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainsOn, websiteAddress } from './own-domain';
@@ -61,6 +62,7 @@ export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: 
   if (title.length > MAX_PAGE_TITLE) return { ok: false, error: 'website-title-too-long' };
   const path = cleanPagePath(r.path ?? '');
   if (path === null) return { ok: false, error: 'website-invalid-path' };
+  if (RESERVED_PAGE_PATHS.includes(path)) return { ok: false, error: 'website-path-reserved' };
   const body = typeof r.body === 'string' ? r.body : '';
   if (body.length > MAX_PAGE_BODY) return { ok: false, error: 'website-text-too-long' };
   const heroText = typeof r.heroText === 'string' ? r.heroText.trim() : '';
@@ -171,6 +173,9 @@ export class WebsiteController {
         orgName: org?.name ?? '',
         pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id })),
         blocks,
+        // For other websites (Website.tsx "On your own website"): the blocks they may frame, the members' page.
+        embeds: embeddableBlocks(modules),
+        membersUrl: site && membersPageModules(modules).length ? membersPageAddress({ name: site.name, ownDomain: site.own_domain_verified_at ? site.own_domain : null, language: site.language }) : null,
         albums,
         events,
       };

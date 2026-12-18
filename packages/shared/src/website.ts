@@ -71,6 +71,25 @@ export function cleanPagePath(v: unknown): string | null {
   return s === '' ? '' : s.length <= 60 && PATH.test(s) ? s : null;
 }
 
+/**
+ * The members' page of a website: a module's page of the app (the club's helper page), served at the site's own
+ * address by the edge proxy (docs/dev/FEATURES.md "Website", "Members' page"); every one of these paths leads to it,
+ * links and the menu take the one in the site's language.
+ */
+export const MEMBERS_PATHS = { de: 'mitglieder', fr: 'membres', it: 'soci', en: 'members' } as const;
+/** The members' page in the site's menu. */
+export const MEMBERS_TITLES = { de: 'Mitglieder', fr: 'Membres', it: 'Soci', en: 'Members' } as const;
+
+/** The language of a members' page path (`/mitglieder`, `/membres/`), null for any other path. */
+export function membersPathLanguage(path: string | null | undefined): 'de' | 'fr' | 'it' | 'en' | null {
+  const p = (path ?? '').toLowerCase().replace(/^\/+|\/+$/g, '');
+  const hit = (Object.entries(MEMBERS_PATHS) as [keyof typeof MEMBERS_PATHS, string][]).find(([, v]) => v === p);
+  return hit ? hit[0] : null;
+}
+
+/** Paths no page may take: the members' page's, and what the proxy sends to the app (its files under `assets`). */
+export const RESERVED_PAGE_PATHS: readonly string[] = [...Object.values(MEMBERS_PATHS), 'assets', 'public'];
+
 /** A path made from a title (`Über uns` -> `ueber-uns`). */
 export function pathFromTitle(title: string): string {
   const map: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss', é: 'e', è: 'e', ê: 'e', à: 'a', â: 'a', ç: 'c', ô: 'o', î: 'i', ï: 'i', ù: 'u', û: 'u' };

@@ -44,8 +44,9 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => detectInitialLocale());
+/** `initial`: the language to start in instead of the stored or the browser's (the members' page takes its path's). */
+export function I18nProvider({ children, initial }: { children: ReactNode; initial?: Locale | null }) {
+  const [locale, setLocaleState] = useState<Locale>(() => initial ?? detectInitialLocale());
 
   function setLocale(next: Locale) {
     setLocaleState(next);

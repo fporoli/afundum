@@ -90,6 +90,11 @@ registerHomeCards(WEB_PLUGINS.flatMap((p) => p.homeCards ?? []));
 export const PLUGIN_STEP_ACTIONS: readonly PluginStepAction[] = WEB_PLUGINS.flatMap((p) => p.stepActions ?? []);
 registerStepActions(PLUGIN_STEP_ACTIONS);
 export const PLUGIN_PUBLIC_ROUTES: readonly PluginPublicRoute[] = WEB_PLUGINS.flatMap((p) => p.publicRoutes ?? []);
+/** The routes that are a website's members' page (PluginPublicRoute.siteHome), with their plugin's module. */
+export const PLUGIN_SITE_HOMES: readonly { module: string; siteHome: (slug: string) => string }[] = WEB_PLUGINS.flatMap((p) => {
+  const module = moduleOf(p) ?? p.id;
+  return (p.publicRoutes ?? []).flatMap((r) => (r.siteHome ? [{ module, siteHome: r.siteHome }] : []));
+});
 /**
  * The flow kinds the Flows page shows with their own record, label and review dialog: the core's that work like a
  * plugin's (a change of personal data, coreWorkflowKinds.tsx) and the plugins'.

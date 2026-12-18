@@ -280,6 +280,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "team.hintExpand": "Eine Zeile pro Mitarbeiter. Wähle eine Person, um ihre Einträge zu sehen.",
     "team.empty": "Niemand in deinem Team.",
     "flows.subtitle": "Alles, was du angestossen hast, und alles, was auf dich wartet: Absenzen, Monatsrapporte und die eigenen Flows deiner Organisation.",
+    "website.error.website-path-reserved": "Diese Adresse gehört der Mitgliederseite (mitglieder, membres, soci, members) oder der App (assets, public); wähle eine andere.",
     "flows.new.freeHint": "An deine vorgesetzte Person oder eine Abteilung; das wählst du im nächsten Schritt",
     "flows.pick": "Wähle einen Flow, um ihn hier zu sehen.",
     "flows.empty.todo": "Nichts wartet auf dich.",

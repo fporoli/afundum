@@ -142,6 +142,11 @@ export interface ApiPlugin {
    */
   websiteBlocks?: WebsiteBlock[];
   /**
+   * The module has a members' page: a public route of its web part with `siteHome`, served at its organization's
+   * website as `/mitglieder` (members-page.ts); the site's menu shows it while the module is on.
+   */
+  membersPage?: boolean;
+  /**
    * Tools for the AI assistant (names start with the plugin's id). Each calls the plugin's own
    * controller method as the caller (`ctx.get(Controller)`, `ctx.req`), so it runs the endpoint's checks.
    */
@@ -314,6 +319,7 @@ export { appBaseUrl } from './app-url';
 /** The client's address behind the edge proxy (for limits; never store it with a record). */
 export { clientIp } from './client-ip';
 export { publicApiRoot } from './news-newsletter';
+export { membersPageUrl } from './members-page';
 
 // Who records no working time in a period (no working-time timesheet to wait for).
 export { notRecordingUserIds } from './time-recording';

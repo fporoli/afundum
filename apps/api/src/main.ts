@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module';
 import { verifySmtp } from './mailer';
-import { corsOrigins } from './cors';
+import { corsOrigins, corsOriginsFor } from './cors';
 
 async function bootstrap() {
   // forceCloseConnections: on a stop, open keep-alive connections (the edge Caddy holds some) and WebSockets are
@@ -13,8 +13,10 @@ async function bootstrap() {
   // services stop their timers (onModuleDestroy), then the process exits. Without it Docker waited its full 10 s
   // and killed it. In a container this needs `init: true` (compose), as Node as PID 1 ignores SIGTERM.
   app.enableShutdownHooks();
-  // Only the web app and the website (cors.ts); without APP_BASE_URL every origin, as before.
-  app.enableCors({ origin: corsOrigins(), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id', 'Content-Disposition'] });
+  // Only the web app and the website (cors.ts), the public paths for every origin; without APP_BASE_URL every origin, as before.
+  const origins = corsOrigins();
+  app.enableCors((req: { url?: string }, done: (err: Error | null, options: object) => void) =>
+    done(null, { origin: corsOriginsFor(req.url, origins), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id', 'Content-Disposition'] }));
   app.setGlobalPrefix('api/v1');
   // Notifications' WebSocket gateway (path '/ws/notifications') shares this same HTTP
   // server/port — only upgrade requests on that path are intercepted, every REST route

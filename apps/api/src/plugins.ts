@@ -1,3 +1,4 @@
+import { registerMembersPage } from './members-page';
 import { registerBillableSource } from './billables.service';
 import { registerReturnableSource } from './returnables.service';
 import { registerProjectBillingSource } from './project-billing.service';
@@ -214,6 +215,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       if (plugin.plannedMinutes) registerPlannedMinutes(plugin.plannedMinutes);
       if (plugin.libraryFolders) registerLibraryFolders(manifest.module?.id ?? manifest.id, plugin.libraryFolders);
       if (plugin.websiteBlocks) registerWebsiteBlocks(manifest.module?.id ?? manifest.id, plugin.websiteBlocks);
+      if (plugin.membersPage) registerMembersPage(manifest.module?.id ?? manifest.id);
       if (plugin.calendarItems) registerCalendarItems(manifest.module?.id ?? manifest.id, plugin.calendarItems);
       if (plugin.calendarAnswers) registerCalendarAnswers(manifest.module?.id ?? manifest.id, plugin.calendarAnswers);
       if (plugin.calendarPeople) registerCalendarPeople(manifest.module?.id ?? manifest.id, plugin.calendarPeople);

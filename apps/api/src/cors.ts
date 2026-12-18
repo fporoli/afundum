@@ -19,3 +19,12 @@ export function corsOrigins(env: NodeJS.ProcessEnv = process.env): true | string
   ].filter((o): o is string => !!o);
   return [...new Set(list)];
 }
+
+/**
+ * The origins for one request: any for the public paths (`/api/v1/public/...`: what anyone may ask without signing in,
+ * e.g. a website's members' page at the site's own address, publicMain.tsx, and the pieces other websites show),
+ * `corsOrigins` for everything else. Never credentials: a public answer is the same for every origin.
+ */
+export function corsOriginsFor(path: string | undefined, origins: true | string[] = corsOrigins()): true | string[] {
+  return (path ?? '').startsWith('/api/v1/public/') ? true : origins;
+}
