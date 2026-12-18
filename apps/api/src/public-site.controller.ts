@@ -366,7 +366,7 @@ export class PublicSiteController {
       ? (await db.execute(sql`SELECT 1 FROM documents d WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND (
             d.source_table = 'website_albums'
             OR (d.source_table = 'websites' AND EXISTS (SELECT 1 FROM websites w WHERE w.organization_id = d.organization_id AND w.background_document_id = d.id))
-            OR (d.source_table = 'website_pages' AND EXISTS (SELECT 1 FROM website_pages p WHERE p.id::text = d.source_table_id AND NOT p.draft))
+            OR (d.source_table = 'website_pages' AND EXISTS (SELECT 1 FROM website_pages p WHERE p.id = d.source_table_id AND NOT p.draft))
             OR (d.source_table = 'news_posts' AND EXISTS (SELECT 1 FROM news_posts n WHERE n.id = d.source_table_id
               AND n.organization_id = ${site.orgId}::uuid AND n.on_website AND n.published_at IS NOT NULL)))`)).rows.length > 0
       : false;
