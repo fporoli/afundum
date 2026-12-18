@@ -218,6 +218,7 @@
     <include file="201-website-own-domain.sql" relativeToChangelogFile="true"/>
     <include file="202-test-mailbox.sql" relativeToChangelogFile="true"/>
     <include file="203-permission-test-mailbox.sql" relativeToChangelogFile="true"/>
+    <include file="204-website-look.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

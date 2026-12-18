@@ -2026,6 +2026,10 @@ export const websites = pgTable("websites", {
 	own_domain: text(),
 	own_domain_token: text(),
 	own_domain_verified_at: timestamp({ withTimezone: true, mode: 'string' }),
+	font: text(),
+	heading_font: text(),
+	members_menu: boolean().default(true).notNull(),
+	members_title: text(),
 }, (table) => [
 	uniqueIndex("idx_websites_own_domain").using("btree", table.own_domain.asc().nullsLast()).where(sql`(own_domain_verified_at IS NOT NULL)`),
 	foreignKey({
@@ -2036,9 +2040,12 @@ export const websites = pgTable("websites", {
 	unique("websites_name_key").on(table.name),
 	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
+	check("websites_font_check", sql`(font IS NULL) OR (font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),
+	check("websites_heading_font_check", sql`(heading_font IS NULL) OR (heading_font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),
 	check("websites_language_check", sql`language = ANY (ARRAY['de'::text, 'fr'::text, 'it'::text, 'en'::text])`),
+	check("websites_members_title_check", sql`(members_title IS NULL) OR (length(members_title) <= 40)`),
 	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
-	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text, 'sporty'::text, 'journal'::text, 'dark'::text, 'sidebar'::text, 'playful'::text, 'bold'::text])`),
+	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text, 'sporty'::text, 'journal'::text, 'dark'::text, 'sidebar'::text, 'playful'::text, 'bold'::text, 'landing'::text, 'elegant'::text])`),
 ]);
 
 export const mail_outbox = pgTable("mail_outbox", {

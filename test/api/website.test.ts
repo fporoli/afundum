@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { contactAnswers, siteContactMail, siteLogo, subpageTiles } from '../../apps/api/src/public-site.controller';
-import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
-import { blockFormFields, blockFormValues, contactFormHtml, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
+import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, pageTree, siteFonts, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { blockFormFields, blockFormValues, contactFormHtml, fontsCss, siteFontFile, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
 
@@ -93,12 +93,13 @@ test('each design has its own look in the organization\'s color', () => {
   assert.ok(siteCss({ headerColor: '#c6e639' }).includes(`a{color:${shade('#c6e639', 0.45)}}`));
 });
 
-test('the nine designs: each its own, in the organization\'s color, none loading from elsewhere', () => {
+test('the designs: each its own, in the organization\'s color, none loading from elsewhere', () => {
   const b = { headerColor: '#123456' };
   const css = Object.fromEntries(SITE_TEMPLATES.map((t) => [t, siteCss(b, t)]));
   assert.equal(new Set(Object.values(css)).size, SITE_TEMPLATES.length);
   for (const t of SITE_TEMPLATES) {
-    assert.ok(!/url\(|@import/i.test(css[t]), `${t} loads nothing`);
+    // Only fonts, from the site itself.
+    assert.ok(!/@import/i.test(css[t]) && [...css[t].matchAll(/url\(([^)]*)\)/g)].every((m) => m[1].startsWith('_fonts/')), `${t} loads nothing from elsewhere`);
     assert.ok(css[t].includes('#123456'), `${t} takes the color`);
   }
   assert.ok(css.sporty.includes('border-bottom:6px solid #123456') && css.sporty.includes('text-transform:uppercase'));
@@ -393,4 +394,63 @@ test('the answers are checked against the page\'s own questions and go into the 
   // Without questions the message is required, as before; with them it may stay empty.
   assert.equal(siteContactMail({ name: 'Anna', email: 'anna@example.ch' }, 'x@y.ch', 'C', 'u'), null);
   assert.ok(siteContactMail(form, 'x@y.ch', 'C', 'u', spec));
+});
+
+test('sections: a band with its color and a picture behind it, a box, buttons in a row; [[end]] ends the innermost', async () => {
+  const tree = pageTree('[[band color="dark" align="center"]]\n![Halle](doc:11111111-2222-3333-4444-555555555555)\n## Mitmachen\n[[button text="Mitglied werden" link="/mitmachen"]]\n[[button text="Kontakt" link="kontakt" style="outline"]]\n[[end]]\nDanach');
+  assert.equal(tree.length, 2);
+  const band = tree[0];
+  assert.ok(band.kind === 'band');
+  assert.deepEqual(band.options, { color: 'dark', center: true });
+  assert.equal(band.picture, '11111111-2222-3333-4444-555555555555');
+  assert.deepEqual(band.children.map((c) => c.kind), ['text', 'buttons']);
+  assert.deepEqual(tree[1], { kind: 'text', markdown: 'Danach' });
+  const html = await pageBodyHtml('[[band color="dark" align="center"]]\n![Halle](doc:11111111-2222-3333-4444-555555555555)\n## Mitmachen\n[[button text="Mitglied werden" link="/mitmachen"]]\n[[button text="Kontakt" link="kontakt" style="outline"]]\n[[end]]\nDanach', { ...ctx, base: '/api/v1/public/site' }, []);
+  assert.ok(html.startsWith('<section class="band band-dark center picture"><img class="band-picture" src="/api/v1/public/site/images/11111111-2222-3333-4444-555555555555"'));
+  assert.ok(html.includes('<p class="buttons"><a class="button" href="/api/v1/public/site/mitmachen">Mitglied werden</a><a class="button outline" href="/api/v1/public/site/kontakt">Kontakt</a></p>'));
+  assert.ok(html.endsWith('</div></section>\n<p>Danach</p>'));
+  // A box in two columns: [[end]] ends the box first, then the columns; a band ends the band before it.
+  const nested = pageTree('[[columns]]\n[[box]]\nWichtig\n[[end]]\nLinks\n[[next]]\nRechts\n[[end]]\n[[band]]\nEins\n[[band color="light"]]\nZwei');
+  assert.deepEqual(nested.map((n) => n.kind), ['columns', 'band', 'band']);
+  assert.ok(nested[0].kind === 'columns' && nested[0].columns.length === 2 && nested[0].columns[0][0].kind === 'box');
+  assert.ok(nested[2].kind === 'band' && nested[2].options.color === 'light');
+  // Unknown values: the organization's color; a button without text or link is left out; a bad link draws no button.
+  assert.deepEqual(pageTree('[[band color="pink"]]')[0], { kind: 'band', options: { color: 'accent', center: false }, picture: null, children: [] });
+  assert.deepEqual(pageTree('[[button text="Nur Text"]]'), []);
+  assert.equal(await pageBodyHtml('[[button text="Böse" link="javascript:alert(1)"]]', ctx, []), '');
+  // Tiles still gather their text; a section line ends them.
+  assert.deepEqual(pageTree('[[tiles]]\n### A\n[[box]]\nB').map((n) => n.kind), ['tiles', 'box']);
+});
+
+test('a button leads to a page of the site, a place on the page, another website or an address', () => {
+  assert.equal(buttonHref('/kontakt', ''), '/kontakt');
+  assert.equal(buttonHref('kontakt', '/api/v1/public/site'), '/api/v1/public/site/kontakt');
+  assert.equal(buttonHref('', ''), '/');
+  assert.equal(buttonHref('#termine', ''), '#termine');
+  assert.equal(buttonHref('https://example.ch/x?a=1', ''), 'https://example.ch/x?a=1');
+  assert.equal(buttonHref('mailto:info@example.ch', ''), 'mailto:info@example.ch');
+  assert.equal(buttonHref('javascript:alert(1)', ''), null);
+  assert.equal(buttonHref('//evil.example', ''), null);
+  assert.equal(buttonHref('a b', ''), null);
+});
+
+test('typefaces: the site\'s own, else its design\'s; files only of the five, from the site itself', () => {
+  assert.deepEqual(siteFonts('classic', null, null), { text: null, heading: null });
+  assert.deepEqual(siteFonts('elegant', null, null), { text: 'source-sans-3', heading: 'source-serif-4' });
+  assert.deepEqual(siteFonts('elegant', 'lato', null), { text: 'lato', heading: 'source-serif-4' });
+  assert.equal(fontsCss(null, null), '');
+  const css = fontsCss('lato', 'montserrat');
+  assert.equal((css.match(/@font-face/g) ?? []).length, 6);
+  assert.ok(css.includes('src:url(_fonts/lato-400i.woff2)') && css.includes('font-style:italic'));
+  assert.ok(css.includes('body,input,textarea,select,button{font-family:"Lato"') && css.includes('h1,h2,h3,h4,.brand{font-family:"Montserrat"'));
+  // The site's own choice comes after the design's.
+  const all = siteCss({ headerColor: '#123456' }, 'journal', '', { text: 'inter', heading: null });
+  assert.ok(all.lastIndexOf('font-family:"Inter"') > all.indexOf('font-family:Georgia'));
+  assert.deepEqual(siteFontFile('source-serif-4-700.woff2'), { pkg: '@fontsource/source-serif-4', path: 'files/source-serif-4-latin-700-normal.woff2' });
+  assert.deepEqual(siteFontFile('inter-400i.woff2'), { pkg: '@fontsource/inter', path: 'files/inter-latin-400-italic.woff2' });
+  assert.equal(siteFontFile('roboto-400.woff2'), null);
+  assert.equal(siteFontFile('../../etc/passwd'), null);
+  assert.equal(siteFontFile('lato-300.woff2'), null);
+  // A design whose page is a card: bands span the card.
+  assert.ok(siteCss({}, 'classic').includes('main .band{margin-left:-20px') && !siteCss({}, 'modern').includes('main .band{margin-left:-20px'));
 });

@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteLanguage, cleanTemplate, contactSpec, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteFont, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
 import { Public } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteFontFile, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -27,7 +29,7 @@ import { addSignup, cancelSignup, confirmSignup, signupEvent, signupHash, signup
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Nothing runs on a website page; it loads its stylesheet and pictures from itself, logos as data: URLs. */
-const CSP = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 /** A piece for other websites (`/_embed/...`): the same, but any website may show it in a frame. */
 export const EMBED_CSP = CSP.replace("frame-ancestors 'none'", 'frame-ancestors *');
 const HOUR = 60 * 60 * 1000;
@@ -89,7 +91,13 @@ export function siteContactMail(form: Record<string, unknown>, to: string, siteT
   };
 }
 
-interface Site { orgId: string; slug: string; name: string; membersOnly: boolean; ownDomain: string | null; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown }
+interface Site {
+  orgId: string; slug: string; name: string; membersOnly: boolean; ownDomain: string | null; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown;
+  /** Its typefaces (null: the design's own). */
+  font: SiteFont | null; headingFont: SiteFont | null;
+  /** The members' page in the menu, under its own title ('' : the language's). */
+  membersMenu: boolean; membersTitle: string;
+}
 
 /** The logo's types the site serves, by the name it gives them. */
 const LOGO_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml' };
@@ -140,20 +148,22 @@ export class PublicSiteController {
     const own = name ? null : plainHost(host);
     if (!name && !(own && ownDomainsOn())) return null;
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, o.name AS "orgName", o.settings -> 'branding' AS branding,
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", o.name AS "orgName", o.settings -> 'branding' AS branding,
         CASE WHEN w.own_domain_verified_at IS NOT NULL THEN w.own_domain END AS "ownDomain"
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE w.published AND ${name ? sql`w.name = ${name}` : sql`w.own_domain = ${own} AND w.own_domain_verified_at IS NOT NULL`}`)).rows as unknown as Site[];
-    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer) } : null;
+    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer),
+      font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE) } : null;
   }
 
   private host(req: Request): string | undefined {
     return String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim() || undefined;
   }
 
-  /** The stylesheet's version: its design and a hash of the own CSS. */
+  /** The stylesheet's version: its design, and a hash of its typefaces and own CSS when it has either. */
   private styleVersion(site: Site): string {
-    return site.customCss.trim() ? `${site.template}-${createHash('sha256').update(site.customCss).digest('hex').slice(0, 10)}` : site.template;
+    const own = site.customCss.trim() || site.font || site.headingFont ? `${site.font ?? ''}/${site.headingFont ?? ''}/${site.customCss}` : '';
+    return own ? `${site.template}-${createHash('sha256').update(own).digest('hex').slice(0, 10)}` : site.template;
   }
 
   /** '' behind the proxy (paths from the site's root); the API's own path in development. */
@@ -236,7 +246,28 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
-    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template, site.customCss));
+    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }));
+  }
+
+  /**
+   * The typefaces a site may use (`siteFontFile`: Latin, regular, bold and italic), the same for every site and
+   * served by each from its own address, so its policy loads nothing from elsewhere.
+   */
+  @Public()
+  @Get('site/_fonts/:file')
+  async font(@Param('file') file: string, @Res() res: Response): Promise<void> {
+    const found = siteFontFile(String(file ?? ''));
+    let bytes: Buffer | null = null;
+    try {
+      if (found) bytes = await readFile(join(dirname(require.resolve(`${found.pkg}/package.json`)), found.path));
+    } catch {
+      bytes = null;
+    }
+    if (!bytes) {
+      res.status(404).type('text/plain').send('');
+      return;
+    }
+    res.set({ 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' }).send(bytes);
   }
 
   /**
@@ -547,7 +578,8 @@ export class PublicSiteController {
     const icon = siteLogo(site.branding);
     const menu = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null);
     // The members' page (members-page.ts) last, while a module on has one and the site shows its pages.
-    if (members && pages.length) menu.push({ id: 'members', path: MEMBERS_PATHS[site.language], title: MEMBERS_TITLES[site.language], children: [] });
+    // The site may leave it out of the menu (the page stays) or give it a title of its own.
+    if (members && pages.length && site.membersMenu) menu.push({ id: 'members', path: MEMBERS_PATHS[site.language], title: site.membersTitle || MEMBERS_TITLES[site.language], children: [] });
     return {
       lang: site.language, siteTitle: site.title || site.orgName, base,
       menu,

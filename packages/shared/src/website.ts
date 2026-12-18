@@ -124,15 +124,48 @@ export function cleanSiteLanguage(v: unknown): SiteLanguage {
  * friendly (soft colors, rounded, serif titles), sporty (a dark bar, bold capitals, slanted stripes), journal (a serif
  * newspaper column, rules instead of cards), dark (a dark page, the color as a glow), sidebar (logo and menu in a
  * column on the left), playful (a dotted color, white rounded cards, a tilted title picture), bold (a deep bar in the
- * color, wide capitals, a large title picture, cards with pictures).
+ * color, wide capitals, a large title picture, cards with pictures), landing (open and wide, the bar over the title
+ * picture, large centered titles in Montserrat), elegant (a calm serif in Source Serif 4, light colors, thin rules).
  */
-export const SITE_TEMPLATES = ['classic', 'modern', 'friendly', 'sporty', 'journal', 'dark', 'sidebar', 'playful', 'bold'] as const;
+export const SITE_TEMPLATES = ['classic', 'modern', 'friendly', 'sporty', 'journal', 'dark', 'sidebar', 'playful', 'bold', 'landing', 'elegant'] as const;
 export type SiteTemplate = (typeof SITE_TEMPLATES)[number];
 
 /** A design's id, else the classic one. */
 export function cleanTemplate(v: unknown): SiteTemplate {
   return (SITE_TEMPLATES as readonly unknown[]).includes(v) ? (v as SiteTemplate) : 'classic';
 }
+
+/** The designs whose page is a card: a band spans the card, not the window. */
+export const CARD_TEMPLATES: readonly SiteTemplate[] = ['classic', 'friendly', 'sidebar', 'playful'];
+
+/**
+ * The typefaces a site may choose for its text and its titles (none: the design's own), served by the site itself
+ * (`/_fonts/<font>-<400|700|400i>.woff2`, the Latin subset; nothing loads from elsewhere): the app's three and a
+ * serif and a title face.
+ */
+export const SITE_FONTS = ['lato', 'inter', 'source-sans-3', 'source-serif-4', 'montserrat'] as const;
+export type SiteFont = (typeof SITE_FONTS)[number];
+export const SITE_FONT_NAMES: Readonly<Record<SiteFont, string>> = { lato: 'Lato', inter: 'Inter', 'source-sans-3': 'Source Sans 3', 'source-serif-4': 'Source Serif 4', montserrat: 'Montserrat' };
+
+/** A typeface's id, else null (the design's own). */
+export function cleanSiteFont(v: unknown): SiteFont | null {
+  return (SITE_FONTS as readonly unknown[]).includes(v) ? (v as SiteFont) : null;
+}
+
+/** The typefaces a design brings itself (where the site chooses none). */
+export const DESIGN_FONTS: Readonly<Partial<Record<SiteTemplate, { text?: SiteFont; heading?: SiteFont }>>> = {
+  landing: { text: 'inter', heading: 'montserrat' },
+  elegant: { text: 'source-sans-3', heading: 'source-serif-4' },
+};
+
+/** The typefaces a site is drawn in: its own choice, else its design's (null: the design's stack of the system's). */
+export function siteFonts(template: SiteTemplate, text: SiteFont | null, heading: SiteFont | null): { text: SiteFont | null; heading: SiteFont | null } {
+  const own = DESIGN_FONTS[template] ?? {};
+  return { text: text ?? own.text ?? null, heading: heading ?? own.heading ?? null };
+}
+
+/** The menu entry of the members' page: its own title at most this long (empty: the language's, MEMBERS_TITLES). */
+export const MAX_MEMBERS_TITLE = 40;
 
 /**
  * A block on its own line, `[[events]]`: the next dates, the public documents, a module's (e.g. `club_join`); it may
@@ -240,7 +273,146 @@ export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'news', 'librar
  * second, `[[end]]` ends them (an unended one ends with the page); `[[tiles]]` starts tiles (`splitTiles`), which
  * `[[end]]` ends too; `[[subpages]]` shows the page's subpages as tiles. No block may take these ids.
  */
-export const LAYOUT_BLOCKS: readonly string[] = ['columns', 'next', 'end', 'tiles', 'subpages'];
+export const LAYOUT_BLOCKS: readonly string[] = ['columns', 'next', 'end', 'tiles', 'subpages', 'band', 'box', 'button'];
+
+/**
+ * Sections: `[[band]]` starts a band across the page (`color="accent"`, the organization's color, `"light"` or
+ * `"dark"`; `align="center"`; the first own picture of its text goes behind it, with the text over it), `[[box]]` a
+ * highlighted box; `[[end]]` ends either (an unended one ends with the page; a band ends a band before it, a box a box).
+ */
+export const BAND_COLORS = ['accent', 'light', 'dark'] as const;
+export type BandColor = (typeof BAND_COLORS)[number];
+export interface BandOptions { color: BandColor; center: boolean }
+
+/** A band's color and alignment from its line (unknown values: the organization's color, on the left). */
+export function bandOptions(params: BlockParams): BandOptions {
+  const get = (k: string) => params.find(([key]) => key === k)?.[1].trim().toLowerCase();
+  const color = get('color');
+  return { color: (BAND_COLORS as readonly (string | undefined)[]).includes(color) ? color as BandColor : 'accent', center: get('align') === 'center' };
+}
+
+/** A button: `[[button text="Mitglied werden" link="/mitmachen"]]` (`style="outline"` drawn as a line); buttons one after the other stand in a row. */
+export const MAX_BUTTON_TEXT = 60;
+export interface SiteButton { text: string; link: string; outline: boolean }
+
+/** A button from its line; null without a text or a link. */
+export function buttonOf(params: BlockParams): SiteButton | null {
+  const get = (k: string) => params.find(([key]) => key === k)?.[1].trim() ?? '';
+  const text = get('text').slice(0, MAX_BUTTON_TEXT);
+  const link = get('link');
+  return text && link ? { text, link, outline: get('style').toLowerCase() === 'outline' } : null;
+}
+
+/**
+ * Where a button leads: a page of the site (`/kontakt` or `kontakt`, from the site's root `base`), a place on the page
+ * (`#…`), another website (http, https) or an address (mailto); null for anything else.
+ */
+export function buttonHref(link: string, base: string): string | null {
+  const l = link.trim();
+  if (/^(https?:\/\/|mailto:|#)/i.test(l)) return l;
+  const path = l.replace(/^\/+/, '');
+  return /^[a-z0-9-]*(?:\/[a-z0-9-]+)*\/?(?:[?#][^\s"<>]*)?$/i.test(path) ? `${base}/${path}` : null;
+}
+
+/** A page as drawn: its text, blocks and the parts its layout lines make, each holding its own (`pageTree`). */
+export type PageNode =
+  | { kind: 'text'; markdown: string }
+  | { kind: 'block'; id: string; params: BlockParams }
+  | { kind: 'tiles'; markdown: string }
+  | { kind: 'subpages' }
+  | { kind: 'columns'; columns: PageNode[][] }
+  | { kind: 'band'; options: BandOptions; picture: string | null; children: PageNode[] }
+  | { kind: 'box'; children: PageNode[] }
+  | { kind: 'buttons'; buttons: SiteButton[] };
+
+/**
+ * A page's parts as the site draws them (the API's `pageBodyHtml`, the editor's preview): columns, bands and boxes
+ * hold what comes up to their `[[end]]` (the innermost ends first), tiles gather the text up to theirs (any other
+ * block ends them too), buttons one after the other make one row, a button without text or link is left out.
+ */
+export function pageTree(body: string): PageNode[] {
+  const root: PageNode[] = [];
+  type Holder = Extract<PageNode, { kind: 'columns' | 'band' | 'box' }>;
+  const open: Holder[] = [];
+  let tiles: string[] | null = null;
+  const here = (): PageNode[] => {
+    const top = open[open.length - 1];
+    if (!top) return root;
+    return top.kind === 'columns' ? top.columns[top.columns.length - 1] : top.children;
+  };
+  const closeTiles = () => {
+    if (tiles) here().push({ kind: 'tiles', markdown: tiles.join('\n\n') });
+    tiles = null;
+  };
+  // Ends the innermost open one of a kind and everything opened in it.
+  const closeLast = (kind: Holder['kind']) => {
+    for (let i = open.length - 1; i >= 0; i--) if (open[i].kind === kind) { open.length = i; return; }
+  };
+  const start = (node: Holder) => {
+    here().push(node);
+    open.push(node);
+  };
+  for (const part of pageParts(body)) {
+    if (tiles) {
+      if (part.kind === 'text') { tiles.push(part.markdown); continue; }
+      closeTiles();
+      if (part.id === 'end') continue;
+    }
+    if (part.kind === 'text') { here().push(part); continue; }
+    switch (part.id) {
+      case 'tiles': tiles = []; break;
+      case 'subpages': here().push({ kind: 'subpages' }); break;
+      case 'columns':
+        if (open[open.length - 1]?.kind === 'columns') open.pop();
+        start({ kind: 'columns', columns: [[]] });
+        break;
+      case 'next': {
+        const top = open[open.length - 1];
+        if (top?.kind === 'columns' && top.columns.length === 1) top.columns.push([]);
+        break;
+      }
+      case 'end': open.pop(); break;
+      case 'band':
+        closeLast('band');
+        start({ kind: 'band', options: bandOptions(part.params), picture: null, children: [] });
+        break;
+      case 'box':
+        closeLast('box');
+        start({ kind: 'box', children: [] });
+        break;
+      case 'button': {
+        const button = buttonOf(part.params);
+        if (!button) break;
+        const list = here();
+        const last = list[list.length - 1];
+        if (last?.kind === 'buttons') last.buttons.push(button);
+        else list.push({ kind: 'buttons', buttons: [button] });
+        break;
+      }
+      default: here().push(part);
+    }
+  }
+  closeTiles();
+  // A band's first own picture goes behind it.
+  const pictures = (nodes: PageNode[]) => {
+    for (const n of nodes) {
+      if (n.kind === 'columns') n.columns.forEach(pictures);
+      if (n.kind === 'box') pictures(n.children);
+      if (n.kind !== 'band') continue;
+      pictures(n.children);
+      const at = n.children.findIndex((c) => c.kind === 'text' && PICTURE.test(c.markdown));
+      if (at < 0) continue;
+      const text = n.children[at] as { kind: 'text'; markdown: string };
+      const pic = PICTURE.exec(text.markdown)!;
+      n.picture = pic[1].slice(4).toLowerCase();
+      const rest = text.markdown.replace(pic[0], '').trim();
+      if (rest) n.children[at] = { kind: 'text', markdown: rest };
+      else n.children.splice(at, 1);
+    }
+  };
+  pictures(root);
+  return root;
+}
 
 /** A tile: its title, where it leads (a link in its heading), its picture (a page's own, `doc:<id>`) and its text (Markdown). */
 export interface Tile { title: string; href: string | null; picture: string | null; text: string }

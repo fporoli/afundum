@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageParts, splitTiles, type MenuItem, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
+import { CARD_TEMPLATES, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -382,50 +382,49 @@ export function tilesHtml(tiles: readonly Tile[], base: string, picture: (id: st
 /** What a page's body may show beyond its own text: its subpages as tiles (`[[subpages]]`). */
 export interface PageExtras { subpages?: readonly Tile[] }
 
-/** A page's body with its blocks drawn: unknown blocks (a module switched off) leave nothing. */
+/**
+ * A page's body with its blocks drawn (`pageTree`): text, tiles, columns, bands (a picture behind one), boxes, rows of
+ * buttons and the blocks; unknown blocks (a module switched off) leave nothing.
+ */
 export async function pageBodyHtml(body: string, ctx: WebsiteBlockContext, blocks: readonly WebsiteBlock[], extras: PageExtras = {}): Promise<string> {
-  const out: string[] = [];
   const picture = (id: string) => `${ctx.base}/images/${id}`;
-  // Two columns: [[columns]] opens them, [[next]] the second, [[end]] (or the page's end) closes them.
-  // Tiles: [[tiles]] gathers the text up to [[end]] (or the page's end) and draws it as tiles (splitTiles).
-  let columns = 0;
-  let tiles: string[] | null = null;
   // How many blocks of each id came before (a page's second contact form is told apart from its first).
   const seen = new Map<string, number>();
-  const closeTiles = () => {
-    if (!tiles) return;
-    const { intro, tiles: list } = splitTiles(tiles.join('\n\n'));
-    if (intro) out.push(pageTextHtml(intro, ctx.base));
-    out.push(tilesHtml(list, ctx.base, picture));
-    tiles = null;
-  };
-  for (const part of pageParts(body)) {
-    if (tiles && part.kind === 'text') { tiles.push(part.markdown); continue; }
-    if (tiles && part.kind === 'block' && part.id === 'end') { closeTiles(); continue; }
-    closeTiles();
-    if (part.kind === 'text') out.push(pageTextHtml(part.markdown, ctx.base));
-    else if (part.id === 'tiles') tiles = [];
-    else if (part.id === 'subpages') out.push(tilesHtml(extras.subpages ?? [], ctx.base, picture, 'tiles subpages'));
-    else if (part.id === 'columns') {
-      if (columns) out.push('</div></div>');
-      out.push('<div class="columns"><div class="column">');
-      columns = 1;
-    } else if (part.id === 'next') {
-      if (columns === 1) { out.push('</div><div class="column">'); columns = 2; }
-    } else if (part.id === 'end') {
-      if (columns) out.push('</div></div>');
-      columns = 0;
-    } else {
-      const block = blocks.find((b) => b.id === part.id);
-      const index = seen.get(part.id) ?? 0;
-      seen.set(part.id, index + 1);
-      const html = block ? await block.render(ctx, { params: part.params, index }).catch(() => '') : '';
-      if (html) out.push(`<section class="block block-${escapeHtml(part.id)}">${html}</section>`);
+  const draw = async (nodes: readonly PageNode[]): Promise<string> => {
+    const out: string[] = [];
+    for (const n of nodes) {
+      if (n.kind === 'text') out.push(pageTextHtml(n.markdown, ctx.base));
+      else if (n.kind === 'tiles') {
+        const { intro, tiles } = splitTiles(n.markdown);
+        if (intro) out.push(pageTextHtml(intro, ctx.base));
+        out.push(tilesHtml(tiles, ctx.base, picture));
+      } else if (n.kind === 'subpages') out.push(tilesHtml(extras.subpages ?? [], ctx.base, picture, 'tiles subpages'));
+      else if (n.kind === 'columns') {
+        const columns: string[] = [];
+        for (const c of n.columns) columns.push(`<div class="column">\n${await draw(c)}\n</div>`);
+        out.push(`<div class="columns">${columns.join('')}</div>`);
+      } else if (n.kind === 'band') {
+        const kind = `band band-${n.options.color}${n.options.center ? ' center' : ''}${n.picture ? ' picture' : ''}`;
+        const back = n.picture ? `<img class="band-picture" src="${escapeHtml(picture(n.picture))}" alt="" loading="lazy" decoding="async">` : '';
+        out.push(`<section class="${kind}">${back}<div class="band-inner">${await draw(n.children)}</div></section>`);
+      } else if (n.kind === 'box') out.push(`<div class="box">${await draw(n.children)}</div>`);
+      else if (n.kind === 'buttons') {
+        const links = n.buttons.flatMap((b) => {
+          const href = buttonHref(b.link, ctx.base);
+          return href ? [`<a class="button${b.outline ? ' outline' : ''}" href="${escapeHtml(href)}">${escapeHtml(b.text)}</a>`] : [];
+        });
+        if (links.length) out.push(`<p class="buttons">${links.join('')}</p>`);
+      } else {
+        const block = blocks.find((b) => b.id === n.id);
+        const index = seen.get(n.id) ?? 0;
+        seen.set(n.id, index + 1);
+        const html = block ? await block.render(ctx, { params: n.params, index }).catch(() => '') : '';
+        if (html) out.push(`<section class="block block-${escapeHtml(n.id)}">${html}</section>`);
+      }
     }
-  }
-  closeTiles();
-  if (columns) out.push('</div></div>');
-  return out.join('\n');
+    return out.join('\n');
+  };
+  return draw(pageTree(body));
 }
 
 export interface SiteShell {
@@ -687,6 +686,8 @@ body.embed{background:transparent;margin:0}
 .contact input:focus,.contact textarea:focus,.contact select:focus,.directory-search input:focus{outline:2px solid ${accent};outline-offset:1px;border-color:transparent}
 .contact button{justify-self:start;border:none;cursor:pointer;font:inherit;font-weight:600}
 .contact .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.contact label,.contact .row>*{min-width:0}
+.contact input,.contact textarea,.contact select{min-width:0;max-width:100%}
 .contact fieldset{border:none;padding:0;margin:0;display:grid;gap:8px}
 .contact legend{font-weight:600;padding:0;margin-bottom:6px}
 .contact label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
@@ -766,7 +767,80 @@ footer .social a{display:inline-flex;align-items:center;justify-content:center;w
 footer .social a:hover{background:rgba(127,127,127,.3)}
 footer .social svg{width:20px;height:20px}
 .footer-meta{margin-top:8px}
+${sectionsCss(accent, onAccent)}`;
+}
+
+/**
+ * Bands, boxes and buttons: a band reaches across the window (a design whose page is a card: across the card,
+ * `cardBandsCss`), its text in the page's column; in a column or a box it is a colored panel.
+ */
+function sectionsCss(accent: string, onAccent: string): string {
+  const light = tint(accent, 0.9);
+  const deep = shade(accent, 0.6);
+  const ink = isDarkColor(accent) ? accent : shade(accent, 0.45);
+  return `body{overflow-x:clip}
+.buttons{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0}
+.button:hover{filter:brightness(1.08)}
+.button.outline{background:transparent;color:${ink};box-shadow:inset 0 0 0 2px currentColor}
+.band{position:relative;margin:48px calc(50% - 50vw);padding:56px calc(50vw - 50%);background:${accent};color:${onAccent}}
+.band-inner>:first-child{margin-top:0}
+.band-inner>:last-child{margin-bottom:0}
+.band h1,.band h2,.band h3{color:inherit;border-color:currentColor}
+.band a:not(.button){color:inherit}
+.band.center{text-align:center}
+.band.center .buttons{justify-content:center}
+.band.center .band-inner>p,.band.center .band-inner>ul{margin-left:auto;margin-right:auto}
+.band-accent .button:not(.outline){background:${onAccent};color:${isDarkColor(onAccent) ? tint(accent, 0.2) : ink}}
+.band-accent .button.outline,.band-dark .button.outline,.band.picture .button.outline{color:inherit}
+.band-light{background:${light};color:#1d232b}
+.band-dark{background:${deep};color:#fff}
+.band.picture{display:flex;align-items:center;min-height:clamp(280px,38vw,480px);background:#2b3138;color:#fff;overflow:hidden}
+.band.picture .band-picture{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
+.band.picture::before{content:"";position:absolute;inset:0;z-index:1;background:rgba(0,0,0,.46)}
+.band.picture .band-inner{position:relative;z-index:2;width:100%;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+.band.picture .button{text-shadow:none}
+.band:has(+.band){margin-bottom:0}
+.band+.band{margin-top:0}
+.band .box{color:#1d232b}
+.column .band,.box .band{margin:24px 0;padding:24px;border-radius:12px}
+.box{margin:24px 0;padding:20px 24px;border-radius:10px;background:${light};border-left:5px solid ${accent}}
+.box>:first-child{margin-top:0}
+.box>:last-child{margin-bottom:0}
+@media (max-width:720px){.band{padding-top:40px;padding-bottom:40px}}
 `;
+}
+
+/** A design whose page is a card: a band spans the card (its 20 pixels of margin on either side), not the window. */
+const CARD_BANDS_CSS = `main .band{margin-left:-20px;margin-right:-20px;padding-left:20px;padding-right:20px}
+main .column .band,main .box .band{margin-left:0;margin-right:0;padding:24px}
+`;
+
+/** The typefaces the site is drawn in (the font files from the site itself, `/_fonts/...`). */
+const FONT_STACKS: Readonly<Record<SiteFont, string>> = {
+  lato: '"Lato",system-ui,sans-serif',
+  inter: '"Inter",system-ui,sans-serif',
+  'source-sans-3': '"Source Sans 3",system-ui,sans-serif',
+  'source-serif-4': '"Source Serif 4",Georgia,"Times New Roman",serif',
+  montserrat: '"Montserrat",system-ui,sans-serif',
+};
+const FONT_FAMILIES: Readonly<Record<SiteFont, string>> = { lato: 'Lato', inter: 'Inter', 'source-sans-3': 'Source Sans 3', 'source-serif-4': 'Source Serif 4', montserrat: 'Montserrat' };
+
+/** The font files a site serves: `<font>-400.woff2`, `-700`, `-400i` (italic), each of `@fontsource/<font>`, Latin. */
+export function siteFontFile(file: string): { pkg: string; path: string } | null {
+  const m = /^([a-z0-9-]+)-(400|700)(i?)\.woff2$/.exec(file);
+  const font = m && (Object.keys(FONT_STACKS) as SiteFont[]).find((f) => f === m[1]);
+  return font ? { pkg: `@fontsource/${font}`, path: `files/${font}-latin-${m[2]}-${m[3] ? 'italic' : 'normal'}.woff2` } : null;
+}
+
+/** The fonts' faces and where they apply: the text everywhere, the titles in headings and the site's name. */
+export function fontsCss(text: SiteFont | null, heading: SiteFont | null): string {
+  const faces = [...new Set([text, heading].filter((f): f is SiteFont => !!f))].flatMap((f) => [['400', ''], ['700', ''], ['400', 'i']].map(([w, i]) =>
+    `@font-face{font-family:"${FONT_FAMILIES[f]}";font-style:${i ? 'italic' : 'normal'};font-weight:${w};font-display:swap;src:url(_fonts/${f}-${w}${i}.woff2) format("woff2")}`));
+  return [
+    ...faces,
+    ...(text ? [`body,input,textarea,select,button{font-family:${FONT_STACKS[text]}}`] : []),
+    ...(heading ? [`h1,h2,h3,h4,.brand{font-family:${FONT_STACKS[heading]}}`] : []),
+  ].map((l) => `${l}\n`).join('');
 }
 
 const DESIGNS: Record<SiteTemplate, (accent: string, onAccent: string, page: string | null) => string> = {
@@ -907,6 +981,9 @@ nav li>ul a:hover,nav li>ul a[aria-current=page]{background:#262c35;color:#fff}
 .notice{background:#12301f;color:#b7f0cd}
 .notice.error{background:#3a1616;color:#fbc4c4}
 .button{box-shadow:0 0 24px ${accent}66;color:${onAccent}}
+.band-light,.box{background:#181c22;color:#e4e7eb}
+.band-dark{background:#07090b}
+.band .box{color:#e4e7eb}
 img{border-radius:12px}
 footer{border-top:1px solid #242a32;color:#8e98a4;padding-top:20px}
 `,
@@ -994,13 +1071,79 @@ footer{background:${deep};color:#d3d8e4;padding:36px 0;margin-top:48px}
 footer a{color:${light}}
 `;
   },
+  /** Open and wide: the bar over the title picture, large centered titles, soft cards, a dark footer. */
+  landing: (accent, onAccent, page) => `body{background:${page ?? '#fff'}}
+.wrap{max-width:1140px}
+header{background:#fff;color:#111;box-shadow:0 1px 0 #eceef1;position:relative;z-index:5}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:18px;padding-bottom:18px}
+.brand{font-size:1.25rem}
+nav a{font-weight:600;border-radius:999px;padding:8px 16px}
+nav a:hover{background:rgba(127,127,127,.16)}
+nav a[aria-current=page]{background:${accent};color:${onAccent}}
+body:has(.hero) header{position:absolute;left:0;right:0;top:0;background:linear-gradient(to bottom,rgba(0,0,0,.55),rgba(0,0,0,0));color:#fff;box-shadow:none}
+.hero{height:clamp(400px,72vh,760px)}
+.hero-text{align-items:center;justify-content:center;text-align:center;background:rgba(0,0,0,.36)}
+.hero-text .wrap{padding:60px 20px 0}
+.hero h1{font-size:clamp(2.4rem,6.5vw,4.6rem);letter-spacing:-.02em}
+.hero p{margin:0 auto;font-size:clamp(1.1rem,2.2vw,1.45rem)}
+h1{font-size:clamp(2.2rem,5vw,3.4rem);text-align:center;letter-spacing:-.02em;margin:56px 0 32px}
+h2{font-size:clamp(1.5rem,3vw,2.1rem);letter-spacing:-.01em;margin-top:56px}
+main.wrap{padding-top:48px;padding-bottom:64px}
+.button{padding:14px 28px;box-shadow:0 6px 18px rgba(0,0,0,.14)}
+.tile,.events li,.list-card,.board div{border:none;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.08)}
+.band{padding-top:80px;padding-bottom:80px}
+.band h2{font-size:clamp(1.8rem,4vw,2.6rem);margin-top:0}
+footer{background:#14171c;color:#aab2bd;padding:44px 0 52px;margin-top:0}
+footer a{color:#fff}
+main>.band:last-child{margin-bottom:-64px}
+`,
+  /** Calm: a serif for the titles, light colors, thin rules, the logo and menu centered. */
+  elegant: (accent, onAccent, page) => {
+    const ground = page ?? '#faf8f5';
+    const ink = isDarkColor(accent) ? accent : shade(accent, 0.45);
+    return `body{background:${ground};color:#2a2724}
+.wrap{max-width:860px}
+header{text-align:center;border-bottom:1px solid #e7e2da}
+header .wrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:34px;padding-bottom:12px}
+.brand{flex-direction:column;gap:10px;font-size:2rem;font-weight:400;letter-spacing:.01em}
+.brand img{height:60px;background:none}
+nav ul{justify-content:center}
+nav a{text-transform:uppercase;font-size:.78rem;letter-spacing:.16em;color:#5d574f;padding:6px 14px}
+nav a:hover,nav a[aria-current=page]{color:${ink}}
+nav a[aria-current=page]{box-shadow:inset 0 -1px 0 currentColor}
+h1,h2,h3{font-weight:400}
+h1{font-size:clamp(2.2rem,5vw,3.2rem);text-align:center;margin:52px 0 36px}
+h1::after{content:"";display:block;width:48px;height:1px;background:${accent};margin:22px auto 0}
+h2{font-size:1.75rem;margin-top:52px}
+main.wrap{padding-top:44px;padding-bottom:60px;font-size:1.06rem}
+.hero{max-width:1120px;margin:32px auto 0;height:clamp(240px,40vw,480px)}
+.hero-text{align-items:center;justify-content:center;text-align:center;background:rgba(20,16,12,.3)}
+.hero-text .wrap{padding-bottom:0}
+.hero h1::after{background:#fff}
+.hero p{margin:0 auto}
+blockquote{border-left:none;background:none;text-align:center;font-style:italic;font-size:1.25rem;color:#5d574f}
+.events li,.board div,.list-card,.tile{border-color:#e7e2da;border-radius:2px;background:#fff}
+.tile.linked:hover{transform:none;box-shadow:0 8px 24px rgba(60,40,20,.08)}
+.button{border-radius:2px;text-transform:uppercase;letter-spacing:.14em;font-size:.8rem;padding:13px 26px}
+img{border-radius:2px}
+.band-light{background:${tint(accent, 0.93)}}
+.box{border-radius:2px;border-left-width:2px;background:#fff;box-shadow:inset 0 0 0 1px #e7e2da}
+footer{border-top:1px solid #e7e2da;text-align:center;padding-top:28px}
+footer .social{justify-content:center}
+`;
+  },
 };
 
-/** The site's stylesheet: the design, in the organization's colors (its header color, else the product's), then its own CSS. */
-export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic', customCss = ''): string {
+/**
+ * The site's stylesheet: the design, in the organization's colors (its header color, else the product's), its
+ * typefaces (its own choice, else the design's: `siteFonts`), then its own CSS.
+ */
+export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic', customCss = '', fonts: { text: SiteFont | null; heading: SiteFont | null } = { text: null, heading: null }): string {
   const b = parseBranding(brandingRaw);
   const accent = b.headerColor ?? '#1a7f6e';
   const onAccent = isDarkColor(accent) ? '#ffffff' : '#111111';
   const own = customCss.trim() ? `\n/* The organization's own CSS */\n${customCss}\n` : '';
-  return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null) + own;
+  const used = siteFonts(template, fonts.text, fonts.heading);
+  return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null)
+    + (CARD_TEMPLATES.includes(template) ? CARD_BANDS_CSS : '') + fontsCss(used.text, used.heading) + own;
 }

@@ -30,12 +30,13 @@ import {
   TextField,
   Tooltip,
   Typography,
+  alpha,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_TITLES, pageParts, parentProblem, pathFromTitle, splitTiles, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, buttonHref, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
@@ -59,7 +60,7 @@ interface Album { id: string; title: string; day: string; eventId: string | null
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; url: string | null } | null;
   domain: string | null;
   ownDomainsOn?: boolean;
   ownDomain?: OwnDomainInfo | null;
@@ -125,7 +126,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders);
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string } | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -135,8 +136,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, membersOnly: data.site.membersOnly ?? false, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer }
-      : { name: data.suggestedName, title: data.orgName, published: false, membersOnly: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null } });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, membersOnly: data.site.membersOnly ?? false, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer, font: data.site.font ?? null, headingFont: data.site.headingFont ?? null, membersMenu: data.site.membersMenu ?? true, membersTitle: data.site.membersTitle ?? '' }
+      : { name: data.suggestedName, title: data.orgName, published: false, membersOnly: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null }, font: null, headingFont: null, membersMenu: true, membersTitle: '' });
   }, [data]);
 
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
@@ -233,6 +234,26 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 <TemplateCard key={tpl} template={tpl} selected={settings.template === tpl} onSelect={() => setSettings({ ...settings, template: tpl })} />
               ))}
             </Box>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              {(['font', 'headingFont'] as const).map((which) => (
+                <TextField key={which} select label={t(which === 'font' ? 'website.font.text' : 'website.font.heading')} value={settings[which] ?? ''} sx={{ flex: 1 }}
+                  onChange={(e) => setSettings({ ...settings, [which]: (e.target.value || null) as SiteFont | null })}
+                  helperText={which === 'font' ? t('website.font.hint') : ' '} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                  <MenuItem value="">{t('website.font.design')}</MenuItem>
+                  {SITE_FONTS.map((f) => <MenuItem key={f} value={f}>{SITE_FONT_NAMES[f]}</MenuItem>)}
+                </TextField>
+              ))}
+            </Stack>
+            {data.membersUrl && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
+                <FormControlLabel sx={{ pt: { sm: 1 } }} control={<Switch checked={settings.membersMenu} onChange={(e) => setSettings({ ...settings, membersMenu: e.target.checked })} />}
+                  label={t('website.membersMenu')} />
+                <TextField label={t('website.membersTitle')} value={settings.membersTitle} disabled={!settings.membersMenu} sx={{ flex: 1 }}
+                  placeholder={MEMBERS_TITLES[settings.language]} onChange={(e) => setSettings({ ...settings, membersTitle: e.target.value })}
+                  helperText={t('website.membersMenuHint', { path: `/${MEMBERS_PATHS[settings.language]}` })}
+                  slotProps={{ htmlInput: { maxLength: MAX_MEMBERS_TITLE } }} />
+              </Stack>
+            )}
             <Accordion variant="outlined" disableGutters>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                 <Stack direction="row" spacing={1} alignItems="center"><ArticleIcon fontSize="small" /><Typography>{t('website.footer')}</Typography></Stack>
@@ -456,6 +477,8 @@ function TemplateCard({ template, selected, onSelect }: { template: SiteTemplate
     dark: { bg: '#101317', header: { height: 14, borderBottom: '1px solid #2a3038' }, hero: { height: 30, bgcolor: '#46515c' }, card: { bgcolor: '#1b1f25', borderRadius: '6px', mx: 1, boxShadow: `0 0 8px ${accent}55` }, title: '#e4e7eb', line: '#3a414b' },
     sidebar: { bg: '#f5f6f8', header: {}, hero: { height: 30, mx: 0.75, mt: 0.75, borderRadius: '4px' }, card: { bgcolor: '#fff', borderRadius: '4px', mx: 0.75 }, side: true },
     bold: { bg: '#f4f6fa', header: { bgcolor: '#1c2a4a', height: 14 }, hero: { height: 34, mx: 0, borderRadius: 0, bgcolor: '#3d5a80' }, card: { bgcolor: '#fff', borderLeft: `3px solid ${accent}`, mx: 1, boxShadow: '0 2px 6px rgba(0,0,0,.12)' } },
+    landing: { bg: '#fff', header: { bgcolor: '#55616d', height: 10 }, hero: { height: 40, mx: 0, borderRadius: 0, bgcolor: '#7d8a96' }, card: { bgcolor: '#fff', borderRadius: '8px', mx: 1.5, boxShadow: '0 2px 8px rgba(0,0,0,.14)' } },
+    elegant: { bg: '#faf8f5', header: { height: 16, mx: 3, borderBottom: '1px solid #ddd6ca' }, hero: { height: 26, mx: 2, mt: 0.75 }, card: { mx: 2.5, borderTop: '1px solid #ddd6ca' }, serif: true, line: '#d8d2c8' },
     playful: { bg: `${accent}22`, dots: `radial-gradient(${accent}44 1px, transparent 1px)`, header: { bgcolor: '#fff', height: 12, borderRadius: '999px', mx: 1, mt: 0.75 }, hero: { height: 26, mx: 1.5, mt: 0.75, borderRadius: '8px', border: '2px solid #fff', transform: 'rotate(-2deg)' }, card: { bgcolor: '#fff', borderRadius: '10px', mx: 1 } },
   };
   const sketch = sketches[template];
@@ -519,10 +542,11 @@ function PagePicture({ url, authHeaders, alt, sx }: { url: string; authHeaders: 
   return src ? <Box component="img" src={src} alt={alt} sx={sx} /> : <Box sx={{ ...sx, bgcolor: 'action.hover' }} />;
 }
 
-/** The editor's preview of a page's text: Markdown as the site shows it, pictures loaded with the caller's credentials. */
+/**
+ * The editor's preview of a page's text: Markdown, columns, tiles, bands, boxes and buttons as the site lays them out
+ * (`pageTree`), blocks as placeholders, pictures loaded with the caller's credentials.
+ */
 function previewHtml(body: string, blockName: (id: string) => string): string {
-  let columns = 0;
-  let tiles: string[] | null = null;
   const text = (markdown: string) => renderMarkdown(markdown, {
     image: (src, alt) => {
       const id = newsImageId(unescapeHtml(src));
@@ -530,47 +554,31 @@ function previewHtml(body: string, blockName: (id: string) => string): string {
     },
     link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : label),
   });
-  const closeTiles = () => {
-    if (!tiles) return '';
-    const { intro, tiles: list } = splitTiles(tiles.join('\n\n'));
-    tiles = null;
-    return (intro ? text(intro) : '') + `<div class="tiles">${list.map((x) => `<div class="tile">${x.picture ? `<img data-site-image="${x.picture}" alt="">` : ''}`
-      + `<div class="tile-body"><strong>${escapeHtml(x.title)}</strong>${x.href ? ` <small>→ ${escapeHtml(x.href)}</small>` : ''}${x.text ? text(x.text) : ''}</div></div>`).join('')}</div>`;
-  };
-  const out = pageParts(body).map((part) => {
-    if (tiles && part.kind === 'text') { tiles.push(part.markdown); return ''; }
-    if (tiles && part.kind === 'block' && part.id === 'end') return closeTiles();
-    const before = closeTiles();
-    if (part.kind === 'block' && part.id === 'tiles') { tiles = []; return before; }
-    if (part.kind === 'block' && part.id === 'subpages') return `${before}<div class="block">▦ ${escapeHtml(blockName('subpages'))}</div>`;
-    return before + one(part);
-  });
-  return out.join('') + closeTiles() + (columns ? '</div></div>' : '');
-
-  function one(part: ReturnType<typeof pageParts>[number]): string {
-    if (part.kind === 'block' && part.id === 'columns') {
-      const close = columns ? '</div></div>' : '';
-      columns = 1;
-      return `${close}<div class="columns"><div>`;
+  const draw = (nodes: readonly PageNode[]): string => nodes.map((n) => {
+    if (n.kind === 'text') return text(n.markdown);
+    if (n.kind === 'tiles') {
+      const { intro, tiles } = splitTiles(n.markdown);
+      return (intro ? text(intro) : '') + `<div class="tiles">${tiles.map((x) => `<div class="tile">${x.picture ? `<img data-site-image="${x.picture}" alt="">` : ''}`
+        + `<div class="tile-body"><strong>${escapeHtml(x.title)}</strong>${x.href ? ` <small>→ ${escapeHtml(x.href)}</small>` : ''}${x.text ? text(x.text) : ''}</div></div>`).join('')}</div>`;
     }
-    if (part.kind === 'block' && part.id === 'next') {
-      if (columns !== 1) return '';
-      columns = 2;
-      return '</div><div>';
+    if (n.kind === 'subpages') return `<div class="block">▦ ${escapeHtml(blockName('subpages'))}</div>`;
+    if (n.kind === 'columns') return `<div class="columns">${n.columns.map((c) => `<div>${draw(c)}</div>`).join('')}</div>`;
+    if (n.kind === 'band') {
+      const kind = `band band-${n.options.color}${n.options.center ? ' center' : ''}${n.picture ? ' picture' : ''}`;
+      return `<div class="${kind}">${n.picture ? `<img class="band-picture" data-site-image="${n.picture}" alt="">` : ''}<div class="band-inner">${draw(n.children)}</div></div>`;
     }
-    if (part.kind === 'block' && part.id === 'end') {
-      const close = columns ? '</div></div>' : '';
-      columns = 0;
-      return close;
+    if (n.kind === 'box') return `<div class="box">${draw(n.children)}</div>`;
+    if (n.kind === 'buttons') {
+      // A button whose link leads nowhere the site allows is struck through (the site leaves it out).
+      return `<p class="buttons">${n.buttons.map((b) => `<span class="button${b.outline ? ' outline' : ''}${buttonHref(b.link, '') ? '' : ' bad'}" title="→ ${escapeHtml(b.link)}">${escapeHtml(b.text)}</span>`).join('')}</p>`;
     }
-    if (part.kind === 'block' && part.id === 'contact' && part.params.length) {
-      const spec = contactSpec(part.params);
-      return `<div class="block">▦ ${escapeHtml(blockName(part.id))}${spec.title ? `: ${escapeHtml(spec.title)}` : ''}${spec.fields.length ? ` (${spec.fields.map((f) => escapeHtml(f.label)).join(', ')})` : ''}</div>`;
+    if (n.id === 'contact' && n.params.length) {
+      const spec = contactSpec(n.params);
+      return `<div class="block">▦ ${escapeHtml(blockName(n.id))}${spec.title ? `: ${escapeHtml(spec.title)}` : ''}${spec.fields.length ? ` (${spec.fields.map((f) => escapeHtml(f.label)).join(', ')})` : ''}</div>`;
     }
-    return part.kind === 'block'
-      ? `<div class="block">▦ ${escapeHtml(blockName(part.id))}</div>`
-      : text(part.markdown);
-  }
+    return `<div class="block">▦ ${escapeHtml(blockName(n.id))}</div>`;
+  }).join('');
+  return draw(pageTree(body));
 }
 
 function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, onSaved }: {
@@ -591,6 +599,7 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const heroRef = useRef<HTMLInputElement>(null);
+  const bandRef = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const lang = locale.slice(0, 2);
   const blockName = (id: string) => (id === 'subpages' ? t('website.block.subpages') : blocks.find((b) => b.id === id)?.names[lang] ?? blocks.find((b) => b.id === id)?.names.en ?? id);
@@ -683,7 +692,16 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
   }
 
   /** A picture: the page is saved first (pictures belong to it), then it goes in at the cursor or becomes the title picture. */
-  async function addImage(file: File, asHero = false) {
+  /** A section's lines: a band (with a picture behind it: `picture`), a box or a button to another page. */
+  function sectionLines(kind: 'band' | 'box' | 'button', picture?: string): string {
+    const button = blockLine('button', [['text', t('website.button.text')], ['link', `/${pages.find((p) => p.path && p.id !== draft.id)?.path ?? ''}`]]);
+    if (kind === 'button') return `\n\n${button}\n\n`;
+    if (kind === 'box') return `\n\n[[box]]\n\n${t('website.box.text')}\n\n[[end]]\n\n`;
+    return `\n\n${picture ? '[[band align="center"]]' : '[[band]]'}\n\n${picture ? `${picture}\n\n` : ''}## ${t('website.band.title')}\n\n${t('website.band.text')}\n\n${button}\n\n[[end]]\n\n`;
+  }
+
+  async function addImage(file: File, mode: 'text' | 'hero' | 'band' = 'text') {
+    const asHero = mode === 'hero';
     const id = draft.id || (await save(false));
     if (!id) return;
     setBusy(true);
@@ -701,13 +719,15 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
         return;
       }
       const alt = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[[\]]/g, '');
-      insert(`\n\n![${alt}](doc:${answer.documentId})\n\n`);
+      if (mode === 'band') insert(sectionLines('band', `![${alt}](doc:${answer.documentId})`));
+      else insert(`\n\n![${alt}](doc:${answer.documentId})\n\n`);
     } catch {
       setError(t('common.cannotReachApi'));
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
       if (heroRef.current) heroRef.current.value = '';
+      if (bandRef.current) bandRef.current.value = '';
     }
   }
 
@@ -735,7 +755,7 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
           )}
           <Stack spacing={1} sx={{ flex: 1 }}>
             <Stack direction="row" spacing={1}>
-              <input ref={heroRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f, true); }} />
+              <input ref={heroRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f, 'hero'); }} />
               <Button size="small" disabled={busy || !draft.title.trim()} onClick={() => heroRef.current?.click()}>{draft.heroDocumentId ? t('website.hero.change') : t('website.hero.add')}</Button>
               {draft.heroDocumentId && <Button size="small" disabled={busy} onClick={() => setDraft({ ...draft, heroDocumentId: null })}>{t('website.hero.remove')}</Button>}
             </Stack>
@@ -761,7 +781,12 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
             <MenuItem divider={false} onClick={() => { setBlockMenu(null); insert(`\n\n[[columns]]\n\n${t('website.columns.first')}\n\n[[next]]\n\n${t('website.columns.second')}\n\n[[end]]\n\n`); }}>{t('website.block.columns')}</MenuItem>
             <MenuItem onClick={() => { setBlockMenu(null); insert(`\n\n[[tiles]]\n\n${[1, 2, 3].map((n) => `### ${t('website.tiles.title', { n: String(n) })}\n\n${t('website.tiles.text')}`).join('\n\n')}\n\n[[end]]\n\n`); }}>{t('website.block.tiles')}</MenuItem>
             <MenuItem onClick={() => { setBlockMenu(null); insert('\n\n[[subpages]]\n\n'); }}>{t('website.block.subpages')}</MenuItem>
+            <MenuItem divider={false} onClick={() => { setBlockMenu(null); insert(sectionLines('band')); }}>{t('website.block.band')}</MenuItem>
+            <MenuItem disabled={!draft.title.trim()} onClick={() => { setBlockMenu(null); bandRef.current?.click(); }}>{t('website.block.pictureBand')}</MenuItem>
+            <MenuItem onClick={() => { setBlockMenu(null); insert(sectionLines('box')); }}>{t('website.block.box')}</MenuItem>
+            <MenuItem onClick={() => { setBlockMenu(null); insert(sectionLines('button')); }}>{t('website.block.button')}</MenuItem>
           </Menu>
+          <input ref={bandRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f, 'band'); }} />
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f); }} />
           <Button size="small" disabled={busy || !draft.title.trim()} onClick={() => fileRef.current?.click()}>{t('website.image.add')}</Button>
         </Stack>
@@ -783,6 +808,25 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, onClose, 
             '& .tile-body': { p: 1.5 },
             '& .block': { border: 1, borderStyle: 'dashed', borderColor: 'primary.main', borderRadius: 1, p: 1.5, my: 2, color: 'primary.main' },
             '& blockquote': { m: 0, my: 1.5, pl: 2, borderLeft: 3, borderColor: 'primary.main' },
+            '& .band': { position: 'relative', mx: -2, my: 3, px: 2, py: 3, bgcolor: 'primary.main', color: 'primary.contrastText', overflow: 'hidden' },
+            '& .band a': { color: 'inherit' },
+            '& .band-light': { bgcolor: alpha(theme.palette.primary.main, 0.1), color: 'text.primary' },
+            '& .band-dark': { bgcolor: 'primary.dark', color: '#fff' },
+            '& .band.center': { textAlign: 'center' },
+            '& .band.center .buttons': { justifyContent: 'center' },
+            '& .band.picture': { color: '#fff', minHeight: 180, display: 'flex', alignItems: 'center', bgcolor: '#2b3138' },
+            '& .band.picture::before': { content: '""', position: 'absolute', inset: 0, zIndex: 1, background: 'rgba(0,0,0,.46)' },
+            '& .band-picture': { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', borderRadius: 0 },
+            '& .band-inner': { position: 'relative', zIndex: 2, width: '100%' },
+            '& .band-inner > :first-of-type': { mt: 0 },
+            '& .band-inner > :last-child': { mb: 0 },
+            '& .box': { my: 2, px: 2, py: 1.5, borderRadius: 1, borderLeft: 4, borderColor: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.08), color: 'text.primary' },
+            '& .buttons': { display: 'flex', flexWrap: 'wrap', gap: 1.5, my: 2 },
+            '& .button': { display: 'inline-block', px: 2.5, py: 1, borderRadius: 999, fontWeight: 600, bgcolor: 'primary.main', color: 'primary.contrastText' },
+            '& .button.outline': { bgcolor: 'transparent', color: 'primary.main', boxShadow: 'inset 0 0 0 2px currentColor' },
+            '& .band-accent .button:not(.outline)': { bgcolor: 'primary.contrastText', color: 'primary.main' },
+            '& .band .button.outline': { color: 'inherit' },
+            '& .button.bad': { textDecoration: 'line-through', opacity: 0.6 },
           }}>
             {draft.heroDocumentId && draft.id ? (
               <Box sx={{ position: 'relative', mx: -2, mt: -2, mb: 2, height: 220, overflow: 'hidden', borderRadius: '4px 4px 0 0' }}>

@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteLanguage, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteFont, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -143,7 +143,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; font: string | null; heading_font: string | null; members_menu: boolean; members_title: string | null; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const modules = await this.orgs.modules(tx, orgId);
@@ -161,7 +161,8 @@ export class WebsiteController {
         ORDER BY starts_at DESC LIMIT 300`)).rows : [];
       return {
         ok: true as const,
-        site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer), url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
+        site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer),
+          font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), membersMenu: site.members_menu, membersTitle: site.members_title ?? '', url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
         domain: sitesDomain(),
         // The site's own domain (own-domain.ts): what DNS must say for it, whether it is verified.
         ownDomainsOn: ownDomainsOn(),
@@ -185,7 +186,7 @@ export class WebsiteController {
 
   /** Sets the name (subdomain), title and whether it is published. */
   @Put()
-  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; membersOnly?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown }, @Req() req: AuthenticatedRequest) {
+  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; membersOnly?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown; font?: unknown; headingFont?: unknown; membersMenu?: unknown; membersTitle?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
@@ -209,16 +210,27 @@ export class WebsiteController {
       const keepFooter = body?.footer === undefined;
       const footer = cleanFooter(body?.footer);
       if (!footer) return { ok: false as const, error: 'website-invalid-footer' };
+      // The typefaces and the members' entry: a page opened before they came sends none, and the stored ones stay.
+      const keepFonts = body?.font === undefined && body?.headingFont === undefined;
+      const font = cleanSiteFont(body?.font);
+      const headingFont = cleanSiteFont(body?.headingFont);
+      const keepMembersEntry = body?.membersMenu === undefined;
+      const membersMenu = body?.membersMenu !== false;
+      const membersTitle = typeof body?.membersTitle === 'string' ? body.membersTitle.replace(/\s+/g, ' ').trim().slice(0, MAX_MEMBERS_TITLE) : '';
       const [before] = (await tx.execute(sql`SELECT published, members_only, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { published: boolean; members_only: boolean; custom_css: string; custom_html: string }[];
       // Unique across the instance: the row of another organization is out of sight here (RLS), its unique index is not.
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
         await tx.execute(sql`
-          INSERT INTO websites (organization_id, name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer)
-          VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${membersOnly}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''}, ${JSON.stringify(footer)}::jsonb)
+          INSERT INTO websites (organization_id, name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title)
+          VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${membersOnly}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''}, ${JSON.stringify(footer)}::jsonb,
+            ${font}, ${headingFont}, ${membersMenu}, ${membersTitle || null})
           ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published,
             members_only = CASE WHEN ${keepMembers} THEN websites.members_only ELSE EXCLUDED.members_only END, template = EXCLUDED.template, language = EXCLUDED.language,
-            contact_email = EXCLUDED.contact_email, custom_css = EXCLUDED.custom_css, custom_html = EXCLUDED.custom_html, footer = CASE WHEN ${keepFooter} THEN websites.footer ELSE EXCLUDED.footer END`);
+            contact_email = EXCLUDED.contact_email, custom_css = EXCLUDED.custom_css, custom_html = EXCLUDED.custom_html, footer = CASE WHEN ${keepFooter} THEN websites.footer ELSE EXCLUDED.footer END,
+            font = CASE WHEN ${keepFonts} THEN websites.font ELSE EXCLUDED.font END, heading_font = CASE WHEN ${keepFonts} THEN websites.heading_font ELSE EXCLUDED.heading_font END,
+            members_menu = CASE WHEN ${keepMembersEntry} THEN websites.members_menu ELSE EXCLUDED.members_menu END,
+            members_title = CASE WHEN ${keepMembersEntry} THEN websites.members_title ELSE EXCLUDED.members_title END`);
       } catch {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
         return { ok: false as const, error: 'website-name-taken' };
