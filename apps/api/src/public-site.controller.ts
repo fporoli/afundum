@@ -27,6 +27,7 @@ import { callerUserId, can, isOrgMember } from './access';
 import { activeStamp, sessionHolds } from './session-state';
 import { cookieOf, readSiteSession, readSiteTicket, SITE_COOKIE, SITE_SESSION_MS, siteCookieHeader, siteReturnPath, siteSessionValue, UsedTickets } from './site-session';
 import { isWebsiteListPhoto } from './list-website';
+import { parseBranding } from '@apensum/shared/branding';
 import { addSignup, cancelSignup, confirmSignup, signupEvent, signupHash, signupLinkPageHtml, signupLinkTitle, signupMail, signupPageHtml, signupSecretAge, takesSignups, type SignupEvent, type SignupFormValues, type SignupSite } from './event-signups';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -156,6 +157,9 @@ export function subpageTiles(page: { id: string }, pages: readonly SitePageRow[]
  * `http://<name>.localhost:8001/api/v1/public/site/`. Only a published website of an organization with the module on
  * answers; `public/site-ask` tells the proxy whether to fetch a certificate for a host.
  */
+/** A site's background for its members' page (`public/site-members`, `siteBackgroundStyle`). */
+export interface MembersBackground { kind: SiteBackground; accent: string; dark: boolean; picture: string | null }
+
 @Controller()
 export class PublicSiteController {
   constructor(
@@ -564,18 +568,24 @@ export class PublicSiteController {
   /**
    * For the members' page (the app's public.html at `<site>/mitglieder`, publicMain.tsx): the organization of a site's
    * host (`host`, as the browser shows it) or of its name (`name`, in development), its language and the modules on
-   * that have a members' page; `{ ok: false }` for none. Only what the site itself shows.
+   * that have a members' page, and the site's background, drawn behind the page as on the site (its picture at the
+   * site's own `/images/<id>`); `{ ok: false }` for none. Only what the site itself shows.
    */
   @Public()
   @Get('public/site-members')
-  async siteMembers(@Query('host') host: unknown, @Query('name') name: unknown): Promise<{ ok: boolean; slug?: string; lang?: string; modules?: string[] }> {
+  async siteMembers(@Query('host') host: unknown, @Query('name') name: unknown): Promise<{ ok: boolean; slug?: string; lang?: string; modules?: string[]; background?: MembersBackground | null }> {
     const db = this.db.getDb();
     const domain = sitesDomain();
     const asked = typeof name === 'string' && name ? (domain ? `${name.slice(0, 63)}.${domain}` : '') : typeof host === 'string' ? host.slice(0, 253) : '';
     const site = db && asked ? await this.site(db, asked) : null;
     if (!db || !site) return { ok: false };
     const modules = membersPageModules(await this.orgs.modules(db, site.orgId));
-    return modules.length ? { ok: true, slug: site.slug, lang: site.language, modules } : { ok: false };
+    if (!modules.length) return { ok: false };
+    const background = site.background ? {
+      kind: site.background, accent: parseBranding(site.branding).headerColor ?? '#1a7f6e', dark: site.template === 'dark',
+      picture: site.backgroundDocumentId ? `/images/${site.backgroundDocumentId}` : null,
+    } : null;
+    return { ok: true, slug: site.slug, lang: site.language, modules, background };
   }
 
   /**

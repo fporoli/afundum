@@ -1,9 +1,9 @@
 import React, { Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Box, CssBaseline, ThemeProvider, Typography } from '@mui/material';
+import { Box, Container, CssBaseline, Paper, ThemeProvider, Typography } from '@mui/material';
 import '@fontsource/lato/latin-400.css';
 import '@fontsource/lato/latin-700.css';
-import { membersPathLanguage } from '@apensum/shared/website';
+import { membersPathLanguage, siteBackgroundCss, siteBackgroundStyle, type SiteBackground } from '@apensum/shared/website';
 import { ErrorBoundary } from './ErrorBoundary';
 import { I18nProvider, useI18n } from './i18n';
 import { createAppTheme } from './theme';
@@ -22,7 +22,24 @@ import type { Locale } from './dictionaries';
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 const LOCALES: readonly string[] = ['de', 'fr', 'it', 'en'];
 
-interface SiteMembers { ok: boolean; slug?: string; lang?: string; modules?: string[] }
+interface SiteMembers {
+  ok: boolean; slug?: string; lang?: string; modules?: string[];
+  /** The site's background (`MembersBackground`), drawn behind the page as on the site. */
+  background?: { kind: SiteBackground; accent: string; dark: boolean; picture: string | null } | null;
+}
+
+/**
+ * The site's background behind the members' page, as its own pages draw it (`siteBackgroundStyle`, the API's
+ * `backgroundCss`): over the whole window, a picture still on a computer's wide screen while the page scrolls.
+ */
+function showBackground(bg: NonNullable<SiteMembers['background']>): void {
+  const style = siteBackgroundStyle(bg.kind, bg.accent, { dark: bg.dark, picture: bg.picture });
+  const el = document.createElement('style');
+  // `html body`: above the app's own `body` (CssBaseline), whatever comes later.
+  el.textContent = `html body{min-height:100vh;${siteBackgroundCss(style)}}`
+    + (style.fixedOnWide ? '@media (min-width:900px) and (hover:hover){html body{background-attachment:fixed}}' : '');
+  document.head.appendChild(el);
+}
 
 const routeOf = (hash: string) => PLUGIN_PUBLIC_ROUTES.map((r) => ({ route: r, match: r.match(hash) })).find((r) => r.match);
 
@@ -55,6 +72,9 @@ async function start() {
     } else found = undefined;
   }
   if (!site.ok) found = undefined;
+  const bg = site.ok && site.background ? site.background : null;
+  if (bg) showBackground(bg);
+  const page = found ? <Suspense fallback={null}>{found.route.render(found.match)}</Suspense> : <NotFound />;
 
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
@@ -63,7 +83,12 @@ async function start() {
         <I18nProvider initial={lang}>
           <DatePickerLocalization>
             <ErrorBoundary whole>
-              {found ? <Suspense fallback={null}>{found.route.render(found.match)}</Suspense> : <NotFound />}
+              {/* With a background the page stands on a card, as on the site, so its text stays readable. */}
+              {bg ? (
+                <Container maxWidth="md" disableGutters sx={{ py: { xs: 0, sm: 3 } }}>
+                  <Paper elevation={3} sx={{ borderRadius: { xs: 0, sm: 3 }, overflow: 'hidden', minHeight: { xs: '100vh', sm: 0 } }}>{page}</Paper>
+                </Container>
+              ) : page}
             </ErrorBoundary>
           </DatePickerLocalization>
         </I18nProvider>
