@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
 import { cleanPagePath, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
-import { Public } from './jwt.guard';
+import { Public, type AuthenticatedRequest } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
 import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteFontFile, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
@@ -17,11 +17,11 @@ import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
 import { spamReason } from './site-contact.controller';
-import { sitesDomain } from './website.controller';
+import { cleanPage, sitesDomain } from './website.controller';
 import { membersPageAddress, membersPageModules } from './members-page';
 import { ownDomainsOn } from './own-domain';
 import { NotificationsService } from './notifications.service';
-import { can, isOrgMember } from './access';
+import { callerUserId, can, isOrgMember } from './access';
 import { activeStamp, sessionHolds } from './session-state';
 import { cookieOf, readSiteSession, readSiteTicket, SITE_COOKIE, SITE_SESSION_MS, siteCookieHeader, siteReturnPath, siteSessionValue, UsedTickets } from './site-session';
 import { isWebsiteListPhoto } from './list-website';
@@ -114,6 +114,23 @@ export function siteLogo(branding: unknown): { ext: string; mime: string; bytes:
   return { ext, mime: m[1], bytes, version: createHash('sha256').update(bytes).digest('hex').slice(0, 10) };
 }
 
+/** A stylesheet's typefaces (`url(_fonts/...)`) as data, for a page shown away from its site (the editor's preview). */
+export async function inlineFonts(css: string): Promise<string> {
+  const files = [...new Set([...css.matchAll(/url\(_fonts\/([a-z0-9-]+\.woff2)\)/g)].map((m) => m[1]))];
+  let out = css;
+  for (const file of files) {
+    const found = siteFontFile(file);
+    let data = '';
+    try {
+      if (found) data = (await readFile(join(dirname(require.resolve(`${found.pkg}/package.json`)), found.path))).toString('base64');
+    } catch {
+      data = '';
+    }
+    out = out.split(`url(_fonts/${file})`).join(data ? `url(data:font/woff2;base64,${data})` : 'url()');
+  }
+  return out;
+}
+
 interface SitePageRow { id: string; parent_id: string | null; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string; seo_title: string; seo_description: string }
 
 /**
@@ -135,7 +152,7 @@ export function subpageTiles(page: { id: string }, pages: readonly SitePageRow[]
  * `http://<name>.localhost:8001/api/v1/public/site/`. Only a published website of an organization with the module on
  * answers; `public/site-ask` tells the proxy whether to fetch a certificate for a host.
  */
-@Controller('public')
+@Controller()
 export class PublicSiteController {
   constructor(
     private readonly db: DbService,
@@ -149,11 +166,16 @@ export class PublicSiteController {
     const name = siteNameOfHost(host, sitesDomain());
     const own = name ? null : plainHost(host);
     if (!name && !(own && ownDomainsOn())) return null;
+    return this.siteWhere(db, sql`w.published AND ${name ? sql`w.name = ${name}` : sql`w.own_domain = ${own} AND w.own_domain_verified_at IS NOT NULL`}`);
+  }
+
+  /** A website by a condition on `websites w`, while its organization has the module on. */
+  private async siteWhere(db: Db, where: SQL): Promise<Site | null> {
     const [row] = (await db.execute(sql`
       SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", w.redirects, o.name AS "orgName", o.settings -> 'branding' AS branding,
         CASE WHEN w.own_domain_verified_at IS NOT NULL THEN w.own_domain END AS "ownDomain"
       FROM websites w JOIN organizations o ON o.id = w.organization_id
-      WHERE w.published AND ${name ? sql`w.name = ${name}` : sql`w.own_domain = ${own} AND w.own_domain_verified_at IS NOT NULL`}`)).rows as unknown as Site[];
+      WHERE ${where}`)).rows as unknown as Site[];
     return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer),
       font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE), redirects: readRedirects(row.redirects) } : null;
   }
@@ -232,7 +254,7 @@ export class PublicSiteController {
 
   /** For the edge proxy's on-demand certificates: 200 for a published website's host, else 404. */
   @Public()
-  @Get('site-ask')
+  @Get('public/site-ask')
   async ask(@Query('domain') domain: string | undefined, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, domain) : null;
@@ -240,7 +262,7 @@ export class PublicSiteController {
   }
 
   @Public()
-  @Get('site/style.css')
+  @Get('public/site/style.css')
   async style(@Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
@@ -256,7 +278,7 @@ export class PublicSiteController {
    * served by each from its own address, so its policy loads nothing from elsewhere.
    */
   @Public()
-  @Get('site/_fonts/:file')
+  @Get('public/site/_fonts/:file')
   async font(@Param('file') file: string, @Res() res: Response): Promise<void> {
     const found = siteFontFile(String(file ?? ''));
     let bytes: Buffer | null = null;
@@ -277,7 +299,7 @@ export class PublicSiteController {
    * browsers that ask for it anyway. An SVG may hold a script: it is served with a policy that runs nothing.
    */
   @Public()
-  @Get(['site/favicon.ico', 'site/logo.:ext'])
+  @Get(['public/site/favicon.ico', 'public/site/logo.:ext'])
   async logo(@Param('ext') ext: string | undefined, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
@@ -292,7 +314,7 @@ export class PublicSiteController {
 
   /** The site's pages for search engines. */
   @Public()
-  @Get('site/sitemap.xml')
+  @Get('public/site/sitemap.xml')
   async sitemap(@Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
@@ -309,7 +331,7 @@ export class PublicSiteController {
 
   /** Search engines may read the whole site; where its sitemap is. A site only for members: nothing. */
   @Public()
-  @Get('site/robots.txt')
+  @Get('public/site/robots.txt')
   async robots(@Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
@@ -322,7 +344,7 @@ export class PublicSiteController {
 
   /** A picture of one of the site's pages. */
   @Public()
-  @Get('site/images/:id')
+  @Get('public/site/images/:id')
   async image(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const found = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
@@ -347,7 +369,7 @@ export class PublicSiteController {
 
   /** A file of the library's public folders (the `library` block links here). */
   @Public()
-  @Get('site/files/:id')
+  @Get('public/site/files/:id')
   async file(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const found = db && UUID.test(id) ? await this.site(db, this.host(req)) : null;
@@ -389,7 +411,7 @@ export class PublicSiteController {
    * are told it went and nothing is sent; nothing is stored.
    */
   @Public()
-  @Post('site/contact')
+  @Post('public/site/contact')
   async contact(@Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const found = db ? await this.site(db, this.host(req)) : null;
@@ -467,7 +489,7 @@ export class PublicSiteController {
    * draws the page again with what was sent, answered 422.
    */
   @Public()
-  @Post('site/block/:id')
+  @Post('public/site/block/:id')
   async block(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const found = db ? await this.site(db, this.host(req)) : null;
@@ -532,7 +554,7 @@ export class PublicSiteController {
    * that have a members' page; `{ ok: false }` for none. Only what the site itself shows.
    */
   @Public()
-  @Get('site-members')
+  @Get('public/site-members')
   async siteMembers(@Query('host') host: unknown, @Query('name') name: unknown): Promise<{ ok: boolean; slug?: string; lang?: string; modules?: string[] }> {
     const db = this.db.getDb();
     const domain = sitesDomain();
@@ -548,7 +570,7 @@ export class PublicSiteController {
    * browser goes on to the page it came for. A ticket that is not good leads to the page asking to sign in.
    */
   @Public()
-  @Get('site/_login')
+  @Get('public/site/_login')
   async login(@Query('ticket') ticket: unknown, @Query('to') to: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
@@ -565,7 +587,7 @@ export class PublicSiteController {
 
   /** Signs out of the site: the cookie goes, the page asking to sign in comes. */
   @Public()
-  @Get('site/_logout')
+  @Get('public/site/_logout')
   logout(@Req() req: Request, @Res() res: Response): void {
     const base = this.base(req);
     res.set({ 'Cache-Control': 'no-store', 'Set-Cookie': siteCookieHeader('', { path: base || '/', secure: !!req.headers['x-site-root'], maxAgeSec: 0 }) });
@@ -622,7 +644,7 @@ export class PublicSiteController {
 
   /** A date's page with its sign-up form (`?state=sent` after sending); on a site only for members only for them. */
   @Public()
-  @Get('site/signup/:id')
+  @Get('public/site/signup/:id')
   async signupForm(@Param('id') id: string, @Query('state') state: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = await this.signupTarget(id, req);
     if (!t) {
@@ -649,7 +671,7 @@ export class PublicSiteController {
    * mailbox. Bots are told it went and nothing is stored.
    */
   @Public()
-  @Post('site/signup/:id')
+  @Post('public/site/signup/:id')
   async signup(@Param('id') id: string, @Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = await this.signupTarget(id, req);
     const viewer = t ? await this.viewer(t.db, t.site, req) : null;
@@ -712,7 +734,7 @@ export class PublicSiteController {
 
   /** The dates marked for the website, as the `events` block shows them; their sign-up stays in the frame. */
   @Public()
-  @Get('site/_embed/events')
+  @Get('public/site/_embed/events')
   async embedEvents(@Req() req: Request, @Res() res: Response): Promise<void> {
     const t = await this.embedSite(req);
     const block = t ? websiteBlocksFor(await this.orgs.modules(t.db, t.site.orgId)).find((b) => b.id === 'events') : undefined;
@@ -746,7 +768,7 @@ export class PublicSiteController {
 
   /** A module's block for another website (e.g. the club's helpers); its form comes back into the frame. */
   @Public()
-  @Get('site/_embed/block/:id')
+  @Get('public/site/_embed/block/:id')
   async embedBlock(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = await this.embedBlockTarget(String(id ?? ''), req);
     if (!t) {
@@ -757,7 +779,7 @@ export class PublicSiteController {
   }
 
   @Public()
-  @Post('site/_embed/block/:id')
+  @Post('public/site/_embed/block/:id')
   async embedBlockPost(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = await this.embedBlockTarget(String(id ?? ''), req);
     if (!t?.block.post) {
@@ -769,7 +791,7 @@ export class PublicSiteController {
 
   /** A date's sign-up form for another website (`?state=sent` after sending). */
   @Public()
-  @Get('site/_embed/signup/:id')
+  @Get('public/site/_embed/signup/:id')
   async embedSignupForm(@Param('id') id: string, @Query('state') state: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
     if (!t) {
@@ -780,7 +802,7 @@ export class PublicSiteController {
   }
 
   @Public()
-  @Post('site/_embed/signup/:id')
+  @Post('public/site/_embed/signup/:id')
   async embedSignup(@Param('id') id: string, @Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
     if (!t) {
@@ -792,7 +814,7 @@ export class PublicSiteController {
 
   /** A sign-up's link (`confirm` or `cancel`, the secret in `s`): a page with the button that does it. */
   @Public()
-  @Get('site/signup/:id/:kind')
+  @Get('public/site/signup/:id/:kind')
   async signupLinkPage(@Param('id') id: string, @Param('kind') kind: string, @Query('s') secret: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = kind === 'confirm' || kind === 'cancel' ? await this.signupTarget(id, req) : null;
     if (!t) {
@@ -813,7 +835,7 @@ export class PublicSiteController {
    * it (whoever waits first gets the seat and a mail with their own new link).
    */
   @Public()
-  @Post('site/signup/:id/:kind')
+  @Post('public/site/signup/:id/:kind')
   async signupLinkDo(@Param('id') id: string, @Param('kind') kind: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = kind === 'confirm' || kind === 'cancel' ? await this.signupTarget(id, req) : null;
     if (!t) {
@@ -842,15 +864,51 @@ export class PublicSiteController {
   }
 
   @Public()
-  @Get('site')
+  @Get('public/site')
   home(@Req() req: Request, @Res() res: Response): Promise<void> {
     return this.page('', req, res);
   }
 
   @Public()
-  @Get('site/:path')
+  @Get('public/site/:path')
   async other(@Param('path') path: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     return this.page(path, req, res);
+  }
+
+  /**
+   * The editor's preview of a page not saved yet, drawn as the site would draw it (its menu, design, typefaces, blocks
+   * and footer), published or not, for whoever may edit the website: the page's HTML (its links from the site's root,
+   * its pictures at `/images/<id>`, which the editor loads itself) and the stylesheet, the typefaces in it as data.
+   */
+  @Post('organizations/:orgId/website/preview')
+  async preview(@Param('orgId') orgId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest): Promise<{ ok: boolean; offline?: boolean; error?: string; html?: string; css?: string }> {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true };
+    if (!UUID.test(orgId)) return { ok: false, error: 'forbidden' };
+    const callerId = req.user ? await callerUserId(db, req.user) : null;
+    if (!callerId || !(await isOrgMember(db, orgId, callerId)) || !(await can(db, orgId, callerId, 'nav.website', 'edit'))) return { ok: false, error: 'forbidden' };
+    const c = cleanPage(body);
+    if (!c.ok) return c;
+    const site = await this.siteWhere(db, sql`w.organization_id = ${orgId}::uuid`);
+    if (!site) return { ok: false, error: 'not-found' };
+    // The draft in place of its page (a new one at the end), the menu as it would be.
+    const id = typeof (body as { id?: unknown })?.id === 'string' && UUID.test((body as { id: string }).id) ? (body as { id: string }).id : 'draft';
+    const stored = await this.pages(db, orgId);
+    const draft: SitePageRow = { id, parent_id: c.value.parentId, path: c.value.path, title: c.value.title, body: c.value.body, in_menu: c.value.inMenu,
+      hero_document_id: c.value.heroDocumentId, hero_text: c.value.heroText, seo_title: c.value.seoTitle, seo_description: c.value.seoDescription };
+    const pages = stored.some((p) => p.id === id) ? stored.map((p) => (p.id === id ? draft : p)) : [...stored, draft];
+    // Drawn from the site's root ('' like behind the proxy), with whoever edits as the viewer of a site for members.
+    const asSite = { headers: { 'x-site-root': '/' }, query: {}, protocol: 'https' } as unknown as Request;
+    const [me] = (await db.execute(sql`SELECT coalesce(nullif(display_name, ''), email) AS name FROM users WHERE id = ${callerId}::uuid`)).rows as { name: string }[];
+    const viewer = site.membersOnly ? { userId: callerId, name: me?.name ?? '' } : null;
+    const home = pages.find((p) => p.path === '') ?? pages[0];
+    const here = draft === home ? '' : draft.path;
+    const ctx = await this.blockContext(db, site, asSite, here, viewer);
+    const bodyHtml = await pageBodyHtml(draft.body, ctx, websiteBlocksFor(await this.orgs.modules(db, orgId)), { subpages: subpageTiles(draft, pages, '') });
+    const shell = this.shellOf(site, asSite, pages, viewer, await this.hasMembersPage(db, site));
+    const html = siteHtml({ ...shell, pageTitle: draft.title, headTitle: draft.seo_title || undefined, path: here, bodyHtml,
+      hero: draft.hero_document_id ? { src: `/images/${draft.hero_document_id}`, text: draft.hero_text } : null });
+    return { ok: true, html, css: await inlineFonts(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont })) };
   }
 
   /**
@@ -858,7 +916,7 @@ export class PublicSiteController {
    * (its redirect). Declared last, so every other route of the site goes first.
    */
   @Public()
-  @Get('site/*rest')
+  @Get('public/site/*rest')
   async deeper(@Param('rest') rest: string[] | string, @Req() req: Request, @Res() res: Response): Promise<void> {
     return this.page((Array.isArray(rest) ? rest : [rest]).join('/'), req, res);
   }

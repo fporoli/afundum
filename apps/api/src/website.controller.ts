@@ -477,6 +477,22 @@ export class WebsiteController {
     await this.documents.send(res, doc);
   }
 
+  /** Any picture of the website's pages and albums, for the preview of a whole page (subpages' tiles show theirs). */
+  @Get('images/:documentId')
+  async sitePicture(@Param('orgId') orgId: string, @Param('documentId') documentId: string, @Req() req: AuthenticatedRequest, @Res() res: Response): Promise<void> {
+    const doc = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId || !UUID.test(documentId)) return undefined;
+      const ours = (await tx.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table IN ('website_pages', 'website_albums') AND id = ${documentId}::uuid`)).rows.length > 0;
+      return ours ? this.documents.get(tx, documentId) : undefined;
+    });
+    if (!doc) {
+      res.status(404).json({ ok: false, error: 'not-found' });
+      return;
+    }
+    await this.documents.send(res, doc);
+  }
+
   private async album(db: Db, orgId: string, id: string): Promise<{ id: string; title: string } | null> {
     if (!UUID.test(id)) return null;
     const [row] = (await db.execute(sql`SELECT id, title FROM website_albums WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid`)).rows as { id: string; title: string }[];

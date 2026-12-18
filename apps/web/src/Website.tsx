@@ -36,14 +36,15 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, buttonHref, pageDescription, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, EditIcon, ExpandMoreIcon, PublicIcon, SearchIcon, SwapHorizIcon } from './icons';
+import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
+import { insertBlock, insertLink, lineAt, toggleLines, toggleMark, type Edit } from './markdownEdit';
 import { useApi } from './useApi';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
@@ -638,6 +639,13 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
   const [blockMenu, setBlockMenu] = useState<HTMLElement | null>(null);
   // The contact form being set up: its questions and, when the cursor stood on one, the line it replaces.
   const [contact, setContact] = useState<{ spec: ContactSpec; range: [number, number] | null } | null>(null);
+  // A band or button being set up: its line's parameters and, when the cursor stood on one, the line it replaces.
+  const [section, setSection] = useState<{ kind: 'band' | 'button'; params: BlockParams; range: [number, number] | null } | null>(null);
+  // A link being set up for the selection.
+  const [linkAsk, setLinkAsk] = useState<{ start: number; end: number; label: string } | null>(null);
+  const [full, setFull] = useState(false);
+  // Where the cursor stands in the text (the line a block may be edited on).
+  const [caret, setCaret] = useState(0);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const heroRef = useRef<HTMLInputElement>(null);
@@ -686,6 +694,65 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
   }
 
   /** Opens the contact form's dialog: the form on the cursor's line, else a new one. */
+  /** A toolbar's change: the new text, the selection after it, the focus back in the text. */
+  function applyEdit(edit: Edit) {
+    setDraft((d) => ({ ...d, body: edit.text }));
+    setCaret(edit.start);
+    requestAnimationFrame(() => {
+      const el = bodyRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(edit.start, edit.end);
+    });
+  }
+
+  function selection(): [number, number] {
+    const el = bodyRef.current;
+    const n = draft.body.length;
+    return [Math.min(el?.selectionStart ?? n, n), Math.min(el?.selectionEnd ?? n, n)];
+  }
+
+  /** The block on the cursor's line, when it is one set up in a form (band, button, contact form). */
+  const caretBlock = useMemo(() => {
+    const at = lineAt(draft.body, caret);
+    const part = pageParts(at.line)[0];
+    return part?.kind === 'block' && ['band', 'button', 'contact'].includes(part.id) ? { id: part.id, params: part.params, range: [at.start, at.end] as [number, number] } : null;
+  }, [draft.body, caret]);
+
+  function editCaretBlock() {
+    if (!caretBlock) return;
+    if (caretBlock.id === 'contact') openContact();
+    else setSection({ kind: caretBlock.id as 'band' | 'button', params: caretBlock.params, range: caretBlock.range });
+  }
+
+  /** A band's or button's line from its form: in place of the line it came from, else at the cursor (a band with a heading and a line in it). */
+  function placeSection(kind: 'band' | 'button', params: BlockParams) {
+    const range = section?.range;
+    setSection(null);
+    const line = blockLine(kind, params);
+    if (range) {
+      applyEdit({ text: `${draft.body.slice(0, range[0])}${line}${draft.body.slice(range[1])}`, start: range[0], end: range[0] + line.length });
+      return;
+    }
+    const snippet = kind === 'band' ? `${line}\n\n## ${t('website.band.title')}\n\n${t('website.band.text')}\n\n[[end]]` : line;
+    applyEdit(insertBlock(draft.body, selection()[0], snippet));
+  }
+
+  function openLink() {
+    const [start, end] = selection();
+    setLinkAsk({ start, end, label: draft.body.slice(start, end) });
+  }
+
+  /** Pictures dropped or pasted into the text: each saved with the page and put in at the cursor. */
+  function takePictures(files: FileList | null | undefined): boolean {
+    const pictures = Array.from(files ?? []).filter((f) => ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(f.type));
+    if (!pictures.length || !draft.title.trim()) return false;
+    void (async () => {
+      for (const f of pictures) await addImage(f);
+    })();
+    return true;
+  }
+
   function openContact() {
     const body = draft.body;
     const at = Math.min(bodyRef.current?.selectionStart ?? body.length, body.length);
@@ -707,8 +774,8 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
   }
 
   function insert(snippet: string) {
-    const at = bodyRef.current?.selectionStart ?? draft.body.length;
-    setDraft((d) => ({ ...d, body: `${d.body.slice(0, at)}${snippet}${d.body.slice(at)}`.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '') }));
+    const at = Math.min(bodyRef.current?.selectionStart ?? draft.body.length, draft.body.length);
+    setDraft((d) => ({ ...d, body: insertBlock(d.body, Math.min(at, d.body.length), snippet).text }));
   }
 
   /** Saves; returns the page's id (a new page has one only after). */
@@ -816,21 +883,18 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
               {draft.parentId && !parents.some((p) => p.id === draft.parentId) && <MenuItem value={draft.parentId}>{pages.find((p) => p.id === draft.parentId)?.title ?? '—'}</MenuItem>}
             </TextField>
           )}
-          <Box sx={{ flex: 1 }} />
-          <Button size="small" disabled={busy} onClick={(e) => setBlockMenu(e.currentTarget)}>{t('website.block.add')}</Button>
           <Menu anchorEl={blockMenu} open={!!blockMenu} onClose={() => setBlockMenu(null)}>
             {blocks.map((b) => <MenuItem key={b.id} onClick={() => { setBlockMenu(null); if (b.id === 'contact') openContact(); else insert(`\n\n[[${b.id}]]\n\n`); }}>{blockName(b.id)}</MenuItem>)}
             <MenuItem divider={false} onClick={() => { setBlockMenu(null); insert(`\n\n[[columns]]\n\n${t('website.columns.first')}\n\n[[next]]\n\n${t('website.columns.second')}\n\n[[end]]\n\n`); }}>{t('website.block.columns')}</MenuItem>
             <MenuItem onClick={() => { setBlockMenu(null); insert(`\n\n[[tiles]]\n\n${[1, 2, 3].map((n) => `### ${t('website.tiles.title', { n: String(n) })}\n\n${t('website.tiles.text')}`).join('\n\n')}\n\n[[end]]\n\n`); }}>{t('website.block.tiles')}</MenuItem>
             <MenuItem onClick={() => { setBlockMenu(null); insert('\n\n[[subpages]]\n\n'); }}>{t('website.block.subpages')}</MenuItem>
-            <MenuItem divider={false} onClick={() => { setBlockMenu(null); insert(sectionLines('band')); }}>{t('website.block.band')}</MenuItem>
+            <MenuItem divider={false} onClick={() => { setBlockMenu(null); setSection({ kind: 'band', params: [], range: null }); }}>{t('website.block.band')}</MenuItem>
             <MenuItem disabled={!draft.title.trim()} onClick={() => { setBlockMenu(null); bandRef.current?.click(); }}>{t('website.block.pictureBand')}</MenuItem>
             <MenuItem onClick={() => { setBlockMenu(null); insert(sectionLines('box')); }}>{t('website.block.box')}</MenuItem>
-            <MenuItem onClick={() => { setBlockMenu(null); insert(sectionLines('button')); }}>{t('website.block.button')}</MenuItem>
+            <MenuItem onClick={() => { setBlockMenu(null); setSection({ kind: 'button', params: [['link', `/${pages.find((p) => p.path && p.id !== draft.id)?.path ?? ''}`]], range: null }); }}>{t('website.block.button')}</MenuItem>
           </Menu>
           <input ref={bandRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f, 'band'); }} />
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f); }} />
-          <Button size="small" disabled={busy || !draft.title.trim()} onClick={() => fileRef.current?.click()}>{t('website.image.add')}</Button>
         </Stack>
         <Accordion variant="outlined" disableGutters defaultExpanded={!!(page.seoTitle || page.seoDescription)} sx={{ flexShrink: 0 }}>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -859,13 +923,46 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
             </Stack>
           </AccordionDetails>
         </Accordion>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
-          <Tab value="write" label={t('website.page.write')} icon={<EditIcon fontSize="small" />} iconPosition="start" />
-          <Tab value="preview" label={t('website.page.preview')} icon={<PublicIcon fontSize="small" />} iconPosition="start" />
-        </Tabs>
+        <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap sx={{ flexShrink: 0 }}>
+          <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ flex: 1 }}>
+            <Tab value="write" label={t('website.page.write')} icon={<EditIcon fontSize="small" />} iconPosition="start" />
+            <Tab value="preview" label={t('website.page.preview')} icon={<PublicIcon fontSize="small" />} iconPosition="start" />
+          </Tabs>
+          <Button size="small" startIcon={<DesktopWindowsIcon />} disabled={!draft.title.trim() || !pathOk} onClick={() => setFull(true)}>{t('website.page.full')}</Button>
+        </Stack>
         {tab === 'write' ? (
-          <TextField inputRef={bodyRef} multiline minRows={14} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-            placeholder={t('website.page.bodyHint')} slotProps={{ htmlInput: { maxLength: MAX_PAGE_BODY, style: { fontFamily: 'monospace', fontSize: 14 } } }} />
+          <Box sx={{ flexShrink: 0 }}>
+            <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap spacing={0.25} role="toolbar" aria-label={t('website.page.write')}
+              sx={{ border: 1, borderBottom: 0, borderColor: 'divider', borderRadius: '4px 4px 0 0', px: 0.5, py: 0.25, bgcolor: 'action.hover' }}>
+              {([
+                ['h2', <TitleIcon fontSize="small" />, () => applyEdit(toggleLines(draft.body, ...selection(), '## '))],
+                ['h3', <TitleIcon sx={{ fontSize: 15 }} />, () => applyEdit(toggleLines(draft.body, ...selection(), '### '))],
+                ['bold', <FormatBoldIcon fontSize="small" />, () => applyEdit(toggleMark(draft.body, ...selection(), '**', t('website.toolbar.boldText')))],
+                ['italic', <FormatItalicIcon fontSize="small" />, () => applyEdit(toggleMark(draft.body, ...selection(), '*', t('website.toolbar.italicText')))],
+                ['bullets', <FormatListBulletedIcon fontSize="small" />, () => applyEdit(toggleLines(draft.body, ...selection(), '- '))],
+                ['numbers', <FormatListNumberedIcon fontSize="small" />, () => applyEdit(toggleLines(draft.body, ...selection(), '1. '))],
+                ['quote', <FormatQuoteIcon fontSize="small" />, () => applyEdit(toggleLines(draft.body, ...selection(), '> '))],
+                ['link', <LinkIcon fontSize="small" />, openLink],
+              ] as const).map(([key, icon, act]) => (
+                <Tooltip key={key} title={t(`website.toolbar.${key}`)}>
+                  <IconButton size="small" aria-label={t(`website.toolbar.${key}`)} onMouseDown={(e) => e.preventDefault()} onClick={act}>{icon}</IconButton>
+                </Tooltip>
+              ))}
+              <Tooltip title={t('website.image.add')}>
+                <span><IconButton size="small" aria-label={t('website.image.add')} disabled={busy || !draft.title.trim()} onClick={() => fileRef.current?.click()}><ImageIcon fontSize="small" /></IconButton></span>
+              </Tooltip>
+              <Box sx={{ flex: 1 }} />
+              {caretBlock && <Button size="small" startIcon={<EditIcon />} onClick={editCaretBlock}>{t('website.toolbar.editBlock')}</Button>}
+              <Button size="small" startIcon={<WidgetsIcon />} disabled={busy} onClick={(e) => setBlockMenu(e.currentTarget)}>{t('website.block.add')}</Button>
+            </Stack>
+            <TextField inputRef={bodyRef} multiline minRows={14} fullWidth value={draft.body} onChange={(e) => { setDraft({ ...draft, body: e.target.value }); setCaret(e.target.selectionStart ?? 0); }}
+              onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
+              onDrop={(e) => { if (takePictures(e.dataTransfer?.files)) e.preventDefault(); }}
+              onPaste={(e) => { if (takePictures(e.clipboardData?.files)) e.preventDefault(); }}
+              placeholder={t('website.page.bodyHint')} helperText={t('website.page.dropHint')}
+              sx={{ '& .MuiOutlinedInput-root': { borderTopLeftRadius: 0, borderTopRightRadius: 0 } }}
+              slotProps={{ htmlInput: { maxLength: MAX_PAGE_BODY, style: { fontFamily: 'monospace', fontSize: 14 } } }} />
+          </Box>
         ) : (
           <Box ref={previewRef} sx={{
             border: 1, borderColor: 'divider', borderRadius: 1, p: 2, minHeight: 300,
@@ -915,6 +1012,12 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
         )}
         <MarkdownHelp />
         {contact && <ContactDialog spec={contact.spec} editing={!!contact.range} onClose={() => setContact(null)} onDone={placeContact} />}
+        {section && <SectionDialog kind={section.kind} params={section.params} editing={!!section.range} pages={pages} onClose={() => setSection(null)} onDone={(params) => placeSection(section.kind, params)} />}
+        {linkAsk && (
+          <LinkDialog label={linkAsk.label} pages={pages} onClose={() => setLinkAsk(null)}
+            onDone={(label, href) => { const ask = linkAsk; setLinkAsk(null); applyEdit(insertLink(draft.body, ask.start, ask.end, label, href)); }} />
+        )}
+        {full && <FullPreview draft={draft} base={base} authHeaders={authHeaders} onClose={() => setFull(false)} />}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
@@ -929,6 +1032,169 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
  * one of several answers, several of them, a tick), whether it is required and its answers; name, e-mail and a field
  * for remarks are always there. Writes the block's line (`blockLine`), never asking anyone to know its spelling.
  */
+/** Where a link or button leads: a page of the site, or another address typed in. */
+function TargetField({ value, pages, onChange }: { value: string; pages: SitePage[]; onChange: (href: string) => void }) {
+  const { t } = useI18n();
+  const paths = pages.map((p) => `/${p.path}`);
+  const [other, setOther] = useState(!!value && !paths.includes(value));
+  return (
+    <Stack spacing={2}>
+      <TextField select label={t('website.link.target')} value={other ? '\u0000' : value}
+        onChange={(e) => { if (e.target.value === '\u0000') { setOther(true); onChange(''); } else { setOther(false); onChange(e.target.value); } }}>
+        {pages.map((p) => <MenuItem key={p.id} value={`/${p.path}`}>{p.title} (/{p.path})</MenuItem>)}
+        <MenuItem value={'\u0000'}>{t('website.link.other')}</MenuItem>
+      </TextField>
+      {other && (
+        <TextField autoFocus label={t('website.link.address')} value={value} onChange={(e) => onChange(e.target.value)}
+          error={!!value && buttonHref(value, '') === null} helperText={t('website.link.addressHint')}
+          slotProps={{ htmlInput: { inputMode: 'url', spellCheck: false } }} />
+      )}
+    </Stack>
+  );
+}
+
+/** A link for the selection: its text and where it leads. */
+function LinkDialog({ label, pages, onClose, onDone }: { label: string; pages: SitePage[]; onClose: () => void; onDone: (label: string, href: string) => void }) {
+  const { t } = useI18n();
+  const [text, setText] = useState(label);
+  const [href, setHref] = useState(pages.find((p) => p.path)?.path !== undefined ? `/${pages.find((p) => p.path)!.path}` : '/');
+  const ok = !!href.trim() && buttonHref(href, '') !== null;
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{t('website.link.title')}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
+        <TextField autoFocus label={t('website.link.text')} value={text} onChange={(e) => setText(e.target.value)} />
+        <TargetField value={href} pages={pages} onChange={setHref} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="contained" disabled={!ok} onClick={() => onDone(text.trim(), href.trim())}>{t('website.link.insert')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** A band's color and alignment, or a button's text, target and look, set in a form instead of typed into its line. */
+function SectionDialog({ kind, params, editing, pages, onClose, onDone }: {
+  kind: 'band' | 'button'; params: BlockParams; editing: boolean; pages: SitePage[]; onClose: () => void; onDone: (params: [string, string][]) => void;
+}) {
+  const { t } = useI18n();
+  const band = bandOptions(params);
+  const button = buttonOf(params);
+  const [color, setColor] = useState<BandColor>(band.color);
+  const [center, setCenter] = useState(band.center);
+  const [text, setText] = useState(button?.text ?? params.find(([k]) => k === 'text')?.[1] ?? t('website.button.text'));
+  const [link, setLink] = useState(button?.link ?? params.find(([k]) => k === 'link')?.[1] ?? '/');
+  const [outline, setOutline] = useState(button?.outline ?? false);
+  const ok = kind === 'band' || (!!text.trim() && buttonHref(link, '') !== null);
+  const done = () => onDone(kind === 'band'
+    ? [['color', color === 'accent' ? '' : color], ['align', center ? 'center' : '']]
+    : [['text', text.trim()], ['link', link.trim()], ['style', outline ? 'outline' : '']]);
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>{t(kind === 'band' ? 'website.block.band' : 'website.block.button')}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
+        {kind === 'band' ? (
+          <>
+            <TextField select label={t('website.band.color')} value={color} onChange={(e) => setColor(e.target.value as BandColor)}>
+              {BAND_COLORS.map((c) => <MenuItem key={c} value={c}>{t(`website.band.${c}`)}</MenuItem>)}
+            </TextField>
+            <FormControlLabel control={<Switch checked={center} onChange={(e) => setCenter(e.target.checked)} />} label={t('website.band.center')} />
+          </>
+        ) : (
+          <>
+            <TextField autoFocus label={t('website.button.label')} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { maxLength: MAX_BUTTON_TEXT } }} />
+            <TargetField value={link} pages={pages} onChange={setLink} />
+            <FormControlLabel control={<Switch checked={outline} onChange={(e) => setOutline(e.target.checked)} />} label={t('website.button.outline')} />
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="contained" disabled={!ok} onClick={done}>{editing ? t('website.contact.apply') : t('website.link.insert')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/**
+ * The page not saved yet as the site draws it (`POST website/preview`: its menu, design, typefaces, blocks, footer),
+ * in a frame that runs nothing; links and forms do nothing; its pictures loaded with the caller's credentials.
+ * On a computer's width or a phone's.
+ */
+function FullPreview({ draft, base, authHeaders, onClose }: { draft: SitePage; base: string; authHeaders: () => Promise<Record<string, string>>; onClose: () => void }) {
+  const { t } = useI18n();
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [phone, setPhone] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const pictures = useRef<string[]>([]);
+  useEffect(() => {
+    let made: string | null = null;
+    let cancelled = false;
+    void (async () => {
+      const res = await apiRequest<{ ok: true; html: string; css: string }>(`${base}/preview`, { method: 'POST', headers: await authHeaders(), body: draft });
+      if (cancelled) return;
+      if (!res.ok) {
+        setFailed(errorText(t, res));
+        return;
+      }
+      // The stylesheet in the page (no request), nothing that answers a click, pictures loaded once the frame is there.
+      const css = res.data.css.replace(/<\/style/gi, '<\\/style');
+      const html = res.data.html
+        .replace(/<link rel="icon"[^>]*>\n?/, '')
+        .replace(/<link rel="stylesheet"[^>]*>/, `<style>${css}</style><style>a,button,input,select,textarea,label,summary{pointer-events:none}</style>`)
+        .replace(/src="\/images\/([0-9a-f-]{36})"/g, 'data-site-image="$1"');
+      made = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      setSrc(made);
+    })();
+    return () => {
+      cancelled = true;
+      if (made) URL.revokeObjectURL(made);
+      for (const u of pictures.current) URL.revokeObjectURL(u);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function loadPictures() {
+    const doc = frame.current?.contentDocument;
+    if (!doc) return;
+    const headers = await authHeaders();
+    for (const img of Array.from(doc.querySelectorAll<HTMLImageElement>('img[data-site-image]'))) {
+      try {
+        const res = await fetch(`${base}/images/${img.dataset.siteImage}`, { headers });
+        if (!res.ok) continue;
+        const url = URL.createObjectURL(await res.blob());
+        pictures.current.push(url);
+        img.src = url;
+      } catch {
+        /* the picture stays out */
+      }
+    }
+  }
+
+  return (
+    <Dialog open onClose={onClose} fullScreen>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="subtitle1" noWrap>{t('website.full.title', { title: draft.title })}</Typography>
+          <Typography variant="caption" color="text.secondary">{t('website.full.hint')}</Typography>
+        </Box>
+        <Button size="small" variant={phone ? 'text' : 'contained'} startIcon={<DesktopWindowsIcon />} onClick={() => setPhone(false)}>{t('website.full.computer')}</Button>
+        <Button size="small" variant={phone ? 'contained' : 'text'} startIcon={<SmartphoneIcon />} onClick={() => setPhone(true)}>{t('website.full.phone')}</Button>
+        <Button onClick={onClose}>{t('common.close')}</Button>
+      </Stack>
+      <Box sx={{ flex: 1, display: 'flex', justifyContent: 'center', bgcolor: 'action.hover', overflow: 'hidden' }}>
+        {failed && <Alert severity="error" sx={{ m: 2, alignSelf: 'flex-start' }}>{failed}</Alert>}
+        {!src && !failed && <LinearProgress sx={{ width: '100%', alignSelf: 'flex-start' }} />}
+        {src && (
+          <Box component="iframe" ref={frame} src={src} title={draft.title} sandbox="allow-same-origin" onLoad={() => void loadPictures()}
+            sx={{ border: 0, bgcolor: '#fff', height: '100%', width: phone ? 390 : '100%', boxShadow: phone ? 3 : 0, transition: 'width .2s' }} />
+        )}
+      </Box>
+    </Dialog>
+  );
+}
+
 function ContactDialog({ spec, editing, onClose, onDone }: { spec: ContactSpec; editing: boolean; onClose: () => void; onDone: (spec: ContactSpec) => void }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<ContactSpec>(spec);
