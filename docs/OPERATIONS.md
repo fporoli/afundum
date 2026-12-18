@@ -273,6 +273,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `BULK_SMTP_PASSWORD` | Optional, the password of the bulk mail account (with the variables `BULK_SMTP_*`, see Email) |
 | `IMAP_PASSWORD` | Optional, prod: the password of the mailbox answers to Termine are read from (with the variables `IMAP_HOST`, `IMAP_USER`). |
 | `ZEFIX_PASSWORD` | Optional: the password for the Swiss commercial register (Zefix PublicREST), with the variable `ZEFIX_USER`; modules that look companies up (e.g. sales) answer `zefix-not-configured` without it. Free, asked for at zefix@bj.admin.ch. |
+| `GOOGLE_SIGNIN_CLIENT_SECRET`, `MICROSOFT_SIGNIN_CLIENT_SECRET` | Optional: the client secrets for signing in with Google or Microsoft on a module's public page (a club's helper page, say), with the variables `GOOGLE_SIGNIN_CLIENT_ID` and `MICROSOFT_SIGNIN_CLIENT_ID`; without a pair its button is not shown. |
 | `AZURE_OPENAI_KEY` | Optional, Azure OpenAI in Switzerland (with the `AZURE_OPENAI_*` / `AI_*` variables) |
 | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_UPLOAD_URL` | Optional, transcription (Cases) on Azure AI Speech in Switzerland: the Speech resource's key and the upload container's URL with its SAS (with the variable `AZURE_SPEECH_ENDPOINT`; `infra/azure/ai-provision.sh github`) |
 | `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_AGE_KEY` | Optional, S3 credentials and `age` private key for the nightly backup and restore workflows |
@@ -319,6 +320,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `COPY_API_URL`, `COPY_WEB_URL`, secret `COPY_LOGIN_KEY` | Optional, the source of a copy of one organization (`instance:copy keys`, "A copy of one organization"): its owners open the copy with a ticket signed by the key |
 | `COPY_LOGIN_PUBLIC_KEY` | Optional, the copy: checks those tickets |
 | `ZEFIX_USER` | Optional: the user for the Swiss commercial register (Zefix PublicREST), with the secret `ZEFIX_PASSWORD`. |
+| `GOOGLE_SIGNIN_CLIENT_ID`, `MICROSOFT_SIGNIN_CLIENT_ID` | Optional: the OAuth clients for signing in with Google (Google Cloud, a web application client) or Microsoft (Entra, an app registration for personal Microsoft accounts only) on a module's public page, with the secrets `GOOGLE_SIGNIN_CLIENT_SECRET` and `MICROSOFT_SIGNIN_CLIENT_SECRET`; the redirect URIs to register are under the API (`PUBLIC_API_URL`) and named in the module's docs. Only the confirmed address is asked for (`openid email`). |
 | `ROUTING_URL` | Optional: the OSRM server of modules that plan routes, `http://osrm:5000` once the action `routing` ran on the instance's server; without it they estimate driving times from the distance. Only coordinates are sent to it. |
 | `OSRM_REGION` | Optional, for the action `routing`: the region of OpenStreetMap's data, a Geofabrik path (default `europe/switzerland`). |
 | `OSRM_REFRESH` | Optional, for the action `routing`: `1` downloads and prepares the region anew (fresher roads); unset it afterwards. |

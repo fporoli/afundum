@@ -226,6 +226,11 @@ services:
       # The Swiss commercial register (Zefix PublicREST) for modules that look companies up; off without them.
       ZEFIX_USER: ${ZEFIX_USER:-}
       ZEFIX_PASSWORD: ${ZEFIX_PASSWORD:-}
+      # Signing in with Google or Microsoft on a module's public page (e.g. a club's helper page); off without them.
+      GOOGLE_SIGNIN_CLIENT_ID: ${GOOGLE_SIGNIN_CLIENT_ID:-}
+      GOOGLE_SIGNIN_CLIENT_SECRET: ${GOOGLE_SIGNIN_CLIENT_SECRET:-}
+      MICROSOFT_SIGNIN_CLIENT_ID: ${MICROSOFT_SIGNIN_CLIENT_ID:-}
+      MICROSOFT_SIGNIN_CLIENT_SECRET: ${MICROSOFT_SIGNIN_CLIENT_SECRET:-}
       # The copy of one organization (backup-copy.ts): the source's tickets into it, the copy's check of them.
       COPY_API_URL: ${COPY_API_URL:-}
       COPY_WEB_URL: ${COPY_WEB_URL:-}

@@ -313,6 +313,7 @@ export { holdForTestMailbox, redirectedAddress, sendMail, type MailOptions } fro
 export { appBaseUrl } from './app-url';
 /** The client's address behind the edge proxy (for limits; never store it with a record). */
 export { clientIp } from './client-ip';
+export { publicApiRoot } from './news-newsletter';
 
 // Who records no working time in a period (no working-time timesheet to wait for).
 export { notRecordingUserIds } from './time-recording';

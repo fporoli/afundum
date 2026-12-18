@@ -104,6 +104,11 @@ services:
       # The Swiss commercial register (Zefix PublicREST) for modules that look companies up; off without them.
       ZEFIX_USER: ${ZEFIX_USER:-}
       ZEFIX_PASSWORD: ${ZEFIX_PASSWORD:-}
+      # Signing in with Google or Microsoft on a module's public page (e.g. a club's helper page); off without them.
+      GOOGLE_SIGNIN_CLIENT_ID: ${GOOGLE_SIGNIN_CLIENT_ID:-}
+      GOOGLE_SIGNIN_CLIENT_SECRET: ${GOOGLE_SIGNIN_CLIENT_SECRET:-}
+      MICROSOFT_SIGNIN_CLIENT_ID: ${MICROSOFT_SIGNIN_CLIENT_ID:-}
+      MICROSOFT_SIGNIN_CLIENT_SECRET: ${MICROSOFT_SIGNIN_CLIENT_SECRET:-}
       # An OSRM server for modules that plan routes (infra/osrm); estimates without it.
       ROUTING_URL: ${ROUTING_URL:-}
       AI_USER_CALLS_PER_HOUR: ${AI_USER_CALLS_PER_HOUR:-}
