@@ -675,6 +675,10 @@ body.embed{background:transparent;margin:0}
 .contact label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
 .contact label.check input{padding:0;margin-top:4px}
 .contact .hint{font-size:.9rem;color:#5b6573;margin:0}
+.signin{display:flex;flex-wrap:wrap;gap:8px}
+.signin a{display:inline-flex;align-items:center;gap:10px;padding:9px 16px;border:1px solid #c9d1da;border-radius:8px;background:#fff;color:#1f2933;text-decoration:none;font-weight:600}
+.signin a:hover{border-color:#8a96a3}.signin svg{width:18px;height:18px;flex:none}
+.contact .or{margin:6px 0 0;font-weight:600}
 .contact h3,.contact-done h3{margin:0}
 .contact details summary{cursor:pointer;font-weight:600}
 .contact details[open] summary{margin-bottom:10px}
