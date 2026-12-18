@@ -36,7 +36,7 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
@@ -47,6 +47,7 @@ import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, DesktopWin
 import { insertBlock, insertLink, lineAt, toggleLines, toggleMark, type Edit } from './markdownEdit';
 import { useApi } from './useApi';
 import { WebsiteViews } from './WebsiteViews';
+import { BackgroundPicker } from './WebsiteBackground';
 import { apiRequest } from './apiRequest';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { errorText } from './errorText';
@@ -62,7 +63,9 @@ interface Album { id: string; title: string; day: string; eventId: string | null
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; redirects?: SiteRedirect[]; url: string | null } | null;
+  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; redirects?: SiteRedirect[]; url: string | null; background?: SiteBackground | null; backgroundDocumentId?: string | null } | null;
+  /** The organization's color, which the drawn backgrounds take. */
+  accent?: string;
   domain: string | null;
   ownDomainsOn?: boolean;
   ownDomain?: OwnDomainInfo | null;
@@ -136,7 +139,9 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders, { live: ['website_imports'] });
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; background: SiteBackground | null } | null>(null);
+  // The own background picture: uploaded at once, kept here so the unsaved settings stay.
+  const [backgroundPicture, setBackgroundPicture] = useState<string | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
   const [editing, setEditing] = useState<SitePage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -146,8 +151,9 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, membersOnly: data.site.membersOnly ?? false, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer, font: data.site.font ?? null, headingFont: data.site.headingFont ?? null, membersMenu: data.site.membersMenu ?? true, membersTitle: data.site.membersTitle ?? '' }
-      : { name: data.suggestedName, title: data.orgName, published: false, membersOnly: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null }, font: null, headingFont: null, membersMenu: true, membersTitle: '' });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, membersOnly: data.site.membersOnly ?? false, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer, font: data.site.font ?? null, headingFont: data.site.headingFont ?? null, membersMenu: data.site.membersMenu ?? true, membersTitle: data.site.membersTitle ?? '', background: data.site.background ?? null }
+      : { name: data.suggestedName, title: data.orgName, published: false, membersOnly: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null }, font: null, headingFont: null, membersMenu: true, membersTitle: '', background: null });
+    setBackgroundPicture(data.site?.backgroundDocumentId ?? null);
   }, [data]);
 
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<boolean> {
@@ -260,6 +266,9 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 </TextField>
               ))}
             </Stack>
+            <BackgroundPicker value={settings.background} onChange={(background) => setSettings({ ...settings, background })}
+              accent={data.accent ?? '#1a7f6e'} dark={settings.template === 'dark'} picture={backgroundPicture} onPicture={setBackgroundPicture}
+              base={data.site ? base : null} authHeaders={authHeaders} disabled={busy} />
             {data.membersUrl && (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
                 <FormControlLabel sx={{ pt: { sm: 1 } }} control={<Switch checked={settings.membersMenu} onChange={(e) => setSettings({ ...settings, membersMenu: e.target.checked })} />}
@@ -1289,8 +1298,21 @@ function FullPreview({ draft, base, authHeaders, onClose }: { draft: SitePage; b
         setFailed(errorText(t, res));
         return;
       }
-      // The stylesheet in the page (no request), nothing that answers a click, pictures loaded once the frame is there.
-      const css = res.data.css.replace(/<\/style/gi, '<\\/style');
+      // The stylesheet in the page (no request), nothing that answers a click, pictures loaded once the frame is there;
+      // the site's own background picture loaded first, with the caller's credentials.
+      let css = res.data.css.replace(/<\/style/gi, '<\\/style');
+      for (const id of new Set([...css.matchAll(/url\("images\/([0-9a-f-]{36})"\)/g)].map((m) => m[1]))) {
+        try {
+          const picture = await fetch(`${base}/images/${id}`, { headers: await authHeaders() });
+          if (!picture.ok || cancelled) continue;
+          const url = URL.createObjectURL(await picture.blob());
+          pictures.current.push(url);
+          css = css.split(`url("images/${id}")`).join(`url("${url}")`);
+        } catch {
+          /* the ground stays */
+        }
+      }
+      if (cancelled) return;
       const html = res.data.html
         .replace(/<link rel="icon"[^>]*>\n?/, '')
         .replace(/<link rel="stylesheet"[^>]*>/, `<style>${css}</style><style>a,button,input,select,textarea,label,summary{pointer-events:none}</style>`)

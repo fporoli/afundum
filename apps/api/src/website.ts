@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CARD_TEMPLATES, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
+import { CARD_TEMPLATES, siteBackgroundCss, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -1140,12 +1140,34 @@ footer .social{justify-content:center}
  * The site's stylesheet: the design, in the organization's colors (its header color, else the product's), its
  * typefaces (its own choice, else the design's: `siteFonts`), then its own CSS.
  */
-export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic', customCss = '', fonts: { text: SiteFont | null; heading: SiteFont | null } = { text: null, heading: null }): string {
+export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic', customCss = '', fonts: { text: SiteFont | null; heading: SiteFont | null } = { text: null, heading: null },
+  background: { kind: SiteBackground; picture: string | null } | null = null): string {
   const b = parseBranding(brandingRaw);
   const accent = b.headerColor ?? '#1a7f6e';
   const onAccent = isDarkColor(accent) ? '#ffffff' : '#111111';
   const own = customCss.trim() ? `\n/* The organization's own CSS */\n${customCss}\n` : '';
   const used = siteFonts(template, fonts.text, fonts.heading);
+  // With a background the page is a card in every design, so a band spans the card.
   return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null)
-    + (CARD_TEMPLATES.includes(template) ? CARD_BANDS_CSS : '') + fontsCss(used.text, used.heading) + own;
+    + (background ? backgroundCss(template, background, accent) : '')
+    + (CARD_TEMPLATES.includes(template) || background ? CARD_BANDS_CSS : '') + fontsCss(used.text, used.heading) + own;
+}
+
+/**
+ * A site's background (`siteBackgroundStyle`): behind the page, which stands on a card (the card designs' own; the
+ * others get one) with the footer on a sheet of its own (but in `sporty`, whose footer has its own ground), so the
+ * text stays on a calm ground; in the dark design the card is dark.
+ */
+export function backgroundCss(template: SiteTemplate, background: { kind: SiteBackground; picture: string | null }, accent: string): string {
+  const dark = template === 'dark';
+  const style = siteBackgroundStyle(background.kind, accent, { dark, picture: background.picture });
+  let css = `html{min-height:100%}\nbody{min-height:100vh;${siteBackgroundCss(style)}}\n`;
+  if (style.fixedOnWide) css += '@media (min-width:900px) and (hover:hover){body{background-attachment:fixed}}\n';
+  if (!CARD_TEMPLATES.includes(template)) {
+    css += `main.wrap{background:${dark ? '#171b21' : '#fff'};margin-top:24px;margin-bottom:24px;padding-top:24px;padding-bottom:24px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.1)}\n`;
+  }
+  if (template !== 'sporty') {
+    css += `footer .wrap{background:${dark ? 'rgba(23,27,33,.94)' : 'rgba(255,255,255,.94)'};border-radius:12px;padding-top:12px;padding-bottom:12px;margin-bottom:24px}\n`;
+  }
+  return css;
 }

@@ -765,3 +765,124 @@ export function deadLinks(pages: readonly { id: string; path: string; body: stri
   }
   return out;
 }
+
+/**
+ * A site's background (docs/dev/FEATURES.md "Website", 208): drawn ones in the organization's color, or its own
+ * picture (`picture`, `websites.background_document_id`). Behind the page, which then stands on a card.
+ */
+export const SITE_BACKGROUNDS = ['mountains', 'contours', 'pitch', 'dots', 'waves', 'confetti', 'linen', 'stripes', 'picture'] as const;
+export type SiteBackground = (typeof SITE_BACKGROUNDS)[number];
+
+/** A background's id, else null (none: the design's own ground). */
+export function cleanSiteBackground(v: unknown): SiteBackground | null {
+  return (SITE_BACKGROUNDS as readonly unknown[]).includes(v) ? (v as SiteBackground) : null;
+}
+
+/** One layer of a background, as CSS's `background-*` values. */
+export interface BackgroundLayer { image: string; size: string; position: string; repeat: string }
+
+export interface SiteBackgroundStyle {
+  color: string;
+  /** Front to back. */
+  layers: BackgroundLayer[];
+  /** The ground is dark: what stands on it directly takes light text. */
+  darkGround: boolean;
+  /** The picture stays while the page scrolls (on a computer only: phones draw a fixed one badly). */
+  fixedOnWide: boolean;
+}
+
+const HEX6 = /^#[0-9a-f]{6}$/i;
+
+/** A color as `rgba(...)` with an alpha (an invalid color: the sites' default). */
+function rgba(hex: string, alpha: number): string {
+  const h = HEX6.test(hex) ? hex : '#1a7f6e';
+  const n = parseInt(h.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
+/** An SVG drawing as a `url()` CSS takes (the site's policy admits `data:` pictures). */
+function svgUrl(svg: string): string {
+  return `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27').replace(/\(/g, '%28').replace(/\)/g, '%29')}")`;
+}
+
+const layer = (image: string, size = 'auto', position = '0 0', repeat = 'repeat'): BackgroundLayer => ({ image, size, position, repeat });
+
+/**
+ * How a background is drawn: its ground, its layers, whether the ground is dark. `accent` the organization's color
+ * (#rrggbb; anything else: the default), `dark` the site's design is dark, `picture` the own picture's address.
+ */
+export function siteBackgroundStyle(kind: SiteBackground, accentRaw: string, opts: { dark?: boolean; picture?: string | null } = {}): SiteBackgroundStyle {
+  const accent = HEX6.test(accentRaw) ? accentRaw.toLowerCase() : '#1a7f6e';
+  const dark = !!opts.dark;
+  const ground = (light: string) => (dark ? '#101317' : light);
+  const a = (alpha: number) => rgba(accent, dark ? Math.min(1, alpha * 1.3) : alpha);
+  const at = (alpha: number) => (dark ? Math.min(1, alpha * 1.3) : alpha).toFixed(2);
+  const plain = { darkGround: dark, fixedOnWide: false };
+  switch (kind) {
+    case 'mountains': {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 360" preserveAspectRatio="xMidYMax slice"><g fill="${accent}">`
+        + `<path fill-opacity="${at(0.16)}" d="M0 250 175 214 350 236 590 150 800 222 1025 176 1240 228 1450 182 1600 210V360H0Z"/>`
+        + `<path fill-opacity="${at(0.32)}" d="M0 292 240 252 460 278 750 222 990 270 1230 236 1600 286V360H0Z"/>`
+        + `<path fill-opacity="${at(0.5)}" d="M0 330 300 304 600 322 950 296 1300 318 1600 302V360H0Z"/></g></svg>`;
+      return { ...plain, color: ground('#eef3f7'), layers: [layer(svgUrl(svg), 'max(100%,1000px) auto', 'center bottom', 'no-repeat'), layer(dark ? 'none' : 'linear-gradient(#f6f9fb,#dde8ef)')] };
+    }
+    case 'contours': {
+      const ring = (cx: number, cy: number, r: number) => `<path d="M${cx + r} ${cy}c0 ${r * 0.7}-${r * 0.5} ${r * 1.05}-${r * 1.1} ${r * 0.95}S${cx - r} ${cy + r * 0.2} ${cx - r} ${cy - r * 0.1}s${r * 0.55}-${r * 0.95} ${r * 1.05}-${r * 0.9}S${cx + r} ${cy - r * 0.5} ${cx + r} ${cy}Z"/>`;
+      const rings = [30, 58, 88, 120].map((r) => ring(330, 120, r)).join('') + [26, 52, 80, 110].map((r) => ring(110, 360, r)).join('');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480"><g fill="none" stroke="${accent}" stroke-opacity="${at(0.3)}" stroke-width="1.2">${rings}</g></svg>`;
+      return { ...plain, color: ground('#f7f8f5'), layers: [layer(svgUrl(svg), '480px 480px')] };
+    }
+    case 'pitch': {
+      // A whole field, its lines closed, one after the other down a long page.
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1800"><g fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="4">'
+        + '<rect x="40" y="40" width="1120" height="1720"/><line x1="40" y1="900" x2="1160" y2="900"/><circle cx="600" cy="900" r="150"/>'
+        + '<rect x="330" y="40" width="540" height="210"/><rect x="470" y="40" width="260" height="80"/><path d="M490 250a140 140 0 0 0 220 0"/>'
+        + '<rect x="330" y="1550" width="540" height="210"/><rect x="470" y="1680" width="260" height="80"/><path d="M490 1550a140 140 0 0 1 220 0"/></g>'
+        + '<circle cx="600" cy="900" r="7" fill="#fff" fill-opacity=".4"/></svg>';
+      return { color: accent, darkGround: true, fixedOnWide: false, layers: [
+        layer(svgUrl(svg), 'min(1200px,100%) auto', 'center top', 'repeat-y'),
+        layer('repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 60px,transparent 60px 120px)'),
+        layer('linear-gradient(rgba(0,0,0,.14),rgba(0,0,0,.14))'),
+      ] };
+    }
+    case 'dots':
+      return { ...plain, color: ground('#f5f7f9'), layers: [layer(`radial-gradient(${a(0.28)} 1.6px,transparent 1.9px)`, '18px 18px')] };
+    case 'waves': {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 360" preserveAspectRatio="xMidYMax slice"><g fill="${accent}">`
+        + `<path fill-opacity="${at(0.12)}" d="M0 236C300 214 550 256 850 238S1350 244 1600 230V360H0Z"/>`
+        + `<path fill-opacity="${at(0.2)}" d="M0 268C350 244 600 288 930 266S1410 272 1600 262V360H0Z"/>`
+        + `<path fill-opacity="${at(0.32)}" d="M0 298C320 280 640 316 980 296S1450 300 1600 292V360H0Z"/>`
+        + `<path fill-opacity="${at(0.5)}" d="M0 328C400 312 700 340 1050 324S1480 326 1600 320V360H0Z"/></g></svg>`;
+      return { ...plain, color: ground('#f3f7f9'), layers: [layer(svgUrl(svg), 'max(100%,1000px) auto', 'center bottom', 'no-repeat')] };
+    }
+    case 'confetti': {
+      const bits = (color: string, opacity: string, shapes: string) => `<g fill="${color}" fill-opacity="${opacity}">${shapes}</g>`;
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360">'
+        + bits(accent, at(0.5), '<rect x="12" y="250" width="12" height="5" transform="rotate(30 18 252)"/><circle cx="40" cy="300" r="4"/><rect x="290" y="70" width="12" height="5" transform="rotate(-25 296 72)"/><path d="M260 320l8-12 8 12z"/><circle cx="160" cy="40" r="3"/><rect x="200" y="192" width="11" height="5" transform="rotate(60 205 194)"/><rect x="80" y="140" width="10" height="4" transform="rotate(-40 85 142)"/>')
+        + bits('#e3a72f', '0.65', '<circle cx="70" cy="62" r="3.5"/><rect x="150" y="300" width="10" height="5" transform="rotate(-15 155 302)"/><path d="M28 180l7-11 7 11z"/><circle cx="238" cy="130" r="4"/><rect x="330" y="230" width="9" height="5" transform="rotate(45 334 232)"/>')
+        + bits('#d9534f', '0.4', '<circle cx="110" cy="250" r="3"/><rect x="300" y="340" width="10" height="4" transform="rotate(20 305 342)"/><path d="M220 20l6-9 6 9z"/><circle cx="20" cy="110" r="3"/>')
+        + '</svg>';
+      return { ...plain, color: ground('#fbf8f3'), layers: [layer(svgUrl(svg), '360px 360px')] };
+    }
+    case 'linen': {
+      const thread = dark ? 'rgba(255,255,255,.035)' : 'rgba(80,60,30,.05)';
+      return { ...plain, color: ground('#f4eee3'), layers: [
+        layer(`repeating-linear-gradient(0deg,${thread} 0 1px,transparent 1px 4px)`),
+        layer(`repeating-linear-gradient(90deg,${thread} 0 1px,transparent 1px 5px)`),
+      ] };
+    }
+    case 'stripes':
+      return { color: accent, darkGround: true, fixedOnWide: false, layers: [layer('repeating-linear-gradient(135deg,rgba(255,255,255,.09) 0 16px,transparent 16px 32px)')] };
+    case 'picture':
+      return { color: ground('#e9edf0'), darkGround: true, fixedOnWide: true,
+        layers: opts.picture ? [layer(`url("${opts.picture.replace(/["\\\n\r]/g, '')}")`, 'cover', 'center', 'no-repeat')] : [] };
+  }
+}
+
+/** A background's style as CSS declarations, for a rule (`body{…}`). */
+export function siteBackgroundCss(s: SiteBackgroundStyle): string {
+  const layers = s.layers.filter((l) => l.image !== 'none');
+  if (!layers.length) return `background:${s.color}`;
+  return `background-color:${s.color};background-image:${layers.map((l) => l.image).join(',')};background-size:${layers.map((l) => l.size).join(',')};`
+    + `background-position:${layers.map((l) => l.position).join(',')};background-repeat:${layers.map((l) => l.repeat).join(',')}`;
+}

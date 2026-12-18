@@ -3,7 +3,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { parseBranding } from '@apensum/shared/branding';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
 import { DocumentsService, MAX_DOCUMENT_BYTES } from './documents.service';
@@ -155,7 +156,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, redirects, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; font: string | null; heading_font: string | null; members_menu: boolean; members_title: string | null; redirects: unknown; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, redirects, own_domain, own_domain_token, own_domain_verified_at, background, background_document_id FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { background: string | null; background_document_id: string | null; name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; font: string | null; heading_font: string | null; members_menu: boolean; members_title: string | null; redirects: unknown; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const modules = await this.orgs.modules(tx, orgId);
@@ -174,7 +175,7 @@ export class WebsiteController {
       return {
         ok: true as const,
         site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer),
-          font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), membersMenu: site.members_menu, membersTitle: site.members_title ?? '', redirects: readRedirects(site.redirects), url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
+          font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), membersMenu: site.members_menu, membersTitle: site.members_title ?? '', redirects: readRedirects(site.redirects), background: cleanSiteBackground(site.background), backgroundDocumentId: site.background_document_id, url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
         domain: sitesDomain(),
         // The site's own domain (own-domain.ts): what DNS must say for it, whether it is verified.
         ownDomainsOn: ownDomainsOn(),
@@ -184,6 +185,8 @@ export class WebsiteController {
         } : null,
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
+        // The organization's color, which the drawn backgrounds take (as the site does, website.ts siteCss).
+        accent: parseBranding(((await tx.execute(sql`SELECT settings -> 'branding' AS branding FROM organizations WHERE id = ${orgId}::uuid`)).rows[0] as { branding?: unknown } | undefined)?.branding).headerColor ?? '#1a7f6e',
         pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description, draft: p.draft, importedFrom: p.imported_from })),
         // Bringing the old site along: the last import, whether the AI tidies the pages.
         import: await this.importState(tx, orgId),
@@ -201,7 +204,7 @@ export class WebsiteController {
 
   /** Sets the name (subdomain), title and whether it is published. */
   @Put()
-  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; membersOnly?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown; font?: unknown; headingFont?: unknown; membersMenu?: unknown; membersTitle?: unknown }, @Req() req: AuthenticatedRequest) {
+  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; membersOnly?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown; font?: unknown; headingFont?: unknown; membersMenu?: unknown; membersTitle?: unknown; background?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
@@ -230,6 +233,9 @@ export class WebsiteController {
       const font = cleanSiteFont(body?.font);
       const headingFont = cleanSiteFont(body?.headingFont);
       const keepMembersEntry = body?.membersMenu === undefined;
+      // The background: a page opened before it came sends none, and the stored one stays.
+      const keepBackground = body?.background === undefined;
+      const background = cleanSiteBackground(body?.background);
       const membersMenu = body?.membersMenu !== false;
       const membersTitle = typeof body?.membersTitle === 'string' ? body.membersTitle.replace(/\s+/g, ' ').trim().slice(0, MAX_MEMBERS_TITLE) : '';
       const [before] = (await tx.execute(sql`SELECT published, members_only, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { published: boolean; members_only: boolean; custom_css: string; custom_html: string }[];
@@ -237,15 +243,16 @@ export class WebsiteController {
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
         await tx.execute(sql`
-          INSERT INTO websites (organization_id, name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title)
+          INSERT INTO websites (organization_id, name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, background)
           VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${membersOnly}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''}, ${JSON.stringify(footer)}::jsonb,
-            ${font}, ${headingFont}, ${membersMenu}, ${membersTitle || null})
+            ${font}, ${headingFont}, ${membersMenu}, ${membersTitle || null}, ${background})
           ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published,
             members_only = CASE WHEN ${keepMembers} THEN websites.members_only ELSE EXCLUDED.members_only END, template = EXCLUDED.template, language = EXCLUDED.language,
             contact_email = EXCLUDED.contact_email, custom_css = EXCLUDED.custom_css, custom_html = EXCLUDED.custom_html, footer = CASE WHEN ${keepFooter} THEN websites.footer ELSE EXCLUDED.footer END,
             font = CASE WHEN ${keepFonts} THEN websites.font ELSE EXCLUDED.font END, heading_font = CASE WHEN ${keepFonts} THEN websites.heading_font ELSE EXCLUDED.heading_font END,
             members_menu = CASE WHEN ${keepMembersEntry} THEN websites.members_menu ELSE EXCLUDED.members_menu END,
-            members_title = CASE WHEN ${keepMembersEntry} THEN websites.members_title ELSE EXCLUDED.members_title END`);
+            members_title = CASE WHEN ${keepMembersEntry} THEN websites.members_title ELSE EXCLUDED.members_title END,
+            background = CASE WHEN ${keepBackground} THEN websites.background ELSE EXCLUDED.background END`);
       } catch {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
         return { ok: false as const, error: 'website-name-taken' };
@@ -578,6 +585,49 @@ export class WebsiteController {
     return { ok: true, pages: result.dropped };
   }
 
+  /**
+   * The site's own picture as its background (`websites.background_document_id`, a document of the website): in place
+   * of the one before, which goes; the background becomes `picture`.
+   */
+  @Post('background')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1 } }))
+  async uploadBackground(@Param('orgId') orgId: string, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const [site] = (await tx.execute(sql`SELECT background_document_id FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { background_document_id: string | null }[];
+      if (!site) return { ok: false as const, error: 'not-found' };
+      if (!file?.buffer?.length) return { ok: false as const, error: 'file-required' };
+      if (!NEWS_IMAGE_TYPES.includes(file.mimetype)) return { ok: false as const, error: 'news-image-type' };
+      const documentId = await this.documents.upload(tx, orgId, callerId, file, { table: 'websites', id: orgId });
+      await tx.execute(sql`UPDATE websites SET background = 'picture', background_document_id = ${documentId}::uuid WHERE organization_id = ${orgId}::uuid`);
+      if (site.background_document_id) await this.documents.remove(tx, site.background_document_id);
+      return { ok: true as const, callerId, documentId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'website.design', 'website', orgId);
+    return { ok: true, documentId: result.documentId };
+  }
+
+  /** Removes the site's own background picture (the background then is none). */
+  @Delete('background')
+  async removeBackground(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const [site] = (await tx.execute(sql`SELECT background, background_document_id FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { background: string | null; background_document_id: string | null }[];
+      if (!site) return { ok: false as const, error: 'not-found' };
+      await tx.execute(sql`UPDATE websites SET background_document_id = null, background = CASE WHEN background = 'picture' THEN null ELSE background END WHERE organization_id = ${orgId}::uuid`);
+      if (site.background_document_id) await this.documents.remove(tx, site.background_document_id);
+      return { ok: true as const, callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'website.design', 'website', orgId);
+    return { ok: true };
+  }
+
   /** A picture for a page's text, which then shows it as `![alt](doc:<id>)`. */
   @Post('pages/:id/images')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1 } }))
@@ -618,7 +668,7 @@ export class WebsiteController {
     const doc = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId || !UUID.test(documentId)) return undefined;
-      const ours = (await tx.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table IN ('website_pages', 'website_albums') AND id = ${documentId}::uuid`)).rows.length > 0;
+      const ours = (await tx.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table IN ('website_pages', 'website_albums', 'websites') AND id = ${documentId}::uuid`)).rows.length > 0;
       return ours ? this.documents.get(tx, documentId) : undefined;
     });
     if (!doc) {

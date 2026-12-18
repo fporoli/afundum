@@ -222,6 +222,7 @@
     <include file="205-website-moving.sql" relativeToChangelogFile="true"/>
     <include file="206-website-import.sql" relativeToChangelogFile="true"/>
     <include file="207-website-views.sql" relativeToChangelogFile="true"/>
+    <include file="208-website-background.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

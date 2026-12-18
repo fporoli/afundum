@@ -5,7 +5,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteBackground, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -97,6 +97,8 @@ interface Site {
   orgId: string; slug: string; name: string; membersOnly: boolean; ownDomain: string | null; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown;
   /** Its typefaces (null: the design's own). */
   font: SiteFont | null; headingFont: SiteFont | null;
+  /** Its background (null: the design's ground) and its own picture for one. */
+  background: SiteBackground | null; backgroundDocumentId: string | null;
   /** The members' page in the menu, under its own title ('' : the language's). */
   membersMenu: boolean; membersTitle: string;
   /** The old site's addresses and where they lead (a 301). */
@@ -175,12 +177,12 @@ export class PublicSiteController {
   /** A website by a condition on `websites w`, while its organization has the module on. */
   private async siteWhere(db: Db, where: SQL): Promise<Site | null> {
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", w.redirects, o.name AS "orgName", o.settings -> 'branding' AS branding,
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", w.redirects, w.background, w.background_document_id AS "backgroundDocumentId", o.name AS "orgName", o.settings -> 'branding' AS branding,
         CASE WHEN w.own_domain_verified_at IS NOT NULL THEN w.own_domain END AS "ownDomain"
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE ${where}`)).rows as unknown as Site[];
     return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer),
-      font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE), redirects: readRedirects(row.redirects) } : null;
+      font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE), redirects: readRedirects(row.redirects), background: cleanSiteBackground(row.background), backgroundDocumentId: row.backgroundDocumentId ?? null } : null;
   }
 
   private host(req: Request): string | undefined {
@@ -189,7 +191,8 @@ export class PublicSiteController {
 
   /** The stylesheet's version: its design, and a hash of its typefaces and own CSS when it has either. */
   private styleVersion(site: Site): string {
-    const own = site.customCss.trim() || site.font || site.headingFont ? `${site.font ?? ''}/${site.headingFont ?? ''}/${site.customCss}` : '';
+    const own = site.customCss.trim() || site.font || site.headingFont || site.background
+      ? `${site.font ?? ''}/${site.headingFont ?? ''}/${site.background ?? ''}/${site.backgroundDocumentId ?? ''}/${site.customCss}` : '';
     return own ? `${site.template}-${createHash('sha256').update(own).digest('hex').slice(0, 10)}` : site.template;
   }
 
@@ -273,7 +276,12 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
-    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }));
+    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site)));
+  }
+
+  /** The site's background for its stylesheet: its own picture from the site (`images/<id>`, beside the stylesheet). */
+  private backgroundOf(site: Site): { kind: SiteBackground; picture: string | null } | null {
+    return site.background ? { kind: site.background, picture: site.backgroundDocumentId ? `images/${site.backgroundDocumentId}` : null } : null;
   }
 
   /**
@@ -357,6 +365,7 @@ export class PublicSiteController {
     const linked = db && site
       ? (await db.execute(sql`SELECT 1 FROM documents d WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND (
             d.source_table = 'website_albums'
+            OR (d.source_table = 'websites' AND EXISTS (SELECT 1 FROM websites w WHERE w.organization_id = d.organization_id AND w.background_document_id = d.id))
             OR (d.source_table = 'website_pages' AND EXISTS (SELECT 1 FROM website_pages p WHERE p.id::text = d.source_table_id AND NOT p.draft))
             OR (d.source_table = 'news_posts' AND EXISTS (SELECT 1 FROM news_posts n WHERE n.id = d.source_table_id
               AND n.organization_id = ${site.orgId}::uuid AND n.on_website AND n.published_at IS NOT NULL)))`)).rows.length > 0
@@ -914,7 +923,7 @@ export class PublicSiteController {
     const shell = this.shellOf(site, asSite, pages, viewer, await this.hasMembersPage(db, site));
     const html = siteHtml({ ...shell, pageTitle: draft.title, headTitle: draft.seo_title || undefined, path: here, bodyHtml,
       hero: draft.hero_document_id ? { src: `/images/${draft.hero_document_id}`, text: draft.hero_text } : null });
-    return { ok: true, html, css: await inlineFonts(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont })) };
+    return { ok: true, html, css: await inlineFonts(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site))) };
   }
 
   /**

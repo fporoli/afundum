@@ -39,8 +39,15 @@ export const websites = pgTable("websites", {
 	members_menu: boolean().default(true).notNull(),
 	members_title: text(),
 	redirects: jsonb().default([]).notNull(),
+	background: text(),
+	background_document_id: uuid(),
 }, (table) => [
 	uniqueIndex("idx_websites_own_domain").using("btree", table.own_domain.asc().nullsLast()).where(sql`(own_domain_verified_at IS NOT NULL)`),
+	foreignKey({
+			columns: [table.background_document_id],
+			foreignColumns: [documents.id],
+			name: "websites_background_document_id_fkey"
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.organization_id],
 			foreignColumns: [organizations.id],
@@ -48,6 +55,7 @@ export const websites = pgTable("websites", {
 		}).onDelete("cascade"),
 	unique("websites_name_key").on(table.name),
 	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("websites_background_check", sql`(background IS NULL) OR (background = ANY (ARRAY['mountains'::text, 'contours'::text, 'pitch'::text, 'dots'::text, 'waves'::text, 'confetti'::text, 'linen'::text, 'stripes'::text, 'picture'::text]))`),
 	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
 	check("websites_font_check", sql`(font IS NULL) OR (font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),
 	check("websites_heading_font_check", sql`(heading_font IS NULL) OR (heading_font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),
