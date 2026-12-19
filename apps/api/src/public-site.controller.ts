@@ -12,7 +12,7 @@ import { OrganizationsService } from './organizations.service';
 import { Public, type AuthenticatedRequest } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, embedLookCss, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteFontFile, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, embedLookCss, membersOnlyPage, notFoundPage, pageBodyHtml, picturePageHtml, robotsTxt, siteCss, siteFontFile, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -701,6 +701,32 @@ export class PublicSiteController {
     if (!db || !site || !(await this.orgs.moduleOn(db, site.orgId, 'events'))) return null;
     const e = await signupEvent(db, site.orgId, String(id ?? ''));
     return e && e.onWebsite ? { db, site, e } : null;
+  }
+
+  /**
+   * A picture of an album, big, on a page of the site (`picturePageHtml`; the `gallery` block links here, `from` the
+   * gallery's page to go back to); on a site only for members only for them.
+   */
+  @Public()
+  @Get('public/site/_picture/:id')
+  async picturePage(@Param('id') id: string, @Query('from') fromQ: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const db = this.db.getDb();
+    const site = db && UUID.test(String(id ?? '')) ? await this.site(db, this.host(req)) : null;
+    const [album] = db && site ? (await db.execute(sql`
+      SELECT a.title, to_char(a.day, 'YYYY-MM-DD') AS day, a.captions,
+             (SELECT json_agg(p.id ORDER BY p.created_at, p.id) FROM documents p
+              WHERE p.organization_id = a.organization_id AND p.source_table = 'website_albums' AND p.source_table_id = a.id) AS pictures
+      FROM documents d JOIN website_albums a ON a.id = d.source_table_id AND a.organization_id = d.organization_id
+      WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND d.source_table = 'website_albums'`)).rows as { title: string; day: string; captions: Record<string, string> | null; pictures: string[] }[] : [];
+    if (!db || !site || !album) return this.notFound(res);
+    const from = cleanPagePath(fromQ) ?? '';
+    const viewer = await this.admitted(db, site, req, res, siteReturnPath(`_picture/${id}`));
+    if (viewer === false) return;
+    const index = album.pictures.indexOf(String(id).toLowerCase());
+    const caption = typeof album.captions?.[album.pictures[index]] === 'string' ? album.captions[album.pictures[index]] : '';
+    const bodyHtml = picturePageHtml({ lang: site.language, base: this.base(req), album, id: album.pictures[index], caption, index, count: album.pictures.length,
+      prev: album.pictures[index - 1] ?? null, next: album.pictures[index + 1] ?? null, back: `${this.base(req)}/${from}`, from });
+    await this.ownPage(db, site, req, res, viewer, { title: album.title, bodyHtml });
   }
 
   /** A date's page with its sign-up form (`?state=sent` after sending); on a site only for members only for them. */

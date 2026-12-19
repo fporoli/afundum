@@ -224,6 +224,7 @@
     <include file="207-website-views.sql" relativeToChangelogFile="true"/>
     <include file="208-website-background.sql" relativeToChangelogFile="true"/>
     <include file="209-website-photos.sql" relativeToChangelogFile="true"/>
+    <include file="210-album-captions.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

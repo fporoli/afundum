@@ -202,20 +202,27 @@ registerWebsiteBlocks('news', [{
   },
 }]);
 
-/** The albums, the latest twelve with pictures: title, day, the pictures linking to themselves. */
+/**
+ * The albums, the latest twelve with pictures: title, day, the pictures, each with its text on hover (and as its
+ * `alt`), leading to its own page with the big picture (`picturePageHtml`, `<site>/_picture/<id>`).
+ */
 registerWebsiteBlocks('website', [{
   id: 'gallery',
   names: { en: 'Picture gallery', de: 'Bildergalerie', fr: 'Galerie de photos', it: 'Galleria fotografica' },
   render: async (ctx) => {
     const rows = (await ctx.db.execute(sql`
-      SELECT a.title, to_char(a.day, 'YYYY-MM-DD') AS day,
+      SELECT a.title, to_char(a.day, 'YYYY-MM-DD') AS day, a.captions,
              (SELECT COALESCE(json_agg(d.id ORDER BY d.created_at, d.id), '[]'::json) FROM documents d
               WHERE d.organization_id = a.organization_id AND d.source_table = 'website_albums' AND d.source_table_id = a.id) AS pictures
-      FROM website_albums a WHERE a.organization_id = ${ctx.orgId}::uuid ORDER BY a.day DESC, a.title LIMIT 12`)).rows as { title: string; day: string; pictures: string[] }[];
+      FROM website_albums a WHERE a.organization_id = ${ctx.orgId}::uuid ORDER BY a.day DESC, a.title LIMIT 12`)).rows as { title: string; day: string; captions: Record<string, string> | null; pictures: string[] }[];
     const albums = rows.filter((a) => a.pictures.length);
     if (!albums.length) return '';
+    const from = ctx.path ? `?from=${encodeURIComponent(ctx.path)}` : '';
+    const picture = (id: string, caption: string) => `<a href="${escapeHtml(`${ctx.base}/_picture/${id}${from}`)}"${caption ? ` title="${escapeHtml(caption)}"` : ''}>`
+      + `<img src="${escapeHtml(`${ctx.base}/images/${id}`)}" alt="${escapeHtml(caption)}" loading="lazy" decoding="async">`
+      + `${caption ? `<span class="caption" aria-hidden="true">${escapeHtml(caption)}</span>` : ''}</a>`;
     return `<div class="gallery">${albums.map((a) => `<section><h3>${escapeHtml(a.title)}</h3><div class="when">${escapeHtml(dayText(a.day, ctx.lang))}</div>`
-      + `<div class="pictures">${a.pictures.map((id) => `<a href="${escapeHtml(`${ctx.base}/images/${id}`)}"><img src="${escapeHtml(`${ctx.base}/images/${id}`)}" alt="" loading="lazy" decoding="async"></a>`).join('')}</div></section>`).join('')}</div>`;
+      + `<div class="pictures">${a.pictures.map((id) => picture(id, typeof a.captions?.[id] === 'string' ? a.captions[id] : '')).join('')}</div></section>`).join('')}</div>`;
   },
 }, {
   id: 'contact',
@@ -618,6 +625,24 @@ ${p.bodyHtml}
 `;
 }
 
+/**
+ * A picture of an album on a page of its own (`<site>/_picture/<id>`, from the `gallery` block): big, its text behind
+ * an info button (a `<details>`: no script on the site) when it has one, the way back to the gallery's page
+ * (`back`) and to the album's picture before and after.
+ */
+export function picturePageHtml(p: { lang: string; base: string; album: { title: string; day: string }; id: string; caption: string; index: number; count: number;
+  prev: string | null; next: string | null; back: string; from: string }): string {
+  const link = (id: string) => `${p.base}/_picture/${id}${p.from ? `?from=${encodeURIComponent(p.from)}` : ''}`;
+  const info = t(p.lang, { en: 'About this picture', de: 'Zu diesem Bild', fr: 'À propos de cette photo', it: 'Su questa foto' });
+  return `<div class="picture-page">
+<p class="picture-head"><a href="${escapeHtml(p.back)}">‹ ${escapeHtml(p.album.title)}</a> <span class="muted">${escapeHtml(dayText(p.album.day, p.lang))} · ${p.index + 1} / ${p.count}</span></p>
+<figure class="picture-big"><img src="${escapeHtml(`${p.base}/images/${p.id}`)}" alt="${escapeHtml(p.caption)}">${p.caption
+    ? `<details class="picture-info"><summary title="${escapeHtml(info)}"><span aria-hidden="true">i</span><span class="sr">${escapeHtml(info)}</span></summary><p>${escapeHtml(p.caption)}</p></details>` : ''}</figure>
+<p class="picture-nav">${p.prev ? `<a rel="prev" href="${escapeHtml(link(p.prev))}">‹ ${escapeHtml(t(p.lang, { en: 'Previous', de: 'Vorheriges', fr: 'Précédente', it: 'Precedente' }))}</a>` : '<span></span>'}${p.next
+    ? `<a rel="next" href="${escapeHtml(link(p.next))}">${escapeHtml(t(p.lang, { en: 'Next', de: 'Nächstes', fr: 'Suivante', it: 'Successiva' }))} ›</a>` : ''}</p>
+</div>`;
+}
+
 /** What has a white ground of its own in a piece (cards, tables, fields): its text stays dark when the rest is light. */
 const EMBED_CARDS = '.events li,.board div,.list-card,.list-table table,.tile,.contact .text,.notice,.signin a';
 
@@ -705,6 +730,20 @@ body.embed{background:transparent;margin:0}
 .gallery h3{margin:24px 0 0}
 .gallery .pictures{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
 .gallery .pictures img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.gallery .pictures a{position:relative;display:block;border-radius:8px;overflow:hidden}
+.gallery .caption{position:absolute;left:0;right:0;bottom:0;padding:6px 8px;background:rgba(0,0,0,.66);color:#fff;font-size:.85rem;line-height:1.3;opacity:0;transition:opacity .15s;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.gallery .pictures a:hover .caption,.gallery .pictures a:focus-visible .caption{opacity:1}
+.picture-head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:0 0 12px}
+.picture-big{position:relative;margin:0}
+.picture-big img{display:block;width:100%;max-height:78vh;object-fit:contain;background:#111;border-radius:8px}
+.picture-info summary{list-style:none;position:absolute;z-index:1;top:10px;right:10px;width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font:700 20px/38px Georgia,serif;text-align:center;cursor:pointer}
+.picture-info summary::-webkit-details-marker{display:none}
+.picture-info summary:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.picture-info[open] summary{background:#fff;color:#111}
+.picture-info{position:absolute;top:0;left:0;right:0}
+.picture-info p{margin:0;padding:16px 60px 16px 16px;background:rgba(0,0,0,.72);color:#fff;border-radius:8px 8px 0 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.picture-nav{display:flex;justify-content:space-between;margin:12px 0 0}
 .contact{display:grid;gap:14px;max-width:560px}
 .contact label{display:grid;gap:4px;font-weight:600}
 .contact input,.contact textarea,.contact select,.directory-search input{font:inherit;font-weight:400;padding:10px 12px;border:1px solid #c9d1da;border-radius:8px;background:#fff;color:inherit}

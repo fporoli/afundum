@@ -36,7 +36,7 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, embedLookSegment, type EmbedLook, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, embedLookSegment, type EmbedLook, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
@@ -59,7 +59,7 @@ const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
 interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string; draft?: boolean; importedFrom?: string | null }
 interface BlockInfo { id: string; names: Record<string, string> }
-interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[] }
+interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[]; /** A text per picture (by its id), optional. */ captions?: Record<string, string> }
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
@@ -1435,7 +1435,7 @@ function AlbumDialog({ album, events, base, authHeaders, onClose }: {
     setBusy(true);
     setError(null);
     try {
-      const body = { title: draft.title, day: draft.day, eventId: draft.eventId };
+      const body = { title: draft.title, day: draft.day, eventId: draft.eventId, captions: draft.captions ?? {} };
       const res = await apiRequest<{ ok: true; id?: string }>(draft.id ? `${base}/albums/${draft.id}` : `${base}/albums`, { method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
       if (!res.ok) { fail(res); return null; }
       const id = draft.id || res.data.id || '';
@@ -1523,8 +1523,11 @@ function AlbumDialog({ album, events, base, authHeaders, onClose }: {
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1 }}>
             {draft.pictures.map((p) => (
               <Box key={p} sx={{ position: 'relative' }}>
-                <PagePicture url={`${base}/albums/${draft.id}/pictures/${p}`} authHeaders={authHeaders} alt=""
+                <PagePicture url={`${base}/albums/${draft.id}/pictures/${p}`} authHeaders={authHeaders} alt={draft.captions?.[p] ?? ''}
                   sx={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 1, display: 'block' }} />
+                <TextField size="small" fullWidth multiline maxRows={3} placeholder={t('website.album.caption')} aria-label={t('website.album.caption')}
+                  value={draft.captions?.[p] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, captions: { ...(d.captions ?? {}), [p]: e.target.value.replace(/\n/g, ' ') } }))}
+                  slotProps={{ htmlInput: { maxLength: MAX_PICTURE_CAPTION } }} sx={{ mt: 0.5, '& textarea': { fontSize: 13 } }} />
                 <Tooltip title={t('website.album.removePicture')}>
                   <IconButton size="small" aria-label={t('website.album.removePicture')} disabled={busy} onClick={() => void removePicture(p)}
                     sx={{ position: 'absolute', top: 4, right: 4, bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' } }}>

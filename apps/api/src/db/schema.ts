@@ -2053,6 +2053,7 @@ export const website_albums = pgTable("website_albums", {
 	title: text().notNull(),
 	day: date().notNull(),
 	event_id: uuid(),
+	captions: jsonb().default({}).notNull(),
 }, (table) => [
 	index("idx_website_albums_org").using("btree", table.organization_id.asc().nullsLast(), table.day.desc().nullsFirst()),
 	foreignKey({
@@ -2066,6 +2067,7 @@ export const website_albums = pgTable("website_albums", {
 			name: "website_albums_organization_id_fkey"
 		}).onDelete("cascade"),
 	pgPolicy("website_albums_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("website_albums_captions_check", sql`jsonb_typeof(captions) = 'object'::text`),
 ]);
 
 export const organization_mail = pgTable("organization_mail", {

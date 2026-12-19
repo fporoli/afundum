@@ -1050,6 +1050,7 @@ erDiagram
         text title
         date day
         uuid event_id FK "optional; SET NULL"
+        jsonb captions "picture id to its text, at most 300 characters (210)"
     }
 ```
 

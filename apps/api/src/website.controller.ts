@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
 import { parseBranding } from '@apensum/shared/branding';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
@@ -96,6 +96,22 @@ export function cleanAlbum(raw: unknown): { ok: true; value: { title: string; da
   return { ok: true, value: { title, day, eventId } };
 }
 
+/**
+ * An album's picture texts from the editor (`captions`: picture id to text): one line each, at most
+ * `MAX_PICTURE_CAPTION`, only for the album's own pictures (`pictures`), the empty ones left out; null when too long.
+ */
+export function cleanCaptions(raw: unknown, pictures: readonly string[]): Record<string, string> | null {
+  const r = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const id of pictures) {
+    const v = r[id];
+    const text = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+    if (text.length > MAX_PICTURE_CAPTION) return null;
+    if (text) out[id] = text;
+  }
+  return out;
+}
+
 /** The contact address: empty for none, else a valid e-mail; undefined when it is not one. */
 export function cleanContactEmail(v: unknown): string | null | undefined {
   const s = typeof v === 'string' ? v.trim() : '';
@@ -162,7 +178,7 @@ export class WebsiteController {
       const modules = await this.orgs.modules(tx, orgId);
       const blocks = websiteBlocksFor(modules).map((b) => ({ id: b.id, names: b.names }));
       const albums = (await tx.execute(sql`
-        SELECT a.id, a.title, to_char(a.day, 'YYYY-MM-DD') AS day, a.event_id AS "eventId",
+        SELECT a.id, a.title, to_char(a.day, 'YYYY-MM-DD') AS day, a.event_id AS "eventId", a.captions,
                (SELECT COALESCE(json_agg(d.id ORDER BY d.created_at, d.id), '[]'::json) FROM documents d
                 WHERE d.organization_id = a.organization_id AND d.source_table = 'website_albums' AND d.source_table_id = a.id) AS pictures
         FROM website_albums a WHERE a.organization_id = ${orgId}::uuid ORDER BY a.day DESC, a.title`)).rows;
@@ -720,6 +736,15 @@ export class WebsiteController {
       if (!c.ok) return c;
       if (!(await this.eventOk(tx, orgId, c.value.eventId))) return { ok: false as const, error: 'not-found' };
       await tx.execute(sql`UPDATE website_albums SET title = ${c.value.title}, day = ${c.value.day}::date, event_id = ${c.value.eventId}::uuid WHERE id = ${row.id}::uuid`);
+      // The pictures' texts when sent (kept when not), for the album's own pictures only.
+      const raw = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+      if (raw.captions !== undefined) {
+        const pictures = ((await tx.execute(sql`SELECT id FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_albums' AND source_table_id = ${row.id}`)).rows as { id: string }[]).map((d) => d.id);
+        const captions = cleanCaptions(raw.captions, pictures);
+        if (!captions) return { ok: false as const, error: 'website-text-too-long' };
+        await tx.execute(sql`UPDATE website_albums SET captions = ${JSON.stringify(captions)}::jsonb WHERE id = ${row.id}::uuid`);
+        return { ok: true as const, callerId, v: { ...c.value, captions } };
+      }
       return { ok: true as const, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -784,6 +809,7 @@ export class WebsiteController {
       if (!callerId) return { ok: false as const, error: 'forbidden' };
       if (!(await this.albumPicture(tx, orgId, id, documentId))) return { ok: false as const, error: 'not-found' };
       await this.documents.remove(tx, documentId);
+      await tx.execute(sql`UPDATE website_albums SET captions = captions - ${documentId.toLowerCase()} WHERE id = ${id}::uuid`);
       return { ok: true as const, callerId };
     });
     if (!result) return { ok: true, offline: true };

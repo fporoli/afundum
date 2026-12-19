@@ -506,6 +506,8 @@ export function parentProblem(page: { id: string | null; path: string }, parentI
 
 /** The most pictures an album holds; a contact message's longest text. */
 export const MAX_ALBUM_PICTURES = 60;
+/** A picture's text in an album (`website_albums.captions`), optional: one line. */
+export const MAX_PICTURE_CAPTION = 300;
 export const MAX_CONTACT_MESSAGE = 5000;
 
 /** The longest own stylesheet and HTML frame a website may have. */
