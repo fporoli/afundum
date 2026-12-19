@@ -28,17 +28,24 @@ import type { AuthenticatedRequest } from './jwt.guard';
  */
 
 /** The licensed modules of this instance (core and installed plugins). */
-export function licensableModules(): { id: string; caption: string }[] {
+export function licensableModules(): { id: string; caption: string; plans?: readonly string[] }[] {
   // With a hosted instance's free test (HOSTED_SEAT_LIMIT), more people than the limit is a license too (seats.ts).
   const core = coreLicenseEntry();
-  return [...(core ? [core] : []), ...MODULES.filter((m) => m.licensed).map((m) => ({ id: m.id, caption: m.caption }))];
+  return [...(core ? [core] : []), ...MODULES.filter((m) => m.licensed).map((m) => ({ id: m.id, caption: m.caption, ...(m.plans ? { plans: m.plans } : {}) }))];
 }
 
-/** `{ validUntil: 'YYYY-MM-DD' | null }`: null = open-ended. */
-export function parseLicenseBody(body: unknown): { ok: true; validUntil: string | null } | { ok: false; error: string } {
-  const v = (body as { validUntil?: unknown } | null)?.validUntil;
-  if (v === null || v === undefined || v === '') return { ok: true, validUntil: null };
-  if (typeof v === 'string' && isIsoDate(v)) return { ok: true, validUntil: v };
+/**
+ * `{ validUntil: 'YYYY-MM-DD' | null, plan?: string | null }`: null = open-ended; `plan` one of `plans` (the module's,
+ * modules.ts), null or missing = no plan, no limit.
+ */
+export function parseLicenseBody(body: unknown, plans: readonly string[] = []): { ok: true; validUntil: string | null; plan: string | null } | { ok: false; error: string } {
+  const b = body as { validUntil?: unknown; plan?: unknown } | null;
+  const p = b?.plan;
+  if (p !== null && p !== undefined && p !== '' && (typeof p !== 'string' || !plans.includes(p))) return { ok: false, error: 'invalid-plan' };
+  const plan = typeof p === 'string' && p ? p : null;
+  const v = b?.validUntil;
+  if (v === null || v === undefined || v === '') return { ok: true, validUntil: null, plan };
+  if (typeof v === 'string' && isIsoDate(v)) return { ok: true, validUntil: v, plan };
   return { ok: false, error: 'invalid-date' };
 }
 
@@ -79,7 +86,7 @@ export class OperatorController {
            FROM organization_memberships m JOIN users u ON u.id = m.user_id
            JOIN membership_roles mr ON mr.membership_id = m.id JOIN roles r ON r.id = mr.role_id
            WHERE m.organization_id = o.id AND m.status = 'active' AND r.name = 'owner'), '{}') AS owners,
-        coalesce((SELECT jsonb_agg(jsonb_build_object('moduleId', l.module_id, 'validUntil', l.valid_until::text,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('moduleId', l.module_id, 'validUntil', l.valid_until::text, 'plan', l.plan,
              'expired', l.valid_until IS NOT NULL AND l.valid_until < (now() AT TIME ZONE 'Europe/Zurich')::date) ORDER BY l.module_id) -- real time: licenses are contracts in real time
            FROM organization_licenses l WHERE l.organization_id = o.id), '[]'::jsonb) AS licenses
       FROM organizations o WHERE o.id <> ${OPERATOR_ORG_ID} ORDER BY lower(o.name), o.id`);
@@ -97,7 +104,8 @@ export class OperatorController {
     if (!all && !licensableModules().some((m) => m.id === moduleId)) return { ok: false, error: 'unknown-module' };
     const moduleIds = all ? licensableModules().map((m) => m.id) : [moduleId];
     if (!moduleIds.length) return { ok: false, error: 'unknown-module' };
-    const input = parseLicenseBody(body);
+    // A plan only for one module (the one granted, from its `plans`).
+    const input = parseLicenseBody(body, all ? [] : (licensableModules().find((m) => m.id === moduleId)?.plans ?? []));
     if (!input.ok) return input;
     if (!UUID.test(orgId) || orgId === OPERATOR_ORG_ID) return { ok: false, error: 'unknown-organization' };
     const org = await db.execute(sql`SELECT 1 FROM organizations WHERE id = ${orgId}`);
@@ -105,14 +113,14 @@ export class OperatorController {
     // One statement, so there is no license change without its audit entry.
     await db.execute(sql`
       WITH changed AS (
-        INSERT INTO organization_licenses (organization_id, module_id, valid_until)
-        SELECT ${orgId}::uuid, m, ${input.validUntil}::date FROM unnest(${`{${moduleIds.join(',')}}`}::text[]) AS m
-        ON CONFLICT (organization_id, module_id) DO UPDATE SET valid_until = EXCLUDED.valid_until
-        WHERE organization_licenses.valid_until IS DISTINCT FROM EXCLUDED.valid_until
-        RETURNING organization_id, module_id, valid_until
+        INSERT INTO organization_licenses (organization_id, module_id, valid_until, plan)
+        SELECT ${orgId}::uuid, m, ${input.validUntil}::date, ${input.plan}::text FROM unnest(${`{${moduleIds.join(',')}}`}::text[]) AS m
+        ON CONFLICT (organization_id, module_id) DO UPDATE SET valid_until = EXCLUDED.valid_until, plan = EXCLUDED.plan
+        WHERE (organization_licenses.valid_until, organization_licenses.plan) IS DISTINCT FROM (EXCLUDED.valid_until, EXCLUDED.plan)
+        RETURNING organization_id, module_id, valid_until, plan
       )
       INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id, metadata)
-      SELECT organization_id, ${operatorId}::uuid, 'license.grant', 'module', module_id, jsonb_build_object('until', valid_until, 'by', 'super admin')
+      SELECT organization_id, ${operatorId}::uuid, 'license.grant', 'module', module_id, jsonb_build_object('until', valid_until, 'plan', plan, 'by', 'super admin')
       FROM changed`);
     return { ok: true };
   }

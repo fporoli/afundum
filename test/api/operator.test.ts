@@ -52,11 +52,21 @@ function setup(operators: string[]) {
 }
 
 test('license body: a date or open-ended, nothing else', () => {
-  assert.deepEqual(parseLicenseBody({ validUntil: '2027-12-31' }), { ok: true, validUntil: '2027-12-31' });
-  assert.deepEqual(parseLicenseBody({}), { ok: true, validUntil: null });
-  assert.deepEqual(parseLicenseBody({ validUntil: null }), { ok: true, validUntil: null });
+  assert.deepEqual(parseLicenseBody({ validUntil: '2027-12-31' }), { ok: true, validUntil: '2027-12-31', plan: null });
+  assert.deepEqual(parseLicenseBody({}), { ok: true, validUntil: null, plan: null });
+  assert.deepEqual(parseLicenseBody({ validUntil: null }), { ok: true, validUntil: null, plan: null });
   assert.deepEqual(parseLicenseBody({ validUntil: '31.12.2027' }), { ok: false, error: 'invalid-date' });
   assert.deepEqual(parseLicenseBody({ validUntil: 20271231 }), { ok: false, error: 'invalid-date' });
+});
+
+test('license body: a plan only one of the module\'s', () => {
+  const plans = ['free', 'medium'];
+  assert.deepEqual(parseLicenseBody({ validUntil: '2027-12-31', plan: 'medium' }, plans), { ok: true, validUntil: '2027-12-31', plan: 'medium' });
+  assert.deepEqual(parseLicenseBody({ plan: '' }, plans), { ok: true, validUntil: null, plan: null });
+  assert.deepEqual(parseLicenseBody({ plan: null }, plans), { ok: true, validUntil: null, plan: null });
+  assert.deepEqual(parseLicenseBody({ plan: 'huge' }, plans), { ok: false, error: 'invalid-plan' });
+  // A module without plans (or `*`, every module at once) takes none.
+  assert.deepEqual(parseLicenseBody({ plan: 'medium' }), { ok: false, error: 'invalid-plan' });
 });
 
 test('someone who is no operator gets nothing and changes nothing', async () => {
@@ -141,4 +151,14 @@ test('AI limits and the instance overview: operators only; a limit is checked, s
   assert.deepEqual(await controller.setAiLimit(OPERATOR_ORG_ID, { monthlyLimitChf: 5 }, as('op')), { ok: false, error: 'unknown-organization' });
   assert.deepEqual(await controller.setAiLimit(ORG, { monthlyLimitChf: 25.555 }, as('op')), { ok: false, error: 'unknown-organization' }, 'no such organization in the fake database');
   assert.deepEqual(audits, []);
+});
+
+test('license CLI flags: --until and --plan, each once, in any order', async () => {
+  const { licenseFlags } = await import('../../apps/api/src/cli/operator');
+  assert.deepEqual(licenseFlags([]), {});
+  assert.deepEqual(licenseFlags(['--plan', 'medium', '--until', '2027-12-31']), { plan: 'medium', until: '2027-12-31' });
+  assert.equal(licenseFlags(['--plan']), null);
+  assert.equal(licenseFlags(['--plan', 'a', '--plan', 'b']), null);
+  assert.equal(licenseFlags(['--size', 'a']), null);
+  assert.equal(licenseFlags(['--plan', '--until']), null);
 });

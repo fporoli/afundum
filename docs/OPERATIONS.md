@@ -213,7 +213,7 @@ An organization's owners decide who is owner, admin and HR; an organization with
 docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js owner list <slug or id>
 docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js owner set <slug or id> <e-mail>
 docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js license list <slug or id>
-docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js license grant <slug or id> <module> [--until YYYY-MM-DD]
+docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js license grant <slug or id> <module> [--until YYYY-MM-DD] [--plan <plan>]
 docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js license revoke <slug or id> <module>
 docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js operators list
 docker exec <slug>-<env>-api node apps/api/dist/cli/operator.js operators grant <e-mail>

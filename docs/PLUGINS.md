@@ -60,7 +60,8 @@ plugins/<id>/
   Switching it off removes the listed permission objects for everyone in the organization, so the plugin's pages disappear and its endpoints refuse (`can()` fails).\
   Its texts are `modules.<id>` and `modules.<id>.description`.\
   `"licensed": true` makes it a paid module: off by default, on only with a license from the instance's operator (`organization_licenses`, the operator CLI) and switched on by the admin (`PUT organizations/:id/modules` returns `module-licensed` without a license; SQL of your own that looks at the module switch checks the license too).\
-  `"seats": true` (only with `licensed`) lets its license also lift a hosted instance's limit of people (`HOSTED_SEAT_LIMIT`), as the license `core` does: for a module whose price covers the organization's accounts.
+  `"seats": true` (only with `licensed`) lets its license also lift a hosted instance's limit of people (`HOSTED_SEAT_LIMIT`), as the license `core` does: for a module whose price covers the organization's accounts.\
+  `"plans": ["free", …]` (only with `licensed`) names the plans a license can carry (`organization_licenses.plan`, captions `<caption>.plan.<id>` in the plugin's texts), and `"freePlan": "free"` the one an organization gets by switching the module on (docs/dev/FEATURES.md); the plugin reads the plan with `licensePlan(db, orgId, module)` (`undefined` without a license, `null` one without a plan) and sets its limits, and `ownDomain` in its `ApiPlugin` may hold the website's own domain back by it.
 - `permissions` (optional) adds permission objects to the catalogue (`packages/shared/src/permissions.ts`, `registerPermissionObjects`): the API grants and checks them, the roles editor lists them (navbar objects under Pages, sections under "Plugin sections").\
   Grant others' data to HR (and by reporting line to managers), never to admin or developer; `owner` holds none.\
   An id the core or another plugin already uses is refused.\

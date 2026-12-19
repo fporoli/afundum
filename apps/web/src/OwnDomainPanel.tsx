@@ -47,8 +47,11 @@ function DnsRecord({ kind, name, short, value, found }: { kind: string; name: st
  * The website's own domain (own-domain.ts): `www.` and a domain the club has; two records at its provider (a CNAME to
  * the site, a TXT with a code), then "Check DNS"; once both are found the site answers there.
  */
-export function OwnDomainPanel({ base, authHeaders, info, onChanged }: {
-  base: string; authHeaders: () => Promise<Record<string, string>>; info: OwnDomainInfo | null; onChanged: () => void;
+export function OwnDomainPanel({ base, authHeaders, info, allowed = true, onChanged }: {
+  base: string; authHeaders: () => Promise<Record<string, string>>; info: OwnDomainInfo | null;
+  /** Whether the organization's plan allows a new own domain (a verified one stays; one can always be taken away). */
+  allowed?: boolean;
+  onChanged: () => void;
 }) {
   const { t } = useI18n();
   const [domain, setDomain] = useState(info?.domain ?? '');
@@ -89,11 +92,12 @@ export function OwnDomainPanel({ base, authHeaders, info, onChanged }: {
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">{t('website.domain.hint')}</Typography>
           {error && <Alert severity="error">{error}</Alert>}
+          {!allowed && !info?.verified && <Alert severity="info">{t('website.domain.plan')}</Alert>}
           <Stack direction="row" spacing={1} alignItems="flex-start">
             <TextField size="small" label={t('website.domain.field')} placeholder="www.mein-verein.ch" value={domain} onChange={(e) => setDomain(e.target.value)} sx={{ flex: 1 }}
               error={domain.trim() !== '' && cleaned === null} helperText={domain.trim() !== '' && cleaned === null ? t('errors.website-invalid-domain') : t('website.domain.fieldHint')}
               slotProps={{ htmlInput: { spellCheck: false, inputMode: 'url', maxLength: 253 } }} />
-            <Button variant="contained" disabled={busy || cleaned === null || cleaned === (info?.domain ?? '')} onClick={() => void save(cleaned ?? '')}>{t('website.domain.save')}</Button>
+            <Button variant="contained" disabled={busy || cleaned === null || cleaned === (info?.domain ?? '') || (!allowed && cleaned !== '')} onClick={() => void save(cleaned ?? '')}>{t('website.domain.save')}</Button>
             {info && <Button color="error" disabled={busy} onClick={() => void save('')}>{t('website.domain.remove')}</Button>}
           </Stack>
           {info && (

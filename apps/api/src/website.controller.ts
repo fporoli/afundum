@@ -17,7 +17,7 @@ import { embeddableBlocks, websiteBlocksFor } from './website';
 import { membersPageAddress, membersPageModules } from './members-page';
 import { clock } from './clock';
 import { siteReturnPath, siteTicket } from './site-session';
-import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainsOn, websiteAddress } from './own-domain';
+import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainAllowed, ownDomainsOn, websiteAddress } from './own-domain';
 import { azureOpenAiAvailable } from './ai-budget.service';
 import { fetchableUrl } from './safe-fetch';
 import { WebsiteImportService } from './website-import.service';
@@ -195,6 +195,8 @@ export class WebsiteController {
         domain: sitesDomain(),
         // The site's own domain (own-domain.ts): what DNS must say for it, whether it is verified.
         ownDomainsOn: ownDomainsOn(),
+        // Whether the organization may give it a new own domain (a module's plan, ApiPlugin.ownDomain).
+        ownDomainAllowed: await ownDomainAllowed(tx, orgId),
         ownDomain: site?.own_domain && site.own_domain_token ? {
           domain: site.own_domain, verified: !!site.own_domain_verified_at,
           cname: { name: site.own_domain, value: `${site.name}.${sitesDomain() ?? ''}` }, txt: ownDomainRecord(site.own_domain, site.own_domain_token),
@@ -302,7 +304,7 @@ export class WebsiteController {
 
   /**
    * Sets the site's own domain (`www.` only, never one of this instance's) or takes it away (''): a new one gets a
-   * new token and is not verified; the same one keeps both.
+   * new token and is not verified; the same one keeps both. A new one only where a module's plan allows it (ownDomainAllowed).
    */
   @Put('domain')
   async setDomain(@Param('orgId') orgId: string, @Body() body: { domain?: unknown }, @Req() req: AuthenticatedRequest) {
@@ -315,6 +317,8 @@ export class WebsiteController {
       const [w] = (await tx.execute(sql`SELECT own_domain FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { own_domain: string | null }[];
       if (!w) return { ok: false as const, error: 'website-not-found' };
       if ((w.own_domain ?? '') === domain) return { ok: true as const, callerId, changed: false };
+      // A new domain only where the organization's plan allows one (taking it away always).
+      if (domain && !(await ownDomainAllowed(tx, orgId))) return { ok: false as const, error: 'website-own-domain-plan' };
       await tx.execute(sql`UPDATE websites SET own_domain = ${domain || null}, own_domain_token = ${domain ? newOwnDomainToken() : null}, own_domain_verified_at = NULL
         WHERE organization_id = ${orgId}::uuid`);
       return { ok: true as const, callerId, changed: true };
@@ -338,6 +342,8 @@ export class WebsiteController {
       if (!callerId) return { ok: false as const, error: 'forbidden' };
       const [w] = (await tx.execute(sql`SELECT name, own_domain, own_domain_token, own_domain_verified_at FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { name: string; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
       if (!w?.own_domain || !w.own_domain_token) return { ok: false as const, error: 'website-not-found' };
+      // One not verified yet is verified only where the plan allows an own domain (a verified one stays).
+      if (!w.own_domain_verified_at && !(await ownDomainAllowed(tx, orgId))) return { ok: false as const, error: 'website-own-domain-plan' };
       return { ok: true as const, callerId, name: w.name, domain: w.own_domain, token: w.own_domain_token, verified: !!w.own_domain_verified_at };
     });
     if (!read) return { ok: true, offline: true };

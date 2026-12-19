@@ -23,6 +23,8 @@ interface ModuleEntry {
   defaultEnabled: boolean;
   /** A paid module: it needs the operator's license. */
   licensed?: boolean;
+  /** A paid module's free plan: switching it on gives a license on that plan (the module sets its limits). */
+  freePlan?: string;
 }
 
 /**
@@ -46,6 +48,8 @@ export default function ModuleSettings({
   const [modules, setModules] = useState<Record<string, boolean>>({});
   /** Valid licenses: module id -> last day, null = open-ended. */
   const [licenses, setLicenses] = useState<Record<string, string | null>>({});
+  /** The valid licenses' plans: module id -> plan (null = none, no limit). */
+  const [plans, setPlans] = useState<Record<string, string | null>>({});
   /** Licensed modules whose license ended: on, read only (until ordered or switched off). */
   const [readOnly, setReadOnly] = useState<string[]>([]);
   /** Trials taken: module id -> their last day (one per module, ever). */
@@ -74,6 +78,7 @@ export default function ModuleSettings({
         setCatalogue(Array.isArray(data?.catalogue) ? data.catalogue : []);
         setModules(data?.modules ?? {});
         setLicenses(data?.licenses ?? {});
+        setPlans(data?.plans ?? {});
         setTrials(data?.trials ?? {});
         setReadOnly(Array.isArray(data?.readOnly) ? data.readOnly : []);
         setCanManage(data?.canManage === true);
@@ -123,11 +128,15 @@ export default function ModuleSettings({
     const licensed = m.id in licenses;
     const until = licenses[m.id] ?? null;
     const trial = licensed && until !== null && trials[m.id] === until;
+    const plan = licensed ? plans[m.id] ?? null : null;
+    // On the free plan: a paid one can be ordered (a module with a free plan has no trial).
+    const free = !!m.freePlan && plan === m.freePlan;
+    const planName = plan ? t(`${m.caption}.plan.${plan}`) : null;
     const label = !licensed
-      ? (readOnly.includes(m.id) ? t('modules.readOnly.chip') : m.id in trials ? t('modules.trial.ended', { date: day(trials[m.id]) }) : t('modules.licenseNone'))
+      ? (readOnly.includes(m.id) ? t('modules.readOnly.chip') : m.id in trials ? t('modules.trial.ended', { date: day(trials[m.id]) }) : m.freePlan ? t('modules.freePlan') : t('modules.licenseNone'))
       : trial ? t('modules.trial.until', { date: day(until!) })
-        : until ? t('modules.licenseUntil', { date: day(until) }) : t('modules.licensed');
-    return { licensed, until, trial, label, canTry: !licensed && !(m.id in trials) };
+        : until ? `${planName ? `${planName} · ` : ''}${t('modules.licenseUntil', { date: day(until) })}` : planName ?? t('modules.licensed');
+    return { licensed, until, trial, free, label, canTry: !licensed && !(m.id in trials) && !m.freePlan };
   };
 
   async function toggle(id: string, enabled: boolean) {
@@ -160,6 +169,7 @@ export default function ModuleSettings({
     }
     setCurrentKind(answer.data.kind);
     setModules(answer.data.modules ?? {});
+    setReloadKey((k) => k + 1); // a club may have got a free plan's license
     setReadOnly(Array.isArray(answer.data.readOnly) ? answer.data.readOnly : []);
     setOrgKind(answer.data.kind);
     setNotice(t('modules.kind.done', { kind: t(`modules.kind.${k}`) }));
@@ -182,6 +192,8 @@ export default function ModuleSettings({
       }
       setModules(data.modules ?? {});
       setReadOnly(Array.isArray(data.readOnly) ? data.readOnly : []);
+      // Switching on a module with a free plan gave its license: read the licenses again.
+      if (catalogue.some((m) => m.freePlan && changes[m.id] && !(m.id in licenses))) setReloadKey((k) => k + 1);
       onChanged?.();
       return true;
     } catch {
@@ -246,7 +258,8 @@ export default function ModuleSettings({
             <Switch
               checked={modules[m.id] ?? m.defaultEnabled}
               // A licensed module without a license goes on only with one; one read only after its license ended can go off.
-              disabled={busy || (m.licensed === true && !(m.id in licenses) && !readOnly.includes(m.id))}
+              // (One with a free plan goes on: that gives its license.)
+              disabled={busy || (m.licensed === true && !(m.id in licenses) && !readOnly.includes(m.id) && !m.freePlan)}
               onChange={(e) => void toggle(m.id, e.target.checked)}
             />
           }
@@ -270,8 +283,8 @@ export default function ModuleSettings({
               {readOnly.includes(m.id) && (
                 <Typography variant="caption" color="warning.main" sx={{ display: 'block' }}>{t('modules.readOnly.hint')}</Typography>
               )}
-              {/* Try, order or renew: only a module without an open-ended license, for whoever edits the settings. */}
-              {state && canManage && (!state.licensed || state.until !== null) && (
+              {/* Try, order or renew: only a module without an open-ended license (or on its free plan), for whoever edits the settings. */}
+              {state && canManage && (!state.licensed || state.until !== null || state.free) && (
                 <Stack direction="row" spacing={1} sx={{ mt: 0.75 }}>
                   {state.canTry && (
                     <Button size="small" variant="outlined" disabled={busy} onClick={(e) => { e.preventDefault(); void startTrial(m); }}>
@@ -279,7 +292,7 @@ export default function ModuleSettings({
                     </Button>
                   )}
                   <Button size="small" variant={state.licensed ? 'outlined' : 'contained'} disabled={busy} onClick={(e) => { e.preventDefault(); setOrdering(m); }}>
-                    {state.licensed && !state.trial ? t('modules.order.renew') : t('modules.order.request')}
+                    {state.licensed && !state.trial && !state.free ? t('modules.order.renew') : t('modules.order.request')}
                   </Button>
                 </Stack>
               )}

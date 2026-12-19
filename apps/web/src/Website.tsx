@@ -68,6 +68,7 @@ interface WebsiteData {
   accent?: string;
   domain: string | null;
   ownDomainsOn?: boolean;
+  ownDomainAllowed?: boolean;
   ownDomain?: OwnDomainInfo | null;
   suggestedName: string;
   orgName: string;
@@ -331,7 +332,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               <OnOtherWebsite site={data.site} url={data.site.url} embeds={data.site.membersOnly ? [] : data.embeds ?? []}
                 events={!data.site.membersOnly && data.blocks.some((b) => b.id === 'events')} membersUrl={data.membersUrl ?? null} accent={data.accent ?? '#1a7f6e'} />
             )}
-            {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} onChanged={reload} />}
+            {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} allowed={data.ownDomainAllowed !== false} onChanged={reload} />}
             {data.site && <RedirectsPanel redirects={data.site.redirects ?? []} busy={busy} onSave={(text) => send(`${base}/redirects`, 'PUT', { text })} />}
           </Stack>
         </Paper>

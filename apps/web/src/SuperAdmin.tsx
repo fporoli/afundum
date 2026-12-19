@@ -24,9 +24,9 @@ const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
 type AuthHeaders = () => Promise<Record<string, string>>;
 
-interface License { moduleId: string; validUntil: string | null; expired: boolean }
+interface License { moduleId: string; validUntil: string | null; plan?: string | null; expired: boolean }
 interface Organization { id: string; name: string; slug: string; type: string; members: number; owners: string[]; licenses: License[] }
-interface Module { id: string; caption: string }
+interface Module { id: string; caption: string; plans?: string[] }
 interface Operator { userId: string; name: string; email: string; me: boolean }
 
 async function call(path: string, authHeaders: AuthHeaders, init: RequestInit = {}): Promise<Record<string, unknown>> {
@@ -86,6 +86,15 @@ export function SuperAdminLicenses({ authHeaders }: { authHeaders: AuthHeaders }
     [modules, t],
   );
 
+  /** A license's plan after its module's name (` (Free)`), its caption `<module caption>.plan.<plan>`; none: ''. */
+  const planName = useCallback(
+    (l: License) => {
+      const m = modules.find((x) => x.id === l.moduleId);
+      return l.plan && m ? ` (${t(`${m.caption}.plan.${l.plan}`)})` : '';
+    },
+    [modules, t],
+  );
+
   const columns: TableColumn<Organization>[] = [
     { key: 'organization', value: (o) => `${o.name} ${o.slug}` },
     { key: 'members', value: (o) => o.members, search: false },
@@ -100,7 +109,7 @@ export function SuperAdminLicenses({ authHeaders }: { authHeaders: AuthHeaders }
     { header: t('superAdmin.owners'), value: (o) => (o.owners.length ? o.owners.join(', ') : t('superAdmin.noOwner')) },
     {
       header: t('superAdmin.licenses.title'),
-      value: (o) => o.licenses.map((l) => `${moduleName(l.moduleId)} · ${l.validUntil
+      value: (o) => o.licenses.map((l) => `${moduleName(l.moduleId)}${planName(l)} · ${l.validUntil
         ? t(l.expired ? 'superAdmin.expired' : 'superAdmin.until', { date: formatLocaleDate(l.validUntil, locale) })
         : t('superAdmin.openEnded')}`).join('; '),
     },
@@ -152,7 +161,7 @@ export function SuperAdminLicenses({ authHeaders }: { authHeaders: AuthHeaders }
                           size="small"
                           color={l.expired ? 'default' : 'success'}
                           variant={l.expired ? 'outlined' : 'filled'}
-                          label={`${moduleName(l.moduleId)} · ${l.validUntil
+                          label={`${moduleName(l.moduleId)}${planName(l)} · ${l.validUntil
                             ? t(l.expired ? 'superAdmin.expired' : 'superAdmin.until', { date: formatLocaleDate(l.validUntil, locale) })
                             : t('superAdmin.openEnded')}`}
                           onDelete={() => setRevoking({ org: o, moduleId: l.moduleId })}
@@ -211,19 +220,24 @@ function GrantDialog({ org, modules, authHeaders, moduleName, onClose }: {
   const [moduleId, setModuleId] = useState(modules[0]?.id ?? '');
   const existing = org.licenses.find((l) => l.moduleId === moduleId);
   const [until, setUntil] = useState<string>('');
+  const [plan, setPlan] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const chosen = modules.find((m) => m.id === moduleId);
 
   useEffect(() => {
     setUntil(existing?.validUntil ?? '');
   }, [existing?.validUntil]);
+  useEffect(() => {
+    setPlan(existing?.plan ?? '');
+  }, [existing?.plan, moduleId]);
 
   async function save() {
     setBusy(true);
     setError(null);
     const r = await call(`/operator/organizations/${org.id}/licenses/${encodeURIComponent(moduleId)}`, authHeaders, {
       method: 'PUT',
-      body: JSON.stringify({ validUntil: until || null }),
+      body: JSON.stringify({ validUntil: until || null, plan: plan || null }),
     });
     setBusy(false);
     if (r.ok) onClose(true);
@@ -246,6 +260,13 @@ function GrantDialog({ org, modules, authHeaders, moduleName, onClose }: {
             onChange={(d: Dayjs | null) => setUntil(d && d.isValid() ? d.format('YYYY-MM-DD') : '')}
             slotProps={{ field: { clearable: true }, textField: { helperText: t('superAdmin.validUntilHint') } }}
           />
+          {/* A module with plans (e.g. a club's sizes): which one; none = no limit. */}
+          {chosen?.plans && (
+            <TextField select label={t('superAdmin.plan')} value={plan} onChange={(e) => setPlan(e.target.value)} helperText={t('superAdmin.planHint')}>
+              <MenuItem value="">{t('superAdmin.noPlan')}</MenuItem>
+              {chosen.plans.map((p) => <MenuItem key={p} value={p}>{t(`${chosen.caption}.plan.${p}`)}</MenuItem>)}
+            </TextField>
+          )}
         </Stack>
       </DialogContent>
       <DialogActions>

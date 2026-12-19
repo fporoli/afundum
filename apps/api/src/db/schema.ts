@@ -2547,21 +2547,6 @@ export const membership_roles = pgTable("membership_roles", {
   WHERE (p.id = membership_roles.membership_id)))`  }),
 ]);
 
-export const organization_licenses = pgTable("organization_licenses", {
-	organization_id: uuid().notNull(),
-	module_id: text().notNull(),
-	valid_until: date(),
-	reminded_for: date(),
-}, (table) => [
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "organization_licenses_organization_id_fkey"
-		}).onDelete("cascade"),
-	primaryKey({ columns: [table.organization_id, table.module_id], name: "organization_licenses_pkey"}),
-	pgPolicy("organization_licenses_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-]);
-
 export const vault_group_members = pgTable("vault_group_members", {
 	group_id: uuid().notNull(),
 	user_id: uuid().notNull(),
@@ -2635,6 +2620,23 @@ export const backup_tombstones = pgTable("backup_tombstones", {
 	primaryKey({ columns: [table.organization_id, table.table_name, table.row_id], name: "backup_tombstones_pkey"}),
 	pgPolicy("backup_tombstones_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("backup_tombstones_table_name_check", sql`table_name ~ '^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$'::text`),
+]);
+
+export const organization_licenses = pgTable("organization_licenses", {
+	organization_id: uuid().notNull(),
+	module_id: text().notNull(),
+	valid_until: date(),
+	reminded_for: date(),
+	plan: text(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "organization_licenses_organization_id_fkey"
+		}).onDelete("cascade"),
+	primaryKey({ columns: [table.organization_id, table.module_id], name: "organization_licenses_pkey"}),
+	pgPolicy("organization_licenses_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("organization_licenses_plan_check", sql`(plan IS NULL) OR (plan ~ '^[a-z][a-z0-9-]{0,30}$'::text)`),
 ]);
 
 export const vault_object_escrow = pgTable("vault_object_escrow", {

@@ -11,6 +11,7 @@ import { registerCalendarAnswers, registerCalendarPeople, registerCalendarItems 
 import { registerListKeepers } from './list-keepers';
 import { registerLibraryFolders } from './library';
 import { registerWebsiteBlocks } from './website';
+import { registerOwnDomainRule } from './own-domain';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Logger, type Provider, type Type } from '@nestjs/common';
@@ -216,6 +217,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       if (plugin.libraryFolders) registerLibraryFolders(manifest.module?.id ?? manifest.id, plugin.libraryFolders);
       if (plugin.websiteBlocks) registerWebsiteBlocks(manifest.module?.id ?? manifest.id, plugin.websiteBlocks);
       if (plugin.membersPage) registerMembersPage(manifest.module?.id ?? manifest.id);
+      if (plugin.ownDomain) registerOwnDomainRule(manifest.module?.id ?? manifest.id, plugin.ownDomain);
       if (plugin.calendarItems) registerCalendarItems(manifest.module?.id ?? manifest.id, plugin.calendarItems);
       if (plugin.calendarAnswers) registerCalendarAnswers(manifest.module?.id ?? manifest.id, plugin.calendarAnswers);
       if (plugin.calendarPeople) registerCalendarPeople(manifest.module?.id ?? manifest.id, plugin.calendarPeople);

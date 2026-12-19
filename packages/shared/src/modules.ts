@@ -8,6 +8,9 @@
 //
 // Keep this file erasable TypeScript (no enums, no imports) so Node tests can load it directly.
 
+/** A plan's id (organization_licenses.plan, 214). */
+export const PLAN_ID = /^[a-z][a-z0-9-]{0,30}$/;
+
 export interface ModuleDefinition {
   id: string;
   /** i18n key of the module's name; the description is `<caption>.description`. */
@@ -26,6 +29,17 @@ export interface ModuleDefinition {
    * seats.ts), as the license `core` does: a module whose price covers the organization's accounts (a club's).
    */
   seats?: boolean;
+  /**
+   * A licensed module an organization may use without ordering, on this plan (organization_licenses.plan): switching it
+   * on (or becoming the kind that keeps it) gives the license with this plan, open-ended (licenses.ts grantFreePlans);
+   * the module sets the plan's limits itself (e.g. a club's `free`: up to 50 members).
+   */
+  freePlan?: string;
+  /**
+   * The plans a license of this licensed module can name (organization_licenses.plan; the operator picks one when
+   * granting), `freePlan` among them; their captions are `<caption>.plan.<id>`. A license without a plan has no limit.
+   */
+  plans?: readonly string[];
 }
 
 /** The core's modules, then the plugins' (registerModule). */
@@ -73,12 +87,22 @@ export function registerModule(def: ModuleDefinition): void {
   if (def.licensed !== undefined && typeof def.licensed !== 'boolean') throw new Error(`invalid module definition: ${def.id}`);
   if (def.licensed && def.defaultEnabled) throw new Error(`a licensed module is off by default: ${def.id}`);
   if (def.seats !== undefined && (typeof def.seats !== 'boolean' || (def.seats && !def.licensed))) throw new Error(`only a licensed module lifts the limit of people: ${def.id}`);
+  if (def.plans !== undefined && (!Array.isArray(def.plans) || !def.licensed || !def.plans.length
+    || def.plans.some((p) => typeof p !== 'string' || !PLAN_ID.test(p)) || new Set(def.plans).size !== def.plans.length)) throw new Error(`only a licensed module has plans, each a distinct id: ${def.id}`);
+  if (def.freePlan !== undefined && (typeof def.freePlan !== 'string' || !def.plans?.includes(def.freePlan))) throw new Error(`a module's free plan is one of its plans: ${def.id}`);
   const at = MODULES.findIndex((m) => m.id === def.id);
   const copy: ModuleDefinition = { id: def.id, caption: def.caption, defaultEnabled: def.defaultEnabled, objects: [...def.objects] };
   if (def.licensed) copy.licensed = true;
   if (def.seats) copy.seats = true;
+  if (def.plans) copy.plans = [...def.plans];
+  if (def.freePlan) copy.freePlan = def.freePlan;
   if (at >= 0) MODULES[at] = copy;
   else MODULES.push(copy);
+}
+
+/** The licensed modules among `ids` an organization gets without ordering (`freePlan`), with their plan. */
+export function freePlansOf(ids: readonly string[], catalogue: readonly ModuleDefinition[]): { module: string; plan: string }[] {
+  return catalogue.filter((m) => m.licensed && m.freePlan && ids.includes(m.id)).map((m) => ({ module: m.id, plan: m.freePlan! }));
 }
 
 /** The licensed modules whose license lifts a hosted instance's limit of people (`seats`). */
@@ -219,3 +243,5 @@ export function withoutDisabledModules(ids: Set<string>, modules: ModuleSettings
   if (off.size === 0) return ids;
   return new Set([...ids].filter((id) => !off.has(id.split(':')[0])));
 }
+
+

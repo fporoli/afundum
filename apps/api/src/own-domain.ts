@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { ownDomainRecord } from '@apensum/shared/website';
 import { sitesDomain, siteAddress } from './website.controller';
+import type { Db } from './db.service';
 
 /*
  * A website's own domain (docs/dev/FEATURES.md "Website", "Own domain"; changeset 201): `www.<domain>` points to the
@@ -99,3 +100,25 @@ export async function checkOwnDomain(domain: string, token: string, siteHost: st
   const secure = (await dns.validated(domain).catch(() => 'unknown' as const)) !== 'servfail';
   return { txt, points, secure };
 }
+
+/**
+ * Whether an organization may give its website an own domain, asked of a plugin (`ApiPlugin.ownDomain`), e.g. a
+ * club's only from a plan of its size: every module's answer counts, whether the module is on or not (an organization
+ * without the module's license answers yes). A domain already verified stays; only a new one is refused.
+ */
+export type OwnDomainRule = (db: Db, orgId: string) => Promise<boolean>;
+
+const OWN_DOMAIN_CHECKS = new Map<string, OwnDomainRule>();
+
+/** A module's check (plugins.ts, from `ApiPlugin.ownDomain`); a module registers one. */
+export function registerOwnDomainRule(module: string, check: OwnDomainRule): void {
+  if (OWN_DOMAIN_CHECKS.has(module)) throw new Error(`own domain check already registered: ${module}`);
+  OWN_DOMAIN_CHECKS.set(module, check);
+}
+
+/** Whether every module's check lets the organization have an own domain (none registered: yes). */
+export async function ownDomainAllowed(db: Db, orgId: string): Promise<boolean> {
+  for (const check of OWN_DOMAIN_CHECKS.values()) if (!(await check(db, orgId))) return false;
+  return true;
+}
+

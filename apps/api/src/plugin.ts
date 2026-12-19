@@ -15,6 +15,7 @@ import type { ApiPayrollItem } from './import-export.service';
 import type { FormDef } from '@apensum/shared/fields';
 import type { LibraryFolderDefault } from '@apensum/shared/library';
 import type { WebsiteBlock } from './website';
+import type { OwnDomainRule } from './own-domain';
 import type { Db } from './db.service';
 import type { AuditService } from './audit.service';
 import type { TriggerRunner } from './trigger-runner';
@@ -146,6 +147,11 @@ export interface ApiPlugin {
    * website as `/mitglieder` (members-page.ts); the site's menu shows it while the module is on.
    */
   membersPage?: boolean;
+  /**
+   * Whether the organization may give its website an own domain (own-domain.ts), e.g. a club's only from a plan of its
+   * size (`licensePlan`); asked whether the module is on or not. A domain already verified stays.
+   */
+  ownDomain?: OwnDomainRule;
   /**
    * Tools for the AI assistant (names start with the plugin's id). Each calls the plugin's own
    * controller method as the caller (`ctx.get(Controller)`, `ctx.req`), so it runs the endpoint's checks.
@@ -320,6 +326,8 @@ export { appBaseUrl } from './app-url';
 export { clientIp } from './client-ip';
 export { publicApiRoot } from './news-newsletter';
 export { membersPageUrl } from './members-page';
+// A license's plan (organization_licenses.plan): a module sets its limits by it (e.g. a club's member count).
+export { licensePlan } from './licenses';
 
 // Who records no working time in a period (no working-time timesheet to wait for).
 export { notRecordingUserIds } from './time-recording';

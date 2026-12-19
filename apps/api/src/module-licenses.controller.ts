@@ -59,6 +59,8 @@ export class ModuleLicensesController {
     if (!me) return { ok: false, error: 'forbidden' };
     if (!licensedModule(moduleId)) return { ok: false, error: 'unknown-module' };
     if (moduleId in (await validLicenses(db, orgId))) return { ok: false, error: 'already-licensed' };
+    // A module with a free plan (modules.ts freePlan) needs no trial: switching it on gives that plan.
+    if (MODULES.some((m) => m.id === moduleId && m.freePlan)) return { ok: false, error: 'free-plan' };
     const startedAt = new Date().toISOString(); // real time: licenses are contracts in real time
     const until = await db.transaction(async (tx) => {
       const started = await tx.execute(sql`

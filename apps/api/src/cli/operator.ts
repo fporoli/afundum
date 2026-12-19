@@ -4,7 +4,7 @@
  *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js owner list <organization>
  *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js owner set <organization> <e-mail>
  *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js license list <organization>
- *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js license grant <organization> <module> [--until YYYY-MM-DD]
+ *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js license grant <organization> <module> [--until YYYY-MM-DD] [--plan <plan>]
  *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js license revoke <organization> <module>
  *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js operators list
  *   docker exec apensum-<env>-api node apps/api/dist/cli/operator.js operators grant <e-mail>
@@ -16,6 +16,9 @@
  * <organization> is its slug or id. `owner set` makes an active member an owner (for an organization
  * without one: only owners appoint owners in the app). A license lets the organization's admin switch
  * a licensed module on, through the last day given; without one the module is off and keeps its data.
+ * `--plan` names one of the module's plans (its manifest's `plans`, e.g. a club's `medium`), whose limits the module
+ * sets; without it the license has no plan and no limit. A module with a free plan (`freePlan`) has that license
+ * already when it is on; a grant replaces it.
  * Every change is in the organization's audit log.
  *
  * Operators are the active members of the Admin organization (OPERATOR_ORG_ID, 098): its Super Admin
@@ -42,7 +45,7 @@ const USAGE = [
   'Usage: operator owner list <organization slug or id>',
   '       operator owner set <organization slug or id> <e-mail>',
   '       operator license list <organization slug or id>',
-  '       operator license grant <organization slug or id> <module> [--until YYYY-MM-DD]',
+  '       operator license grant <organization slug or id> <module> [--until YYYY-MM-DD] [--plan <plan>]',
   '       operator license revoke <organization slug or id> <module>',
   '       operator operators list',
   '       operator operators grant <e-mail>',
@@ -171,6 +174,11 @@ async function operators(action: string | undefined, email: string | undefined, 
   }
 }
 
+/** The plans of a licensed module installed here (its manifest's `plans`): a typo must not pass as a plan. */
+function modulePlans(moduleId: string): string[] {
+  return readPluginManifests(pluginsDir()).flatMap((p) => (p.manifest.module?.id === moduleId && p.manifest.module.licensed ? [...(p.manifest.module.plans ?? [])] : []));
+}
+
 /** The licensed modules of the plugins installed here: a typo must not pass as a license. */
 function licensableModules(): string[] {
   const plugins = readPluginManifests(pluginsDir()).flatMap((p) => (p.manifest.module?.licensed ? [p.manifest.module.id] : []));
@@ -183,25 +191,26 @@ async function listLicenses(pool: Pool, orgId: string): Promise<string[]> {
     `SELECT module_id || CASE
               WHEN valid_until IS NULL THEN ' (open-ended)'
               WHEN valid_until < (now() AT TIME ZONE 'Europe/Zurich')::date THEN ' (expired ' || valid_until::text || ')' -- real time: licenses are contracts in real time
-              ELSE ' (until ' || valid_until::text || ')' END AS line
+              ELSE ' (until ' || valid_until::text || ')' END
+              || CASE WHEN plan IS NULL THEN '' ELSE ', plan ' || plan END AS line
      FROM organization_licenses WHERE organization_id = $1 ORDER BY module_id`,
     [orgId],
   );
   return rows.map((r) => r.line);
 }
 
-async function grantLicense(pool: Pool, orgId: string, moduleId: string, until: string | null): Promise<void> {
+async function grantLicense(pool: Pool, orgId: string, moduleId: string, until: string | null, plan: string | null): Promise<void> {
   await pool.query(
     `WITH changed AS (
-       INSERT INTO organization_licenses (organization_id, module_id, valid_until) VALUES ($1::uuid, $2::text, $3::date)
-       ON CONFLICT (organization_id, module_id) DO UPDATE SET valid_until = EXCLUDED.valid_until
-       WHERE organization_licenses.valid_until IS DISTINCT FROM EXCLUDED.valid_until
-       RETURNING organization_id, module_id, valid_until
+       INSERT INTO organization_licenses (organization_id, module_id, valid_until, plan) VALUES ($1::uuid, $2::text, $3::date, $4::text)
+       ON CONFLICT (organization_id, module_id) DO UPDATE SET valid_until = EXCLUDED.valid_until, plan = EXCLUDED.plan
+       WHERE (organization_licenses.valid_until, organization_licenses.plan) IS DISTINCT FROM (EXCLUDED.valid_until, EXCLUDED.plan)
+       RETURNING organization_id, module_id, valid_until, plan
      )
      INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id, metadata)
-     SELECT organization_id, NULL, 'license.grant', 'module', module_id, jsonb_build_object('until', valid_until, 'by', 'operator CLI')
+     SELECT organization_id, NULL, 'license.grant', 'module', module_id, jsonb_build_object('until', valid_until, 'plan', plan, 'by', 'operator CLI')
      FROM changed`,
-    [orgId, moduleId, until],
+    [orgId, moduleId, until, plan],
   );
 }
 
@@ -264,23 +273,39 @@ async function setOwner(pool: Pool, orgId: string, email: string): Promise<boole
   return !!rowCount;
 }
 
+/** `--until <day>` and `--plan <plan>`, each at most once, in any order; null when anything else is there. */
+export function licenseFlags(flags: readonly string[]): { until?: string; plan?: string } | null {
+  const out: { until?: string; plan?: string } = {};
+  for (let i = 0; i < flags.length; i += 2) {
+    const name = flags[i] === '--until' ? 'until' : flags[i] === '--plan' ? 'plan' : null;
+    const v = flags[i + 1];
+    if (!name || v === undefined || v.startsWith('--') || out[name] !== undefined) return null;
+    out[name] = v;
+  }
+  return out;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === 'operators') return operators(args[1], args[2], args.slice(3));
   if (args[0] === 'twofactor') return twoFactor(args[1], args[2], args.slice(3));
-  const [subject, action, organization, value, flag, flagValue, ...rest] = args;
+  const [subject, action, organization, value, ...flags] = args;
   const command = `${subject} ${action}`;
-  const until = flag === '--until' ? flagValue : undefined;
+  const options = licenseFlags(flags);
   const wantsValue = ['owner set', 'license grant', 'license revoke'].includes(command);
   const valid =
-    !!organization && !rest.length &&
+    !!organization && options !== null &&
     (wantsValue || command === 'owner list' || command === 'license list') &&
     wantsValue === !!value &&
-    (flag === undefined || (command === 'license grant' && until !== undefined));
-  if (!valid) throw new Error(USAGE);
+    (!flags.length || command === 'license grant');
+  if (!valid || !options) throw new Error(USAGE);
+  const { until, plan } = options;
   if (until !== undefined && !isIsoDate(until)) throw new Error(`not a date (YYYY-MM-DD): ${until}`);
   if (command === 'license grant' && !licensableModules().includes(value)) {
     throw new Error(`no licensed module "${value}" here (licensed: ${licensableModules().join(', ') || 'none'})`);
+  }
+  if (plan !== undefined && !modulePlans(value).includes(plan)) {
+    throw new Error(`no plan "${plan}" of ${value} (plans: ${modulePlans(value).join(', ') || 'none'})`);
   }
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -292,7 +317,7 @@ async function main() {
       console.log(owners.length ? `owners: ${owners.join(', ')}` : 'no owner');
       return;
     }
-    if (action === 'grant') await grantLicense(pool, orgId, value, until ?? null);
+    if (action === 'grant') await grantLicense(pool, orgId, value, until ?? null, plan ?? null);
     if (action === 'revoke') console.log((await revokeLicense(pool, orgId, value)) ? `${value}: license removed` : `${value}: there was no license`);
     const licenses = await listLicenses(pool, orgId);
     console.log(licenses.length ? `licenses: ${licenses.join(', ')}` : 'no license');

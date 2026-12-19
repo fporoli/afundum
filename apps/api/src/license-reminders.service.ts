@@ -1,5 +1,6 @@
 import { Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import { JobsService } from './jobs.service';
+import { fallBackToFreePlans } from './licenses';
 import { sql } from 'drizzle-orm';
 import { MODULES } from '@apensum/shared/modules';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
@@ -66,6 +67,8 @@ export class LicenseRemindersService implements OnModuleInit {
 
   onModuleInit(): void {
     this.jobs?.register({ name: 'core.licenseReminders', everyMs: TICK_MS, envSwitch: 'LICENSE_REMINDERS', run: () => this.run() });
+    // A license of a module with a free plan that ended (a paid plan not renewed, a trial) falls back to that plan.
+    this.jobs?.register({ name: 'core.freePlans', everyMs: TICK_MS, run: async () => { const db = this.dbService.getDb(); if (db) await fallBackToFreePlans(db); } });
   }
 
   /** One pass: every license ending within LICENSE_REMINDER_DAYS not reminded for that end yet. Returns how many. */
