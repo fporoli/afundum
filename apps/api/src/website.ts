@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CARD_TEMPLATES, siteBackgroundRules, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
+import { CARD_TEMPLATES, type EmbedLook, siteBackgroundRules, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -599,7 +599,7 @@ ${body}
  * A piece of the site for another website's iframe (`/_embed/...`): the site's stylesheet and the piece, no menu, no
  * footer, nothing that runs; its own links (a date's sign-up) stay in the frame.
  */
-export function embedHtml(p: { lang: string; title: string; siteTitle: string; base: string; styleVersion: string; bodyHtml: string }): string {
+export function embedHtml(p: { lang: string; title: string; siteTitle: string; base: string; styleVersion: string; bodyHtml: string; look?: string }): string {
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(p.lang)}">
 <head>
@@ -607,7 +607,7 @@ export function embedHtml(p: { lang: string; title: string; siteTitle: string; b
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(p.title === p.siteTitle ? p.siteTitle : `${p.title} – ${p.siteTitle}`)}</title>
-<link rel="stylesheet" href="${escapeHtml(`${p.base}/style.css?v=${p.styleVersion}`)}">
+<link rel="stylesheet" href="${escapeHtml(`${p.base}/style.css?v=${p.styleVersion}&embed=${p.look || 'site'}`)}">
 </head>
 <body class="embed">
 <main class="embed-main">
@@ -616,6 +616,29 @@ ${p.bodyHtml}
 </body>
 </html>
 `;
+}
+
+/** What has a white ground of its own in a piece (cards, tables, fields): its text stays dark when the rest is light. */
+const EMBED_CARDS = '.events li,.board div,.list-card,.list-table table,.tile,.contact .text,.notice,.signin a';
+
+/**
+ * A piece's look beyond accent and typeface (which `siteCss` takes): light text for a dark page around the frame,
+ * the cards and fields keeping their dark text and the accent's links (`accent` the color the piece is drawn in).
+ */
+export function embedLookCss(look: EmbedLook, accent: string): string {
+  if (!look.light) return '';
+  const link = isDarkColor(accent) ? accent : shade(accent, 0.45);
+  return [
+    'body.embed{color:#f3f5f7}',
+    'body.embed :is(h1,h2,h3,h4,legend,label){color:inherit}',
+    'body.embed a:not(.button){color:#fff}',
+    'body.embed :is(.muted,.hint,.when,.where,.full){color:#c3cbd4}',
+    'body.embed blockquote{background:rgba(255,255,255,.08)}',
+    `body.embed :is(${EMBED_CARDS}){color:#1d232b}`,
+    `body.embed :is(${EMBED_CARDS}) :is(.muted,.hint,.when,.where,.full){color:#5b6573}`,
+    `body.embed :is(${EMBED_CARDS}) a:not(.button){color:${link}}`,
+    'body.embed :is(.contact input,.contact textarea,.contact select,.directory-search input){color:#1d232b}',
+  ].map((l) => `${l}\n`).join('');
 }
 
 /** A color mixed with white (`amount` 0 = the color, 1 = white), as #rrggbb. */

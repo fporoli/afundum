@@ -71,7 +71,7 @@ test('a piece for other websites: framable by any, the site itself by none; noth
   assert.match(EMBED_CSP, /default-src 'none'/, 'still no script');
   const html = embedHtml({ lang: 'de', title: 'Grill <b>', siteTitle: 'FC', base: '', styleVersion: 'bold', bodyHtml: '<p>x</p>' });
   assert.match(html, /<title>Grill &lt;b&gt; – FC<\/title>/);
-  assert.match(html, /href="\/style\.css\?v=bold"/);
+  assert.match(html, /href="\/style\.css\?v=bold&amp;embed=site"/);
   assert.match(html, /<body class="embed">/);
   assert.doesNotMatch(html, /<nav|<footer|<script/);
 });

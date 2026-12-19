@@ -152,6 +152,31 @@ export function cleanSiteFont(v: unknown): SiteFont | null {
   return (SITE_FONTS as readonly unknown[]).includes(v) ? (v as SiteFont) : null;
 }
 
+/**
+ * How a piece for another website looks (docs/dev/FEATURES.md "Website", "Embedding"): the accent color (#rrggbb,
+ * lower case; null: the organization's), a typeface (null: the site's) and light text for a dark page around it.
+ * It travels in the piece's address as one segment (`/_embed/<segment>/events`), so the links and forms inside the
+ * frame keep it; never free CSS.
+ */
+export interface EmbedLook { accent: string | null; font: SiteFont | null; light: boolean }
+
+/** A look as its address segment (`look-<hex|x>-<font|x>-<l|d>`); '' for the site's own look. */
+export function embedLookSegment(look: EmbedLook): string {
+  const accent = look.accent && /^#[0-9a-f]{6}$/i.test(look.accent) ? look.accent.slice(1).toLowerCase() : null;
+  const font = cleanSiteFont(look.font);
+  if (!accent && !font && !look.light) return '';
+  return `look-${accent ?? 'x'}-${font ?? 'x'}-${look.light ? 'l' : 'd'}`;
+}
+
+/** A look from its address segment, else null (anything not exactly one: the address is not a piece's). */
+export function readEmbedLook(segment: unknown): EmbedLook | null {
+  const m = typeof segment === 'string' ? /^look-([0-9a-f]{6}|x)-([a-z0-9-]{1,20})-([ld])$/.exec(segment) : null;
+  if (!m) return null;
+  const font = m[2] === 'x' ? null : cleanSiteFont(m[2]);
+  if (m[2] !== 'x' && !font) return null;
+  return { accent: m[1] === 'x' ? null : `#${m[1]}`, font, light: m[3] === 'l' };
+}
+
 /** The typefaces a design brings itself (where the site chooses none). */
 export const DESIGN_FONTS: Readonly<Partial<Record<SiteTemplate, { text?: SiteFont; heading?: SiteFont }>>> = {
   landing: { text: 'inter', heading: 'montserrat' },

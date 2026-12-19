@@ -5,14 +5,14 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteBackground, isSitePhoto, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
 import { Public, type AuthenticatedRequest } from './jwt.guard';
 import { orgTimeZone } from './country';
 import { sqlNow, todayIn } from './clock';
-import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteFontFile, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
+import { blockFormFields, blockFormValues, contactAnchor, contactToken, contactTokenAge, embedHtml, embedLookCss, membersOnlyPage, notFoundPage, pageBodyHtml, robotsTxt, siteCss, siteFontFile, siteHtml, sitemapXml, websiteBlocksFor, type SiteViewer, type WebsiteBlock } from './website';
 import { sendMail, type MailOptions } from './mailer';
 import { isValidEmail } from './auth.controller';
 import { clientIp } from './client-ip';
@@ -274,16 +274,30 @@ export class PublicSiteController {
     res.status(site ? 200 : 404).send(site ? 'ok' : 'unknown');
   }
 
+  /**
+   * The site's stylesheet; `embed` for a piece in another website's frame (`site`: as the site, else a look's segment,
+   * `readEmbedLook`): no background, and the look's accent, typeface and light text.
+   */
   @Public()
   @Get('public/site/style.css')
-  async style(@Req() req: Request, @Res() res: Response): Promise<void> {
+  async style(@Query('embed') embed: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
     const db = this.db.getDb();
     const site = db ? await this.site(db, this.host(req)) : null;
     if (!site) {
       res.status(404).type('text/plain').send('');
       return;
     }
-    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site)));
+    const css = typeof embed === 'string' ? this.embedCss(site, readEmbedLook(embed)) : siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site));
+    res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(css);
+  }
+
+  /** A piece's stylesheet: the site's without its background, in the look's accent and typeface (none: the site's). */
+  private embedCss(site: Site, look: EmbedLook | null): string {
+    const branding = parseBranding(site.branding);
+    const accent = look?.accent ?? branding.headerColor ?? '#1a7f6e';
+    const fonts = look?.font ? { text: look.font, heading: look.font } : { text: site.font, heading: site.headingFont };
+    return siteCss(look?.accent ? { ...branding, headerColor: look.accent } : site.branding, site.template, site.customCss, fonts, null)
+      + (look ? embedLookCss(look, accent) : '');
   }
 
   /** The site's background for its stylesheet: its own picture from the site (`images/<id>`, beside the stylesheet). */
@@ -548,13 +562,13 @@ export class PublicSiteController {
    * A block's form as sent, on the site's page or in another website's frame (`embed`): `sent` back to where it was
    * (`?<id>=sent#<id>`), anything else draws it again with the state and what was sent.
    */
-  private async takeBlock(t: { db: Db; site: Site; block: WebsiteBlock }, viewer: SiteViewer | null, body: Record<string, unknown>, req: Request, res: Response, embed: boolean): Promise<void> {
+  private async takeBlock(t: { db: Db; site: Site; block: WebsiteBlock }, viewer: SiteViewer | null, body: Record<string, unknown>, req: Request, res: Response, embed: boolean, look = ''): Promise<void> {
     const { db, site, block } = t;
     const id = block.id;
     const page = embed ? '' : cleanPagePath(body?.page) ?? '';
-    const where = embed ? `${this.base(req)}/_embed/block/${encodeURIComponent(id)}` : `${this.base(req)}/${page}`;
+    const where = embed ? `${this.embedBase(req, look)}/block/${encodeURIComponent(id)}` : `${this.base(req)}/${page}`;
     const back = () => res.redirect(303, `${where}?${encodeURIComponent(id)}=sent#${encodeURIComponent(id)}`);
-    const again = (state: string, form: Record<string, string>) => (embed ? this.sendEmbedBlock(t, req, res, { state, form }) : this.page(page, req, res, { id, state, form }));
+    const again = (state: string, form: Record<string, string>) => (embed ? this.sendEmbedBlock(t, req, res, { state, form }, look) : this.page(page, req, res, { id, state, form }));
     if (oneLine(body?.website, 200)) return back();
     const form = blockFormValues(body);
     const age = contactTokenAge(site.orgId, body?.t, this.now());
@@ -564,7 +578,7 @@ export class PublicSiteController {
       console.log(`website block ${id}: form dropped as a bot's`);
       return back();
     }
-    const ctx = { ...(await this.blockContext(db, site, req, page, viewer, embed)), ...(embed ? { base: `${this.base(req)}/_embed` } : {}), form, ip: clientIp(req) };
+    const ctx = { ...(await this.blockContext(db, site, req, page, viewer, embed)), ...(embed ? { base: this.embedBase(req, look) } : {}), form, ip: clientIp(req) };
     const state = await block.post!(ctx, form).catch(() => 'failed');
     if (state === 'sent') return back();
     return again(state, form);
@@ -703,12 +717,12 @@ export class PublicSiteController {
     await this.signupFormPage(t, req, res, viewer, state === 'sent' ? 'sent' : '');
   }
 
-  private async signupFormPage(t: { db: Db; site: Site; e: SignupEvent }, req: Request, res: Response, viewer: SiteViewer | null, state: string, form?: SignupFormValues, embed = false): Promise<void> {
+  private async signupFormPage(t: { db: Db; site: Site; e: SignupEvent }, req: Request, res: Response, viewer: SiteViewer | null, state: string, form?: SignupFormValues, embed = false, look = ''): Promise<void> {
     const timeZone = await orgTimeZone(t.db, t.site.orgId);
-    const base = embed ? `${this.base(req)}/_embed` : this.base(req);
+    const base = embed ? this.embedBase(req, look) : this.base(req);
     const bodyHtml = signupPageHtml(t.e, { lang: t.site.language, base, timeZone, token: contactToken(t.site.orgId, this.now()), takes: takesSignups(t.e), state, form });
     const status = state === 'failed' || state === 'expired' ? 422 : 200;
-    if (embed) return this.sendEmbed(t.site, req, res, { title: t.e.title, bodyHtml: `<h1>${escapeHtml(t.e.title)}</h1>\n${bodyHtml}`, status, cache: 'no-store' });
+    if (embed) return this.sendEmbed(t.site, req, res, { title: t.e.title, bodyHtml: `<h1>${escapeHtml(t.e.title)}</h1>\n${bodyHtml}`, status, cache: 'no-store' }, look);
     await this.ownPage(t.db, t.site, req, res, viewer, { title: t.e.title, bodyHtml, status });
   }
 
@@ -734,13 +748,13 @@ export class PublicSiteController {
    * site; the questions the date's own), stored unconfirmed and its link mailed; then the page says to look in the
    * mailbox. Bots are told it went and nothing is stored. `embed`: sent from the piece in another website.
    */
-  private async takeSignup(t: { db: Db; site: Site; e: SignupEvent }, form: Record<string, unknown>, req: Request, res: Response, viewer: SiteViewer | null, embed: boolean): Promise<void> {
-    const sent = () => res.redirect(303, `${this.base(req)}${embed ? '/_embed' : ''}/signup/${t.e.id}?state=sent`);
+  private async takeSignup(t: { db: Db; site: Site; e: SignupEvent }, form: Record<string, unknown>, req: Request, res: Response, viewer: SiteViewer | null, embed: boolean, look = ''): Promise<void> {
+    const sent = () => res.redirect(303, `${embed ? this.embedBase(req, look) : this.base(req)}/signup/${t.e.id}?state=sent`);
     const values: SignupFormValues = { name: oneLine(form?.name, 120), email: oneLine(form?.email, 200), phone: oneLine(form?.phone, 40), message: typeof form?.message === 'string' ? form.message.trim().slice(0, MAX_CONTACT_MESSAGE) : '' };
-    if (!takesSignups(t.e)) return this.signupFormPage(t, req, res, viewer, '', undefined, embed);
+    if (!takesSignups(t.e)) return this.signupFormPage(t, req, res, viewer, '', undefined, embed, look);
     if (oneLine(form?.website, 200)) return sent();
     const age = contactTokenAge(t.site.orgId, form?.t, this.now());
-    if (age === null || age > SITE_CONTACT_MAX_MS) return this.signupFormPage(t, req, res, viewer, 'expired', values, embed);
+    if (age === null || age > SITE_CONTACT_MAX_MS) return this.signupFormPage(t, req, res, viewer, 'expired', values, embed, look);
     const texts = Object.entries(form ?? {}).filter(([k]) => /^f\d{1,2}$/.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string').join('\n');
     if (age < SITE_CONTACT_MIN_MS || spamReason({ name: values.name!, message: `${values.message}\n${texts}` })) {
       // eslint-disable-next-line no-console
@@ -748,14 +762,14 @@ export class PublicSiteController {
       return sent();
     }
     const answers = contactAnswers(form ?? {}, { title: '', when: '', fields: t.e.fields });
-    if (!values.name || !isValidEmail(values.email!) || !answers || !this.allow(clientIp(req), t.site.orgId)) return this.signupFormPage(t, req, res, viewer, 'failed', values, embed);
+    if (!values.name || !isValidEmail(values.email!) || !answers || !this.allow(clientIp(req), t.site.orgId)) return this.signupFormPage(t, req, res, viewer, 'failed', values, embed, look);
     const secret = await addSignup(t.db, t.e, { name: values.name, email: values.email!, phone: values.phone!, answers, message: values.message! }, this.now());
     try {
       await this.send({ ...signupMail('confirm', await this.signupSite(t.db, t.site, req), t.e, { name: values.name, email: values.email! }, secret, await orgTimeZone(t.db, t.site.orgId)), organizationId: t.site.orgId });
     } catch {
       // Without its mail nobody can confirm it: it goes again.
       await t.db.execute(sql`DELETE FROM event_signups WHERE token_hash = ${signupHash(secret)}`);
-      return this.signupFormPage(t, req, res, viewer, 'failed', values, embed);
+      return this.signupFormPage(t, req, res, viewer, 'failed', values, embed, look);
     }
     sent();
   }
@@ -772,25 +786,41 @@ export class PublicSiteController {
     return db && site && !site.membersOnly && (await this.orgs.moduleOn(db, site.orgId, 'events')) ? { db, site } : null;
   }
 
-  /** A piece as HTML: the site's stylesheet and the piece, framable by any website, never indexed. */
-  private sendEmbed(site: Site, req: Request, res: Response, page: { title: string; bodyHtml: string; status?: number; cache: string }): void {
+  /** Where a piece's links and forms go: `/_embed`, with the look's segment when it has one (`embedLookSegment`). */
+  private embedBase(req: Request, look: string): string {
+    return `${this.base(req)}/_embed${look ? `/${look}` : ''}`;
+  }
+
+  /** A piece as HTML: the site's stylesheet (in the look) and the piece, framable by any website, never indexed. */
+  private sendEmbed(site: Site, req: Request, res: Response, page: { title: string; bodyHtml: string; status?: number; cache: string }, look = ''): void {
     res.status(page.status ?? 200).set({ 'Content-Security-Policy': EMBED_CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': page.cache, 'X-Robots-Tag': 'noindex' })
-      .send(embedHtml({ lang: site.language, title: page.title, siteTitle: site.title || site.orgName, base: this.base(req), styleVersion: this.styleVersion(site), bodyHtml: page.bodyHtml }));
+      .send(embedHtml({ lang: site.language, title: page.title, siteTitle: site.title || site.orgName, base: this.base(req), styleVersion: this.styleVersion(site), bodyHtml: page.bodyHtml, look }));
+  }
+
+  /** A look's segment from an address (`readEmbedLook`, written as `embedLookSegment` writes it), else null: not a piece. */
+  private lookOf(segment: string): string | null {
+    const look = readEmbedLook(segment);
+    return look && embedLookSegment(look) === segment ? segment : null;
+  }
+
+  private notFound(res: Response): void {
+    res.status(404).type('text/plain').send('Not found');
   }
 
   /** The dates marked for the website, as the `events` block shows them; their sign-up stays in the frame. */
   @Public()
   @Get('public/site/_embed/events')
   async embedEvents(@Req() req: Request, @Res() res: Response): Promise<void> {
+    await this.sendEmbedEvents(req, res, '');
+  }
+
+  private async sendEmbedEvents(req: Request, res: Response, look: string): Promise<void> {
     const t = await this.embedSite(req);
     const block = t ? websiteBlocksFor(await this.orgs.modules(t.db, t.site.orgId)).find((b) => b.id === 'events') : undefined;
-    if (!t || !block) {
-      res.status(404).type('text/plain').send('Not found');
-      return;
-    }
-    const ctx = { ...(await this.blockContext(t.db, t.site, req, '')), base: `${this.base(req)}/_embed` };
-    this.sendEmbed(t.site, req, res, { title: t.site.title || t.site.orgName, bodyHtml: await block.render(ctx), cache: 'public, max-age=60' });
+    if (!t || !block) return this.notFound(res);
+    const ctx = { ...(await this.blockContext(t.db, t.site, req, '')), base: this.embedBase(req, look) };
+    this.sendEmbed(t.site, req, res, { title: t.site.title || t.site.orgName, bodyHtml: await block.render(ctx), cache: 'public, max-age=60' }, look);
   }
 
   /** The site of the host when it is for everyone, and its block `id` when other websites may frame it (`WebsiteBlock.embed`). */
@@ -803,14 +833,14 @@ export class PublicSiteController {
   }
 
   /** A block alone, for another website's frame; `posted`: its form drawn again with the state and what was sent (422). */
-  private async sendEmbedBlock(t: { db: Db; site: Site; block: WebsiteBlock }, req: Request, res: Response, posted?: { state: string; form: Record<string, string> }): Promise<void> {
-    const ctx = { ...(await this.blockContext(t.db, t.site, req, '', null, true)), base: `${this.base(req)}/_embed` };
+  private async sendEmbedBlock(t: { db: Db; site: Site; block: WebsiteBlock }, req: Request, res: Response, posted?: { state: string; form: Record<string, string> }, look = ''): Promise<void> {
+    const ctx = { ...(await this.blockContext(t.db, t.site, req, '', null, true)), base: this.embedBase(req, look) };
     if (posted) {
       ctx.query = { [t.block.id]: posted.state.slice(0, 40) };
       ctx.form = posted.form;
     }
     const plain = !posted && !Object.keys(ctx.query).length;
-    this.sendEmbed(t.site, req, res, { title: t.site.title || t.site.orgName, bodyHtml: await t.block.render(ctx), status: posted ? 422 : 200, cache: plain ? 'public, max-age=60' : 'no-store' });
+    this.sendEmbed(t.site, req, res, { title: t.site.title || t.site.orgName, bodyHtml: await t.block.render(ctx), status: posted ? 422 : 200, cache: plain ? 'public, max-age=60' : 'no-store' }, look);
   }
 
   /** A module's block for another website (e.g. the club's helpers); its form comes back into the frame. */
@@ -818,10 +848,7 @@ export class PublicSiteController {
   @Get('public/site/_embed/block/:id')
   async embedBlock(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = await this.embedBlockTarget(String(id ?? ''), req);
-    if (!t) {
-      res.status(404).type('text/plain').send('Not found');
-      return;
-    }
+    if (!t) return this.notFound(res);
     await this.sendEmbedBlock(t, req, res);
   }
 
@@ -829,10 +856,7 @@ export class PublicSiteController {
   @Post('public/site/_embed/block/:id')
   async embedBlockPost(@Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = await this.embedBlockTarget(String(id ?? ''), req);
-    if (!t?.block.post) {
-      res.status(404).type('text/plain').send('Not found');
-      return;
-    }
+    if (!t?.block.post) return this.notFound(res);
     await this.takeBlock(t, null, body, req, res, true);
   }
 
@@ -841,10 +865,7 @@ export class PublicSiteController {
   @Get('public/site/_embed/signup/:id')
   async embedSignupForm(@Param('id') id: string, @Query('state') state: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
-    if (!t) {
-      res.status(404).type('text/plain').send('Not found');
-      return;
-    }
+    if (!t) return this.notFound(res);
     await this.signupFormPage(t, req, res, null, state === 'sent' ? 'sent' : '', undefined, true);
   }
 
@@ -852,11 +873,55 @@ export class PublicSiteController {
   @Post('public/site/_embed/signup/:id')
   async embedSignup(@Param('id') id: string, @Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
     const t = (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
-    if (!t) {
-      res.status(404).type('text/plain').send('Not found');
-      return;
-    }
+    if (!t) return this.notFound(res);
     await this.takeSignup(t, form, req, res, null, true);
+  }
+
+  // The same pieces in a look of their own (`/_embed/<look>/...`, `embedLookSegment`): declared after the ones above,
+  // so `/_embed/block/<id>` and `/_embed/signup/<id>` stay theirs; a segment that is not a look is not found.
+
+  @Public()
+  @Get('public/site/_embed/:look/events')
+  async embedEventsLook(@Param('look') lookParam: string, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const look = this.lookOf(String(lookParam ?? ''));
+    if (!look) return this.notFound(res);
+    await this.sendEmbedEvents(req, res, look);
+  }
+
+  @Public()
+  @Get('public/site/_embed/:look/block/:id')
+  async embedBlockLook(@Param('look') lookParam: string, @Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const look = this.lookOf(String(lookParam ?? ''));
+    const t = look ? await this.embedBlockTarget(String(id ?? ''), req) : null;
+    if (!look || !t) return this.notFound(res);
+    await this.sendEmbedBlock(t, req, res, undefined, look);
+  }
+
+  @Public()
+  @Post('public/site/_embed/:look/block/:id')
+  async embedBlockPostLook(@Param('look') lookParam: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const look = this.lookOf(String(lookParam ?? ''));
+    const t = look ? await this.embedBlockTarget(String(id ?? ''), req) : null;
+    if (!look || !t?.block.post) return this.notFound(res);
+    await this.takeBlock(t, null, body, req, res, true, look);
+  }
+
+  @Public()
+  @Get('public/site/_embed/:look/signup/:id')
+  async embedSignupFormLook(@Param('look') lookParam: string, @Param('id') id: string, @Query('state') state: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const look = this.lookOf(String(lookParam ?? ''));
+    const t = look && (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
+    if (!look || !t) return this.notFound(res);
+    await this.signupFormPage(t, req, res, null, state === 'sent' ? 'sent' : '', undefined, true, look);
+  }
+
+  @Public()
+  @Post('public/site/_embed/:look/signup/:id')
+  async embedSignupLook(@Param('look') lookParam: string, @Param('id') id: string, @Body() form: Record<string, unknown>, @Req() req: Request, @Res() res: Response): Promise<void> {
+    const look = this.lookOf(String(lookParam ?? ''));
+    const t = look && (await this.embedSite(req)) ? await this.signupTarget(id, req) : null;
+    if (!look || !t) return this.notFound(res);
+    await this.takeSignup(t, form, req, res, null, true, look);
   }
 
   /** A sign-up's link (`confirm` or `cancel`, the secret in `s`): a page with the button that does it. */

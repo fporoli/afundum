@@ -36,7 +36,7 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, embedLookSegment, type EmbedLook, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
@@ -91,11 +91,15 @@ interface ImportState {
 
 /**
  * "On your own website": what a club with a website of its own shows there, the dates and the blocks other websites
- * may frame (EmbedCode), and the link to the members' page (docs/dev/FEATURES.md "Website", "Embedding").
+ * may frame (EmbedCode), in a look of their own (accent, typeface, light text: `embedLookSegment`, in the codes'
+ * addresses), and the link to the members' page (docs/dev/FEATURES.md "Website", "Embedding").
  */
-function OnOtherWebsite({ site, url, embeds, events, membersUrl }: { site: { language: SiteLanguage }; url: string; embeds: BlockInfo[]; events: boolean; membersUrl: string | null }) {
+function OnOtherWebsite({ site, url, embeds, events, membersUrl, accent }: { site: { language: SiteLanguage }; url: string; embeds: BlockInfo[]; events: boolean; membersUrl: string | null; accent: string }) {
   const { t, locale } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [look, setLook] = useState<EmbedLook>({ accent: null, font: null, light: false });
+  const segment = embedLookSegment(look);
+  const piece = (path: string) => `${url}_embed/${segment ? `${segment}/` : ''}${path}`;
   const nameOf = (b: BlockInfo) => b.names[locale] ?? b.names.en ?? b.id;
   return (
     <Accordion disableGutters variant="outlined">
@@ -119,9 +123,26 @@ function OnOtherWebsite({ site, url, embeds, events, membersUrl }: { site: { lan
               <Typography variant="caption" color="text.secondary">{t('website.embed.membersHint', { title: MEMBERS_TITLES[site.language] })}</Typography>
             </Box>
           )}
-          {events && <EmbedCode label={t('website.embed.events')} hint={t('website.embed.eventsHint')} src={`${url}_embed/events`} title={t('website.embed.eventsTitle')} height={700} />}
+          {(events || embeds.length > 0) && (
+            <Box sx={{ display: 'grid', gap: 1 }}>
+              <Typography variant="subtitle2">{t('website.embed.look')}</Typography>
+              <Typography variant="body2" color="text.secondary">{t('website.embed.lookHint')}</Typography>
+              <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+                <FormControlLabel control={<Switch checked={look.accent !== null} onChange={(e) => setLook({ ...look, accent: e.target.checked ? accent : null })} />} label={t('website.embed.ownColor')} />
+                {look.accent !== null && (
+                  <TextField type="color" size="small" label={t('website.embed.color')} value={look.accent} onChange={(e) => setLook({ ...look, accent: e.target.value.toLowerCase() })} sx={{ width: 110 }} />
+                )}
+                <TextField select size="small" label={t('website.embed.font')} value={look.font ?? ''} onChange={(e) => setLook({ ...look, font: (e.target.value || null) as SiteFont | null })} sx={{ minWidth: 200 }}>
+                  <MenuItem value="">{t('website.embed.fontSite')}</MenuItem>
+                  {SITE_FONTS.map((f) => <MenuItem key={f} value={f}>{SITE_FONT_NAMES[f]}</MenuItem>)}
+                </TextField>
+                <FormControlLabel control={<Switch checked={look.light} onChange={(e) => setLook({ ...look, light: e.target.checked })} />} label={t('website.embed.light')} />
+              </Stack>
+            </Box>
+          )}
+          {events && <EmbedCode label={t('website.embed.events')} hint={t('website.embed.eventsHint')} src={piece('events')} title={t('website.embed.eventsTitle')} height={700} />}
           {embeds.map((b) => (
-            <EmbedCode key={b.id} label={t('website.embed.block', { name: nameOf(b) })} hint={t('website.embed.blockHint')} src={`${url}_embed/block/${b.id}`} title={nameOf(b)} height={900} />
+            <EmbedCode key={b.id} label={t('website.embed.block', { name: nameOf(b) })} hint={t('website.embed.blockHint')} src={piece(`block/${b.id}`)} title={nameOf(b)} height={900} />
           ))}
         </Stack>
       </AccordionDetails>
@@ -348,7 +369,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             {data.site?.url && <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{data.site.url}</Typography>}
             {data.site?.url && data.site.published && (data.membersUrl || !data.site.membersOnly) && (
               <OnOtherWebsite site={data.site} url={data.site.url} embeds={data.site.membersOnly ? [] : data.embeds ?? []}
-                events={!data.site.membersOnly && data.blocks.some((b) => b.id === 'events')} membersUrl={data.membersUrl ?? null} />
+                events={!data.site.membersOnly && data.blocks.some((b) => b.id === 'events')} membersUrl={data.membersUrl ?? null} accent={data.accent ?? '#1a7f6e'} />
             )}
             {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} onChanged={reload} />}
             {data.site && <RedirectsPanel redirects={data.site.redirects ?? []} busy={busy} onSave={(text) => send(`${base}/redirects`, 'PUT', { text })} />}
