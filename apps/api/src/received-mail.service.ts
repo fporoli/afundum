@@ -9,6 +9,7 @@ import { htmlToText } from './demo.controller';
 import { instanceTag } from './ical';
 import { JobsService } from './jobs.service';
 import { sendMail } from './mailer';
+import { mailReaders } from './sent-mail.service';
 import { NotificationsService } from './notifications.service';
 import { readValue, sealValue } from './sealed';
 
@@ -165,15 +166,9 @@ export class ReceivedMailService implements OnModuleInit {
 
   /** Who reads the organization's mail: its active members holding nav.sentMails. */
   async holders(db: Db, orgId: string): Promise<{ id: string; email: string; locale: string }[]> {
-    const candidates = (await db.execute(sql`
-      SELECT DISTINCT u.id, lower(u.email::text) AS email, u.locale FROM organization_memberships m JOIN users u ON u.id = m.user_id AND u.status = 'active'
-      JOIN membership_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
-        AND rp.permission_id IN ('nav.sentMails:see:all', 'nav.sentMails:edit:all')
-      WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})`)).rows as { id: string; email: string; locale: string }[];
-    const out: typeof candidates = [];
-    for (const c of candidates) if (await can(db, orgId, c.id, 'nav.sentMails', 'see')) out.push(c);
-    return out;
+    return mailReaders(db, orgId);
   }
+
 
   /** Whom the mail goes to: the people chosen (still active members), else who reads it; never a mailbox of this instance. */
   private async forwardees(db: Db, orgId: string, readers: { id: string; email: string; locale: string }[]) {

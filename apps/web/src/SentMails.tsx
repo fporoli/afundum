@@ -52,7 +52,7 @@ export default function Mails({ orgId, authHeaders }: { orgId: string; authHeade
 function SentMails({ orgId, authHeaders }: { orgId: string; authHeaders: Headers }) {
   const { t, locale } = useI18n();
   const [openId, setOpenId] = useState<string | null>(null);
-  const list = useApi<{ mails?: SentSummary[]; more?: boolean }>(`${API}/organizations/${orgId}/sent-mails`, authHeaders);
+  const list = useApi<{ mails?: SentSummary[]; more?: boolean }>(`${API}/organizations/${orgId}/sent-mails`, authHeaders, { live: ['sent_mails'] });
   const one = useApi<{ mail?: SentMail }>(openId ? `${API}/organizations/${orgId}/sent-mails/${openId}` : null, authHeaders);
   const mails = list.data?.mails ?? [];
   const mail = openId ? one.data?.mail : null;

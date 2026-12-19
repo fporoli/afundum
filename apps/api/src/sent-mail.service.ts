@@ -1,9 +1,12 @@
 import { Injectable, Optional, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { DbService, runAsSystem } from './db.service';
+import { can } from './access';
+import { sqlNow } from './clock';
+import { DbService, runAsSystem, type Db } from './db.service';
 import { htmlToText } from './demo.controller';
 import { JobsService } from './jobs.service';
+import { NotificationsService } from './notifications.service';
 import { setSentMailHandler, type MailOptions, type SentOutcome } from './mailer';
 import { readValue, sealValue } from './sealed';
 import { addressOf, recipientsOf, withoutLinks } from './test-mailbox';
@@ -31,6 +34,18 @@ export interface RecordedMail {
   attachments: { filename: string; bytes: number }[];
 }
 
+/** Who reads the organization's mails (nav.sentMails): its active members whose roles let them see them. */
+export async function mailReaders(db: Db, orgId: string): Promise<{ id: string; email: string; locale: string }[]> {
+  const candidates = (await db.execute(sql`
+    SELECT DISTINCT u.id, lower(u.email::text) AS email, u.locale FROM organization_memberships m JOIN users u ON u.id = m.user_id AND u.status = 'active'
+    JOIN membership_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
+      AND rp.permission_id IN ('nav.sentMails:see:all', 'nav.sentMails:edit:all')
+    WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})`)).rows as { id: string; email: string; locale: string }[];
+  const out: typeof candidates = [];
+  for (const c of candidates) if (await can(db, orgId, c.id, 'nav.sentMails', 'see')) out.push(c);
+  return out;
+}
+
 export const sentWhere = (id: string) => ({ table: 'sent_mails', id });
 
 /** Who it is from as people read it: the name given, else the address given, else '' (the app). */
@@ -53,7 +68,14 @@ export function recordedMail(m: MailOptions): RecordedMail {
 
 @Injectable()
 export class SentMailService implements OnModuleInit, OnModuleDestroy {
-  constructor(private readonly db: DbService, @Optional() private readonly jobs?: JobsService) {}
+  /** Organizations with a change to push soon: a mailing's mails come one by one, their readers hear once. */
+  private readonly pending = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly jobs?: JobsService,
+    @Optional() private readonly notifications?: NotificationsService,
+  ) {}
 
   onModuleInit(): void {
     setSentMailHandler((orgId, mail, outcome, bulk) => this.record(orgId, mail, outcome, bulk));
@@ -62,6 +84,8 @@ export class SentMailService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy(): void {
     setSentMailHandler(null);
+    for (const timer of this.pending.values()) clearTimeout(timer);
+    this.pending.clear();
   }
 
   /** Records one mail of the organization as it went out or failed. */
@@ -74,6 +98,20 @@ export class SentMailService implements OnModuleInit, OnModuleDestroy {
     await runAsSystem(this.db, (db) => db.execute(sql`INSERT INTO sent_mails (id, organization_id, recipients, bulk, status, error, payload, sent_at)
       VALUES (${id}::uuid, ${orgId}::uuid, ${sql`ARRAY[${sql.join(recipients.map((r) => sql`${r}`), sql`, `)}]::text[]`}, ${bulk},
         ${outcome.ok ? 'sent' : 'failed'}, ${outcome.ok ? null : outcome.error.slice(0, 60)}, ${JSON.stringify(payload)}::jsonb, ${at}::timestamptz)`));
+    this.announce(orgId, id);
+  }
+
+  /** The open Sent tab reloads (live `sent_mails`): once for the mails of two seconds (real time: a push, no business time). */
+  private announce(orgId: string, id: string): void {
+    if (!this.notifications || this.pending.has(orgId)) return;
+    const timer = setTimeout(() => {
+      this.pending.delete(orgId);
+      void runAsSystem(this.db, (db) => mailReaders(db, orgId))
+        .then((readers) => { if (readers?.length) this.notifications?.changed(readers.map((r) => r.id), 'sent_mails', id); })
+        .catch(() => {});
+    }, 2000);
+    timer.unref?.();
+    this.pending.set(orgId, timer);
   }
 
   /** A recorded mail's content (after the caller's access check). */
