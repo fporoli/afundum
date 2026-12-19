@@ -126,6 +126,9 @@ export const received_mails = pgTable("received_mails", {
 	payload: jsonb().notNull(),
 	forwarded: integer().default(0).notNull(),
 	received_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	forwarded_to: uuid().array(),
+	replied_by: uuid(),
+	replied_at: timestamp({ withTimezone: true, mode: 'string' }),
 }, (table) => [
 	index("idx_received_mails_org").using("btree", table.organization_id.asc().nullsLast(), table.received_at.desc().nullsFirst()),
 	index("idx_received_mails_received_at").using("btree", table.received_at.asc().nullsLast()),
@@ -134,6 +137,11 @@ export const received_mails = pgTable("received_mails", {
 			foreignColumns: [organizations.id],
 			name: "received_mails_organization_id_fkey"
 		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.replied_by],
+			foreignColumns: [users.id],
+			name: "received_mails_replied_by_fkey"
+		}).onDelete("set null"),
 	pgPolicy("received_mails_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("received_mails_forwarded_check", sql`forwarded >= 0`),
 	check("received_mails_from_address_check", sql`char_length(from_address) <= 320`),

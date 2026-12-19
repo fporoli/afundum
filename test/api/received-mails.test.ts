@@ -60,3 +60,16 @@ test('the mailbox reader hands a mail that is no calendar answer to the organiza
     if (before === undefined) delete process.env.INSTANCE; else process.env.INSTANCE = before;
   }
 });
+
+test('an answer: Re: once, the text written, then the mail quoted under who wrote it when', async () => {
+  const { replySubject, replyText } = await import('../../apps/api/src/received-mail.service');
+  assert.equal(replySubject('Frage zum Training'), 'Re: Frage zum Training');
+  assert.equal(replySubject('Re: Frage'), 'Re: Frage');
+  assert.equal(replySubject('AW: Frage'), 'AW: Frage');
+  assert.equal(replySubject(' '), 'Re: (-)');
+  const mail = { from: 'anna@example.com', fromName: 'Anna Muster', text: 'Findet es statt?\n> alt\n\n' };
+  assert.equal(replyText('de-CH', 'Ja, um 10 Uhr.\n', mail, '19.12.26, 13:34'),
+    'Ja, um 10 Uhr.\n\nAm 19.12.26, 13:34 schrieb Anna Muster <anna@example.com>:\n> Findet es statt?\n>> alt\n');
+  assert.match(replyText('fr', 'Oui', { ...mail, fromName: '' }, 'x'), /^Oui\n\nLe x, anna@example.com a écrit :\n/);
+  assert.match(replyText('xx', 'Yes', mail, 'x'), /On x, Anna Muster/);
+});

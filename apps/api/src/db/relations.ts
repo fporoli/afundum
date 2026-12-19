@@ -142,6 +142,7 @@ export const website_importsRelations = relations(website_imports, ({one}) => ({
 
 export const usersRelations = relations(users, ({one, many}) => ({
 	website_imports: many(website_imports),
+	received_mails: many(received_mails),
 	organizations: many(organizations, {
 		relationName: "organizations_created_by_user_id_users_id"
 	}),
@@ -296,6 +297,10 @@ export const received_mailsRelations = relations(received_mails, ({one}) => ({
 	organization: one(organizations, {
 		fields: [received_mails.organization_id],
 		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [received_mails.replied_by],
+		references: [users.id]
 	}),
 }));
 

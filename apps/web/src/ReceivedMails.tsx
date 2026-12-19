@@ -17,13 +17,13 @@ import { useApi } from './useApi';
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
 interface Member { id: string; name: string; email: string }
-interface ReceivedSummary { id: string; from: string; fromName: string; subject: string; forwarded: number; at: string; snippet: string; attachments: number }
+interface ReceivedSummary { id: string; from: string; fromName: string; subject: string; forwarded: number; forwardedTo?: string[] | null; repliedBy?: string | null; repliedAt?: string | null; at: string; snippet: string; attachments: number }
 interface ReceivedList {
   address?: string | null; canEdit?: boolean; forwardTo?: string[] | null; readers?: string[]; members?: Member[]; forwardMax?: number;
   mails?: ReceivedSummary[]; more?: boolean;
 }
 interface ReceivedMail {
-  id: string; from: string; fromName: string; subject: string; text: string; cc: string[]; forwarded: number; at: string;
+  id: string; from: string; fromName: string; subject: string; text: string; cc: string[]; forwarded: number; forwardedTo?: string[] | null; repliedBy?: string | null; repliedAt?: string | null; at: string;
   attachments: { filename: string; bytes: number }[];
 }
 
@@ -33,12 +33,21 @@ interface ReceivedMail {
  */
 export default function ReceivedMails({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();
+  /** Whom a mail went to: their names (older mails: how many), or that it went to nobody. */
+  const forwardedLabel = (m: { forwarded: number; forwardedTo?: string[] | null }) =>
+    m.forwarded <= 0 ? t('mails.inbox.notForwarded')
+      : m.forwardedTo?.length ? t('mails.inbox.forwardedNames', { names: m.forwardedTo.join(', ') })
+        : t('mails.inbox.forwardedCount', { count: String(m.forwarded) });
   const list = useApi<ReceivedList>(`${API}/organizations/${orgId}/received-mails`, authHeaders, { live: ['received_mails'] });
   const [openId, setOpenId] = useState<string | null>(null);
   const one = useApi<{ mail?: ReceivedMail }>(openId ? `${API}/organizations/${orgId}/received-mails/${openId}` : null, authHeaders);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** The answer being written (null: none open), and what went wrong sending it. */
+  const [reply, setReply] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
+  useEffect(() => { setReply(null); setReplyError(null); }, [openId]);
   const [copied, setCopied] = useState(false);
   // The choice being edited: null = everyone who reads the mail here.
   const [chosen, setChosen] = useState<string[] | null>(null);
@@ -62,7 +71,7 @@ export default function ReceivedMails({ orgId, authHeaders }: { orgId: string; a
     { header: t('mails.inbox.col.when'), value: (m) => formatLocaleDateTime(m.at, locale) },
     { header: t('mails.inbox.col.from'), value: (m) => (m.fromName ? `${m.fromName} <${m.from}>` : m.from) },
     { header: t('mails.inbox.col.subject'), value: (m) => m.subject },
-    { header: t('mails.inbox.col.forwarded'), value: (m) => String(m.forwarded) },
+    { header: t('mails.inbox.col.forwarded'), value: (m) => m.forwardedTo?.length ? m.forwardedTo.join(', ') : String(m.forwarded) },
   ];
 
   async function saveForward() {
@@ -72,6 +81,19 @@ export default function ReceivedMails({ orgId, authHeaders }: { orgId: string; a
     setBusy(false);
     if (!r.ok) { setMessage(errorText(t, r)); return; }
     await list.reload();
+  }
+
+  /** Answers the open mail from the app (in the organization's name; answers come back here). */
+  async function sendReply() {
+    if (!openId || !reply?.trim()) return;
+    setBusy(true);
+    setReplyError(null);
+    const r = await apiRequest(`${API}/organizations/${orgId}/received-mails/${openId}/reply`, { method: 'POST', headers: await authHeaders(), body: { text: reply } });
+    setBusy(false);
+    if (!r.ok) { setReplyError(errorText(t, r)); return; }
+    setReply(null);
+    setMessage(null);
+    await Promise.all([one.reload(), list.reload()]);
   }
 
   async function remove() {
@@ -156,12 +178,14 @@ export default function ReceivedMails({ orgId, authHeaders }: { orgId: string; a
                     {m.fromName && <Typography variant="caption" color="text.secondary" noWrap component="div">{m.from}</Typography>}
                   </TableCell>
                   <TableCell sx={{ maxWidth: 420 }}>
-                    <Typography variant="body2" noWrap>{m.subject}</Typography>
+                    <Typography variant="body2" noWrap>
+                      {m.subject}
+                      {m.repliedAt && <Chip size="small" color="info" variant="outlined" label={t('mails.inbox.repliedChip')} sx={{ ml: 1, height: 20 }} />}
+                    </Typography>
                     <Typography variant="caption" color="text.secondary" noWrap component="div">{m.snippet}</Typography>
                   </TableCell>
                   <TableCell>
-                    <Chip size="small" variant="outlined" color={m.forwarded > 0 ? 'success' : 'default'}
-                      label={m.forwarded > 0 ? t('mails.inbox.forwardedCount', { count: String(m.forwarded) }) : t('mails.inbox.notForwarded')} />
+                    <Chip size="small" variant="outlined" color={m.forwarded > 0 ? 'success' : 'default'} label={forwardedLabel(m)} sx={{ maxWidth: 260 }} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -185,7 +209,7 @@ export default function ReceivedMails({ orgId, authHeaders }: { orgId: string; a
                 <Typography variant="body2" color="text.secondary">
                   {t('sentMails.from')} {mail.fromName ? `${mail.fromName} <${mail.from}>` : mail.from}
                   {mail.cc.length > 0 && <> · {t('sentMails.cc')} {mail.cc.join(', ')}</>} · {formatLocaleDateTime(mail.at, locale)}
-                  {' · '}{mail.forwarded > 0 ? t('mails.inbox.forwardedCount', { count: String(mail.forwarded) }) : t('mails.inbox.notForwarded')}
+                  {' · '}{forwardedLabel(mail)}
                 </Typography>
                 <Typography component="pre" variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', mt: 2 }}>{mail.text}</Typography>
                 {mail.attachments.length > 0 && (
@@ -193,12 +217,26 @@ export default function ReceivedMails({ orgId, authHeaders }: { orgId: string; a
                     {t('sentMails.attachments')} {mail.attachments.map((a) => `${a.filename} (${formatFileSize(a.bytes, locale)})`).join(', ')}
                   </Typography>
                 )}
+                {mail.repliedAt && (
+                  <Alert severity="info" sx={{ mt: 2 }}>{t('mails.inbox.replied', { name: mail.repliedBy || '?', date: formatLocaleDateTime(mail.repliedAt, locale) })}</Alert>
+                )}
+                {reply !== null && (
+                  <Box sx={{ mt: 2, display: 'grid', gap: 1 }}>
+                    {replyError && <Alert severity="error" onClose={() => setReplyError(null)}>{replyError}</Alert>}
+                    <TextField multiline minRows={5} maxRows={16} fullWidth autoFocus label={t('mails.inbox.replyText')} value={reply}
+                      onChange={(e) => setReply(e.target.value)} disabled={busy} slotProps={{ htmlInput: { maxLength: 20000 } }}
+                      helperText={t('mails.inbox.replyHint', { to: mail.fromName ? `${mail.fromName} <${mail.from}>` : mail.from })} />
+                  </Box>
+                )}
               </Box>
             )}
           </DialogContent>
           <DialogActions>
             {mail && list.data?.canEdit && <Button onClick={() => setConfirmDelete(true)} disabled={busy}>{t('mails.inbox.delete')}</Button>}
-            {mail && <Button component="a" href={`mailto:${encodeURIComponent(mail.from)}?subject=${encodeURIComponent(`Re: ${mail.subject}`)}`}>{t('mails.inbox.mailReply')}</Button>}
+            {/* An answer from the app, in the organization's name, for who may edit (the API checks it too). */}
+            {mail && list.data?.canEdit && reply === null && <Button variant="contained" onClick={() => setReply('')} disabled={busy}>{t('mails.inbox.mailReply')}</Button>}
+            {mail && reply !== null && <Button onClick={() => setReply(null)} disabled={busy}>{t('common.cancel')}</Button>}
+            {mail && reply !== null && <Button variant="contained" onClick={() => void sendReply()} disabled={busy || !reply.trim()}>{t('mails.inbox.sendReply')}</Button>}
             <Button onClick={() => setOpenId(null)}>{t('common.close')}</Button>
           </DialogActions>
           <ConfirmDialog

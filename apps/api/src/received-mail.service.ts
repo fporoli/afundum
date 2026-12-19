@@ -94,6 +94,33 @@ export function forwardText(locale: string, address: string, mail: ReceivedMail,
   return `${head}\n${attachmentsLeftOut ? `${tx.left}\n` : ''}\n${'-'.repeat(40)}\n\n${mail.text}`;
 }
 
+/** The longest answer written in the app. */
+export const MAX_REPLY_TEXT = 20_000;
+
+/** An answer's subject: `Re: ` before the mail's, once. */
+export function replySubject(subject: string): string {
+  const s = subject.trim();
+  return /^(re|aw|antw|r|rif|ré)\s*:/i.test(s) ? s : `Re: ${s || '(-)'}`;
+}
+
+const QUOTE_HEAD = {
+  en: 'On {{date}}, {{sender}} wrote:',
+  de: 'Am {{date}} schrieb {{sender}}:',
+  fr: 'Le {{date}}, {{sender}} a écrit :',
+  it: 'Il {{date}} {{sender}} ha scritto:',
+} as const;
+
+/**
+ * An answer's text: what was written, then the mail quoted (`> ` before each line), headed by who wrote it when, in
+ * the writer's language; `date` as the organization writes it.
+ */
+export function replyText(locale: string, written: string, mail: { from: string; fromName: string; text: string }, date: string): string {
+  const head = (QUOTE_HEAD[(locale.slice(0, 2) as keyof typeof QUOTE_HEAD)] ?? QUOTE_HEAD.en)
+    .replace('{{date}}', date).replace('{{sender}}', mail.fromName ? `${mail.fromName} <${mail.from}>` : mail.from);
+  const quoted = mail.text.replace(/\s+$/, '').split('\n').map((l) => (l.startsWith('>') ? `>${l}` : `> ${l}`)).join('\n');
+  return `${written.replace(/\s+$/, '')}\n\n${head}\n${quoted}\n`;
+}
+
 /** Whether an address is one of this instance's organization mailboxes (never forwarded to: it would loop). */
 export function isInstanceMailbox(address: string, env: NodeJS.ProcessEnv = process.env): boolean {
   return address.toLowerCase().includes(`+${instanceTag(env)}_`);
@@ -108,6 +135,12 @@ export class ReceivedMailService implements OnModuleInit {
     @Optional() private readonly jobs?: JobsService,
     @Optional() private readonly notifications?: NotificationsService,
   ) {}
+
+  /** The open Eingang tabs reload (live `received_mails`), e.g. after a mail was answered. */
+  async announce(orgId: string, id: string): Promise<void> {
+    const readers = await runAsSystem(this.db, (db) => mailReaders(db, orgId)).catch(() => null);
+    if (readers?.length) this.notifications?.changed(readers.map((r) => r.id), 'received_mails', id);
+  }
 
   onModuleInit(): void {
     this.jobs?.register({ name: 'core.receivedMails', everyMs: 24 * 3600_000, run: () => this.forget() });
@@ -138,7 +171,7 @@ export class ReceivedMailService implements OnModuleInit {
       this.log.warn(`organization ${orgId}: incoming mail dropped, ${RECEIVED_PER_DAY} in a day reached`);
       return 'dropped';
     }
-    let forwarded = 0;
+    const reached: string[] = [];
     if (outcome.forwardTo.length) {
       const [org] = (await runAsSystem(this.db, (db) => db.execute(sql`SELECT name FROM organizations WHERE id = ${orgId}::uuid`)))?.rows as { name: string }[] ?? [];
       const total = mail.attachments.reduce((n, a) => n + a.content.length, 0);
@@ -153,13 +186,14 @@ export class ReceivedMailService implements OnModuleInit {
             fromName: `${kept.fromName || kept.from} via ${org?.name ?? ''}`.trim(),
             attachments, organizationId: orgId,
           }, 30_000);
-          forwarded++;
+          reached.push(p.id);
         } catch {
-          // The relay refused: the mail is kept, its page shows how many got it.
+          // The relay refused: the mail is kept, its page names who got it.
         }
       }
     }
-    await runAsSystem(this.db, (db) => db.execute(sql`UPDATE received_mails SET forwarded = ${forwarded} WHERE id = ${outcome.id}::uuid`));
+    const forwardedTo = reached.length ? sql`ARRAY[${sql.join(reached.map((u) => sql`${u}::uuid`), sql`, `)}]::uuid[]` : sql`'{}'::uuid[]`;
+    await runAsSystem(this.db, (db) => db.execute(sql`UPDATE received_mails SET forwarded = ${reached.length}, forwarded_to = ${forwardedTo} WHERE id = ${outcome.id}::uuid`));
     this.notifications?.changed(outcome.readers.map((r) => r.id), 'received_mails', outcome.id);
     return 'kept';
   }
