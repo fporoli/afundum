@@ -55,7 +55,7 @@ export const websites = pgTable("websites", {
 		}).onDelete("cascade"),
 	unique("websites_name_key").on(table.name),
 	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("websites_background_check", sql`(background IS NULL) OR (background = ANY (ARRAY['mountains'::text, 'contours'::text, 'pitch'::text, 'dots'::text, 'waves'::text, 'confetti'::text, 'linen'::text, 'stripes'::text, 'picture'::text]))`),
+	check("websites_background_check", sql`(background IS NULL) OR (background = ANY (ARRAY['mountains'::text, 'contours'::text, 'pitch'::text, 'dots'::text, 'waves'::text, 'confetti'::text, 'linen'::text, 'stripes'::text, 'alps'::text, 'peaks'::text, 'sunset'::text, 'snow'::text, 'clouds'::text, 'forest'::text, 'stadium'::text, 'floodlight'::text, 'picture'::text]))`),
 	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
 	check("websites_font_check", sql`(font IS NULL) OR (font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),
 	check("websites_heading_font_check", sql`(heading_font IS NULL) OR (heading_font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),

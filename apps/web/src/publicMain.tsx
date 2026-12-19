@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Box, Container, CssBaseline, Paper, ThemeProvider, Typography } from '@mui/material';
 import '@fontsource/lato/latin-400.css';
 import '@fontsource/lato/latin-700.css';
-import { membersPathLanguage, siteBackgroundCss, siteBackgroundStyle, type SiteBackground } from '@apensum/shared/website';
+import { membersPathLanguage, siteBackgroundRules, siteBackgroundStyle, type SiteBackground } from '@apensum/shared/website';
 import { ErrorBoundary } from './ErrorBoundary';
 import { I18nProvider, useI18n } from './i18n';
 import { createAppTheme } from './theme';
@@ -30,14 +30,14 @@ interface SiteMembers {
 
 /**
  * The site's background behind the members' page, as its own pages draw it (`siteBackgroundStyle`, the API's
- * `backgroundCss`): over the whole window, a picture still on a computer's wide screen while the page scrolls.
+ * `backgroundCss`, `siteBackgroundRules`): over the whole window, a photo gliding up slower than the page.
  */
 function showBackground(bg: NonNullable<SiteMembers['background']>): void {
-  const style = siteBackgroundStyle(bg.kind, bg.accent, { dark: bg.dark, picture: bg.picture });
+  // The photos that come with the sites from the API, whatever address the page has (in development none of a site).
+  const style = siteBackgroundStyle(bg.kind, bg.accent, { dark: bg.dark, picture: bg.picture, photoUrl: (p) => `${API}/public/site/_photos/${p}.jpg` });
   const el = document.createElement('style');
   // `html body`: above the app's own `body` (CssBaseline), whatever comes later.
-  el.textContent = `html body{min-height:100vh;${siteBackgroundCss(style)}}`
-    + (style.fixedOnWide ? '@media (min-width:900px) and (hover:hover){html body{background-attachment:fixed}}' : '');
+  el.textContent = siteBackgroundRules(style, 'html body');
   document.head.appendChild(el);
 }
 

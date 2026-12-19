@@ -767,10 +767,28 @@ export function deadLinks(pages: readonly { id: string; path: string; body: stri
 }
 
 /**
- * A site's background (docs/dev/FEATURES.md "Website", 208): drawn ones in the organization's color, or its own
- * picture (`picture`, `websites.background_document_id`). Behind the page, which then stands on a card.
+ * The photos that come with the sites (209, `apps/api/site-photos/`, their sources in its SOURCES.md, all CC0):
+ * served by each site from its own address (`/_photos/<id>.jpg`, `-small.jpg` for the editor's choice).
  */
-export const SITE_BACKGROUNDS = ['mountains', 'contours', 'pitch', 'dots', 'waves', 'confetti', 'linen', 'stripes', 'picture'] as const;
+export const SITE_PHOTOS = ['alps', 'peaks', 'sunset', 'snow', 'clouds', 'forest', 'stadium', 'floodlight'] as const;
+export type SitePhoto = (typeof SITE_PHOTOS)[number];
+
+/** A photo's ground while it loads: its main color. */
+const PHOTO_GROUNDS: Record<SitePhoto, string> = {
+  alps: '#5d7351', peaks: '#1f3a5c', sunset: '#4b3b52', snow: '#b9c9da', clouds: '#2f5f9a', forest: '#2e4527', stadium: '#56704a', floodlight: '#1d222b',
+};
+
+/** Whether a background is one of the photos that come with the sites. */
+export function isSitePhoto(kind: string): kind is SitePhoto {
+  return (SITE_PHOTOS as readonly string[]).includes(kind);
+}
+
+/**
+ * A site's background (docs/dev/FEATURES.md "Website", 208, 209): drawn ones in the organization's color, the
+ * photos that come with the sites, or its own picture (`picture`, `websites.background_document_id`). Behind the
+ * page, which then stands on a card.
+ */
+export const SITE_BACKGROUNDS = ['mountains', 'contours', 'pitch', 'dots', 'waves', 'confetti', 'linen', 'stripes', ...SITE_PHOTOS, 'picture'] as const;
 export type SiteBackground = (typeof SITE_BACKGROUNDS)[number];
 
 /** A background's id, else null (none: the design's own ground). */
@@ -787,8 +805,11 @@ export interface SiteBackgroundStyle {
   layers: BackgroundLayer[];
   /** The ground is dark: what stands on it directly takes light text. */
   darkGround: boolean;
-  /** The picture stays while the page scrolls (on a computer only: phones draw a fixed one badly). */
-  fixedOnWide: boolean;
+  /**
+   * A photo (`url(...)`): drawn on its own layer behind the page, which glides up slower than the page as it scrolls
+   * (`siteBackgroundRules`); null: the layers lie on the page's ground.
+   */
+  photo: string | null;
 }
 
 const HEX6 = /^#[0-9a-f]{6}$/i;
@@ -809,15 +830,21 @@ const layer = (image: string, size = 'auto', position = '0 0', repeat = 'repeat'
 
 /**
  * How a background is drawn: its ground, its layers, whether the ground is dark. `accent` the organization's color
- * (#rrggbb; anything else: the default), `dark` the site's design is dark, `picture` the own picture's address.
+ * (#rrggbb; anything else: the default), `dark` the site's design is dark, `picture` the own picture's address,
+ * `photoUrl` where a photo that comes with the sites is (default: the site's own `_photos/<id>.jpg`, beside its
+ * stylesheet).
  */
-export function siteBackgroundStyle(kind: SiteBackground, accentRaw: string, opts: { dark?: boolean; picture?: string | null } = {}): SiteBackgroundStyle {
+export function siteBackgroundStyle(kind: SiteBackground, accentRaw: string, opts: { dark?: boolean; picture?: string | null; photoUrl?: (photo: SitePhoto) => string } = {}): SiteBackgroundStyle {
+  if (isSitePhoto(kind)) {
+    const photo = `url("${(opts.photoUrl ?? ((p) => `_photos/${p}.jpg`))(kind).replace(/["\\\n\r]/g, '')}")`;
+    return { color: PHOTO_GROUNDS[kind], darkGround: true, photo, layers: [layer(photo, 'cover', 'center', 'no-repeat')] };
+  }
   const accent = HEX6.test(accentRaw) ? accentRaw.toLowerCase() : '#1a7f6e';
   const dark = !!opts.dark;
   const ground = (light: string) => (dark ? '#101317' : light);
   const a = (alpha: number) => rgba(accent, dark ? Math.min(1, alpha * 1.3) : alpha);
   const at = (alpha: number) => (dark ? Math.min(1, alpha * 1.3) : alpha).toFixed(2);
-  const plain = { darkGround: dark, fixedOnWide: false };
+  const plain = { darkGround: dark, photo: null };
   switch (kind) {
     case 'mountains': {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 360" preserveAspectRatio="xMidYMax slice"><g fill="${accent}">`
@@ -839,7 +866,7 @@ export function siteBackgroundStyle(kind: SiteBackground, accentRaw: string, opt
         + '<rect x="330" y="40" width="540" height="210"/><rect x="470" y="40" width="260" height="80"/><path d="M490 250a140 140 0 0 0 220 0"/>'
         + '<rect x="330" y="1550" width="540" height="210"/><rect x="470" y="1680" width="260" height="80"/><path d="M490 1550a140 140 0 0 1 220 0"/></g>'
         + '<circle cx="600" cy="900" r="7" fill="#fff" fill-opacity=".4"/></svg>';
-      return { color: accent, darkGround: true, fixedOnWide: false, layers: [
+      return { color: accent, darkGround: true, photo: null, layers: [
         layer(svgUrl(svg), 'min(1200px,100%) auto', 'center top', 'repeat-y'),
         layer('repeating-linear-gradient(0deg,rgba(255,255,255,.06) 0 60px,transparent 60px 120px)'),
         layer('linear-gradient(rgba(0,0,0,.14),rgba(0,0,0,.14))'),
@@ -872,11 +899,33 @@ export function siteBackgroundStyle(kind: SiteBackground, accentRaw: string, opt
       ] };
     }
     case 'stripes':
-      return { color: accent, darkGround: true, fixedOnWide: false, layers: [layer('repeating-linear-gradient(135deg,rgba(255,255,255,.09) 0 16px,transparent 16px 32px)')] };
-    case 'picture':
-      return { color: ground('#e9edf0'), darkGround: true, fixedOnWide: true,
-        layers: opts.picture ? [layer(`url("${opts.picture.replace(/["\\\n\r]/g, '')}")`, 'cover', 'center', 'no-repeat')] : [] };
+      return { color: accent, darkGround: true, photo: null, layers: [layer('repeating-linear-gradient(135deg,rgba(255,255,255,.09) 0 16px,transparent 16px 32px)')] };
+    case 'picture': {
+      const photo = opts.picture ? `url("${opts.picture.replace(/["\\\n\r]/g, '')}")` : null;
+      return { color: ground('#e9edf0'), darkGround: true, photo, layers: photo ? [layer(photo, 'cover', 'center', 'no-repeat')] : [] };
+    }
   }
+}
+
+/**
+ * How far a photo glides while the whole page scrolls (`siteBackgroundRules`), as a share of the window's height: the
+ * layer is that much taller than the window. Slower than the page, as WordPress themes' parallax.
+ */
+export const PHOTO_GLIDE_VH = 25;
+
+/**
+ * A background as a page's style rules (`body` the selector of its body): the ground and drawings on the body, or a
+ * photo on a layer fixed behind the page (`::before`) that a scroll-driven animation moves up slowly as the page
+ * scrolls; where the browser has no such animation, or motion is not wanted, the photo stands still. No script.
+ */
+export function siteBackgroundRules(s: SiteBackgroundStyle, body = 'body'): string {
+  if (!s.photo) return `html{min-height:100%}\n${body}{min-height:100vh;${siteBackgroundCss(s)}}\n`;
+  // The ground on html: the body stays clear, so the layer at z-index -1 shows between the ground and the page.
+  return `html{min-height:100%;background:${s.color}}\n${body}{min-height:100vh;background:transparent}\n`
+    + `${body}::before{content:"";position:fixed;z-index:-1;left:0;right:0;top:0;height:100vh;pointer-events:none;background:${s.photo} center/cover no-repeat}\n`
+    + `@supports (animation-timeline:scroll()){@media (prefers-reduced-motion:no-preference){`
+    + `${body}::before{height:${100 + PHOTO_GLIDE_VH}vh;animation:site-photo-glide linear both;animation-timeline:scroll(root)}}}\n`
+    + `@keyframes site-photo-glide{to{transform:translateY(-${PHOTO_GLIDE_VH}vh)}}\n`;
 }
 
 /** A background's style as CSS declarations, for a rule (`body{…}`). */

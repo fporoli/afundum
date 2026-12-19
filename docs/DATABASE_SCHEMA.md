@@ -1004,7 +1004,7 @@ erDiagram
         text custom_css "after the design's"
         text custom_html "own frame; '' = the design's"
         jsonb footer "text, links {network: https URL}, imprint page; default {} (195)"
-        text background "drawn one in the organization's color, or picture; null: the design's ground (208)"
+        text background "drawn one in the organization's color, photo that comes with the sites (209), or picture; null: the design's ground (208)"
         uuid background_document_id FK "its own picture, a document of the website (208)"
     }
     website_pages {
@@ -1055,7 +1055,7 @@ erDiagram
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
 unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
-its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206, the visitor counts (`website_views`) with 207, the background with 208; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206, the visitor counts (`website_views`) with 207, the background with 208, its photos with 209; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
 posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)

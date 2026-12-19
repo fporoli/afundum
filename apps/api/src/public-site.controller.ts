@@ -5,7 +5,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteBackground, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { cleanPagePath, cleanSiteBackground, isSitePhoto, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -157,6 +157,9 @@ export function subpageTiles(page: { id: string }, pages: readonly SitePageRow[]
  * `http://<name>.localhost:8001/api/v1/public/site/`. Only a published website of an organization with the module on
  * answers; `public/site-ask` tells the proxy whether to fetch a certificate for a host.
  */
+/** The photos that come with the sites (`SITE_PHOTOS`): beside `src` and `dist`, in the image too. */
+const SITE_PHOTOS_DIR = join(__dirname, '..', 'site-photos');
+
 /** A site's background for its members' page (`public/site-members`, `siteBackgroundStyle`). */
 export interface MembersBackground { kind: SiteBackground; accent: string; dark: boolean; picture: string | null }
 
@@ -307,6 +310,27 @@ export class PublicSiteController {
       return;
     }
     res.set({ 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' }).send(bytes);
+  }
+
+  /**
+   * The photos that come with the sites as backgrounds (`SITE_PHOTOS`, `apps/api/site-photos`): `<id>.jpg`, and
+   * `<id>-small.jpg` for the editor's choice; the same for every site and served by each from its own address.
+   */
+  @Public()
+  @Get('public/site/_photos/:file')
+  async photo(@Param('file') file: string, @Res() res: Response): Promise<void> {
+    const m = /^([a-z]+)(-small)?\.jpg$/.exec(String(file ?? ''));
+    let bytes: Buffer | null = null;
+    try {
+      if (m && isSitePhoto(m[1])) bytes = await readFile(join(SITE_PHOTOS_DIR, `${m[1]}${m[2] ?? ''}.jpg`));
+    } catch {
+      bytes = null;
+    }
+    if (!bytes) {
+      res.status(404).type('text/plain').send('');
+      return;
+    }
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' }).send(bytes);
   }
 
   /**

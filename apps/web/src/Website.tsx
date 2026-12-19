@@ -1301,6 +1301,8 @@ function FullPreview({ draft, base, authHeaders, onClose }: { draft: SitePage; b
       // The stylesheet in the page (no request), nothing that answers a click, pictures loaded once the frame is there;
       // the site's own background picture loaded first, with the caller's credentials.
       let css = res.data.css.replace(/<\/style/gi, '<\\/style');
+      // The photos that come with the sites, from the API (the frame has no address of the site's).
+      css = css.replace(/url\("_photos\/([a-z]+\.jpg)"\)/g, (_, file: string) => `url("${API}/public/site/_photos/${file}")`);
       for (const id of new Set([...css.matchAll(/url\("images\/([0-9a-f-]{36})"\)/g)].map((m) => m[1]))) {
         try {
           const picture = await fetch(`${base}/images/${id}`, { headers: await authHeaders() });

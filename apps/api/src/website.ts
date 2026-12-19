@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CARD_TEMPLATES, siteBackgroundCss, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
+import { CARD_TEMPLATES, siteBackgroundRules, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -1161,8 +1161,7 @@ export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic'
 export function backgroundCss(template: SiteTemplate, background: { kind: SiteBackground; picture: string | null }, accent: string): string {
   const dark = template === 'dark';
   const style = siteBackgroundStyle(background.kind, accent, { dark, picture: background.picture });
-  let css = `html{min-height:100%}\nbody{min-height:100vh;${siteBackgroundCss(style)}}\n`;
-  if (style.fixedOnWide) css += '@media (min-width:900px) and (hover:hover){body{background-attachment:fixed}}\n';
+  let css = siteBackgroundRules(style);
   if (!CARD_TEMPLATES.includes(template)) {
     css += `main.wrap{background:${dark ? '#171b21' : '#fff'};margin-top:24px;margin-bottom:24px;padding-top:24px;padding-bottom:24px;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.1)}\n`;
   }

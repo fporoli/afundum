@@ -6,9 +6,12 @@ import { DeleteIcon, ImageIcon } from './icons';
 import { useI18n } from './i18n';
 import { errorText } from './errorText';
 
+const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
+
 /**
  * The site's background (docs/dev/FEATURES.md "Website", `siteBackgroundStyle`): none (the design's ground), one of the
- * drawn ones in the organization's color, or its own picture, each shown as the site draws it behind a small page.
+ * drawn ones in the organization's color, a photo that comes with the sites (`SITE_PHOTOS`, small from the API), or
+ * its own picture, each shown as the site draws it behind a small page.
  * The own picture is uploaded at once (`POST website/background`) and removed the same way; the choice is saved with
  * the other settings.
  */
@@ -115,7 +118,7 @@ export function BackgroundPicker({ value, onChange, accent, dark, picture, onPic
 
 /** A background behind a small page (header, card with a title and two lines), as the site draws it. */
 function Swatch({ kind, accent, dark, picture }: { kind: SiteBackground | null; accent: string; dark: boolean; picture: string | null }) {
-  const style = kind ? siteBackgroundStyle(kind, accent, { dark, picture }) : null;
+  const style = kind ? siteBackgroundStyle(kind, accent, { dark, picture, photoUrl: (p) => `${API}/public/site/_photos/${p}-small.jpg` }) : null;
   const layers = style ? style.layers.filter((l) => l.image !== 'none') : [];
   const ground = style
     ? { backgroundColor: style.color, backgroundImage: layers.map((l) => l.image).join(',') || 'none', backgroundSize: layers.map((l) => l.size).join(','), backgroundPosition: layers.map((l) => l.position).join(','), backgroundRepeat: layers.map((l) => l.repeat).join(',') }

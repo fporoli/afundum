@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SITE_BACKGROUNDS, cleanSiteBackground, siteBackgroundCss, siteBackgroundStyle } from '@apensum/shared/website';
+import { SITE_BACKGROUNDS, SITE_PHOTOS, cleanSiteBackground, isSitePhoto, siteBackgroundCss, siteBackgroundRules, siteBackgroundStyle } from '@apensum/shared/website';
 import { backgroundCss, siteCss } from '../../apps/api/src/website';
 
 test('cleanSiteBackground: only the known ones', () => {
@@ -45,10 +45,39 @@ test('backgroundCss and siteCss: the page on a card, the footer on a sheet, band
   assert.ok(!backgroundCss('classic', { kind: 'dots', picture: null }, '#2b6cb0').includes('main.wrap{'));
   assert.ok(!backgroundCss('sporty', { kind: 'dots', picture: null }, '#2b6cb0').includes('footer .wrap'));
   assert.match(backgroundCss('dark', { kind: 'dots', picture: null }, '#2b6cb0'), /main\.wrap\{background:#171b21/);
-  // The own picture stays while the page scrolls on a computer.
-  assert.match(backgroundCss('modern', { kind: 'picture', picture: 'images/11111111-1111-1111-1111-111111111111' }, '#2b6cb0'), /background-attachment:fixed/);
+  // The own picture on a layer behind the page, gliding up slower than the page where the browser can, the ground on html.
+  const photo = backgroundCss('modern', { kind: 'picture', picture: 'images/11111111-1111-1111-1111-111111111111' }, '#2b6cb0');
+  assert.match(photo, /body::before\{content:"";position:fixed;z-index:-1;[^}]*background:url\("images\/11111111-1111-1111-1111-111111111111"\) center\/cover/);
+  assert.match(photo, /@supports \(animation-timeline:scroll\(\)\)\{@media \(prefers-reduced-motion:no-preference\)/);
+  assert.match(photo, /@keyframes site-photo-glide\{to\{transform:translateY\(-25vh\)\}\}/);
+  assert.match(photo, /html\{min-height:100%;background:#e9edf0\}\nbody\{min-height:100vh;background:transparent\}/);
+  assert.ok(!photo.includes('background-attachment'));
+  // Another selector for the members' page (above the app's own body rule).
+  assert.match(siteBackgroundRules(siteBackgroundStyle('picture', '#2b6cb0', { picture: '/images/x' }), 'html body'), /html body::before\{/);
   const branding = { headerColor: '#2b6cb0' };
   assert.ok(!siteCss(branding, 'modern').includes('main .band{margin-left:-20px'));
   assert.ok(siteCss(branding, 'modern', '', undefined, { kind: 'waves', picture: null }).includes('main .band{margin-left:-20px'));
   assert.ok(!siteCss(branding, 'modern').includes('min-height:100vh'));
+});
+
+test('the photos that come with the sites: from the site\'s own _photos/, a file for each, the parallax layer', async () => {
+  const { readFileSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const dir = join(__dirname, '..', '..', 'apps', 'api', 'site-photos');
+  const sources = readFileSync(join(dir, 'SOURCES.md'), 'utf8');
+  for (const p of SITE_PHOTOS) {
+    assert.ok(isSitePhoto(p));
+    assert.ok(SITE_BACKGROUNDS.includes(p), p);
+    // Each photo and its small one are there, not too heavy for a background; its source is named, CC0.
+    assert.ok(statSync(join(dir, `${p}.jpg`)).size < 520_000, p);
+    assert.ok(statSync(join(dir, `${p}-small.jpg`)).size < 120_000, p);
+    assert.match(sources, new RegExp(`\\| \`${p}\` \\|[^\\n]*\\| CC0 \\| https://commons\\.wikimedia\\.org/`), p);
+    const style = siteBackgroundStyle(p, '#2b6cb0');
+    assert.equal(style.photo, `url("_photos/${p}.jpg")`);
+    assert.match(backgroundCss('modern', { kind: p, picture: null }, '#2b6cb0'), new RegExp(`body::before\\{[^}]*url\\("_photos/${p}\\.jpg"\\)`));
+  }
+  assert.ok(!isSitePhoto('picture') && !isSitePhoto('mountains'));
+  // Elsewhere (the editor, the members' page) from the API; an address cannot leave the url().
+  assert.equal(siteBackgroundStyle('alps', '#2b6cb0', { photoUrl: (p) => `https://api.example/_photos/${p}-small.jpg` }).photo, 'url("https://api.example/_photos/alps-small.jpg")');
+  assert.ok(!siteBackgroundStyle('alps', '#2b6cb0', { photoUrl: () => 'x")}body{color:red' }).photo!.includes('")}'));
 });
