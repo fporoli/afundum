@@ -68,6 +68,8 @@ import { TestMailboxController } from './test-mailbox.controller';
 import { TestMailboxService } from './test-mailbox.service';
 import { SentMailController } from './sent-mail.controller';
 import { SentMailService } from './sent-mail.service';
+import { ReceivedMailController } from './received-mail.controller';
+import { ReceivedMailService } from './received-mail.service';
 import { PersonnelDocumentsController } from './personnel-documents.controller';
 import { WeekReportController } from './week-report.controller';
 import { TimesheetDocumentsService } from './timesheet-documents.service';
@@ -224,6 +226,7 @@ const plugins = loadApiPlugins();
     OrgMailController,
     TestMailboxController,
     SentMailController,
+    ReceivedMailController,
     LinkedLoginsController,
     ExchangeRatesController,
     ScimController,
@@ -274,6 +277,7 @@ const plugins = loadApiPlugins();
     MailOutboxService,
     TestMailboxService,
     SentMailService,
+    ReceivedMailService,
     WorkTimeModelService,
     DocumentsService,
     OrgMoveService,

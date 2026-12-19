@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Tab, Tabs } from '@mui/material';
 import {
   Alert, Box, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Paper, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, Typography,
@@ -7,7 +8,8 @@ import { ApiErrorAlert } from './ApiErrorAlert';
 import { Button } from './Button';
 import { PageHeader, TableEmptyRow } from './components';
 import { useI18n } from './i18n';
-import { RefreshIcon, SendIcon } from './icons';
+import { InboxIcon, RefreshIcon, SendIcon } from './icons';
+import ReceivedMails from './ReceivedMails';
 import { formatFileSize, formatLocaleDateTime } from './localeFormat';
 import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { useApi } from './useApi';
@@ -22,11 +24,32 @@ interface SentMail extends Omit<SentSummary, 'snippet' | 'attachments'> {
   text: string; cc: string[]; replyTo: string | null; attachments: { filename: string; bytes: number }[];
 }
 
+type Headers = () => Promise<Record<string, string>>;
+
 /**
- * The sent-mail record (docs/dev/FEATURES.md "Sent mail"): every mail the organization sent in the last 365 days, newest
- * first, searched and sorted; a click shows one as text, its links and codes removed when it was recorded.
+ * The organization's mail (docs/dev/FEATURES.md "Sent mail", "Incoming mail"): what came to its address (Eingang,
+ * ReceivedMails.tsx) and what it sent (Gesendet), each kept 365 days.
  */
-export default function SentMails({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
+export default function Mails({ orgId, authHeaders }: { orgId: string; authHeaders: Headers }) {
+  const { t } = useI18n();
+  const [tab, setTab] = useState<'inbox' | 'sent'>(() => (window.location.hash.includes('tab=sent') ? 'sent' : 'inbox'));
+  return (
+    <Box sx={{ display: 'grid', gap: 2 }}>
+      <PageHeader title={t('mails.title')} subtitle={t(tab === 'inbox' ? 'mails.inbox.subtitle' : 'sentMails.subtitle')} />
+      <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        <Tab value="inbox" icon={<InboxIcon fontSize="small" />} iconPosition="start" label={t('mails.tab.inbox')} sx={{ minHeight: 48 }} />
+        <Tab value="sent" icon={<SendIcon fontSize="small" />} iconPosition="start" label={t('mails.tab.sent')} sx={{ minHeight: 48 }} />
+      </Tabs>
+      {tab === 'inbox' ? <ReceivedMails orgId={orgId} authHeaders={authHeaders} /> : <SentMails orgId={orgId} authHeaders={authHeaders} />}
+    </Box>
+  );
+}
+
+/**
+ * The sent-mail record: every mail the organization sent in the last 365 days, newest first, searched and sorted; a
+ * click shows one as text, its links and codes removed when it was recorded.
+ */
+function SentMails({ orgId, authHeaders }: { orgId: string; authHeaders: Headers }) {
   const { t, locale } = useI18n();
   const [openId, setOpenId] = useState<string | null>(null);
   const list = useApi<{ mails?: SentSummary[]; more?: boolean }>(`${API}/organizations/${orgId}/sent-mails`, authHeaders);
@@ -53,20 +76,15 @@ export default function SentMails({ orgId, authHeaders }: { orgId: string; authH
 
   return (
     <Box sx={{ display: 'grid', gap: 2 }}>
-      <PageHeader
-        title={t('sentMails.title')}
-        subtitle={t('sentMails.subtitle')}
-        end={
-          <Button size="small" variant="outlined" startIcon={<RefreshIcon fontSize="small" />} onClick={() => void list.reload()}>
-            {t('sentMails.refresh')}
-          </Button>
-        }
-      />
       <ApiErrorAlert error={list.error} errorRef={list.errorRef} onRetry={() => void list.reload()} onClose={list.clearError} />
       <Paper sx={{ p: 2 }}>
         <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
           <TableSearch view={view} placeholder={t('sentMails.search')} sx={{ minWidth: { xs: '100%', sm: 320 } }} />
           <TableExport view={view} name={t('sentMails.title')} columns={exportColumns} />
+          <Box sx={{ flex: 1 }} />
+          <Button size="small" variant="outlined" startIcon={<RefreshIcon fontSize="small" />} onClick={() => void list.reload()}>
+            {t('sentMails.refresh')}
+          </Button>
         </Box>
         {list.loading && <LinearProgress sx={{ mb: 1.5 }} />}
         <TableContainer>

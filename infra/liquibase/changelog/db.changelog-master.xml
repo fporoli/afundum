@@ -227,6 +227,7 @@
     <include file="210-album-captions.sql" relativeToChangelogFile="true"/>
     <include file="211-sent-mails.sql" relativeToChangelogFile="true"/>
     <include file="212-permission-sent-mails.sql" relativeToChangelogFile="true"/>
+    <include file="213-received-mails.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

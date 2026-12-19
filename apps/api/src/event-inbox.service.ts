@@ -4,7 +4,8 @@ import { sql } from 'drizzle-orm';
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser';
 import { DbService, type Db } from './db.service';
 import { eventRights, invitedTo, saveAnswer } from './events.controller';
-import { answerOf, idOfUid, instanceTag, parseReply, slugOfMailbox } from './ical';
+import { answerOf, eventsMailbox, idOfUid, instanceTag, parseReply, slugOfMailbox } from './ical';
+import { ReceivedMailService } from './received-mail.service';
 import { VersionsService } from './versions.service';
 import { NotificationsService } from './notifications.service';
 import { answerCalendarItem, moduleOfUid } from './calendar-items';
@@ -34,7 +35,7 @@ export function inboxSource(env: NodeJS.ProcessEnv = process.env): InboxSource {
 }
 
 /** What became of one mail. */
-export type Outcome = 'saved' | 'not-ours' | 'no-reply' | 'unknown-sender' | 'no-event';
+export type Outcome = 'saved' | 'not-ours' | 'no-reply' | 'unknown-sender' | 'no-event' | 'received';
 
 /** A mail's addresses (To, Cc, Delivered-To and X-Original-To, lower case). */
 function recipients(mail: ParsedMail): string[] {
@@ -71,7 +72,8 @@ function calendars(mail: ParsedMail): string[] {
  * the date is for, who may see dates, from the address the invitation went to, while it asks and stands. An answer to
  * the whole series counts for its dates to come. An answer to a module's entry (UID `<module>-…`, e.g. a shift) goes to
  * that module (`calendarAnswers`). Read mails leave the mailbox (Mailpit: deleted; IMAP: moved to
- * IMAP_DONE_FOLDER). The mail's content is never logged.
+ * IMAP_DONE_FOLDER). A mail that is no calendar answer is the organization's incoming mail (received-mail.service.ts).
+ * The mail's content is never logged.
  */
 @Injectable()
 export class EventInboxService implements OnModuleInit {
@@ -81,6 +83,7 @@ export class EventInboxService implements OnModuleInit {
   constructor(
     private readonly dbService: DbService, private readonly versions: VersionsService, private readonly notifications: NotificationsService,
     @Optional() private readonly jobs?: JobsService,
+    @Optional() private readonly received?: ReceivedMailService,
   ) {}
 
   onModuleInit(): void {
@@ -171,7 +174,14 @@ export class EventInboxService implements OnModuleInit {
     const slug = recipients(mail).map((a) => slugOfMailbox(a)).find((x): x is string => !!x);
     if (!slug) return 'not-ours';
     const replies = calendars(mail).flatMap(parseReply);
-    if (replies.length === 0) return 'no-reply';
+    if (replies.length === 0) {
+      // No calendar answer: a mail to the organization (incoming mail, received-mail.service.ts).
+      const orgId = this.received ? await this.orgOf(db, slug) : null;
+      const address = eventsMailbox(slug);
+      if (!orgId || !address) return 'no-reply';
+      await this.received!.receive(orgId, address, mail);
+      return 'received';
+    }
     const sender = (mail.from?.value[0]?.address ?? '').toLowerCase();
     let saved = false;
     for (const r of replies) {

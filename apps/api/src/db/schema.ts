@@ -119,6 +119,26 @@ export const sent_mails = pgTable("sent_mails", {
 	check("sent_mails_status_check", sql`status = ANY (ARRAY['sent'::text, 'failed'::text])`),
 ]);
 
+export const received_mails = pgTable("received_mails", {
+	id: uuid().primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	from_address: text().notNull(),
+	payload: jsonb().notNull(),
+	forwarded: integer().default(0).notNull(),
+	received_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	index("idx_received_mails_org").using("btree", table.organization_id.asc().nullsLast(), table.received_at.desc().nullsFirst()),
+	index("idx_received_mails_received_at").using("btree", table.received_at.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "received_mails_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("received_mails_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("received_mails_forwarded_check", sql`forwarded >= 0`),
+	check("received_mails_from_address_check", sql`char_length(from_address) <= 320`),
+]);
+
 export const organizations = pgTable("organizations", {
 	id: uuid().default(sql`uuid_generate_v4()`).primaryKey().notNull(),
 	parent_organization_id: uuid(),
@@ -2105,6 +2125,7 @@ export const organization_mail = pgTable("organization_mail", {
 	own_daily_limit: integer(),
 	shared_daily_limit: integer(),
 	test_mode: boolean().default(false).notNull(),
+	inbox_forward_to: uuid().array(),
 }, (table) => [
 	foreignKey({
 			columns: [table.organization_id],

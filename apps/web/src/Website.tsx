@@ -43,7 +43,7 @@ import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, ArticleIcon, CodeIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, DownloadIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
+import { AddIcon, ArticleIcon, BarChartIcon, CodeIcon, PaletteIcon, SettingsIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, DownloadIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
 import { insertBlock, insertLink, lineAt, toggleLines, toggleMark, type Edit } from './markdownEdit';
 import { useApi } from './useApi';
 import { WebsiteViews } from './WebsiteViews';
@@ -156,7 +156,33 @@ function OnOtherWebsite({ site, url, embeds, events, membersUrl, accent }: { sit
  * the website, public documents, a module's such as the club's sign-up button). The site is served by the API
  * (public-site.controller.ts) at <name>.<domain>.
  */
+/** The editor's tabs: what the site says, how it looks, where and to whom it is shown, who came. */
+const WEBSITE_TABS = [
+  { id: 'content', icon: <ArticleIcon fontSize="small" /> },
+  { id: 'design', icon: <PaletteIcon fontSize="small" /> },
+  { id: 'settings', icon: <SettingsIcon fontSize="small" /> },
+  { id: 'visits', icon: <BarChartIcon fontSize="small" /> },
+] as const;
+type WebsiteTab = (typeof WEBSITE_TABS)[number]['id'];
+
+function websiteTabFromHash(): WebsiteTab {
+  const wanted = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.hash.split('?')[1] ?? '').get('tab');
+  return WEBSITE_TABS.find((x) => x.id === wanted)?.id ?? 'content';
+}
+
 export default function Website({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
+  const [tab, setTab] = useState<WebsiteTab>(websiteTabFromHash);
+  useEffect(() => {
+    const onHash = () => setTab(websiteTabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  function openTab(next: WebsiteTab) {
+    setTab(next);
+    // The tab in the address, so a reload or a shared link opens it again.
+    const [path] = window.location.hash.split('?');
+    window.history.replaceState(null, '', next === 'content' ? path : `${path}?tab=${next}`);
+  }
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders, { live: ['website_imports'] });
@@ -245,10 +271,17 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
       {failure && <Alert severity="error" onClose={() => setFailure(null)}>{failure}</Alert>}
       {loading && !data && <LinearProgress />}
 
-      {data && settings && (
+      {data && (
+        <Tabs value={tab} onChange={(_, v) => openTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider' }}>
+          {WEBSITE_TABS.filter((x) => x.id !== 'visits' || data.site).map((x) => (
+            <Tab key={x.id} value={x.id} icon={x.icon} iconPosition="start" label={t(`website.tab.${x.id}`)} sx={{ minHeight: 48 }} />
+          ))}
+        </Tabs>
+      )}
+
+      {tab === 'settings' && data && settings && (
         <Paper sx={{ p: 2 }}>
           <Stack spacing={2}>
-            <Typography variant="h6">{t('website.settings')}</Typography>
             {!data.domain && <Alert severity="info">{t('website.noDomain')}</Alert>}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
@@ -271,6 +304,42 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               <TextField label={t('website.contactEmail')} type="email" value={settings.contactEmail} onChange={(e) => setSettings({ ...settings, contactEmail: e.target.value })}
                 helperText={t('website.contactEmailHint')} slotProps={{ htmlInput: { maxLength: 254 } }} />
             )}
+            {data.membersUrl && (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
+                <FormControlLabel sx={{ pt: { sm: 1 } }} control={<Switch checked={settings.membersMenu} onChange={(e) => setSettings({ ...settings, membersMenu: e.target.checked })} />}
+                  label={t('website.membersMenu')} />
+                <TextField label={t('website.membersTitle')} value={settings.membersTitle} disabled={!settings.membersMenu} sx={{ flex: 1 }}
+                  placeholder={MEMBERS_TITLES[settings.language]} onChange={(e) => setSettings({ ...settings, membersTitle: e.target.value })}
+                  helperText={t('website.membersMenuHint', { path: `/${MEMBERS_PATHS[settings.language]}` })}
+                  slotProps={{ htmlInput: { maxLength: MAX_MEMBERS_TITLE } }} />
+              </Stack>
+            )}
+            <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+              <FormControlLabel control={<Switch checked={settings.published} onChange={(e) => setSettings({ ...settings, published: e.target.checked })} />}
+                label={settings.published ? t('website.published') : t('website.unpublished')} />
+              <FormControlLabel control={<Switch checked={settings.membersOnly} onChange={(e) => setSettings({ ...settings, membersOnly: e.target.checked })} />}
+                label={t('website.membersOnly')} />
+              <Box sx={{ flex: 1 }} />
+              {data.site?.published && data.site.url && (
+                <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
+              )}
+              <Button variant="contained" disabled={busy || !nameOk || !linksOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
+            </Stack>
+            <Typography variant="body2" color="text.secondary">{settings.membersOnly ? t('website.membersOnlyHint') : t('website.publicHint')}</Typography>
+            {data.site?.url && <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{data.site.url}</Typography>}
+            {data.site?.url && data.site.published && (data.membersUrl || !data.site.membersOnly) && (
+              <OnOtherWebsite site={data.site} url={data.site.url} embeds={data.site.membersOnly ? [] : data.embeds ?? []}
+                events={!data.site.membersOnly && data.blocks.some((b) => b.id === 'events')} membersUrl={data.membersUrl ?? null} accent={data.accent ?? '#1a7f6e'} />
+            )}
+            {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} onChanged={reload} />}
+            {data.site && <RedirectsPanel redirects={data.site.redirects ?? []} busy={busy} onSave={(text) => send(`${base}/redirects`, 'PUT', { text })} />}
+          </Stack>
+        </Paper>
+      )}
+
+      {tab === 'design' && data && settings && (
+        <Paper sx={{ p: 2 }}>
+          <Stack spacing={2}>
             <Typography variant="subtitle2">{t('website.template')}</Typography>
             <Box role="radiogroup" aria-label={t('website.template')} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2 }}>
               {SITE_TEMPLATES.map((tpl) => (
@@ -290,16 +359,6 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             <BackgroundPicker value={settings.background} onChange={(background) => setSettings({ ...settings, background })}
               accent={data.accent ?? '#1a7f6e'} dark={settings.template === 'dark'} picture={backgroundPicture} onPicture={setBackgroundPicture}
               base={data.site ? base : null} authHeaders={authHeaders} disabled={busy} />
-            {data.membersUrl && (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }}>
-                <FormControlLabel sx={{ pt: { sm: 1 } }} control={<Switch checked={settings.membersMenu} onChange={(e) => setSettings({ ...settings, membersMenu: e.target.checked })} />}
-                  label={t('website.membersMenu')} />
-                <TextField label={t('website.membersTitle')} value={settings.membersTitle} disabled={!settings.membersMenu} sx={{ flex: 1 }}
-                  placeholder={MEMBERS_TITLES[settings.language]} onChange={(e) => setSettings({ ...settings, membersTitle: e.target.value })}
-                  helperText={t('website.membersMenuHint', { path: `/${MEMBERS_PATHS[settings.language]}` })}
-                  slotProps={{ htmlInput: { maxLength: MAX_MEMBERS_TITLE } }} />
-              </Stack>
-            )}
             <Accordion variant="outlined" disableGutters>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                 <Stack direction="row" spacing={1} alignItems="center"><ArticleIcon fontSize="small" /><Typography>{t('website.footer')}</Typography></Stack>
@@ -355,38 +414,22 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               </AccordionDetails>
             </Accordion>
             <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-              <FormControlLabel control={<Switch checked={settings.published} onChange={(e) => setSettings({ ...settings, published: e.target.checked })} />}
-                label={settings.published ? t('website.published') : t('website.unpublished')} />
-              <FormControlLabel control={<Switch checked={settings.membersOnly} onChange={(e) => setSettings({ ...settings, membersOnly: e.target.checked })} />}
-                label={t('website.membersOnly')} />
               <Box sx={{ flex: 1 }} />
               {data.site?.published && data.site.url && (
                 <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
               )}
               <Button variant="contained" disabled={busy || !nameOk || !linksOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
             </Stack>
-            <Typography variant="body2" color="text.secondary">{settings.membersOnly ? t('website.membersOnlyHint') : t('website.publicHint')}</Typography>
-            {data.site?.url && <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>{data.site.url}</Typography>}
-            {data.site?.url && data.site.published && (data.membersUrl || !data.site.membersOnly) && (
-              <OnOtherWebsite site={data.site} url={data.site.url} embeds={data.site.membersOnly ? [] : data.embeds ?? []}
-                events={!data.site.membersOnly && data.blocks.some((b) => b.id === 'events')} membersUrl={data.membersUrl ?? null} accent={data.accent ?? '#1a7f6e'} />
-            )}
-            {data.site && data.ownDomainsOn && <OwnDomainPanel base={base} authHeaders={authHeaders} info={data.ownDomain ?? null} onChanged={reload} />}
-            {data.site && <RedirectsPanel redirects={data.site.redirects ?? []} busy={busy} onSave={(text) => send(`${base}/redirects`, 'PUT', { text })} />}
           </Stack>
         </Paper>
       )}
 
-      {data?.site && <WebsiteViews base={base} authHeaders={authHeaders} titles={titlesByPath} />}
-
-      {data?.site && (
-        <ImportPanel state={data.import ?? null} drafts={drafts} livePages={pages.length} tidies={!!data.importTidies} busy={busy}
-          onStart={(address) => send(`${base}/import`, 'POST', { address })}
-          onPublish={(replace) => send(`${base}/import/publish`, 'POST', { replace })}
-          onDiscard={() => send(`${base}/import`, 'DELETE')}
-          onEdit={setEditing} onRemove={(p) => void removePage(p)} />
+      {tab === 'visits' && (
+        data?.site && <WebsiteViews base={base} authHeaders={authHeaders} titles={titlesByPath} />
       )}
 
+      {tab === 'content' && (
+        <>
       {data && (
         <Paper sx={{ p: 2 }}>
           <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
@@ -469,6 +512,16 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             </TableContainer>
           )}
         </Paper>
+      )}
+
+      {data?.site && (
+        <ImportPanel state={data.import ?? null} drafts={drafts} livePages={pages.length} tidies={!!data.importTidies} busy={busy}
+          onStart={(address) => send(`${base}/import`, 'POST', { address })}
+          onPublish={(replace) => send(`${base}/import/publish`, 'POST', { replace })}
+          onDiscard={() => send(`${base}/import`, 'DELETE')}
+          onEdit={setEditing} onRemove={(p) => void removePage(p)} />
+      )}
+        </>
       )}
 
       {album && data && (
