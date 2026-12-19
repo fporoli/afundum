@@ -165,6 +165,7 @@
       "nav.projectTimesheet:edit:own",
       "nav.reports:edit:own",
       "nav.reports:see:own",
+      "nav.sentMails:see:all",
       "nav.time:edit:all",
       "nav.time:edit:own",
       "nav.timesheet:edit:all",

@@ -66,6 +66,24 @@ export function setBulkMailHandler(handler: BulkHandler | null): void {
   bulkHandler = handler;
 }
 
+/** How a mail of an organization ended: sent, or failed for good with its short code (mailErrorCode). */
+export type SentOutcome = { ok: true } | { ok: false; error: string };
+
+/**
+ * What keeps the record of an organization's sent mails (sent-mail.service.ts, registered at the API's start): told of
+ * every mail that went out or failed for good, sent at once (`bulk` false) or through the outbox (`bulk` true).
+ */
+type SentMailHandler = (organizationId: string, options: MailOptions, outcome: SentOutcome, bulk: boolean) => Promise<void>;
+let sentMailHandler: SentMailHandler | null = null;
+export function setSentMailHandler(handler: SentMailHandler | null): void {
+  sentMailHandler = handler;
+}
+
+/** Tells the record of a sent mail; best effort, never fails the sending. */
+export function recordSent(organizationId: string, options: MailOptions, outcome: SentOutcome, bulk: boolean): void {
+  if (sentMailHandler) void sentMailHandler(organizationId, options, outcome, bulk).catch(() => {});
+}
+
 export interface SmtpConfig {
   host: string;
   port: number;
@@ -217,7 +235,14 @@ export async function sendMail(options: MailOptions, timeoutMs = 5000): Promise<
     options = rest;
   }
   if (options.bulk && bulkHandler) return bulkHandler(options as MailOptions & { bulk: NonNullable<MailOptions['bulk']> });
-  return sendMailVia(smtpConfig(), options, timeoutMs);
+  if (!orgId) return sendMailVia(smtpConfig(), options, timeoutMs);
+  try {
+    await sendMailVia(smtpConfig(), options, timeoutMs);
+  } catch (err) {
+    recordSent(orgId, options, { ok: false, error: mailErrorCode(err) }, false);
+    throw err;
+  }
+  recordSent(orgId, options, { ok: true }, false);
 }
 
 /**

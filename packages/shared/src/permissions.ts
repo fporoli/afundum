@@ -91,6 +91,9 @@ export const NAV_OBJECTS: PermissionObject[] = [
   { id: 'nav.customers', kind: 'nav', scopes: ['all'], caption: 'nav.customers' },
   { id: 'nav.orgSettings', kind: 'nav', scopes: ORG_SCOPES, caption: 'nav.organizationSettings' },
   { id: 'nav.audit', kind: 'nav', scopes: ORG_SCOPES, caption: 'nav.auditLog' },
+  // The sent-mail record (sent-mail.service.ts, 211): every mail the organization sent, to whom and what. Other people's
+  // data: HR holds it (212), never admin, developer or owner by default.
+  { id: 'nav.sentMails', kind: 'nav', scopes: ['all'], caption: 'nav.sentMails' },
   { id: 'nav.admin', kind: 'nav', scopes: ORG_SCOPES, caption: 'nav.adminSettings' },
   { id: 'nav.importExport', kind: 'nav', scopes: ORG_SCOPES, caption: 'nav.importExport' },
 ];

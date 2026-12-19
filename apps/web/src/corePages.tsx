@@ -36,6 +36,7 @@ import {
   FolderSharedIcon,
   WebIcon,
   ChecklistIcon,
+  SendIcon,
 } from './icons';
 import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
@@ -64,6 +65,7 @@ const TeamView = lazy(() => import('./TeamView'));
 const TeamCalendar = lazy(() => import('./TeamView').then((m) => ({ default: m.TeamCalendar })));
 const BalanceReport = lazy(() => import('./BalanceReport'));
 const AuditLog = lazy(() => import('./AuditLog'));
+const SentMails = lazy(() => import('./SentMails'));
 const Users = lazy(() => import('./Users'));
 const Flows = lazy(() => import('./Flows'));
 import type { FlowFocus } from './flowRows';
@@ -454,6 +456,15 @@ export const CORE_PAGES: AppPage[] = [
     allowedByRole: (r) => r.isAdmin,
     nav: { group: 'administration', label: 'nav.auditLog', icon: <HistoryIcon fontSize="small" /> },
     render: (c) => <AuditLog orgId={c.orgId} authHeaders={c.authHeaders} />,
+  },
+  // The sent-mail record (SentMails.tsx, 211): every mail the organization sent; HR's (212), as mails hold others' data.
+  {
+    section: 'sentMails',
+    hash: '#/sent-mails',
+    object: 'nav.sentMails',
+    allowedByRole: (r) => r.isHr,
+    nav: { group: 'administration', label: 'nav.sentMails', icon: <SendIcon fontSize="small" /> },
+    render: (c) => <SentMails orgId={c.orgId} authHeaders={c.authHeaders} />,
   },
   ...(['admin', 'adminRoles'] as const).map((section): AppPage => ({
     section,

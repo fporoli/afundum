@@ -1,4 +1,4 @@
-import { pgTable, uniqueIndex, foreignKey, unique, pgPolicy, check, uuid, text, boolean, jsonb, timestamp, integer, type AnyPgColumn, index, varchar, inet, date, numeric, char, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
+import { pgTable, uniqueIndex, foreignKey, unique, pgPolicy, check, uuid, text, boolean, jsonb, timestamp, integer, index, type AnyPgColumn, varchar, inet, date, numeric, char, time, primaryKey, pgView, pgEnum, customType } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
 const citext = customType<{ data: string }>({
@@ -95,6 +95,28 @@ export const website_imports = pgTable("website_imports", {
 	check("website_imports_address_check", sql`length(address) <= 2000`),
 	check("website_imports_status_check", sql`status = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text])`),
 	check("website_imports_step_check", sql`step = ANY (ARRAY['read'::text, 'pictures'::text, 'tidy'::text, 'done'::text])`),
+]);
+
+export const sent_mails = pgTable("sent_mails", {
+	id: uuid().primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	recipients: text().array().notNull(),
+	bulk: boolean().default(false).notNull(),
+	status: text().notNull(),
+	error: text(),
+	payload: jsonb().notNull(),
+	sent_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	index("idx_sent_mails_org").using("btree", table.organization_id.asc().nullsLast(), table.sent_at.desc().nullsFirst()),
+	index("idx_sent_mails_sent_at").using("btree", table.sent_at.asc().nullsLast()),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "sent_mails_organization_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("sent_mails_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("sent_mails_error_check", sql`char_length(error) <= 60`),
+	check("sent_mails_status_check", sql`status = ANY (ARRAY['sent'::text, 'failed'::text])`),
 ]);
 
 export const organizations = pgTable("organizations", {

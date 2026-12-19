@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { DbService, runAsSystem, type Db } from './db.service';
 import { JobsService } from './jobs.service';
 import {
-  bulkSmtpConfig, isTemporaryMailError, mailErrorCode, sendMailVia, setBulkMailHandler, type MailOptions, type SmtpConfig,
+  bulkSmtpConfig, isTemporaryMailError, mailErrorCode, recordSent, sendMailVia, setBulkMailHandler, type MailOptions, type SmtpConfig,
 } from './mailer';
 import { dailyLimitOf, mailLimits, pickToSend, retryDelayMs, type MailLimits, type OrgMailLimits, type QueuedMail } from './mail-limits';
 import { publicHost } from './public-host';
@@ -147,10 +147,11 @@ export class MailOutboxService implements OnModuleInit, OnModuleDestroy {
     const [row] = (await db.execute(sql`UPDATE mail_outbox SET attempts = attempts + 1 WHERE id = ${m.id}::uuid AND status = 'pending'
       RETURNING payload, attempts`)).rows as { payload: unknown; attempts: number }[];
     if (!row) return false;
+    let mail: MailOptions | null = null;
     try {
       const raw = row.payload as { plain?: StoredMail };
       const stored = raw && 'plain' in raw ? raw.plain! : await readValue<StoredMail>(m.organizationId, where(m.id), row.payload);
-      const mail: MailOptions = { ...stored, attachments: stored.attachments?.map((a) => ({ filename: a.filename, content: Buffer.from(a.content, 'base64'), contentType: a.contentType })) };
+      mail = { ...stored, attachments: stored.attachments?.map((a) => ({ filename: a.filename, content: Buffer.from(a.content, 'base64'), contentType: a.contentType })) };
       if (m.channel === 'own') {
         const config = await this.ownConfig(m.organizationId, org);
         await sendMailVia(config, { ...mail, from: undefined, fromName: org?.from_name || mail.fromName }, 30_000, false);
@@ -160,6 +161,7 @@ export class MailOutboxService implements OnModuleInit, OnModuleDestroy {
       const sentAt = new Date().toISOString(); // real time: a sending queue
       await db.execute(sql`UPDATE mail_outbox SET status = 'sent', sent_at = ${sentAt}::timestamptz, payload = '{}'::jsonb, error = NULL
         WHERE id = ${m.id}::uuid`);
+      recordSent(m.organizationId, mail, { ok: true }, true);
       return true;
     } catch (err) {
       const delay = isTemporaryMailError(err) ? retryDelayMs(row.attempts) : null;
@@ -172,6 +174,7 @@ export class MailOutboxService implements OnModuleInit, OnModuleDestroy {
         await db.execute(sql`UPDATE mail_outbox SET status = 'failed', error = ${code}, payload = '{}'::jsonb,
           next_attempt_at = ${new Date(at).toISOString()}::timestamptz WHERE id = ${m.id}::uuid`);
         this.logger.warn(`mail ${m.id} of organization ${m.organizationId} failed for good: ${code}`);
+        if (mail) recordSent(m.organizationId, mail, { ok: false, error: code }, true);
       }
       return false;
     }
