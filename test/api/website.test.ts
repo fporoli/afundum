@@ -52,6 +52,13 @@ test('blocks are drawn where they stand; unknown ones leave nothing', async () =
   assert.equal(html, '<p>Vorher</p>\n<section class="block block-testmod_hello"><p>Hallo social</p></section>\n<p>Nachher</p>');
 });
 
+test('a menu entry that leads out of the site (the members\' page) carries an arrow, the others none', () => {
+  const html = siteHtml({ lang: 'de', siteTitle: 's', pageTitle: 'Start', path: '', base: '', logo: null, bodyHtml: '',
+    menu: [{ path: '', title: 'Start' }, { path: 'mitglieder', title: 'Mitglieder', away: true }] });
+  assert.match(html, /<a href="\/mitglieder" class="away">Mitglieder<svg class="away-arrow" aria-hidden="true"/);
+  assert.equal(html.match(/away-arrow/g)?.length, 1);
+});
+
 test('the page around it: titles escaped, the menu marks the current page, no script', () => {
   const html = siteHtml({ lang: 'de', siteTitle: 'FC <Muster>', pageTitle: 'Über uns', path: 'ueber-uns', base: '', logo: null, bodyHtml: '<p>x</p>',
     menu: [{ path: '', title: 'Start' }, { path: 'ueber-uns', title: 'Über uns' }] });

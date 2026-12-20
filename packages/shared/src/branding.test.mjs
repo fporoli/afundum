@@ -68,3 +68,11 @@ test('a typeface from the list; the system one is the default and not stored', (
   assert.deepEqual(parseBranding({ font: 'inter' }), { font: 'inter' });
   assert.deepEqual(parseBranding({ font: 'nope' }), {});
 });
+
+test('the menu on top: stored only as top, side is the default, anything else refused or dropped', () => {
+  assert.deepEqual(validateBranding({ menu: 'top' }), { ok: true, branding: { menu: 'top' } });
+  assert.deepEqual(validateBranding({ menu: 'side' }), { ok: true, branding: {} });
+  assert.deepEqual(validateBranding({ menu: 'bottom' }), { ok: false, error: 'invalid-style' });
+  assert.deepEqual(parseBranding({ menu: 'top' }), { menu: 'top' });
+  assert.deepEqual(parseBranding({ menu: 'left' }), {});
+});

@@ -25,6 +25,7 @@ import { PageHeader, TableEmptyRow } from './components';
 import { setSetupDismissed, useSetupStatus } from './SetupChecklist';
 import { AutoAwesomeIcon, BusinessIcon, ExtensionIcon, LockIcon, SettingsIcon, VerifiedUserIcon } from './icons';
 import BrandingSettings from './BrandingSettings';
+import NavLayoutSettings from './NavLayoutSettings';
 import WorkTimeSettings from './WorkTimeSettings';
 import ModuleSettings from './ModuleSettings';
 import { ORG_SECTION_MODULES, PLUGIN_ORG_SETTINGS } from './plugins';
@@ -368,6 +369,10 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
 
         <SettingsSection id="org.branding" title={t('branding.title')} subtitle={t('branding.subtitle')}>
           <BrandingSettings orgId={orgId} authHeaders={authHeaders} />
+        </SettingsSection>
+
+        <SettingsSection id="org.navLayout" title={t('navLayout.title')} subtitle={t('navLayout.subtitle')}>
+          <NavLayoutSettings orgId={orgId} authHeaders={authHeaders} />
         </SettingsSection>
 
         <SettingsSection id="org.mail" title={t('mailSettings.title')} subtitle={t('mailSettings.subtitle')}>

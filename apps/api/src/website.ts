@@ -441,7 +441,7 @@ export interface SiteShell {
   /** The page's path ('' = home). */
   path: string;
   /** The menu (`siteMenu`): its pages, each maybe with pages under it. */
-  menu: (Pick<MenuItem, 'path' | 'title'> & { children?: Pick<MenuItem, 'path' | 'title'>[] })[];
+  menu: (Pick<MenuItem, 'path' | 'title'> & { children?: Pick<MenuItem, 'path' | 'title'>[]; away?: boolean })[];
   base: string;
   logo: string | null;
   bodyHtml: string;
@@ -559,12 +559,16 @@ function headMeta(s: SiteShell): string {
   return lines.length ? `${lines.join('\n')}\n` : '';
 }
 
+/** The arrow after a menu entry that leads out of the site (inline, no script; it takes the link's colour). */
+const AWAY_ARROW = '<svg class="away-arrow" aria-hidden="true" viewBox="0 0 16 16" width="0.9em" height="0.9em"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 /** The whole page: the site's head (its stylesheet, no script), then the frame (header, title picture, page, footer) filled in. */
 export function siteHtml(s: SiteShell): string {
   const href = (path: string) => escapeHtml(`${s.base}/${path}`);
   const title = s.headTitle || (s.path === '' ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`);
   // A page with pages under it: a submenu (shown on hover or focus; on a narrow screen open in the page's own part).
-  const link = (m: { path: string; title: string }) => `<a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}>${escapeHtml(m.title)}</a>`;
+  // `away`: a page outside the site (the members' page), an arrow after its title says so.
+  const link = (m: { path: string; title: string; away?: boolean }) => `<a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}${m.away ? ' class="away"' : ''}>${escapeHtml(m.title)}${m.away ? AWAY_ARROW : ''}</a>`;
   const entry = (m: SiteShell['menu'][number]) => (m.children?.length
     ? `<li class="has-sub${m.path === s.path || m.children.some((c) => c.path === s.path) ? ' open' : ''}">${link(m)}<ul>${m.children.map((c) => `<li>${link(c)}</li>`).join('')}</ul></li>`
     : `<li>${link(m)}</li>`);
@@ -693,6 +697,7 @@ body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;l
 .brand img{height:44px;width:auto;border-radius:6px;background:#fff}
 nav ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
 nav a{color:inherit;text-decoration:none;padding:6px 12px;display:block}
+nav .away-arrow{margin-left:.3em;vertical-align:-.05em}
 h1{font-size:2rem;line-height:1.2;margin:24px 0 16px}
 h2{margin-top:32px}
 a{color:${isDarkColor(accent) ? accent : shade(accent, 0.45)}}

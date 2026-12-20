@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNavTree, placeForCaller, sectionHashes } from './navigation.ts';
+import { applyNavLayout, buildNavTree, placeForCaller, sectionHashes } from './navigation.ts';
 
 const tree = (groups, pages) =>
   buildNavTree(groups, pages).map((g) => ({
@@ -99,4 +99,34 @@ test('adoptPages: a core page moves into a module group while that module is on,
     [['organization', ['library', 'website']], ['club', ['club', 'clubCash', 'clubSettings']]]);
   // Modules not known yet: nothing moves.
   assert.deepEqual(adoptPages(pages, adoptions, null), pages);
+});
+
+test('applyNavLayout: the organization\'s groups, titles and order; entries it does not name stay in their default place', () => {
+  const groups = [{ id: 'work', header: 'nav.work' }, { id: 'admin', header: 'nav.admin' }];
+  const pages = [
+    { section: 'home', nav: { group: 'work' } },
+    { section: 'events', nav: { group: 'work' } },
+    { section: 'members', nav: { group: 'work' } },
+    { section: 'membersList', nav: { group: 'work', parent: 'members' } },
+    { section: 'settings', nav: { group: 'admin' } },
+    { section: 'mails', nav: { group: 'admin' } },
+    { section: 'audit', nav: { group: 'admin' } },
+  ];
+  const tree = buildNavTree(groups, pages);
+  const shape = (t) => t.map((g) => [g.id, g.title ?? g.header, g.items.map((i) => i.page.section + (i.children.length ? `(${i.children.map((c) => c.section)})` : ''))]);
+  assert.deepEqual(shape(applyNavLayout(tree, null)), shape(tree));
+  const laid = applyNavLayout(tree, { groups: [
+    { id: 'own-club', title: 'Verein', items: ['members', 'mails', 'gone'] },
+    { id: 'admin', items: ['audit', 'settings'] },
+  ] });
+  assert.deepEqual(shape(laid), [
+    ['own-club', 'Verein', ['members(membersList)', 'mails']],
+    ['admin', 'nav.admin', ['audit', 'settings']],
+    // Not named: its group comes at the end, in the default order.
+    ['work', 'nav.work', ['home', 'events']],
+  ]);
+  // A new page (not in the layout) goes behind the entry it follows by default.
+  const more = buildNavTree(groups, [...pages, { section: 'new', nav: { group: 'admin', after: 'settings' } }]);
+  assert.deepEqual(shape(applyNavLayout(more, { groups: [{ id: 'admin', title: 'Verwaltung', items: ['audit', 'settings', 'mails'] }] }))[0],
+    ['admin', 'Verwaltung', ['audit', 'settings', 'new', 'mails']]);
 });

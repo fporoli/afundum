@@ -192,6 +192,11 @@
       "types": "./dist/homeLayout.d.ts",
       "default": "./dist/homeLayout.js"
     },
+    "./navLayout": {
+      "source": "./src/navLayout.ts",
+      "types": "./dist/navLayout.d.ts",
+      "default": "./dist/navLayout.js"
+    },
     "./product": {
       "source": "./src/product.ts",
       "types": "./dist/product.d.ts",

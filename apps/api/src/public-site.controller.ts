@@ -5,7 +5,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { orgSiteFont, siteFonts, cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { orgSiteFont, siteFonts, cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, type MenuItem, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -668,10 +668,10 @@ export class PublicSiteController {
     const home = pages.find((p) => p.path === '') ?? pages[0];
     const logo = (site.branding as { logo?: unknown } | null)?.logo;
     const icon = siteLogo(site.branding);
-    const menu = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null);
+    const menu: (MenuItem & { away?: boolean })[] = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null);
     // The members' page (members-page.ts) last, while a module on has one and the site shows its pages.
     // The site may leave it out of the menu (the page stays) or give it a title of its own.
-    if (members && pages.length && site.membersMenu) menu.push({ id: 'members', path: MEMBERS_PATHS[site.language], title: site.membersTitle || MEMBERS_TITLES[site.language], children: [] });
+    if (members && pages.length && site.membersMenu) menu.push({ id: 'members', path: MEMBERS_PATHS[site.language], title: site.membersTitle || MEMBERS_TITLES[site.language], children: [], away: true });
     return {
       lang: site.language, siteTitle: site.title || site.orgName, base,
       menu,

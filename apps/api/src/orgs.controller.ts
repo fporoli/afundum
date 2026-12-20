@@ -17,6 +17,7 @@ import { AuditService } from './audit.service';
 import { VersionsService } from './versions.service';
 import { parseBranding, validateBranding, type OrgBranding } from '@apensum/shared/branding';
 import { normalizeHomeLayout, validateHomeLayout } from '@apensum/shared/homeLayout';
+import { normalizeNavLayout, validateNavLayout } from '@apensum/shared/navLayout';
 import { parseAddressForm } from '@apensum/shared/addressForm';
 import { MODULES, licensedIn, modulesForKind, parseKind, readOnlyModules, resolveModules, switchKind, validateModules, type ModuleSettings } from '@apensum/shared/modules';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
@@ -182,6 +183,39 @@ export class OrgsController {
     const logged = { settings: { home: checked.layout } };
     void this.audit.record(id, callerId, 'organization.homeLayout', 'organization', id, logged).catch(() => {});
     void this.versions.record('organizations', id, 'update_delta', callerId, logged).catch(() => {});
+    return { ok: true, layout: checked.layout };
+  }
+
+  /** The organization's own menu (navLayout.ts) for every member; null: the default one (also when not a member). */
+  @Get(':id/nav-layout')
+  async getNavLayout(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true, layout: null };
+    const callerId = req.user ? await callerUserId(db, req.user) : null;
+    if (!callerId || !(await isOrgMember(db, id, callerId))) return { ok: true, layout: null };
+    const [org] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, id));
+    const settings = (org?.settings ?? {}) as Record<string, unknown>;
+    return { ok: true, layout: normalizeNavLayout(settings.navLayout) };
+  }
+
+  /** Replaces the organization's own menu (null: back to the default); same gate as the rest of Organization settings. */
+  @Put(':id/nav-layout')
+  async setNavLayout(@Param('id') id: string, @Body() body: { layout?: unknown }, @Req() req: AuthenticatedRequest) {
+    const db = this.db.getDb();
+    if (!db) return { ok: true, offline: true };
+    const callerId = req.user ? await callerUserId(db, req.user) : null;
+    if (!callerId) return { ok: false, error: 'unauthenticated' };
+    if (!(await can(db, id, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
+    const checked = validateNavLayout(body?.layout);
+    if (!checked.ok) return checked;
+    const settings = checked.layout
+      ? sql`${organizations.settings} || ${JSON.stringify({ navLayout: checked.layout })}::jsonb`
+      : sql`${organizations.settings} - 'navLayout'`;
+    const updated = await db.update(organizations).set({ settings }).where(eq(organizations.id, id)).returning({ id: organizations.id });
+    if (updated.length === 0) return { ok: false, error: 'not-found' };
+    // The audit log says that it changed; the history keeps the layout (titles of menu areas, no one's data).
+    void this.audit.record(id, callerId, 'organization.navLayout', 'organization', id, {}).catch(() => {});
+    void this.versions.record('organizations', id, 'update_delta', callerId, { settings: { navLayout: checked.layout } }).catch(() => {});
     return { ok: true, layout: checked.layout };
   }
 

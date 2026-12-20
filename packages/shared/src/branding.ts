@@ -18,7 +18,16 @@ export interface OrgBranding {
   colorful?: boolean;
   /** The app's typeface (BRANDING_FONTS; none: the system's). Self-hosted fonts, bundled with the web app. */
   font?: BrandingFont;
+  /**
+   * Where the navigation sits: 'top' shows its areas (the navbar's groups) in a row under the app bar and on the left
+   * only the chosen area's pages; none: all of it on the left (the default; always so on a phone).
+   */
+  menu?: BrandingMenu;
 }
+
+/** Where the navigation sits (OrgBranding.menu): all of it on the left (default), or its areas on top. */
+export const BRANDING_MENUS = ['side', 'top'] as const;
+export type BrandingMenu = (typeof BRANDING_MENUS)[number];
 
 export const BRANDING_COLOR_KEYS = ['headerColor', 'backgroundColor', 'sidebarColor'] as const;
 
@@ -57,6 +66,7 @@ export function parseBranding(raw: unknown): OrgBranding {
   if (isLogoDataUrl(r.logo) && r.logo.length <= MAX_LOGO_DATA_URL_LENGTH) out.logo = r.logo;
   if (r.colorful === true) out.colorful = true;
   if (isFont(r.font) && r.font !== 'system') out.font = r.font;
+  if (r.menu === 'top') out.menu = 'top';
   return out;
 }
 
@@ -87,6 +97,9 @@ export function validateBranding(input: unknown): BrandingResult {
   const font = r.font;
   if (font !== undefined && font !== null && font !== '' && !isFont(font)) return { ok: false, error: 'invalid-style' };
   if (isFont(font) && font !== 'system') branding.font = font;
+  const menu = r.menu;
+  if (menu !== undefined && menu !== null && menu !== '' && !(BRANDING_MENUS as readonly unknown[]).includes(menu)) return { ok: false, error: 'invalid-style' };
+  if (menu === 'top') branding.menu = 'top';
   return { ok: true, branding };
 }
 

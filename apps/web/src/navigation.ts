@@ -74,6 +74,8 @@ export interface NavTreeItem<P> {
 export interface NavTreeGroup<P> {
   id: string;
   header: string;
+  /** The organization's own title (navLayout), shown instead of the header's text. */
+  title?: string;
   items: NavTreeItem<P>[];
 }
 
@@ -117,6 +119,45 @@ export function buildNavTree<P extends NavPage>(groups: readonly NavGroupDef[], 
     insertAfter(item.children, page, after ? item.children.findIndex((c) => c.section === after) : -1);
   }
   return tree;
+}
+
+/** An organization's own menu (packages/shared/src/navLayout.ts), as this file reads it. */
+export interface NavLayoutLike {
+  groups: readonly { id: string; title?: string; items: readonly string[] }[];
+}
+
+/**
+ * The tree laid out by the organization's own menu: its groups in its order (a default one keeps its header, a title
+ * replaces it), each with the entries it names (an entry with the pages under it) in that order. An entry it does not
+ * name (a page of a module turned on later) stays in its default group, behind the entry it follows there; a default
+ * group it does not name comes at the end. Entries the caller does not have are skipped. Pure.
+ */
+export function applyNavLayout<P extends NavPage>(tree: readonly NavTreeGroup<P>[], layout: NavLayoutLike | null): NavTreeGroup<P>[] {
+  if (!layout?.groups.length) return [...tree];
+  const items = new Map(tree.flatMap((g) => g.items.map((i) => [i.page.section, i] as const)));
+  const placed = new Set<string>();
+  const out: NavTreeGroup<P>[] = layout.groups.map((lg) => ({
+    id: lg.id,
+    header: tree.find((g) => g.id === lg.id)?.header ?? '',
+    ...(lg.title ? { title: lg.title } : {}),
+    items: lg.items.flatMap((s) => {
+      const item = items.get(s);
+      if (!item || placed.has(s)) return [];
+      placed.add(s);
+      return [item];
+    }),
+  }));
+  for (const g of tree) {
+    g.items.forEach((item, index) => {
+      if (placed.has(item.page.section)) return;
+      let target = out.find((x) => x.id === g.id);
+      if (!target) out.push((target = { id: g.id, header: g.header, items: [] }));
+      const before = index > 0 ? target.items.findIndex((i) => i.page.section === g.items[index - 1].page.section) : -1;
+      insertAfter(target.items, item, before);
+      placed.add(item.page.section);
+    });
+  }
+  return out;
 }
 
 /** Section -> location hash and back, over all pages. */

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AppBar,
   Box,
@@ -15,6 +15,8 @@ import {
   ListSubheader,
   MenuItem,
   Select,
+  Tab,
+  Tabs,
   Toolbar,
   Tooltip,
   Typography,
@@ -48,7 +50,9 @@ import { lockKeyring } from './vaultKeyring';
 import { loadCustomerTerm, termKeyOf, useCustomerTerm } from './customerTerm';
 import { kindKeyOf, loadOrgKind, useOrgKind } from './orgKind';
 import { CORE_NAV_GROUPS, CORE_PAGES, type AppPage, type CorePageContext } from './corePages';
-import { adoptPages, buildNavTree, placeForCaller, sectionHashes } from './navigation';
+import { adoptPages, applyNavLayout, buildNavTree, placeForCaller, sectionHashes, type NavTreeGroup } from './navigation';
+import { NavMenuContext, type NavMenuValue } from './navMenu';
+import { normalizeNavLayout, type NavLayout } from '@apensum/shared/navLayout';
 import { resolveRoleFlags, type RoleFlags } from './roleFlags';
 import { holdsAny, holdsBeyondOwn, isBasicDataReviewer } from '@apensum/shared/permissions';
 import {
@@ -136,6 +140,8 @@ export default function App() {
   const [appBarNode, setAppBarNode] = useState<HTMLElement | null>(null);
   const [appBarHeight, setAppBarHeight] = useState(64);
   const [expandedNav, setExpandedNav] = useState<Record<string, boolean>>({});
+  // The menu on top: the area last shown, kept while a page in none of them is open (the settings, a notification).
+  const lastNavGroup = useRef<string | null>(null);
 
   useEffect(() => {
     if (!appBarNode) return;
@@ -357,6 +363,23 @@ export default function App() {
   // The organization's look and feel (theme colors, app bar logo); the default theme when signed out.
   const { branding, setBranding } = useBranding();
   const colorful = branding.colorful === true;
+  // The organization's own menu (Organization settings -> Menü; null: the default one).
+  const [navLayout, setNavLayout] = useState<NavLayout | null>(null);
+  useEffect(() => {
+    setNavLayout(null);
+    if (!session || !orgId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API}/organizations/${orgId}/nav-layout`, { headers: await authHeaders() });
+        const data = (await res.json()) as { layout?: unknown };
+        if (!cancelled) setNavLayout(normalizeNavLayout(data.layout));
+      } catch {
+        // The default menu.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [session?.userId, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
   // What the organization calls its customers (Kunde, Auftraggeber, Mandant): the navbar and texts name them so.
   const customerTerm = useCustomerTerm();
   useEffect(() => {
@@ -760,9 +783,9 @@ export default function App() {
   });
   // The navbar for this caller: a page they hold only for themselves may sit elsewhere (PageNav.ownOnly).
   const NAV_TREE = navTreeFor(permissions, modules);
-  const NAV_GROUPS: Array<{ id: string; header: string; items: NavItem[] }> = NAV_TREE.map((g) => ({
+  const navGroupsOf = (tree: NavTreeGroup<AppPage>[]): Array<{ id: string; header: string; items: NavItem[] }> => tree.map((g) => ({
     id: g.id,
-    header: g.header ? t(g.header) : '',
+    header: g.title ?? (g.header ? t(g.header) : ''),
     items: g.items.map(({ page, children }): NavItem => {
       const item = toNavItem(page);
       const subItems = [
@@ -778,6 +801,37 @@ export default function App() {
       };
     }),
   }));
+  // Laid out by the organization's own menu, if it has one.
+  const NAV_GROUPS = navGroupsOf(applyNavLayout(NAV_TREE, navLayout));
+  const navMenu: NavMenuValue = {
+    defaults: navGroupsOf(NAV_TREE)
+      .map((g) => ({ id: g.id, header: g.header, items: g.items.filter((n) => n.visible).map((n) => ({ section: n.section, label: n.label, icon: n.icon })) }))
+      .filter((g) => g.items.length > 0),
+    layout: navLayout,
+    setLayout: setNavLayout,
+  };
+
+  // The menu on top (Look and feel, branding.menu; never on a phone): the areas (the groups) in a row under the app
+  // bar, on the left only the pages of the chosen one: the area of the page shown, else the one shown last.
+  const topMenu = branding.menu === 'top' && !isMobile;
+  const shownGroups = NAV_GROUPS
+    .map((g) => ({ ...g, items: g.items.filter((n) => n.visible) }))
+    .filter((g) => g.items.length > 0);
+  const groupHere = shownGroups.find((g) => g.items.some((n) => n.section === section
+    || n.children?.some((c) => c.visible && (c.hash ? c.hash === currentHash : c.section === section))))?.id;
+  if (groupHere) lastNavGroup.current = groupHere;
+  const activeGroup = shownGroups.find((g) => g.id === (groupHere ?? lastNavGroup.current)) ?? shownGroups[0];
+  /** An area's first page the caller may open (an entry they see only for its pages: its first of those). */
+  const openGroup = (g: (typeof shownGroups)[number]) => {
+    lastNavGroup.current = g.id;
+    for (const n of g.items) {
+      if (allowed(n.section)) return navigate(n.section);
+      const child = n.children?.find((c) => c.visible);
+      if (child) return child.hash ? void (window.location.hash = child.hash) : navigate(child.section);
+    }
+  };
+  const groupBadge = (g: (typeof shownGroups)[number]) =>
+    g.items.reduce((sum, n) => sum + (n.badge ?? 0) + (n.children ?? []).reduce((s, c) => s + (c.visible ? c.badge ?? 0 : 0), 0), 0);
 
   const pageContext: CorePageContext | null = orgId
     ? {
@@ -817,7 +871,7 @@ export default function App() {
 
   const navList = (
     <List dense>
-      {NAV_GROUPS.map((group) => {
+      {(topMenu ? (activeGroup ? [activeGroup] : []) : NAV_GROUPS).map((group) => {
         const visibleItems = group.items.filter((n) => n.visible);
         if (visibleItems.length === 0) return null;
         return (
@@ -990,6 +1044,7 @@ export default function App() {
   const activeElapsed = activeCheckIn ? Math.max(0, Math.round((nowMs - new Date(activeCheckIn).getTime()) / 60000)) : 0;
 
   return (
+    <NavMenuContext.Provider value={navMenu}>
     <DesignModeProvider value={designMode}>
       {currentOrgId === OPERATOR_ORG_ID && (
         // The Admin organization: a thick red frame around everything, so nobody mistakes it for a customer's.
@@ -1149,6 +1204,40 @@ export default function App() {
               }}
             />
           </Toolbar>
+          {topMenu && activeGroup && (
+            <Tabs
+              value={activeGroup.id}
+              variant="scrollable"
+              scrollButtons="auto"
+              textColor="inherit"
+              TabIndicatorProps={{ sx: { bgcolor: 'common.white', height: 3 } }}
+              sx={{
+                minHeight: 40, px: 1, borderTop: '1px solid rgba(255,255,255,0.18)',
+                '& .MuiTab-root': { minHeight: 40, py: 0, px: 1.75, textTransform: 'none', fontWeight: 600, fontSize: '0.9rem', opacity: 0.85 },
+                '& .MuiTab-root.Mui-selected': { opacity: 1 },
+                '& .MuiTab-iconWrapper': { mr: 0.75 },
+              }}
+            >
+              {shownGroups.map((g) => {
+                const badge = groupBadge(g);
+                return (
+                  <Tab
+                    key={g.id}
+                    value={g.id}
+                    icon={g.items[0].icon as React.ReactElement | undefined}
+                    iconPosition="start"
+                    onClick={() => openGroup(g)}
+                    label={(
+                      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        {g.header}
+                        {badge > 0 && <Chip size="small" label={badge} color="warning" sx={{ height: 18, fontSize: '0.7rem' }} />}
+                      </Box>
+                    )}
+                  />
+                );
+              })}
+            </Tabs>
+          )}
         </AppBar>
         <ScreenSharer request={shareRequest} userId={session.userId} authHeaders={authHeaders} onClose={() => setShareRequest(null)} />
         <ScreenViewer share={watchedShare} authHeaders={authHeaders} onClose={() => setWatchedShare(null)} />
@@ -1233,6 +1322,7 @@ export default function App() {
         )}
       </Box>
     </DesignModeProvider>
+    </NavMenuContext.Provider>
   );
 }
 

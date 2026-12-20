@@ -5,6 +5,7 @@ import { darken } from '@mui/material/styles';
 import {
   BRANDING_COLOR_KEYS,
   BRANDING_FONTS,
+  BRANDING_MENUS,
   LOGO_MIME_TYPES,
   MAX_LOGO_DATA_URL_LENGTH,
   contrastTextColor,
@@ -12,6 +13,7 @@ import {
   validateBranding,
   type BrandingColorKey,
   type BrandingFont,
+  type BrandingMenu,
   type OrgBranding,
 } from '@apensum/shared/branding';
 import { useT } from './i18n';
@@ -274,6 +276,19 @@ export default function BrandingSettings({ orgId, authHeaders }: BrandingSetting
               ))}
             </TextField>
             <Typography variant="body2" sx={{ mt: 1, fontFamily: FONT_STACKS[draft.font ?? 'system'] }}>{t('branding.fontSample')}</Typography>
+          </Box>
+
+          <Box sx={{ mt: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, mb: 1.5 }}>{t('branding.menuTitle')}</Typography>
+            <TextField select size="small" label={t('branding.menu')} value={draft.menu ?? 'side'} sx={{ minWidth: 240 }}
+              helperText={t('branding.menuHelper')}
+              onChange={(e) => {
+                setSuccess(null);
+                const menu = e.target.value as BrandingMenu;
+                setDraft(({ menu: _m, ...rest }) => (menu === 'side' ? rest : { ...rest, menu }));
+              }}>
+              {BRANDING_MENUS.map((m) => <MenuItem key={m} value={m}>{t(`branding.menu.${m}`)}</MenuItem>)}
+            </TextField>
           </Box>
         </Box>
 
