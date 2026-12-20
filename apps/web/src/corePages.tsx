@@ -407,8 +407,9 @@ export const CORE_PAGES: AppPage[] = [
     allowedByRole: (r) => r.canManage,
     // Projects & Teams opens the projects; Teams is its sub-entry.
     nav: section === 'managementProjects'
-      ? { group: 'organization', after: 'directory', label: 'nav.management', icon: <WorkspacesIcon fontSize="small" /> }
-      : { group: 'organization', parent: 'managementProjects', label: 'nav.teams', icon: <GroupIcon fontSize="small" /> },
+      ? { group: 'organization', after: 'directory', label: 'nav.management', icon: <WorkspacesIcon fontSize="small" />, club: { hidden: true } }
+      // A club keeps no projects: Teams on its own.
+      : { group: 'organization', parent: 'managementProjects', label: 'nav.teams', icon: <GroupIcon fontSize="small" />, club: { parent: null, after: 'directory' } },
     render: (c) => (
       <Management
         session={c.session}

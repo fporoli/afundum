@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyNavLayout, buildNavTree, placeForCaller, sectionHashes } from './navigation.ts';
+import { applyNavLayout, buildNavTree, placeForCaller, placeForKind, sectionHashes } from './navigation.ts';
 
 const tree = (groups, pages) =>
   buildNavTree(groups, pages).map((g) => ({
@@ -129,4 +129,18 @@ test('applyNavLayout: the organization\'s groups, titles and order; entries it d
   const more = buildNavTree(groups, [...pages, { section: 'new', nav: { group: 'admin', after: 'settings' } }]);
   assert.deepEqual(shape(applyNavLayout(more, { groups: [{ id: 'admin', title: 'Verwaltung', items: ['audit', 'settings', 'mails'] }] }))[0],
     ['admin', 'Verwaltung', ['audit', 'settings', 'new', 'mails']]);
+});
+
+test('placeForKind: in a club an entry with `nav.club` goes away or moves; other kinds keep the pages as they are', () => {
+  const pages = [
+    { section: 'directory', nav: { group: 'org' } },
+    { section: 'projects', nav: { group: 'org', after: 'directory', club: { hidden: true } } },
+    { section: 'teams', nav: { group: 'org', parent: 'projects', label: 'nav.teams', club: { parent: null, after: 'directory' } } },
+    { section: 'news', nav: { group: 'org' } },
+  ];
+  const shape = (t) => t.map((g) => g.items.map((i) => i.page.section + (i.children.length ? `(${i.children.map((c) => c.section)})` : '')));
+  const groups = [{ id: 'org', header: '' }];
+  assert.deepEqual(shape(buildNavTree(groups, placeForKind(pages, 'company'))), [['directory', 'projects(teams)', 'news']]);
+  assert.deepEqual(shape(buildNavTree(groups, placeForKind(pages, 'club'))), [['directory', 'teams', 'news']]);
+  assert.equal(placeForKind(pages, 'club')[1].nav, undefined);
 });

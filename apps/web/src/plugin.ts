@@ -9,6 +9,7 @@ import type { EncryptedField } from './encryption';
 import type { HomeSlot } from '@apensum/shared/homeLayout';
 import type { ReportDefinition } from '@apensum/shared/reports';
 import type { Locale, TFunction } from './i18n';
+import type { ClubPlace } from './navigation';
 
 export interface PluginRoles {
   isAdmin: boolean;
@@ -67,6 +68,11 @@ export interface PageNav<R extends PluginRoles = PluginRoles> {
    * employee's own dashboard as "My dashboard" under My Data, while managers and HR keep it where it is.
    */
   ownOnly?: { parent?: string; label?: string; after?: string };
+  /**
+   * In a club (the organization's kind): no entry (`hidden`, the page stays at its address), or another place and
+   * label (`parent: null` stands on its own), e.g. Teams without the projects a club does not keep.
+   */
+  club?: ClubPlace;
   /** A count next to the entry (e.g. items waiting); loaded while the page is allowed, again on every notification. */
   badge?: (ctx: PluginBadgeContext<R>) => Promise<number>;
   /**

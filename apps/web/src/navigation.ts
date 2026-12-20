@@ -16,7 +16,31 @@ export interface NavGroupDef {
 
 interface NavPage {
   section: string;
-  nav?: { group: string; after?: string; parent?: string; last?: boolean; label?: string; ownOnly?: OwnOnlyPlace };
+  nav?: { group: string; after?: string; parent?: string; last?: boolean; label?: string; ownOnly?: OwnOnlyPlace; club?: ClubPlace };
+}
+
+/** Where an entry sits in a club (PageNav.club): none, or another place and label; `parent: null` stands on its own. */
+export interface ClubPlace {
+  hidden?: boolean;
+  parent?: string | null;
+  after?: string;
+  label?: string;
+}
+
+/**
+ * The pages as a club's navbar places them (`kind` 'club'; any other kind: as they are): an entry with `nav.club`
+ * goes away (`hidden`; the page stays at its address) or moves (parent, after, label). Pure.
+ */
+export function placeForKind<P extends NavPage>(pages: readonly P[], kind: string | null | undefined): P[] {
+  if (kind !== 'club') return [...pages];
+  return pages.map((p) => {
+    const c = p.nav?.club;
+    if (!c) return p;
+    if (c.hidden) return { ...p, nav: undefined };
+    const { parent, after: _after, last: _last, ...rest } = p.nav!;
+    const nextParent = c.parent === null ? undefined : (c.parent ?? parent);
+    return { ...p, nav: { ...rest, ...(nextParent ? { parent: nextParent } : {}), ...(c.after ? { after: c.after } : {}), ...(c.label ? { label: c.label } : {}) } };
+  });
 }
 
 /** Where an entry sits, and what it is called, for someone who holds its page only for themselves (scope `own`). */

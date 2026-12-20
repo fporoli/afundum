@@ -50,7 +50,7 @@ import { lockKeyring } from './vaultKeyring';
 import { loadCustomerTerm, termKeyOf, useCustomerTerm } from './customerTerm';
 import { kindKeyOf, loadOrgKind, useOrgKind } from './orgKind';
 import { CORE_NAV_GROUPS, CORE_PAGES, type AppPage, type CorePageContext } from './corePages';
-import { adoptPages, applyNavLayout, buildNavTree, placeForCaller, sectionHashes, type NavTreeGroup } from './navigation';
+import { adoptPages, applyNavLayout, buildNavTree, placeForCaller, placeForKind, sectionHashes, type NavTreeGroup } from './navigation';
 import { NavMenuContext, type NavMenuValue } from './navMenu';
 import { normalizeNavLayout, type NavLayout } from '@apensum/shared/navLayout';
 import { resolveRoleFlags, type RoleFlags } from './roleFlags';
@@ -84,18 +84,21 @@ const DRAWER_WIDTH = 240;
 const PAGES: readonly AppPage[] = [...CORE_PAGES, ...PLUGIN_PAGES];
 const NAV_GROUP_DEFS = [...CORE_NAV_GROUPS, ...PLUGIN_NAV_GROUPS];
 const DEFAULT_NAV_TREE = buildNavTree(NAV_GROUP_DEFS, PAGES);
-const navTrees = new WeakMap<Set<string>, ReturnType<typeof buildNavTree<AppPage>>>();
+const navTrees = new WeakMap<Set<string>, Map<string, ReturnType<typeof buildNavTree<AppPage>>>>();
 /**
  * The navbar's tree for the caller's permissions and the organization's modules, which load together (built once per
  * set; the default until they have loaded): a module's group takes in the core's pages it adopts (PluginNavGroup.adopts).
  */
-function navTreeFor(permissions: Set<string> | null, modules: Set<string> | null) {
+function navTreeFor(permissions: Set<string> | null, modules: Set<string> | null, kind: string) {
   if (!permissions) return DEFAULT_NAV_TREE;
-  let tree = navTrees.get(permissions);
+  let trees = navTrees.get(permissions);
+  if (!trees) navTrees.set(permissions, (trees = new Map()));
+  let tree = trees.get(kind);
   if (!tree) {
     const ownOnly = (p: AppPage) => !!p.object && holdsAny(permissions, p.object) && !holdsBeyondOwn(permissions, p.object, 'see');
-    tree = buildNavTree(NAV_GROUP_DEFS, placeForCaller(adoptPages(PAGES, PLUGIN_NAV_ADOPTIONS, modules), ownOnly));
-    navTrees.set(permissions, tree);
+    // A club's places first (PageNav.club), then the caller's own (ownOnly).
+    tree = buildNavTree(NAV_GROUP_DEFS, placeForCaller(placeForKind(adoptPages(PAGES, PLUGIN_NAV_ADOPTIONS, modules), kind), ownOnly));
+    trees.set(kind, tree);
   }
   return tree;
 }
@@ -782,7 +785,7 @@ export default function App() {
     badge: badges[p.section],
   });
   // The navbar for this caller: a page they hold only for themselves may sit elsewhere (PageNav.ownOnly).
-  const NAV_TREE = navTreeFor(permissions, modules);
+  const NAV_TREE = navTreeFor(permissions, modules, orgKind);
   const navGroupsOf = (tree: NavTreeGroup<AppPage>[]): Array<{ id: string; header: string; items: NavItem[] }> => tree.map((g) => ({
     id: g.id,
     header: g.title ?? (g.header ? t(g.header) : ''),

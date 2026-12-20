@@ -122,6 +122,7 @@ The core describes its own pages the same way (`apps/web/src/corePages.tsx`); th
     parent: 'users',              // optional: a sub-entry of that page's entry
     showForChildren: true,        // optional: shown while one of its sub-entries is allowed
     ownOnly: { parent: 'myData', label: 'nav.myDashboard' }, // optional: where and how it shows for someone holding `object` only for themselves
+    club: { parent: null, after: 'directory' },             // optional: in a club no entry ({ hidden: true }) or another place and label (parent null: on its own)
     badge: async ({ orgId, authHeaders, permissions, roles }) => 3, // optional count, reloaded on notifications
     links: async ({ orgId, authHeaders }) => [{ id: 'n1', label: 'Ideas', hash: '#/notes?note=n1' }], // optional own sub-entries, loaded like badge
   },
