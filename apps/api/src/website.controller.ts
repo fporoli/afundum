@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord } from '@apensum/shared/website';
+import { cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord, orgSiteFont } from '@apensum/shared/website';
 import { parseBranding } from '@apensum/shared/branding';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
@@ -203,8 +203,11 @@ export class WebsiteController {
         } : null,
         suggestedName: cleanSiteName(org?.slug ?? '') ?? '',
         orgName: org?.name ?? '',
-        // The organization's color, which the drawn backgrounds take (as the site does, website.ts siteCss).
-        accent: parseBranding(((await tx.execute(sql`SELECT settings -> 'branding' AS branding FROM organizations WHERE id = ${orgId}::uuid`)).rows[0] as { branding?: unknown } | undefined)?.branding).headerColor ?? '#1a7f6e',
+        // The organization's color, which the drawn backgrounds take, and its typeface, the text's where the site picks none (website.ts siteCss).
+        ...(await (async () => {
+          const branding = parseBranding(((await tx.execute(sql`SELECT settings -> 'branding' AS branding FROM organizations WHERE id = ${orgId}::uuid`)).rows[0] as { branding?: unknown } | undefined)?.branding);
+          return { accent: branding.headerColor ?? '#1a7f6e', orgFont: orgSiteFont(branding.font) };
+        })()),
         pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description, draft: p.draft, importedFrom: p.imported_from })),
         // Bringing the old site along: the last import, whether the AI tidies the pages.
         import: await this.importState(tx, orgId),

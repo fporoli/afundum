@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CARD_TEMPLATES, type EmbedLook, siteBackgroundRules, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
+import { CARD_TEMPLATES, type EmbedLook, siteBackgroundRules, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, orgSiteFont, SITE_FONT_STACKS, siteFontFaces, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -880,14 +880,7 @@ main .column .band,main .box .band{margin-left:0;margin-right:0;padding:24px}
 `;
 
 /** The typefaces the site is drawn in (the font files from the site itself, `/_fonts/...`). */
-const FONT_STACKS: Readonly<Record<SiteFont, string>> = {
-  lato: '"Lato",system-ui,sans-serif',
-  inter: '"Inter",system-ui,sans-serif',
-  'source-sans-3': '"Source Sans 3",system-ui,sans-serif',
-  'source-serif-4': '"Source Serif 4",Georgia,"Times New Roman",serif',
-  montserrat: '"Montserrat",system-ui,sans-serif',
-};
-const FONT_FAMILIES: Readonly<Record<SiteFont, string>> = { lato: 'Lato', inter: 'Inter', 'source-sans-3': 'Source Sans 3', 'source-serif-4': 'Source Serif 4', montserrat: 'Montserrat' };
+const FONT_STACKS = SITE_FONT_STACKS;
 
 /** The font files a site serves: `<font>-400.woff2`, `-700`, `-400i` (italic), each of `@fontsource/<font>`, Latin. */
 export function siteFontFile(file: string): { pkg: string; path: string } | null {
@@ -898,8 +891,7 @@ export function siteFontFile(file: string): { pkg: string; path: string } | null
 
 /** The fonts' faces and where they apply: the text everywhere, the titles in headings and the site's name. */
 export function fontsCss(text: SiteFont | null, heading: SiteFont | null): string {
-  const faces = [...new Set([text, heading].filter((f): f is SiteFont => !!f))].flatMap((f) => [['400', ''], ['700', ''], ['400', 'i']].map(([w, i]) =>
-    `@font-face{font-family:"${FONT_FAMILIES[f]}";font-style:${i ? 'italic' : 'normal'};font-weight:${w};font-display:swap;src:url(_fonts/${f}-${w}${i}.woff2) format("woff2")}`));
+  const faces = siteFontFaces([text, heading], '_fonts/');
   return [
     ...faces,
     ...(text ? [`body,input,textarea,select,button{font-family:${FONT_STACKS[text]}}`] : []),
@@ -1200,7 +1192,7 @@ footer .social{justify-content:center}
 
 /**
  * The site's stylesheet: the design, in the organization's colors (its header color, else the product's), its
- * typefaces (its own choice, else the design's: `siteFonts`), then its own CSS.
+ * typefaces (its own choice, else the organization's for the text, else the design's: `siteFonts`), then its own CSS.
  */
 export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic', customCss = '', fonts: { text: SiteFont | null; heading: SiteFont | null } = { text: null, heading: null },
   background: { kind: SiteBackground; picture: string | null } | null = null): string {
@@ -1208,7 +1200,8 @@ export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic'
   const accent = b.headerColor ?? '#1a7f6e';
   const onAccent = isDarkColor(accent) ? '#ffffff' : '#111111';
   const own = customCss.trim() ? `\n/* The organization's own CSS */\n${customCss}\n` : '';
-  const used = siteFonts(template, fonts.text, fonts.heading);
+  // The site's own typefaces, else the organization's (Organization settings), else the design's.
+  const used = siteFonts(template, fonts.text, fonts.heading, orgSiteFont(b.font));
   // With a background the page is a card in every design, so a band spans the card.
   return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null)
     + (background ? backgroundCss(template, background, accent) : '')

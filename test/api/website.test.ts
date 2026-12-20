@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { contactAnswers, siteContactMail, siteLogo, subpageTiles } from '../../apps/api/src/public-site.controller';
-import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, orgSiteFont, siteFontFaces, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
 import { blockFormFields, blockFormValues, contactFormHtml, fontsCss, siteFontFile, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
@@ -434,7 +434,7 @@ test('a button leads to a page of the site, a place on the page, another website
   assert.equal(buttonHref('a b', ''), null);
 });
 
-test('typefaces: the site\'s own, else its design\'s; files only of the five, from the site itself', () => {
+test('typefaces: the site\'s own, else the organization\'s, else its design\'s; files only of the five, from the site itself', () => {
   assert.deepEqual(siteFonts('classic', null, null), { text: null, heading: null });
   assert.deepEqual(siteFonts('elegant', null, null), { text: 'source-sans-3', heading: 'source-serif-4' });
   assert.deepEqual(siteFonts('elegant', 'lato', null), { text: 'lato', heading: 'source-serif-4' });
@@ -448,6 +448,18 @@ test('typefaces: the site\'s own, else its design\'s; files only of the five, fr
   assert.ok(all.lastIndexOf('font-family:"Inter"') > all.indexOf('font-family:Georgia'));
   assert.deepEqual(siteFontFile('source-serif-4-700.woff2'), { pkg: '@fontsource/source-serif-4', path: 'files/source-serif-4-latin-700-normal.woff2' });
   assert.deepEqual(siteFontFile('inter-400i.woff2'), { pkg: '@fontsource/inter', path: 'files/inter-latin-400-italic.woff2' });
+  // The organization's typeface (Organization settings) for the text where the site picks none; titles keep the design's.
+  assert.equal(orgSiteFont('source-sans'), 'source-sans-3');
+  assert.equal(orgSiteFont('system'), null);
+  assert.equal(orgSiteFont(undefined), null);
+  assert.deepEqual(siteFonts('classic', null, null, 'inter'), { text: 'inter', heading: null });
+  assert.deepEqual(siteFonts('elegant', null, null, 'lato'), { text: 'lato', heading: 'source-serif-4' });
+  assert.deepEqual(siteFonts('elegant', 'montserrat', null, 'lato'), { text: 'montserrat', heading: 'source-serif-4' });
+  assert.ok(siteCss({ font: 'inter' }, 'classic').includes('body,input,textarea,select,button{font-family:"Inter"'));
+  assert.ok(siteCss({ font: 'inter' }, 'classic', '', { text: 'lato', heading: null }).includes('font-family:"Lato"'));
+  // The members' page loads the same files from the site itself.
+  assert.ok(siteFontFaces(['lato', 'lato', null], '/_fonts/').every((f) => f.includes('url(/_fonts/lato-')));
+  assert.equal(siteFontFaces(['lato'], '/_fonts/').length, 3);
   assert.equal(siteFontFile('roboto-400.woff2'), null);
   assert.equal(siteFontFile('../../etc/passwd'), null);
   assert.equal(siteFontFile('lato-300.woff2'), null);

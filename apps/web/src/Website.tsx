@@ -72,6 +72,8 @@ interface WebsiteData {
   ownDomain?: OwnDomainInfo | null;
   suggestedName: string;
   orgName: string;
+  /** The organization's typeface (Organization settings), the text's where the site picks none. */
+  orgFont?: SiteFont | null;
   pages: SitePage[];
   blocks: BlockInfo[];
   /** The blocks other websites may frame (`<site>/_embed/block/<id>`). */
@@ -352,7 +354,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 <TextField key={which} select label={t(which === 'font' ? 'website.font.text' : 'website.font.heading')} value={settings[which] ?? ''} sx={{ flex: 1 }}
                   onChange={(e) => setSettings({ ...settings, [which]: (e.target.value || null) as SiteFont | null })}
                   helperText={which === 'font' ? t('website.font.hint') : ' '} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-                  <MenuItem value="">{t('website.font.design')}</MenuItem>
+                  <MenuItem value="">{which === 'font' && data.orgFont ? t('website.font.org', { font: SITE_FONT_NAMES[data.orgFont] }) : t('website.font.design')}</MenuItem>
                   {SITE_FONTS.map((f) => <MenuItem key={f} value={f}>{SITE_FONT_NAMES[f]}</MenuItem>)}
                 </TextField>
               ))}

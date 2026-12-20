@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Box, Container, CssBaseline, Paper, ThemeProvider, Typography } from '@mui/material';
 import '@fontsource/lato/latin-400.css';
 import '@fontsource/lato/latin-700.css';
-import { membersPathLanguage, siteBackgroundRules, siteBackgroundStyle, type SiteBackground } from '@apensum/shared/website';
+import { membersPathLanguage, SITE_FONT_STACKS, siteBackgroundRules, siteBackgroundStyle, siteFontFaces, type SiteBackground, type SiteFont } from '@apensum/shared/website';
 import { ErrorBoundary } from './ErrorBoundary';
 import { I18nProvider, useI18n } from './i18n';
 import { createAppTheme } from './theme';
@@ -26,6 +26,20 @@ interface SiteMembers {
   ok: boolean; slug?: string; lang?: string; modules?: string[];
   /** The site's background (`MembersBackground`), drawn behind the page as on the site. */
   background?: { kind: SiteBackground; accent: string; dark: boolean; picture: string | null } | null;
+  /** The site's color (the organization's header color) and typefaces, as its pages draw them. */
+  look?: { accent: string; text: SiteFont | null; heading: SiteFont | null };
+}
+
+/**
+ * The site's typefaces on the members' page: their files from the site itself (`/_fonts/`, the same address, which the
+ * page's CSP allows), in development from the API; then the page's theme uses their stacks (createAppTheme's `look`).
+ */
+function loadFonts(look: NonNullable<SiteMembers['look']>, viaApi: boolean): void {
+  const faces = siteFontFaces([look.text, look.heading], viaApi ? `${API}/public/site/_fonts/` : '/_fonts/');
+  if (!faces.length) return;
+  const el = document.createElement('style');
+  el.textContent = faces.join('\n');
+  document.head.appendChild(el);
 }
 
 /**
@@ -74,11 +88,18 @@ async function start() {
   if (!site.ok) found = undefined;
   const bg = site.ok && site.background ? site.background : null;
   if (bg) showBackground(bg);
+  const look = site.ok && site.look ? site.look : null;
+  if (look) loadFonts(look, !!name);
+  const theme = createAppTheme('light', {}, look ? {
+    accent: look.accent,
+    fontFamily: look.text ? SITE_FONT_STACKS[look.text] : undefined,
+    headingFamily: look.heading ? SITE_FONT_STACKS[look.heading] : look.text ? SITE_FONT_STACKS[look.text] : undefined,
+  } : {});
   const page = found ? <Suspense fallback={null}>{found.route.render(found.match)}</Suspense> : <NotFound />;
 
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <ThemeProvider theme={createAppTheme('light', {})}>
+      <ThemeProvider theme={theme}>
         <CssBaseline />
         <I18nProvider initial={lang}>
           <DatePickerLocalization>

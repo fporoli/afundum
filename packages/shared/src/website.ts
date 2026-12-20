@@ -183,10 +183,33 @@ export const DESIGN_FONTS: Readonly<Partial<Record<SiteTemplate, { text?: SiteFo
   elegant: { text: 'source-sans-3', heading: 'source-serif-4' },
 };
 
-/** The typefaces a site is drawn in: its own choice, else its design's (null: the design's stack of the system's). */
-export function siteFonts(template: SiteTemplate, text: SiteFont | null, heading: SiteFont | null): { text: SiteFont | null; heading: SiteFont | null } {
+/** The site's typeface of the organization's own (its branding's `font`, Organization settings), else null (the system's). */
+export function orgSiteFont(font: unknown): SiteFont | null {
+  return font === 'lato' || font === 'inter' ? font : font === 'source-sans' ? 'source-sans-3' : null;
+}
+
+/**
+ * The typefaces a site is drawn in: its own choice, else the organization's (`org`, orgSiteFont) for the text, else its
+ * design's; titles its own choice, else the design's, else the text's (null: the design's stack of the system's).
+ */
+export function siteFonts(template: SiteTemplate, text: SiteFont | null, heading: SiteFont | null, org: SiteFont | null = null): { text: SiteFont | null; heading: SiteFont | null } {
   const own = DESIGN_FONTS[template] ?? {};
-  return { text: text ?? own.text ?? null, heading: heading ?? own.heading ?? null };
+  return { text: text ?? org ?? own.text ?? null, heading: heading ?? own.heading ?? null };
+}
+
+/** Each typeface's CSS font stack, as the site and its members' page draw it. */
+export const SITE_FONT_STACKS: Readonly<Record<SiteFont, string>> = {
+  lato: '"Lato",system-ui,sans-serif',
+  inter: '"Inter",system-ui,sans-serif',
+  'source-sans-3': '"Source Sans 3",system-ui,sans-serif',
+  'source-serif-4': '"Source Serif 4",Georgia,"Times New Roman",serif',
+  montserrat: '"Montserrat",system-ui,sans-serif',
+};
+
+/** The @font-face rules of a site's typefaces, their files at `base` (`_fonts/` on the site: `<font>-400.woff2`, `-700`, `-400i`). */
+export function siteFontFaces(fonts: readonly (SiteFont | null)[], base: string): string[] {
+  return [...new Set(fonts.filter((f): f is SiteFont => !!f))].flatMap((f) => [['400', ''], ['700', ''], ['400', 'i']].map(([w, i]) =>
+    `@font-face{font-family:"${SITE_FONT_NAMES[f]}";font-style:${i ? 'italic' : 'normal'};font-weight:${w};font-display:swap;src:url(${base}${f}-${w}${i}.woff2) format("woff2")}`));
 }
 
 /** The menu entry of the members' page: its own title at most this long (empty: the language's, MEMBERS_TITLES). */

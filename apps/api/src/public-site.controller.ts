@@ -5,7 +5,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { orgSiteFont, siteFonts, cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -162,6 +162,9 @@ const SITE_PHOTOS_DIR = join(__dirname, '..', 'site-photos');
 
 /** A site's background for its members' page (`public/site-members`, `siteBackgroundStyle`). */
 export interface MembersBackground { kind: SiteBackground; accent: string; dark: boolean; picture: string | null }
+
+/** The site's look for its members' page: its accent (the organization's header color) and typefaces, as the site draws them. */
+export interface MembersLook { accent: string; text: SiteFont | null; heading: SiteFont | null }
 
 @Controller()
 export class PublicSiteController {
@@ -611,7 +614,7 @@ export class PublicSiteController {
    */
   @Public()
   @Get('public/site-members')
-  async siteMembers(@Query('host') host: unknown, @Query('name') name: unknown): Promise<{ ok: boolean; slug?: string; lang?: string; modules?: string[]; background?: MembersBackground | null }> {
+  async siteMembers(@Query('host') host: unknown, @Query('name') name: unknown): Promise<{ ok: boolean; slug?: string; lang?: string; modules?: string[]; background?: MembersBackground | null; look?: MembersLook }> {
     const db = this.db.getDb();
     const domain = sitesDomain();
     const asked = typeof name === 'string' && name ? (domain ? `${name.slice(0, 63)}.${domain}` : '') : typeof host === 'string' ? host.slice(0, 253) : '';
@@ -619,11 +622,15 @@ export class PublicSiteController {
     if (!db || !site) return { ok: false };
     const modules = membersPageModules(await this.orgs.modules(db, site.orgId));
     if (!modules.length) return { ok: false };
+    const branding = parseBranding(site.branding);
+    const accent = branding.headerColor ?? '#1a7f6e';
     const background = site.background ? {
-      kind: site.background, accent: parseBranding(site.branding).headerColor ?? '#1a7f6e', dark: site.template === 'dark',
+      kind: site.background, accent, dark: site.template === 'dark',
       picture: site.backgroundDocumentId ? `/images/${site.backgroundDocumentId}` : null,
     } : null;
-    return { ok: true, slug: site.slug, lang: site.language, modules, background };
+    // The page in the site's color and typefaces (theirs, else the organization's, else the design's), as its pages.
+    const look = { accent, ...siteFonts(site.template, site.font, site.headingFont, orgSiteFont(branding.font)) };
+    return { ok: true, slug: site.slug, lang: site.language, modules, background, look };
   }
 
   /**

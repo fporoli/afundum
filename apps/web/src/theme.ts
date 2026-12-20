@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { alpha, createTheme, darken } from '@mui/material';
+import { alpha, createTheme, darken, lighten } from '@mui/material';
 import { contrastTextColor, isDarkColor, type BrandingFont, type OrgBranding } from '@apensum/shared/branding';
 
 const SYSTEM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -41,13 +41,20 @@ const primaryDark = { main: '#60a5fa', light: '#93c5fd', dark: '#2563eb', contra
 /** The light theme's colors that an organization's branding can replace. */
 export const DEFAULT_BRANDING_COLORS = { headerColor: primaryLight.main, backgroundColor: '#f8fafc', sidebarColor: '#fbfbfd' } as const;
 
+/** A page's own look over the app's (a website's members' page: the site's accent and typefaces' CSS stacks). */
+export interface PageLook { accent?: string; fontFamily?: string; headingFamily?: string }
+
 /**
  * App theme for a mode, with an organization's branding on top. The header color applies in
  * both modes; page and sidebar colors only in light mode, where the app's text is dark.
+ * `look`: a page in a website's own color and typefaces (its members' page), its accent as the buttons' and links' color.
  */
-export function createAppTheme(mode: ThemeMode = 'light', branding: OrgBranding = {}) {
+export function createAppTheme(mode: ThemeMode = 'light', branding: OrgBranding = {}, look: PageLook = {}) {
   const isDark = mode === 'dark';
-  const primary = isDark ? primaryDark : primaryLight;
+  const primary = look.accent
+    ? { main: look.accent, light: lighten(look.accent, 0.25), dark: darken(look.accent, 0.2), contrastText: contrastTextColor(look.accent) }
+    : isDark ? primaryDark : primaryLight;
+  const headings = look.headingFamily ? { fontFamily: look.headingFamily } : {};
   const dividerColor = isDark ? 'rgba(255, 255, 255, 0.09)' : '#e5e7eb';
   const header = branding.headerColor;
   const pageBackground = !isDark ? branding.backgroundColor : undefined;
@@ -70,10 +77,11 @@ export function createAppTheme(mode: ThemeMode = 'light', branding: OrgBranding 
       borderRadius: 6,
     },
     typography: {
-      fontFamily: FONT_STACKS[branding.font ?? 'system'],
-      h4: { fontWeight: 700, letterSpacing: '-0.02em' },
-      h5: { fontWeight: 600, letterSpacing: '-0.02em' },
-      h6: { fontWeight: 600, letterSpacing: '-0.015em' },
+      fontFamily: look.fontFamily ?? FONT_STACKS[branding.font ?? 'system'],
+      h1: headings, h2: headings, h3: headings,
+      h4: { fontWeight: 700, letterSpacing: '-0.02em', ...headings },
+      h5: { fontWeight: 600, letterSpacing: '-0.02em', ...headings },
+      h6: { fontWeight: 600, letterSpacing: '-0.015em', ...headings },
       subtitle1: { fontWeight: 600, letterSpacing: '-0.01em' },
       subtitle2: { fontWeight: 600, letterSpacing: '-0.005em' },
       body1: { fontSize: '0.925rem', letterSpacing: '-0.005em' },
