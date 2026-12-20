@@ -98,6 +98,10 @@ const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error'> 
 export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSchedules = false, canSeeEmployment = false, canSeePersonnelDocs = false, canViewBalances, canInvite, canEditDepartments, usesAbsences = true, canChangeEmail = false, authHeaders }: UsersProps) {
   const { t, locale } = useI18n();
   const orgKind = useOrgKind();
+  // Departments, functions and managers belong to employment: a club's people are no employees (its functions are the
+  // register's), so a club sees none of them here.
+  const employs = orgKind !== 'club';
+  const withEmployment = employs && canSeeEmployment;
   const [members, setMembers] = useState<Member[]>([]);
   const [showExited, setShowExited] = useState(false);
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -276,8 +280,10 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
     { key: 'name', value: (m) => m.display_name },
     { key: 'email', value: (m) => m.email },
     { key: 'status', value: (m) => (m.exited ? t('users.exited', { date: m.exit_date ?? '' }) : statusLabel(m.status)) },
-    { key: 'department', value: (m) => m.department_name },
-    { key: 'manager', value: (m) => m.manager_display_name },
+    ...(employs ? [
+      { key: 'department', value: (m: Member) => m.department_name },
+      { key: 'manager', value: (m: Member) => m.manager_display_name },
+    ] : []),
     { key: 'roles', value: (m) => m.role_names.join(', ') },
   ];
   const exited = exitedCount(members);
@@ -288,8 +294,10 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
     { header: t('common.name'), value: (m) => m.display_name },
     { header: t('common.email'), value: (m) => m.email },
     { header: t('common.status'), value: (m) => (m.exited ? t('users.exited', { date: formatLocaleDate(m.exit_date ?? '', locale) }) : statusLabel(m.status)) },
-    { header: t('users.col.department'), value: (m) => m.department_name },
-    { header: t('users.col.manager'), value: (m) => m.manager_display_name },
+    ...(employs ? [
+      { header: t('users.col.department'), value: (m: Member) => m.department_name },
+      { header: t('users.col.manager'), value: (m: Member) => m.manager_display_name },
+    ] : []),
     { header: t('users.col.roles'), value: (m) => m.role_names.join(', ') },
   ];
 
@@ -297,7 +305,7 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
     <Box sx={{ display: 'grid', gap: 2 }}>
       <PageHeader
         title={t(kindKeyOf('users.title'))}
-        subtitle={t('users.subtitle')}
+        subtitle={t(kindKeyOf('users.subtitle'))}
         end={
           canInvite ? (
             <Button
@@ -317,7 +325,7 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
-      {canEditDepartments && (
+      {canEditDepartments && employs && (
         <SettingsSection id="users.departments" title={t('departments.title')} subtitle={t('departments.subtitle')}>
           <DepartmentSettings orgId={orgId} authHeaders={authHeaders} />
         </SettingsSection>
@@ -356,10 +364,10 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                 <SortHeader view={view} column="name">{t('common.name')}</SortHeader>
                 <SortHeader view={view} column="email">{t('common.email')}</SortHeader>
                 <SortHeader view={view} column="status">{t('common.status')}</SortHeader>
-                <SortHeader view={view} column="department">{t('users.col.department')}</SortHeader>
-                <SortHeader view={view} column="manager">{t('users.col.manager')}</SortHeader>
+                {employs && <SortHeader view={view} column="department">{t('users.col.department')}</SortHeader>}
+                {employs && <SortHeader view={view} column="manager">{t('users.col.manager')}</SortHeader>}
                 <SortHeader view={view} column="roles">{t('users.col.roles')}</SortHeader>
-                {(isAdmin || canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || canSeeEmployment || canSeePersonnelDocs) && <TableCell align="right">{t('common.actions')}</TableCell>}
+                {(isAdmin || canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || withEmployment || canSeePersonnelDocs) && <TableCell align="right">{t('common.actions')}</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -387,11 +395,13 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('users.exitOn', { date: formatLocaleDate(m.exit_date, locale) })}</Typography>
                       )}
                     </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">{m.department_name ?? '—'}</Typography>
-                      {m.job_function && <Typography variant="caption" color="text.secondary">{m.job_function}</Typography>}
-                    </TableCell>
-                    <TableCell>{m.manager_display_name ?? '—'}</TableCell>
+                    {employs && (
+                      <TableCell>
+                        <Typography variant="body2">{m.department_name ?? '—'}</Typography>
+                        {m.job_function && <Typography variant="caption" color="text.secondary">{m.job_function}</Typography>}
+                      </TableCell>
+                    )}
+                    {employs && <TableCell>{m.manager_display_name ?? '—'}</TableCell>}
                     <TableCell>
                       <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
                         {m.role_ids.map((rid, i) => (
@@ -404,7 +414,7 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                         ))}
                       </Box>
                     </TableCell>
-                    {(isAdmin || canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || canSeeEmployment || canSeePersonnelDocs) && (
+                    {(isAdmin || canAskScreen || canAccessBasicData || canViewBalances || canSeeWorkSchedules || withEmployment || canSeePersonnelDocs) && (
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         {isAdmin && (
                           <Tooltip title={t('users.roles')}>
@@ -413,7 +423,7 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                             </IconButton>
                           </Tooltip>
                         )}
-                        {canSeeEmployment && (
+                        {withEmployment && (
                           <Tooltip title={t('employment.title')}>
                             <IconButton size="small" aria-label={t('employment.title')} onClick={() => setEmploymentFor(m)}>
                               <BusinessIcon fontSize="small" />
@@ -459,7 +469,7 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                 );
               })}
               {filteredMembers.length === 0 && !loading && (
-                <TableEmptyRow colSpan={8} icon={<PeopleIcon fontSize="inherit" />} title={t(members.length ? 'table.noMatch' : 'users.empty')} />
+                <TableEmptyRow colSpan={employs ? 8 : 6} icon={<PeopleIcon fontSize="inherit" />} title={t(members.length ? 'table.noMatch' : 'users.empty')} />
               )}
             </TableBody>
           </Table>

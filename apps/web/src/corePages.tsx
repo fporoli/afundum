@@ -410,7 +410,7 @@ export const CORE_PAGES: AppPage[] = [
     nav: section === 'managementProjects'
       ? { group: 'organization', after: 'directory', label: 'nav.management', icon: <WorkspacesIcon fontSize="small" />, club: { hidden: true } }
       // A club keeps no projects: Teams on its own.
-      : { group: 'organization', parent: 'managementProjects', label: 'nav.teams', icon: <GroupIcon fontSize="small" />, club: { parent: null, after: 'directory' } },
+      : { group: 'organization', parent: 'managementProjects', label: 'nav.teams', icon: <GroupIcon fontSize="small" />, club: { hidden: true } },
     render: (c) => (
       <Management
         session={c.session}

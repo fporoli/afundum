@@ -161,6 +161,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     "customers.ownerHint": "Wer in deiner Organisation sie betreut.",
     "preview.unsupported": "Diese Art Datei kann hier nicht angezeigt werden; lade sie herunter.",
     "users.subtitle": "Alle Mitglieder dieser Organisation mit Status, Rollen und zuständigem Vorgesetzten für Genehmigungen. Lass den Vorgesetzten leer, wenn jemand an der Spitze steht und keine Genehmigung der Zeiterfassung braucht. Rollen fügst du direkt in der Tabelle hinzu oder entfernst sie dort; neue Personen lädst du auf der Seite Einladungen ein.",
+    "users.subtitle.club": "Alle Personen des Vereins mit Zugang zur App, mit Status und Rollen: Die Rollen bestimmen, was jemand sehen und tun darf. Rollen fügst du mit dem Schlüssel bei der Person hinzu (und entfernst sie mit dem ✕ an der Rolle); neue Personen lädst du auf der Seite Einladungen ein. Mitglieder, Funktionen und Gruppen des Vereins stehen auf der Seite Mitglieder.",
     "users.makeOwnerConfirm": "{{name}} zum Inhaber machen? Inhaber entscheiden, wer Inhaber, Admin und HR ist, auch über dich, und was die Rollen dürfen.",
     "screenShare.explain": "Eine Person sieht Bilder des gewählten Tabs, höchstens 30 Minuten. Die Person kann weder klicken noch tippen, und nichts wird gespeichert.",
     "screenShare.waiting": "Du zeigst deinen Bildschirm. Warten auf {{name}}.",
