@@ -20,7 +20,7 @@ import { I18nProvider } from './i18n';
 import { BrandingContext, createAppTheme, DEFAULT_BRANDING_COLORS, ThemeModeContext, type ThemeMode } from './theme';
 import type { OrgBranding } from '@apensum/shared/branding';
 import { DatePickerLocalization } from './ConfigField';
-import { parseResetHash, parseVerifyHash } from './resetHash';
+import { parseEmailChangeHash, parseResetHash, parseVerifyHash } from './resetHash';
 import { PLUGIN_PUBLIC_ROUTES } from './plugins';
 import { parseLibraryHash } from './libraryHash';
 import { parseSiteLoginHash, rememberSiteLogin } from './siteLoginHash';
@@ -33,6 +33,9 @@ const passwordReset = parseResetHash(window.location.hash);
 // The link in a registration e-mail proves the address and signs in.
 const emailVerify = parseVerifyHash(window.location.hash);
 const VerifyEmail = lazy(() => import('./VerifyEmail'));
+// The link that confirms a new address an organization set for its person.
+const emailChange = parseEmailChangeHash(window.location.hash);
+const EmailChange = lazy(() => import('./EmailChange'));
 // An organization's public library folders (`#/library/<slug>`), without signing in.
 const publicLibrary = parseLibraryHash(window.location.hash);
 const PublicLibrary = lazy(() => import('./PublicLibrary'));
@@ -96,6 +99,10 @@ function Root() {
               ) : emailVerify ? (
                 <Suspense fallback={null}>
                   <VerifyEmail token={emailVerify.token} lang={emailVerify.lang} />
+                </Suspense>
+              ) : emailChange ? (
+                <Suspense fallback={null}>
+                  <EmailChange token={emailChange.token} lang={emailChange.lang} />
                 </Suspense>
               ) : passwordReset ? (
                 <Suspense fallback={null}>

@@ -378,6 +378,7 @@ export const CORE_PAGES: AppPage[] = [
           canInvite={p ? holdsBeyondOwn(p, 'nav.invitations', 'edit') : r.isAdmin}
           canEditDepartments={p ? grantedScopes(p, 'section.people.employment', 'edit').has('all') : r.isHr}
           usesAbsences={p ? holdsAny(p, 'nav.absences') : true}
+          canChangeEmail={p ? grantedScopes(p, 'nav.users', 'edit').has('all') : r.isAdmin || r.isHr}
           authHeaders={c.authHeaders}
         />
       );

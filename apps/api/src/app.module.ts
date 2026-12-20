@@ -38,6 +38,7 @@ import { IncapacityController } from './incapacity.controller';
 import { IncapacityService } from './incapacity.service';
 import { TeamOverviewController } from './team-overview.controller';
 import { EmploymentController } from './employment.controller';
+import { EmailChangeController } from './email-change.controller';
 import { LocationsController } from './locations.controller';
 import { FlowsController } from './flows.controller';
 import { NewsController } from './news.controller';
@@ -183,6 +184,7 @@ const plugins = loadApiPlugins();
     WorkSchedulesController, VacationController, IncapacityController,
     TeamOverviewController,
     EmploymentController,
+    EmailChangeController,
     LocationsController,
     FlowsController,
     FlowTriggersController,

@@ -37,7 +37,7 @@ import { SettingsSection } from './SettingsSection';
 import { useI18n } from './i18n';
 import { assignableRoles, roleLabel, type OrgRole } from './roleLabel';
 import { ConfirmDialog, PageHeader, TableEmptyRow } from './components';
-import { AccountBalanceWalletIcon, BusinessIcon, CloseIcon, DescriptionIcon, KeyIcon, MailIcon, PeopleIcon, PersonIcon, ScheduleIcon, VisibilityIcon } from './icons';
+import { AccountBalanceWalletIcon, BusinessIcon, CloseIcon, DescriptionIcon, EditIcon, KeyIcon, MailIcon, PeopleIcon, PersonIcon, ScheduleIcon, VisibilityIcon } from './icons';
 import { SortHeader, TableExport, TableSearch, useTableView, type ExportColumn, type TableColumn } from './TableView';
 import { errorText } from './errorText';
 import { kindKeyOf, useOrgKind } from './orgKind';
@@ -84,6 +84,8 @@ interface UsersProps {
   canEditDepartments: boolean;
   /** Vacation, probation and sick pay belong to absences: without that module (e.g. a club) they are not asked. */
   usesAbsences?: boolean;
+  /** May change other people's e-mail address (nav.users edit on everyone: admin and HR; confirmed by the new address). */
+  canChangeEmail?: boolean;
   authHeaders: () => Promise<Record<string, string>>;
 }
 
@@ -93,7 +95,7 @@ const STATUS_COLOR: Record<string, 'default' | 'success' | 'warning' | 'error'> 
   suspended: 'error',
 };
 
-export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSchedules = false, canSeeEmployment = false, canSeePersonnelDocs = false, canViewBalances, canInvite, canEditDepartments, usesAbsences = true, authHeaders }: UsersProps) {
+export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSchedules = false, canSeeEmployment = false, canSeePersonnelDocs = false, canViewBalances, canInvite, canEditDepartments, usesAbsences = true, canChangeEmail = false, authHeaders }: UsersProps) {
   const { t, locale } = useI18n();
   const orgKind = useOrgKind();
   const [members, setMembers] = useState<Member[]>([]);
@@ -116,6 +118,39 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
 
   const canAskScreen = canInvite || canEditDepartments;
   const [notice, setNotice] = useState<string | null>(null);
+  // The person whose address is being changed, the new address, and the dialog's error.
+  const [emailFor, setEmailFor] = useState<Member | null>(null);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+
+  function openEmailChange(m: Member) {
+    setEmailFor(m);
+    setNewEmail(m.email);
+    setEmailError(null);
+  }
+
+  async function sendEmailChange() {
+    if (!emailFor) return;
+    setEmailBusy(true);
+    setEmailError(null);
+    try {
+      const res = await fetch(`${API}/organizations/${orgId}/users/${emailFor.user_id}/email`, {
+        method: 'PUT',
+        headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: newEmail }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setEmailFor(null);
+        setNotice(t('users.changeEmailSent', { email: data.email ?? newEmail.trim() }));
+      } else setEmailError(errorText(t, data.error ? data : `http-${res.status}`));
+    } catch {
+      setEmailError(errorText(t, 'offline'));
+    } finally {
+      setEmailBusy(false);
+    }
+  }
 
   async function reloadMembers() {
     setLoading(true);
@@ -332,7 +367,16 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
                 return (
                   <TableRow key={m.id} hover>
                     <TableCell sx={{ fontWeight: 600 }}>{m.display_name}</TableCell>
-                    <TableCell>{m.email}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                      {m.email}
+                      {canChangeEmail && (
+                        <Tooltip title={t('users.changeEmail')}>
+                          <IconButton size="small" aria-label={t('users.changeEmail')} onClick={() => openEmailChange(m)} sx={{ ml: 0.5 }}>
+                            <EditIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </TableCell>
                     <TableCell>
                       {m.exited ? (
                         <Chip label={t('users.exited', { date: formatLocaleDate(m.exit_date ?? '', locale) })} size="small" variant="outlined" />
@@ -551,6 +595,32 @@ export default function Users({ orgId, isAdmin, canAccessBasicData, canSeeWorkSc
         <DialogActions>
           <Button onClick={() => setRolesForId(null)}>{t('common.close')}</Button>
         </DialogActions>
+      </Dialog>
+
+      <Dialog open={!!emailFor} onClose={() => setEmailFor(null)} fullWidth maxWidth="xs">
+        <DialogTitle>{t('users.changeEmail')}</DialogTitle>
+        <Box component="form" onSubmit={(e) => { e.preventDefault(); void sendEmailChange(); }}>
+          <DialogContent dividers sx={{ display: 'grid', gap: 2 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>{emailFor?.display_name}</Typography>
+            <TextField
+              label={t('users.newEmail')}
+              type="email"
+              size="small"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              helperText={t('users.changeEmailHint')}
+              autoFocus
+              fullWidth
+            />
+            {emailError && <Alert severity="error">{emailError}</Alert>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setEmailFor(null)} disabled={emailBusy}>{t('common.cancel')}</Button>
+            <Button type="submit" variant="contained" disabled={emailBusy || !newEmail.trim() || newEmail.trim().toLowerCase() === emailFor?.email.toLowerCase()}>
+              {t('users.changeEmail.send')}
+            </Button>
+          </DialogActions>
+        </Box>
       </Dialog>
 
       <ConfirmDialog
