@@ -6,8 +6,8 @@ import { apiRequest } from './apiRequest';
 import { useT } from './i18n';
 import { useNavMenu, type NavMenuEntry, type NavMenuGroup } from './navMenu';
 import { applyNavLayout } from './navigation';
-import { AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, DeleteIcon } from './icons';
-import { isOwnNavGroup, MAX_NAV_GROUP_TITLE, MAX_NAV_GROUPS, type NavLayout } from '@apensum/shared/navLayout';
+import { AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, DeleteIcon, VisibilityIcon, VisibilityOffIcon } from './icons';
+import { isOwnNavGroup, MAX_NAV_GROUP_TITLE, MAX_NAV_GROUPS, NAV_ALWAYS_SHOWN, type NavLayout } from '@apensum/shared/navLayout';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -41,8 +41,8 @@ function move<T>(list: T[], from: number, to: number): T[] {
 
 /**
  * Organization settings -> Menü: the organization's own menu. Its areas in order (renamed, new ones added, empty ones
- * removed) and the pages in each (moved up, down or to another area); a page left out stays where the default menu
- * puts it, and who may not open a page still does not see it. Saved for everyone (PUT nav-layout); "Reset" goes back
+ * removed) and the pages in each (moved up, down or to another area, renamed, left out of the menu); a page not
+ * named stays where the default menu puts it, and who may not open a page still does not see it. Saved for everyone (PUT nav-layout); "Reset" goes back
  * to the default menu.
  */
 export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
@@ -50,15 +50,24 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
   const { defaults, layout, setLayout } = useNavMenu();
   const initial = useMemo(() => draftOf(defaults, layout), [defaults, layout]);
   const [draft, setDraft] = useState<DraftGroup[]>(initial);
+  const [hidden, setHidden] = useState<string[]>(layout?.hidden ?? []);
+  const [names, setNames] = useState<Record<string, string>>(layout?.labels ?? {});
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ error: string; ref?: string } | null>(null);
   const [saved, setSaved] = useState(false);
   // Until edited, follow the menu (its pages load with the permissions).
   useEffect(() => {
-    if (!dirty) setDraft(initial);
-  }, [initial, dirty]);
+    if (dirty) return;
+    setDraft(initial);
+    setHidden(layout?.hidden ?? []);
+    setNames(layout?.labels ?? {});
+  }, [initial, layout, dirty]);
 
+  const edited = () => {
+    setDirty(true);
+    setSaved(false);
+  };
   const change = (next: DraftGroup[]) => {
     setDraft(next);
     setDirty(true);
@@ -78,9 +87,19 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
     setSaved(true);
     setLayout(answer.data.layout);
   };
-  const save = () => void send({
-    groups: draft.map((g) => ({ id: g.id, ...(g.title.trim() ? { title: g.title.trim() } : {}), items: g.items.map((i) => i.section) })),
-  });
+  const save = () => {
+    const shown = new Set(draft.flatMap((g) => g.items.map((i) => i.section)));
+    const defaultLabel = new Map(draft.flatMap((g) => g.items.map((i) => [i.section, i.label] as const)));
+    // An entry this person cannot see keeps what the layout says about it.
+    const labels = Object.fromEntries(Object.entries(names)
+      .map(([s, n]) => [s, n.trim()] as const)
+      .filter(([s, n]) => n && (!shown.has(s) || n !== defaultLabel.get(s))));
+    void send({
+      groups: draft.map((g) => ({ id: g.id, ...(g.title.trim() ? { title: g.title.trim() } : {}), items: g.items.map((i) => i.section) })),
+      hidden,
+      labels,
+    });
+  };
 
   const label = (g: DraftGroup) => g.title.trim() || g.header || t('navLayout.newGroup');
 
@@ -88,7 +107,7 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
     <Box sx={{ display: 'grid', gap: 2 }}>
       <Typography variant="body2" color="text.secondary">{t('navLayout.intro')}</Typography>
       {layout && !dirty && <Alert severity="info" sx={{ py: 0 }}>{t('navLayout.custom')}</Alert>}
-      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(auto-fill, minmax(320px, 1fr))' }, alignItems: 'start' }}>
+      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(auto-fill, minmax(360px, 1fr))' }, alignItems: 'start' }}>
         {draft.map((g, gi) => (
           <Paper key={g.id} variant="outlined" sx={{ p: 1.5, display: 'grid', gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
@@ -114,10 +133,28 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
               </Tooltip>
             </Box>
             {g.items.length === 0 && <Typography variant="caption" color="text.secondary">{t('navLayout.empty')}</Typography>}
-            {g.items.map((item, ii) => (
+            {g.items.map((item, ii) => {
+              const off = hidden.includes(item.section);
+              const always = NAV_ALWAYS_SHOWN.includes(item.section);
+              return (
               <Box key={item.section} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 0.5 }}>
-                <Box sx={{ display: 'flex', color: 'text.secondary', width: 24 }}>{item.icon}</Box>
-                <Typography variant="body2" sx={{ flexGrow: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</Typography>
+                <Box sx={{ display: 'flex', color: 'text.secondary', width: 24, opacity: off ? 0.4 : 1 }}>{item.icon}</Box>
+                <TextField variant="standard" size="small" value={names[item.section] ?? ''} placeholder={item.label}
+                  aria-label={t('navLayout.entryName')}
+                  slotProps={{ input: { disableUnderline: true }, htmlInput: { maxLength: MAX_NAV_GROUP_TITLE, title: t('navLayout.entryName') } }}
+                  onChange={(e) => { setNames({ ...names, [item.section]: e.target.value }); edited(); }}
+                  sx={{ flexGrow: 1, minWidth: 0, opacity: off ? 0.5 : 1,
+                    '& .MuiInputBase-root': { borderRadius: 1, px: 0.5, '&:hover, &.Mui-focused': { bgcolor: 'action.hover' } },
+                    '& input': { fontSize: '0.875rem', py: 0.25, textDecoration: off ? 'line-through' : 'none' },
+                    '& input::placeholder': { opacity: 1, color: 'text.primary' } }} />
+                <Tooltip title={t(always ? 'navLayout.alwaysShown' : off ? 'navLayout.show' : 'navLayout.hide')}>
+                  <span>
+                    <IconButton size="small" disabled={always}
+                      onClick={() => { setHidden(off ? hidden.filter((s) => s !== item.section) : [...hidden, item.section]); edited(); }}>
+                      {off ? <VisibilityOffIcon sx={{ fontSize: 16 }} /> : <VisibilityIcon sx={{ fontSize: 16 }} />}
+                    </IconButton>
+                  </span>
+                </Tooltip>
                 <IconButton size="small" aria-label={t('navLayout.up')} disabled={ii === 0}
                   onClick={() => change(draft.map((x) => (x.id === g.id ? { ...x, items: move(x.items, ii, ii - 1) } : x)))}>
                   <ArrowUpwardIcon sx={{ fontSize: 16 }} />
@@ -126,7 +163,7 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
                   onClick={() => change(draft.map((x) => (x.id === g.id ? { ...x, items: move(x.items, ii, ii + 1) } : x)))}>
                   <ArrowDownwardIcon sx={{ fontSize: 16 }} />
                 </IconButton>
-                <TextField select size="small" value={g.id} aria-label={t('navLayout.moveTo')} sx={{ width: 140, flexShrink: 0, '& .MuiSelect-select': { py: 0.5, fontSize: '0.8rem' } }}
+                <TextField select size="small" value={g.id} aria-label={t('navLayout.moveTo')} sx={{ width: 120, flexShrink: 0, '& .MuiSelect-select': { py: 0.5, fontSize: '0.8rem' } }}
                   onChange={(e) => {
                     const to = e.target.value;
                     change(draft.map((x) => (x.id === g.id ? { ...x, items: x.items.filter((i) => i.section !== item.section) }
@@ -135,7 +172,8 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
                   {draft.map((x) => <MenuItem key={x.id} value={x.id} sx={{ fontSize: '0.85rem' }}>{label(x)}</MenuItem>)}
                 </TextField>
               </Box>
-            ))}
+              );
+            })}
           </Paper>
         ))}
       </Box>

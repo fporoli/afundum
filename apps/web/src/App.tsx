@@ -786,17 +786,21 @@ export default function App() {
   });
   // The navbar for this caller: a page they hold only for themselves may sit elsewhere (PageNav.ownOnly).
   const NAV_TREE = navTreeFor(permissions, modules, orgKind);
-  const navGroupsOf = (tree: NavTreeGroup<AppPage>[]): Array<{ id: string; header: string; items: NavItem[] }> => tree.map((g) => ({
+  // With `own`, the organization's own names and the entries it leaves out (with the pages under them) apply.
+  const navGroupsOf = (tree: NavTreeGroup<AppPage>[], own?: NavLayout | null): Array<{ id: string; header: string; items: NavItem[] }> => tree.map((g) => ({
     id: g.id,
     header: g.title ?? (g.header ? t(g.header) : ''),
     items: g.items.map(({ page, children }): NavItem => {
-      const item = toNavItem(page);
+      const shown = toNavItem(page);
+      const item = own?.hidden?.includes(page.section) ? { ...shown, visible: false } : shown;
+      if (own?.labels?.[page.section]) item.label = own.labels[page.section];
       const subItems = [
         ...children.map(toNavItem),
         ...(navLinks[page.section] ?? []).map((l): NavSubItem => ({
           id: `${page.section}:${l.id}`, section: item.section, label: l.label, icon: l.icon, visible: item.visible, hash: l.hash,
         })),
       ];
+      if (item !== shown) subItems.forEach((c) => { c.visible = false; });
       return {
         ...item,
         visible: item.visible || (!!page.nav!.showForChildren && subItems.some((c) => c.visible)),
@@ -805,7 +809,7 @@ export default function App() {
     }),
   }));
   // Laid out by the organization's own menu, if it has one.
-  const NAV_GROUPS = navGroupsOf(applyNavLayout(NAV_TREE, navLayout));
+  const NAV_GROUPS = navGroupsOf(applyNavLayout(NAV_TREE, navLayout), navLayout);
   const navMenu: NavMenuValue = {
     defaults: navGroupsOf(NAV_TREE)
       .map((g) => ({ id: g.id, header: g.header, items: g.items.filter((n) => n.visible).map((n) => ({ section: n.section, label: n.label, icon: n.icon })) }))
