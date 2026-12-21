@@ -52,3 +52,17 @@ test('tables in public: the same, with apensum.tables in the header', () => {
   assert.match(out, /package.json apensum.tables/);
   assert.match(out, /import \{ users \} from '@apensum\/api\/schema';/);
 });
+
+test('a table referring to itself imports nothing for it', () => {
+  const src = `${header}export const nodesInDemo = demo.table("nodes", {
+	id: uuid().primaryKey().notNull(),
+	parent_id: uuid(),
+	organization_id: uuid().notNull(),
+}, (table) => [
+	foreignKey({ columns: [table.parent_id], foreignColumns: [table.id], name: "fk" }),
+	foreignKey({ columns: [table.organization_id], foreignColumns: [organizations.id], name: "fk2" }),
+]);
+`;
+  const out: string = finishPluginSchema({ id: 'demo', dbSchema: 'demo', tables: [] }, src);
+  assert.match(out, /import \{ organizations \} from '@apensum\/api\/schema';/);
+});
