@@ -39,6 +39,7 @@ import type { PeopleService } from './people.service';
 import type { CoreEventHandler, CoreEventType } from './core-events';
 import type { ApiPluginMove } from './org-move-sources';
 import type { ApiPluginRestore } from './backup-restore';
+import type { EventAudienceSource } from './event-audiences';
 
 /** Core services a plugin's declared functions get as their last argument. */
 export interface PluginCore {
@@ -113,6 +114,11 @@ export interface ApiPlugin {
    * invitation (UID `<module>-<uid>@<product domain>`, packages/shared/src/product.ts); the module checks the entry is the person's and still open.
    */
   calendarAnswers?: CalendarAnswerHandler;
+  /**
+   * Groups it keeps that a Termin may be for (e.g. a club's Gruppen), and their people with or without an account here:
+   * the core keeps the dates, the answers and the mails (docs/PLUGINS.md "Event audiences"); asked while its module is on.
+   */
+  eventAudiences?: EventAudienceSource;
   /**
    * People it knows who may keep a list's things (e.g. a club's register): offered as "Kept by" in lists with stock,
    * asked only while its module is on (docs/PLUGINS.md "List keepers").
@@ -263,6 +269,10 @@ export type { PlannedMinutesSource } from './work-time-model.service';
 export type { ListKeeperSource } from './list-keepers';
 export type { CalendarAnswer, CalendarAnswerHandler, CalendarItem, CalendarItemSource, CalendarPeopleSource } from './calendar-items';
 export { CalendarMailService, type CalendarMailEvent } from './calendar-mail.service';
+// Termine for a module's audiences (ApiPlugin.eventAudiences): its people without an account see and answer their dates
+// through the module's page.
+export type { EventAudience, EventAudienceSource, EventPerson, GuestEvent } from './event-audiences';
+export { answerAsGuest, guestEvents } from './event-audiences';
 
 // Reports
 export type { ApiReport, ReportRowsContext } from './report-sources';

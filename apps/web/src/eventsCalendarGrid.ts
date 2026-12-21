@@ -30,10 +30,14 @@ export function addMonths(month: string, n: number): string {
   return d.toISOString().slice(0, 7);
 }
 
-/** Does the date belong to the filter: for one of its teams (a date for everyone is every team's) or one of its people. */
-export function matchesFilter(e: { teams: { id: string }[]; invitees?: { userId: string }[] }, f: CalendarFilter): boolean {
+/**
+ * Does the date belong to the filter: for one of its teams or audiences (`teamIds` holds both; a date for everyone is
+ * every one's) or one of its people.
+ */
+export function matchesFilter(e: { teams: { id: string }[]; audiences?: { ref: string }[]; invitees?: { userId: string }[] }, f: CalendarFilter): boolean {
   if (f.teamIds.length === 0 && f.userIds.length === 0) return true;
-  if (f.teamIds.length && (e.teams.length === 0 || e.teams.some((x) => f.teamIds.includes(x.id)))) return true;
+  const targets = [...e.teams.map((x) => x.id), ...(e.audiences ?? []).map((x) => x.ref)];
+  if (f.teamIds.length && (targets.length === 0 || targets.some((id) => f.teamIds.includes(id)))) return true;
   return f.userIds.length > 0 && (e.invitees ?? []).some((p) => f.userIds.includes(p.userId));
 }
 

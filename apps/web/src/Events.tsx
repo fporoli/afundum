@@ -35,6 +35,8 @@ export interface EventRow {
   onWebsite?: boolean;
   cancelled: boolean;
   teams: { id: string; name: string }[];
+  /** The modules' audiences it is for (a club's Gruppen). */
+  audiences?: { ref: string; name: string }[];
   myAnswer: EventAnswer | null;
   myReason: string;
   invited: boolean;
@@ -61,9 +63,39 @@ interface EventsAnswer {
   items?: CalendarItem[]; teams: { id: string; name: string }[]; canCreate: boolean; mailbox?: string | null; website?: boolean;
   /** The people whoever sets dates may filter the calendar by. */
   members?: { id: string; name: string }[];
+  /** The modules' audiences the caller may set dates for (a club's Gruppen), each under its parent. */
+  audiences?: Audience[];
   /** Everyone sees every date and who comes (the organization's setting), and whether the caller may change it. */
   seeAll?: boolean;
   canConfigure?: boolean;
+}
+
+/** A module's audience to pick (a club's Gruppe). */
+export interface Audience { ref: string; name: string; parentRef: string | null }
+
+/**
+ * Who a date is for, as its chip says it: its teams and audiences, or everyone; audiences whose names the caller may not
+ * read (the API sends them empty) as `groups`.
+ */
+export function forWhom(e: Pick<EventRow, 'teams' | 'audiences'>, everyone: string, groups: string): string {
+  const audiences = e.audiences ?? [];
+  if (e.teams.length === 0 && audiences.length === 0) return everyone;
+  const names = [...e.teams.map((x) => x.name), ...audiences.map((x) => x.name)].filter(Boolean);
+  return names.length ? names.join(', ') : groups;
+}
+
+/** The audiences in the picker's order: each under its parent, with its depth. */
+function audienceTree(list: Audience[]): (Audience & { depth: number })[] {
+  const known = new Set(list.map((a) => a.ref));
+  const out: (Audience & { depth: number })[] = [];
+  const walk = (parent: string | null, depth: number) => {
+    for (const a of list.filter((x) => (x.parentRef && known.has(x.parentRef) ? x.parentRef : null) === parent)) {
+      out.push({ ...a, depth });
+      if (depth < 10) walk(a.ref, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
 }
 
 type View = 'upcoming' | 'past' | 'calendar';
@@ -148,6 +180,9 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
     const all = new Map<string, string>();
     for (const x of api.data?.teams ?? []) all.set(x.id, x.name);
     for (const e of events) for (const x of e.teams) all.set(x.id, x.name);
+    // The modules' audiences (a club's Gruppen) filter as teams do.
+    for (const x of api.data?.audiences ?? []) all.set(x.ref, x.name);
+    for (const e of events) for (const x of e.audiences ?? []) if (x.name) all.set(x.ref, x.name);
     return [...all.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [api.data, events]);
   // The lists: dates and the modules' entries (e.g. one's shifts) together, by time.
@@ -219,7 +254,7 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
                   <Stack direction="row" spacing={1} sx={{ mt: 0.5, flexWrap: 'wrap', alignItems: 'center' }} useFlexGap>
                     {e.cancelled && <Chip size="small" color="error" label={t('events.cancelled')} />}
                     {e.location && <Chip size="small" variant="outlined" icon={<PlaceIcon fontSize="small" />} label={e.location} />}
-                    <Chip size="small" variant="outlined" icon={<GroupIcon fontSize="small" />} label={e.teams.length ? e.teams.map((x) => x.name).join(', ') : t('events.everyone')} />
+                    <Chip size="small" variant="outlined" icon={<GroupIcon fontSize="small" />} label={forWhom(e, t('events.everyone'), t('events.someGroups'))} />
                     {e.seriesId && <Chip size="small" variant="outlined" label={t('events.weekly')} />}
                     {!e.invited && !e.editable && <Chip size="small" variant="outlined" label={t('events.notInvited')} />}
                   </Stack>
@@ -319,7 +354,7 @@ export default function Events({ orgId, authHeaders }: { orgId: string; authHead
       )}
 
       {editing && (
-        <EventDialog orgId={orgId} authHeaders={authHeaders} event={editing === 'new' ? null : editing} initialDay={editing === 'new' ? newDay : null} teams={api.data?.teams ?? []} mailbox={api.data?.mailbox ?? null} seeAll={!!api.data?.seeAll} websiteOn={!!api.data?.website}
+        <EventDialog orgId={orgId} authHeaders={authHeaders} event={editing === 'new' ? null : editing} initialDay={editing === 'new' ? newDay : null} teams={api.data?.teams ?? []} audiences={api.data?.audiences ?? []} mailbox={api.data?.mailbox ?? null} seeAll={!!api.data?.seeAll} websiteOn={!!api.data?.website}
           onClose={() => { setEditing(null); setNewDay(null); }} onSaved={() => { setEditing(null); setNewDay(null); api.reload(); }} />
       )}
       {answering && (
@@ -372,7 +407,7 @@ function ReasonDialog({ answer, initial, busy, onClose, onSave }: { answer: Even
 /** Who a date is for and what they answered. */
 function ResponsesDialog({ orgId, authHeaders, event, onClose }: { orgId: string; authHeaders: () => Promise<Record<string, string>>; event: EventRow; onClose: () => void }) {
   const { t } = useI18n();
-  const api = useApi<{ people: { userId: string; name: string; answer: EventAnswer | null; reason: string }[] }>(`${API}/organizations/${orgId}/events/${event.id}/responses`, authHeaders);
+  const api = useApi<{ people: { userId: string | null; key?: string; name: string; answer: EventAnswer | null; reason: string; guest?: boolean }[] }>(`${API}/organizations/${orgId}/events/${event.id}/responses`, authHeaders);
   const groups: (EventAnswer | null)[] = ['yes', 'maybe', 'no', null];
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
@@ -385,7 +420,9 @@ function ResponsesDialog({ orgId, authHeaders, event, onClose }: { orgId: string
             <Box key={g ?? 'open'}>
               <Typography variant="subtitle2">{t(g ? `events.answer.${g}` : 'events.noAnswer')} ({people.length})</Typography>
               {people.map((p) => (
-                <Typography key={p.userId} variant="body2">{p.name}{p.reason ? ` — «${p.reason}»` : ''}</Typography>
+                <Typography key={p.key ?? p.userId} variant="body2">
+                  {p.name}{p.guest && <Typography component="span" variant="caption" color="text.secondary"> · {t('events.guest')}</Typography>}{p.reason ? ` — «${p.reason}»` : ''}
+                </Typography>
               ))}
             </Box>
           );
@@ -397,8 +434,10 @@ function ResponsesDialog({ orgId, authHeaders, event, onClose }: { orgId: string
 }
 
 /** A new date (once or weekly) or a change to one occurrence. */
-function EventDialog({ orgId, authHeaders, event, initialDay, teams, mailbox, seeAll, websiteOn, onClose, onSaved }: {
+function EventDialog({ orgId, authHeaders, event, initialDay, teams, audiences, mailbox, seeAll, websiteOn, onClose, onSaved }: {
   orgId: string; authHeaders: () => Promise<Record<string, string>>; event: EventRow | null; teams: { id: string; name: string }[];
+  /** The modules' audiences to pick (a club's Gruppen). */
+  audiences: Audience[];
   /** A new date on this day (picked in the calendar). */
   initialDay?: string | null;
   /** Where invitations come from and answers go (null: no mails on this instance). */
@@ -414,7 +453,7 @@ function EventDialog({ orgId, authHeaders, event, initialDay, teams, mailbox, se
   const [form, setForm] = useState({
     title: event?.title ?? '', description: event?.description ?? '', location: event?.location ?? '',
     date: start.day, start: event?.allDay ? '18:00' : start.time, end: event?.endsAt && !event.allDay ? local(event.endsAt).time : '',
-    allDay: event?.allDay ?? false, teamIds: event?.teams.map((x) => x.id) ?? [], askResponse: event?.askResponse ?? true,
+    allDay: event?.allDay ?? false, teamIds: event?.teams.map((x) => x.id) ?? [], audienceRefs: event?.audiences?.map((x) => x.ref) ?? [], askResponse: event?.askResponse ?? true,
     weekly: false, repeatUntil: '', mailInvite: event ? event.mailInvite : !!mailbox,
     answersPublic: event ? event.answersPublic : seeAll,
     onWebsite: event?.onWebsite ?? false,
@@ -450,11 +489,27 @@ function EventDialog({ orgId, authHeaders, event, initialDay, teams, mailbox, se
           <FormControlLabel control={<Switch checked={form.allDay} onChange={(e) => set({ allDay: e.target.checked })} />} label={t('events.allDay')} />
         </Stack>
         <TextField label={t('events.field.location')} value={form.location} onChange={(e) => set({ location: e.target.value })} inputProps={{ maxLength: 300 }} />
-        <TextField select SelectProps={{ multiple: true, renderValue: (v) => ((v as string[]).length ? (v as string[]).map((id) => teams.find((x) => x.id === id)?.name ?? id).join(', ') : t('events.everyone')), displayEmpty: true }}
-          label={t('events.field.teams')} value={form.teamIds} onChange={(e) => set({ teamIds: e.target.value as unknown as string[] })} InputLabelProps={{ shrink: true }}
-          helperText={t('events.field.teamsHint')}>
-          {teams.map((x) => <MenuItem key={x.id} value={x.id}><Checkbox size="small" checked={form.teamIds.includes(x.id)} />{x.name}</MenuItem>)}
-        </TextField>
+        {(teams.length > 0 || audiences.length === 0 || form.teamIds.length > 0) && (
+          <TextField select SelectProps={{ multiple: true, renderValue: (v) => ((v as string[]).length ? (v as string[]).map((id) => teams.find((x) => x.id === id)?.name ?? id).join(', ') : t('events.everyone')), displayEmpty: true }}
+            label={t('events.field.teams')} value={form.teamIds} onChange={(e) => set({ teamIds: e.target.value as unknown as string[] })} InputLabelProps={{ shrink: true }}
+            helperText={t('events.field.teamsHint')}>
+            {teams.map((x) => <MenuItem key={x.id} value={x.id}><Checkbox size="small" checked={form.teamIds.includes(x.id)} />{x.name}</MenuItem>)}
+          </TextField>
+        )}
+        {(audiences.length > 0 || form.audienceRefs.length > 0) && (
+          <TextField select SelectProps={{
+            multiple: true, displayEmpty: true,
+            renderValue: (v) => ((v as string[]).length
+              ? (v as string[]).map((ref) => audiences.find((x) => x.ref === ref)?.name ?? event?.audiences?.find((x) => x.ref === ref)?.name ?? ref).join(', ')
+              : t('events.everyone')),
+          }}
+            label={t('events.field.audiences')} value={form.audienceRefs} onChange={(e) => set({ audienceRefs: e.target.value as unknown as string[] })} InputLabelProps={{ shrink: true }}
+            helperText={t('events.field.audiencesHint')}>
+            {audienceTree(audiences).map((x) => (
+              <MenuItem key={x.ref} value={x.ref} sx={{ pl: 1 + x.depth * 2.5 }}><Checkbox size="small" checked={form.audienceRefs.includes(x.ref)} />{x.name}</MenuItem>
+            ))}
+          </TextField>
+        )}
         <TextField multiline minRows={3} label={t('events.field.description')} value={form.description} onChange={(e) => set({ description: e.target.value })} inputProps={{ maxLength: 4000 }} />
         <FormControlLabel control={<Switch checked={form.askResponse} onChange={(e) => set({ askResponse: e.target.checked })} />} label={t('events.field.askResponse')} />
         {form.askResponse && (

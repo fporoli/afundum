@@ -231,6 +231,7 @@
     <include file="214-license-plans.sql" relativeToChangelogFile="true"/>
     <include file="215-received-forwarded-to.sql" relativeToChangelogFile="true"/>
     <include file="216-received-replies.sql" relativeToChangelogFile="true"/>
+    <include file="217-event-audiences.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

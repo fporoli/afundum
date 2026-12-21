@@ -9,6 +9,7 @@ import { ReceivedMailService } from './received-mail.service';
 import { VersionsService } from './versions.service';
 import { NotificationsService } from './notifications.service';
 import { answerCalendarItem, moduleOfUid } from './calendar-items';
+import { personsOfEmail, saveGuestAnswer } from './event-audiences';
 import { clock, sqlNow } from './clock';
 import { PRODUCT } from '@apensum/shared/product';
 
@@ -192,6 +193,7 @@ export class EventInboxService implements OnModuleInit {
       const id = idOfUid(r.uid);
       if (id) {
         if (await this.save(db, slug, sender, id, r.recurrenceId, answer, r.comment)) saved = true;
+        else if (await this.saveGuest(db, slug, sender, id, r.recurrenceId, answer, r.comment)) saved = true;
         continue;
       }
       // A module's entry (`<module>-<uid>@<product domain>`, e.g. a shift): the module saves it as if given in the app. From an
@@ -230,24 +232,54 @@ export class EventInboxService implements OnModuleInit {
     return row ? { orgId: row.org_id, userId: row.user_id } : null;
   }
 
+  /** The dates a UID names that take answers: the occurrence, or a series' dates to come. */
+  private async answerable(db: Db, orgId: string, uidId: string, recurrenceId: string | null): Promise<{ id: string; teams: string[]; refs: string[] }[]> {
+    const now = clock.now().toISOString();
+    return (await db.execute(sql`
+      SELECT e.id, COALESCE((SELECT array_agg(et.team_id::text) FROM event_teams et WHERE et.event_id = e.id), '{}') AS teams,
+        COALESCE((SELECT array_agg(a.ref) FROM event_audiences a WHERE a.event_id = e.id), '{}') AS refs
+      FROM events e
+      WHERE e.organization_id = ${orgId}::uuid AND (e.id = ${uidId}::uuid OR e.series_id = ${uidId}::uuid)
+        AND e.ask_response AND e.cancelled_at IS NULL AND e.mail_invite
+        AND (${recurrenceId}::timestamptz IS NULL AND (e.series_id IS NULL OR e.starts_at >= ${now}::timestamptz)
+             OR e.original_start = ${recurrenceId}::timestamptz)`)).rows as { id: string; teams: string[]; refs: string[] }[];
+  }
+
+  /**
+   * An answer from an address that is no member's: the modules' people of that address (a club's members without an
+   * account, event-audiences.ts) among those the date is for; each of them answers so (a household's one address
+   * answers for all of its people the date is for).
+   */
+  private async saveGuest(db: Db, slug: string, email: string, uidId: string, recurrenceId: string | null, answer: 'yes' | 'no' | 'maybe', comment: string): Promise<boolean> {
+    const orgId = await this.orgOf(db, slug);
+    if (!orgId) return false;
+    const persons = [...new Set([...(await personsOfEmail(db, orgId, email)), ...(withoutPlusTag(email) !== email.toLowerCase() ? await personsOfEmail(db, orgId, withoutPlusTag(email)) : [])])];
+    if (!persons.length) return false;
+    const reason = answer === 'yes' ? '' : comment.slice(0, 500);
+    let saved = false;
+    for (const e of await this.answerable(db, orgId, uidId, recurrenceId)) {
+      for (const ref of persons) {
+        const res = await saveGuestAnswer(db, orgId, e.id, ref, answer, reason, 'mail');
+        if (res.ok) {
+          void this.versions.record('event_responses', e.id, 'update_delta', res.userId, { answer, by: 'mail' }).catch(() => {});
+          saved = true;
+        }
+      }
+    }
+    return saved;
+  }
+
   /** Saves the answer to the date the UID names (a series' occurrence, or its dates to come); whether any was. */
   private async save(db: Db, slug: string, email: string, uidId: string, recurrenceId: string | null, answer: 'yes' | 'no' | 'maybe', comment: string): Promise<boolean> {
     const who = await this.memberOf(db, slug, email);
     if (!who) return false;
     const r = await eventRights(db, who.orgId, who.userId);
     if (!r.see) return false;
-    const now = clock.now().toISOString();
-    const rows = (await db.execute(sql`
-      SELECT e.id, COALESCE((SELECT array_agg(et.team_id::text) FROM event_teams et WHERE et.event_id = e.id), '{}') AS teams
-      FROM events e
-      WHERE e.organization_id = ${who.orgId}::uuid AND (e.id = ${uidId}::uuid OR e.series_id = ${uidId}::uuid)
-        AND e.ask_response AND e.cancelled_at IS NULL AND e.mail_invite
-        AND (${recurrenceId}::timestamptz IS NULL AND (e.series_id IS NULL OR e.starts_at >= ${now}::timestamptz)
-             OR e.original_start = ${recurrenceId}::timestamptz)`)).rows as { id: string; teams: string[] }[];
+    const rows = await this.answerable(db, who.orgId, uidId, recurrenceId);
     const reason = answer === 'yes' ? '' : comment.slice(0, 500);
     let saved = false;
     for (const e of rows) {
-      if (!invitedTo(r, e.teams)) continue;
+      if (!invitedTo(r, e.teams, e.refs)) continue;
       await saveAnswer(db, e.id, who.userId, answer, reason);
       void this.versions.record('event_responses', e.id, 'update_delta', who.userId, { answer, by: 'mail' }).catch(() => {});
       saved = true;

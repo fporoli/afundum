@@ -48,3 +48,14 @@ test('an answer: yes, no or maybe; a reason only with no or maybe', () => {
   assert.deepEqual(cleanAnswer({ answer: 'yes', reason: 'x' }), { ok: true, answer: 'yes', reason: '' });
   assert.deepEqual(cleanAnswer({ answer: 'perhaps' }), { ok: false, error: 'invalid-answer' });
 });
+
+test('a date for a module\'s audiences: references checked, duplicates dropped', () => {
+  const base = { title: 'Match', date: '2027-01-09', start: '14:00', end: '' };
+  const g = 'club:group:11111111-1111-4111-8111-111111111111';
+  const ok = cleanEvent({ ...base, audienceRefs: [g, g] });
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.value.audienceRefs, [g]);
+  assert.deepEqual(cleanEvent(base).value.audienceRefs, []);
+  assert.deepEqual(cleanEvent({ ...base, audienceRefs: ['group:x'] }), { ok: false, error: 'invalid-audience' });
+  assert.deepEqual(cleanEvent({ ...base, audienceRefs: [42] }), { ok: false, error: 'invalid-audience' });
+});

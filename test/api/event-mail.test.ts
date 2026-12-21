@@ -131,3 +131,16 @@ test("an invitation carries the organization's time zone, with its summer time w
   assert.match(ics, /DTSTART;TZID=America\/New_York:20270701T090000/);
   assert.equal(instantOf(contentLines('DTSTART;TZID=America/New_York:20270701T090000')[0]), '2027-07-01T13:00:00.000Z');
 });
+
+test('one without an account answers through the link of their address, not in the app', () => {
+  const base: MailEvent = {
+    id: 'e1', seriesId: null, title: 'Chlausabend', description: '', location: 'Turnhalle', startsAt: '2026-12-05T17:00:00.000Z',
+    endsAt: null, originalStart: '2026-12-05T17:00:00.000Z', allDay: false, askResponse: true, mailInvite: true, cancelled: false, sequence: 0,
+  };
+  const guest = eventMailText('new', [base], 'de', 'https://club/#/help/fc/abc', undefined, 'informal', true);
+  assert.match(guest.text, /über den Link unten/);
+  assert.match(guest.text, /Deine Termine: https:\/\/club\/#\/help\/fc\/abc/);
+  assert.doesNotMatch(guest.text, /unter Termine/);
+  // A cancellation carries no link.
+  assert.doesNotMatch(eventMailText('cancelled', [base], 'de', '', undefined, 'formal', true).text, /Ihre Termine/);
+});

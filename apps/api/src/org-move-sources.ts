@@ -136,11 +136,15 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
     },
   },
   {
-    // Termine with their teams and the answers given.
+    // Termine with their teams, the modules' audiences (a club's Gruppen) and the answers given.
     id: 'core.events', module: 'events', schema: 'public', objects: ['nav.events'],
-    tables: ['events', 'event_teams', 'event_responses', 'event_signups'],
-    scopedVia: { event_teams: 'event_id', event_responses: 'event_id' },
-    json: { 'events.series_id': (v, id) => moveSeriesId(v, id) },
+    tables: ['events', 'event_teams', 'event_audiences', 'event_responses', 'event_guest_responses', 'event_signups'],
+    scopedVia: { event_teams: 'event_id', event_audiences: 'event_id', event_responses: 'event_id', event_guest_responses: 'event_id' },
+    json: {
+      'events.series_id': (v, id) => moveSeriesId(v, id),
+      'event_audiences.ref': (v, id) => moveModuleRef(v, id),
+      'event_guest_responses.person_ref': (v, id) => moveModuleRef(v, id),
+    },
   },
   {
     // HR's personnel file with its categories; a confidential document (end to end) stays behind with its entry.
@@ -196,6 +200,18 @@ export function moveCountLines(value: unknown, id: IdOf): unknown {
     out[to] = isObject(line) ? { ...line, by: typeof line.by === 'string' ? id('users', line.by) : null } : line;
   }
   return out;
+}
+
+/**
+ * A module's audience or person a date names (`<module>:<kind>:<id>`, event-audiences.ts): the id is a row of the
+ * module's table `<kind>s` (`club:group:<id>` -> `club.groups`); one that did not move keeps its old id, naming nothing.
+ */
+export function moveModuleRef(value: unknown, id: IdOf): unknown {
+  if (typeof value !== 'string') return value;
+  const m = /^([a-z][a-z0-9]*):([a-z]+):([0-9a-f-]{36})$/i.exec(value);
+  if (!m) return value;
+  const to = id(`${m[1]}.${m[2]}s`, m[3]);
+  return to ? `${m[1]}:${m[2]}:${to}` : value;
 }
 
 /** A date series' id (`events.series_id`, the same for each of its dates, no row of its own): a new one per import. */

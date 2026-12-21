@@ -1231,6 +1231,32 @@ JOIN (VALUES ('Training', '33333333-3333-3333-3333-333333333302', 'yes', ''),
 WHERE e.organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c'
 ON CONFLICT (event_id, user_id) DO NOTHING;
 
+-- Social's dates for its Gruppen (217, event_audiences; the club's seed makes the groups with these ids): the juniors'
+-- match on the second Saturday ahead and their tournament two weeks later, and the Festkomitee's meeting in ten days.
+-- The juniors have no accounts: Lena already said yes through her personal link (event_guest_responses).
+INSERT INTO events (id, organization_id, title, description, location, starts_at, original_start, ends_at, all_day, ask_response, mail_invite, answers_public, created_by)
+SELECT pg_temp.seed_id('social:' || v.k), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', v.title, v.description, v.location,
+       (v.d + v.s) AT TIME ZONE 'Europe/Zurich', (v.d + v.s) AT TIME ZONE 'Europe/Zurich', (v.d + v.e) AT TIME ZONE 'Europe/Zurich',
+       false, true, false, true, '33333333-3333-3333-3333-333333333301'
+FROM (SELECT 'match' AS k, 'Match gegen FC Seebach' AS title, 'Besammlung 13.15 Uhr beim Clubhaus.' AS description, 'Sportplatz Oerlikon' AS location,
+             (CURRENT_DATE + (13 - extract(isodow FROM CURRENT_DATE)::int))::date AS d, TIME '14:00' AS s, TIME '16:00' AS e
+      UNION ALL
+      SELECT 'tournament', 'Hallenturnier Junioren', 'Mit Zvieri; Eltern als Fahrer willkommen.', 'Halle Wallisellen',
+             (CURRENT_DATE + (27 - extract(isodow FROM CURRENT_DATE)::int))::date, TIME '09:00', TIME '15:00'
+      UNION ALL
+      SELECT 'fest-meeting', 'Sitzung Festkomitee', 'Programm und Helferplan fürs Sommerfest.', 'Clubhaus',
+             (CURRENT_DATE + 10)::date, TIME '19:30', TIME '21:00') v
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO event_audiences (event_id, ref)
+SELECT pg_temp.seed_id('social:' || v.k), 'club:group:' || pg_temp.seed_id(v.g)
+FROM (VALUES ('match', 'club:team:junioren'), ('tournament', 'club:team:junioren'), ('fest-meeting', 'club:group:fest')) AS v(k, g)
+WHERE EXISTS (SELECT 1 FROM events e WHERE e.id = pg_temp.seed_id('social:' || v.k))
+ON CONFLICT DO NOTHING;
+INSERT INTO event_guest_responses (event_id, person_ref, answer, reason, answered_at, via)
+SELECT pg_temp.seed_id('social:match'), 'club:person:' || pg_temp.seed_id('club:p:lena'), 'yes', '', now(), 'link' -- real time: when the demo's answer was given
+WHERE EXISTS (SELECT 1 FROM events e WHERE e.id = pg_temp.seed_id('social:match'))
+ON CONFLICT DO NOTHING;
+
 -- Social's website (183, module "website"), at social.<SITES_DOMAIN> (dev: http://social.localhost:8001/api/v1/public/site/):
 -- a home page with the dates for the website, the sign-up form, the helper shifts open to sign up and the public documents, and a page about the club.
 -- Its dates go on the website once, with the site (a database seeded before keeps what its people chose since).

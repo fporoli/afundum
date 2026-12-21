@@ -26,3 +26,11 @@ test('the filter: a team sees its dates and everyone\'s, a person the dates they
   // Without invitees (a date the caller may not edit) a person's filter does not show it.
   assert.ok(!matchesFilter({ teams: [] }, { teamIds: [], userIds: ['u1'] }));
 });
+
+test('the filter: a module\'s audience (a club\'s Gruppe) filters as a team does', () => {
+  const forGroup = { teams: [], audiences: [{ ref: 'club:group:g1' }] };
+  assert.ok(matchesFilter(forGroup, { teamIds: ['club:group:g1'], userIds: [] }));
+  assert.ok(!matchesFilter(forGroup, { teamIds: ['club:group:g2'], userIds: [] }));
+  // A date for everyone (no teams, no audiences) is every group's.
+  assert.ok(matchesFilter({ teams: [], audiences: [] }, { teamIds: ['club:group:g2'], userIds: [] }));
+});

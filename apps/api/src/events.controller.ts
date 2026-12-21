@@ -15,6 +15,7 @@ import { answerCalendarItem, calendarItemsOf, calendarPeopleOf, moduleOfItem } f
 import { NotificationsService } from './notifications.service';
 import { orgTimeZone } from './country';
 import { modulesOf } from './modules-of';
+import { NO_AUDIENCES, accountAudiences, audienceChoices, eventInvitees, validRefs, type AccountAudiences } from './event-audiences';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,6 +39,8 @@ export interface EventRow {
   onWebsite: boolean;
   cancelled: boolean;
   teams: { id: string; name: string }[];
+  /** The modules' audiences it is for (a club's Gruppen): reference and name. */
+  audiences: { ref: string; name: string }[];
   myAnswer: EventAnswer | null;
   myReason: string;
   /** Whether the caller is among those it is for (and may answer). */
@@ -50,17 +53,25 @@ export interface EventRow {
   signups?: { open: boolean; capacity: number | null; confirmed: number; waiting: number };
 }
 
-/** What the caller may do with dates: whether at all, for everyone (`all`), for the teams they lead (`own`). */
-export interface Rights { see: boolean; all: boolean; ownTeams: Set<string>; myTeams: Set<string> }
+/**
+ * What the caller may do with dates: whether at all, for everyone (`all`), for the teams and modules' audiences they
+ * lead (`own`); the teams they are in and their part in the modules' audiences (event-audiences.ts).
+ */
+export interface Rights { see: boolean; all: boolean; ownTeams: Set<string>; myTeams: Set<string>; ownRefs?: Set<string>; mine?: AccountAudiences }
 
-/** May one with these rights set a date for these teams (none = everyone): `all`, or every team led by them. */
-export function maySetEvent(r: Rights, teamIds: string[]): boolean {
-  return r.all || (teamIds.length > 0 && teamIds.every((t) => r.ownTeams.has(t)));
+/**
+ * May one with these rights set a date for these teams and audiences (none = everyone): `all`, or every one of them
+ * led by them.
+ */
+export function maySetEvent(r: Rights, teamIds: string[], refs: readonly string[] = []): boolean {
+  const own = r.ownRefs ?? new Set<string>();
+  return r.all || (teamIds.length + refs.length > 0 && teamIds.every((t) => r.ownTeams.has(t)) && refs.every((x) => own.has(x)));
 }
 
-/** Is the date for the person (everyone's, or one of their teams)? */
-export function invitedTo(r: Rights, teamIds: string[]): boolean {
-  return teamIds.length === 0 || teamIds.some((t) => r.myTeams.has(t));
+/** Is the date for the person (everyone's, one of their teams, or an audience one of their people is in)? */
+export function invitedTo(r: Rights, teamIds: string[], refs: readonly string[] = []): boolean {
+  const mine = r.mine?.audiences ?? new Set<string>();
+  return (teamIds.length === 0 && refs.length === 0) || teamIds.some((t) => r.myTeams.has(t)) || refs.some((x) => mine.has(x));
 }
 
 /** The caller's rights on dates and the teams they are in or lead (also for answers by e-mail, event-inbox.service.ts). */
@@ -74,11 +85,17 @@ export async function eventRights(db: Db, orgId: string, callerId: string): Prom
     WHERE t.organization_id = ${orgId}::uuid AND (t.lead_user_id = ${callerId}::uuid OR EXISTS (
       SELECT 1 FROM team_members tm JOIN organization_memberships m ON m.id = tm.membership_id
       WHERE tm.team_id = t.id AND m.user_id = ${callerId}::uuid AND m.status = 'active'))`)).rows as { id: string; leads: boolean }[];
+  // The modules' audiences: those the caller's people are in, and those they lead (a training group's leader).
+  const mine = see || edit.size ? await accountAudiences(db, orgId, callerId) : NO_AUDIENCES;
   return {
     see,
     all: edit.has('all'),
     ownTeams: edit.has('own') ? new Set(rows.filter((r) => r.leads).map((r) => r.id)) : new Set(),
     myTeams: new Set(rows.map((r) => r.id)),
+    // A module's audiences one leads (a club's training group, by the register): its dates are theirs to set, with
+    // `edit:own` or merely seeing dates (a club's trainers hold no manager role).
+    ownRefs: edit.has('own') || see ? mine.leads : new Set(),
+    mine,
   };
 }
 
@@ -119,8 +136,8 @@ export class EventsController {
     return eventRights(db, orgId, callerId);
   }
 
-  private maySet(r: Rights, teamIds: string[]): boolean {
-    return maySetEvent(r, teamIds);
+  private maySet(r: Rights, teamIds: string[], refs: readonly string[] = []): boolean {
+    return maySetEvent(r, teamIds, refs);
   }
 
   /**
@@ -152,10 +169,15 @@ export class EventsController {
     const rows = (await a.db.execute(sql`
       SELECT e.id, e.series_id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.all_day, e.ask_response, e.mail_invite, e.answers_public, e.on_website, e.cancelled_at IS NOT NULL AS cancelled,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) ORDER BY t.name) FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = e.id), '[]'::jsonb) AS teams,
+        COALESCE((SELECT array_agg(a.ref ORDER BY a.ref) FROM event_audiences a WHERE a.event_id = e.id), '{}') AS refs,
         r.answer AS my_answer, r.reason AS my_reason,
-        (SELECT count(*) FILTER (WHERE x.answer = 'yes') FROM event_responses x WHERE x.event_id = e.id)::int AS yes,
-        (SELECT count(*) FILTER (WHERE x.answer = 'no') FROM event_responses x WHERE x.event_id = e.id)::int AS no,
-        (SELECT count(*) FILTER (WHERE x.answer = 'maybe') FROM event_responses x WHERE x.event_id = e.id)::int AS maybe,
+        -- The answers of accounts and of people without one (event_guest_responses).
+        ((SELECT count(*) FILTER (WHERE x.answer = 'yes') FROM event_responses x WHERE x.event_id = e.id)
+          + (SELECT count(*) FILTER (WHERE x.answer = 'yes') FROM event_guest_responses x WHERE x.event_id = e.id))::int AS yes,
+        ((SELECT count(*) FILTER (WHERE x.answer = 'no') FROM event_responses x WHERE x.event_id = e.id)
+          + (SELECT count(*) FILTER (WHERE x.answer = 'no') FROM event_guest_responses x WHERE x.event_id = e.id))::int AS no,
+        ((SELECT count(*) FILTER (WHERE x.answer = 'maybe') FROM event_responses x WHERE x.event_id = e.id)
+          + (SELECT count(*) FILTER (WHERE x.answer = 'maybe') FROM event_guest_responses x WHERE x.event_id = e.id))::int AS maybe,
         e.signup_open, e.signup_capacity,
         (SELECT count(*) FROM event_signups s WHERE s.event_id = e.id AND s.status = 'confirmed')::int AS signed_up,
         (SELECT count(*) FROM event_signups s WHERE s.event_id = e.id AND s.status = 'waiting')::int AS waiting
@@ -166,15 +188,22 @@ export class EventsController {
         AND e.starts_at < ((${last}::date + 1)::timestamp AT TIME ZONE ${zone})
       ORDER BY e.starts_at, e.title`)).rows as Record<string, any>[];
     const events: EventRow[] = [];
+    // The modules' audiences by reference, with their names (a club's Gruppen).
+    const choices = await audienceChoices(a.db, orgId);
+    const audienceName = new Map(choices.map((c) => [c.ref, c.name]));
     for (const e of rows) {
       const teams = e.teams as { id: string; name: string }[];
-      const invited = invitedTo(a.r, teams.map((t) => t.id));
-      const editable = this.maySet(a.r, teams.map((t) => t.id));
+      const refs = e.refs as string[];
+      const invited = invitedTo(a.r, teams.map((t) => t.id), refs);
+      const editable = this.maySet(a.r, teams.map((t) => t.id), refs);
       if (!invited && !editable && !a.seeAll) continue;
       events.push({
         id: e.id, seriesId: e.series_id, title: e.title, description: e.description, location: e.location,
         startsAt: new Date(e.starts_at).toISOString(), endsAt: e.ends_at ? new Date(e.ends_at).toISOString() : null,
         allDay: e.all_day, askResponse: e.ask_response, mailInvite: e.mail_invite, answersPublic: e.answers_public, onWebsite: e.on_website, cancelled: e.cancelled, teams, invited,
+        // A group's name may say more than its people should read (a club's «Mahnfälle»): who may not edit the date
+        // reads only the names of the groups they are in.
+        audiences: refs.map((ref) => ({ ref, name: editable || a.r.mine?.audiences.has(ref) ? audienceName.get(ref) ?? '' : '' })),
         myAnswer: e.my_answer ?? null, myReason: e.my_reason ?? '', counts: { yes: e.yes, no: e.no, maybe: e.maybe }, editable,
         // Sign-ups from the website (event-signups.controller.ts): their numbers, only for who may edit the date.
         ...(editable && (e.signup_open || e.signed_up || e.waiting) ? { signups: { open: e.signup_open, capacity: e.signup_capacity, confirmed: e.signed_up, waiting: e.waiting } } : {}),
@@ -182,30 +211,23 @@ export class EventsController {
     }
     // The teams the caller may set dates for (all of the organization's, or the ones they lead).
     const teams = (await a.db.execute(sql`SELECT id, name FROM teams WHERE organization_id = ${orgId}::uuid ORDER BY name`)).rows as { id: string; name: string }[];
-    const canCreate = a.r.all || a.r.ownTeams.size > 0;
+    const own = a.r.ownRefs ?? new Set<string>();
+    const canCreate = a.r.all || a.r.ownTeams.size > 0 || own.size > 0;
     // For whoever sets dates: who each of theirs is for and what they answered (the calendar's filter by people),
     // and the people that may be (everyone, or the members and leads of the teams they lead).
     const shown = (e: EventRow) => e.editable || (e.answersPublic && (e.invited || a.seeAll));
     const editableIds = events.filter(shown).map((e) => e.id);
     if (editableIds.length) {
-      const inv = (await a.db.execute(sql`
-        SELECT e.id AS event_id, m.user_id, r.answer
-        FROM events e
-        JOIN organization_memberships m ON m.organization_id = e.organization_id AND m.status = 'active'
-        JOIN users u ON u.id = m.user_id AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
-        LEFT JOIN event_responses r ON r.event_id = e.id AND r.user_id = m.user_id
-        WHERE e.organization_id = ${orgId}::uuid AND e.id = ANY(${`{${editableIds.join(',')}}`}::uuid[]) AND (
-          NOT EXISTS (SELECT 1 FROM event_teams et WHERE et.event_id = e.id)
-          OR EXISTS (SELECT 1 FROM event_teams et JOIN team_members tm ON tm.team_id = et.team_id WHERE et.event_id = e.id AND tm.membership_id = m.id)
-          OR EXISTS (SELECT 1 FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = e.id AND t.lead_user_id = m.user_id))`)).rows as { event_id: string; user_id: string; answer: EventAnswer | null }[];
-      const byEvent = new Map<string, { userId: string; answer: EventAnswer | null }[]>();
-      for (const r of inv) byEvent.set(r.event_id, [...(byEvent.get(r.event_id) ?? []), { userId: r.user_id, answer: r.answer ?? null }]);
-      for (const e of events) if (shown(e)) e.invitees = byEvent.get(e.id) ?? [];
+      // The accounts among them (the calendar's filter is by people with an account).
+      const inv = await eventInvitees(a.db, orgId, editableIds);
+      for (const e of events) {
+        if (shown(e)) e.invitees = (inv.get(e.id) ?? []).filter((i) => i.userId).map((i) => ({ userId: i.userId!, answer: i.answer }));
+      }
     }
     // The people the calendar's filter offers: whom the caller may set dates for, those of the dates whose answers
     // they see, and those whose entries a module shows them (e.g. the whole shift plan with "see all").
     const seenIds = [...new Set(events.flatMap((e) => (e.invitees ?? []).map((p) => p.userId)))];
-    const own = [...a.r.ownTeams];
+    const ownTeams = [...a.r.ownTeams];
     const byModules = await calendarPeopleOf(a.db, { orgId, callerId: a.callerId });
     const moduleIds = byModules === 'all' ? [] : byModules.filter((id) => UUID.test(id));
     const members: { id: string; name: string }[] = canCreate || byModules === 'all' || moduleIds.length ? (await a.db.execute(sql`
@@ -213,7 +235,7 @@ export class EventsController {
       FROM organization_memberships m JOIN users u ON u.id = m.user_id AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
       WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (${byModules === 'all'} OR m.user_id = ANY(${`{${moduleIds.join(',')}}`}::uuid[])
         OR (${canCreate} AND (${a.r.all} OR EXISTS (
-          SELECT 1 FROM teams t WHERE t.id = ANY(${`{${own.join(',')}}`}::uuid[]) AND (t.lead_user_id = m.user_id
+          SELECT 1 FROM teams t WHERE t.id = ANY(${`{${ownTeams.join(',')}}`}::uuid[]) AND (t.lead_user_id = m.user_id
             OR EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = t.id AND tm.membership_id = m.id))))))
       ORDER BY name`)).rows as { id: string; name: string }[] : [];
     const known = new Set(members.map((m) => m.id));
@@ -230,6 +252,8 @@ export class EventsController {
     const picked = (people ?? '').split(',').filter((id) => UUID.test(id)).slice(0, 50);
     const items = await calendarItemsOf(a.db, { orgId, callerId: a.callerId, userIds: picked.length ? picked : [a.callerId], from: first, to: last });
     return { ok: true, events, items, teams: teams.filter((t) => a.r.all || a.r.ownTeams.has(t.id)), canCreate, members, mailbox: org ? eventsMailbox(org.slug) : null,
+      // The modules' audiences the caller may set dates for (all, or those they lead), e.g. a club's Gruppen.
+      audiences: choices.filter((c) => a.r.all || own.has(c.ref)),
       // The website module on: a date may be shown there (`on_website`).
       website: (await modulesOf(a.db, orgId)).website === true,
       seeAll: a.seeAll, canConfigure: await can(a.db, orgId, a.callerId, 'nav.orgSettings', 'edit') };
@@ -243,8 +267,9 @@ export class EventsController {
     const c = cleanEvent(body);
     if (!c.ok) return c;
     const e = c.value;
-    if (!this.maySet(a.r, e.teamIds)) return { ok: false, error: 'forbidden' };
+    if (!this.maySet(a.r, e.teamIds, e.audienceRefs)) return { ok: false, error: 'forbidden' };
     if (!(await this.teamsOf(a.db, orgId, e.teamIds))) return { ok: false, error: 'invalid-team' };
+    if (!(await validRefs(a.db, orgId, e.audienceRefs))) return { ok: false, error: 'invalid-audience' };
     const occurrences = eventOccurrences(e, await orgTimeZone(a.db, orgId));
     if (!occurrences) return { ok: false, error: 'too-many-occurrences' };
     const seriesId = occurrences.length > 1 ? randomUUID() : null;
@@ -258,9 +283,10 @@ export class EventsController {
           VALUES (${id}::uuid, ${orgId}::uuid, ${seriesId}::uuid, ${e.title}, ${e.description}, ${e.location}, ${o.startsAt}::timestamptz, ${o.startsAt}::timestamptz,
                   ${o.endsAt}::timestamptz, ${e.allDay}, ${e.askResponse}, ${e.mailInvite}, ${e.answersPublic}, ${e.onWebsite}, ${a.callerId}::uuid)`);
         for (const t of e.teamIds) await tx.execute(sql`INSERT INTO event_teams (event_id, team_id) VALUES (${id}::uuid, ${t}::uuid)`);
+        for (const ref of e.audienceRefs) await tx.execute(sql`INSERT INTO event_audiences (event_id, ref) VALUES (${id}::uuid, ${ref})`);
       }
     });
-    for (const id of ids) void this.versions.record('events', id, 'insert', a.callerId, { title: e.title, teams: e.teamIds, series_id: seriesId }).catch(() => {});
+    for (const id of ids) void this.versions.record('events', id, 'insert', a.callerId, { title: e.title, teams: e.teamIds, audiences: e.audienceRefs, series_id: seriesId }).catch(() => {});
     if (ids.length) this.log(orgId, a.callerId, 'event.create', 'event', ids[0], ids.length > 1 ? { count: ids.length } : {});
     if (e.mailInvite) this.mail.send(a.db, orgId, a.callerId, 'new', await this.mail.load(a.db, orgId, ids));
     return { ok: true, ids, seriesId };
@@ -276,8 +302,9 @@ export class EventsController {
     const c = cleanEvent({ ...(body as object), repeatUntil: '' });
     if (!c.ok) return c;
     const e = c.value;
-    if (!this.maySet(a.r, e.teamIds)) return { ok: false, error: 'forbidden' };
+    if (!this.maySet(a.r, e.teamIds, e.audienceRefs)) return { ok: false, error: 'forbidden' };
     if (!(await this.teamsOf(a.db, orgId, e.teamIds))) return { ok: false, error: 'invalid-team' };
+    if (!(await validRefs(a.db, orgId, e.audienceRefs))) return { ok: false, error: 'invalid-audience' };
     const [o] = eventOccurrences(e, await orgTimeZone(a.db, orgId)) ?? [];
     // Who it was for: whoever is no longer gets a cancellation.
     const before = (await this.mail.invitees(a.db, orgId, [id])).get(id) ?? [];
@@ -288,15 +315,17 @@ export class EventsController {
         ical_sequence = ical_sequence + 1 WHERE id = ${id}::uuid`);
       await tx.execute(sql`DELETE FROM event_teams WHERE event_id = ${id}::uuid`);
       for (const t of e.teamIds) await tx.execute(sql`INSERT INTO event_teams (event_id, team_id) VALUES (${id}::uuid, ${t}::uuid)`);
+      await tx.execute(sql`DELETE FROM event_audiences WHERE event_id = ${id}::uuid`);
+      for (const ref of e.audienceRefs) await tx.execute(sql`INSERT INTO event_audiences (event_id, ref) VALUES (${id}::uuid, ${ref})`);
     });
-    void this.versions.record('events', id, 'update_delta', a.callerId, { title: e.title, starts_at: o.startsAt, teams: e.teamIds }).catch(() => {});
+    void this.versions.record('events', id, 'update_delta', a.callerId, { title: e.title, starts_at: o.startsAt, teams: e.teamIds, audiences: e.audienceRefs }).catch(() => {});
     this.log(orgId, a.callerId, 'event.update', 'event', id);
     const now = await this.mail.load(a.db, orgId, [id]);
     const after = (await this.mail.invitees(a.db, orgId, [id])).get(id) ?? [];
     if (now[0]?.mailInvite) {
       this.mail.send(a.db, orgId, a.callerId, 'changed', now, new Map([[id, after]]));
-      const stays = new Set(after.map((p) => p.userId));
-      this.mail.send(a.db, orgId, a.callerId, 'cancelled', now, new Map([[id, before.filter((p) => !stays.has(p.userId))]]));
+      const stays = new Set(after.map((p) => p.key));
+      this.mail.send(a.db, orgId, a.callerId, 'cancelled', now, new Map([[id, before.filter((p) => !stays.has(p.key))]]));
     } else if (wasMailed?.mailInvite && now[0]) {
       // No longer sent by mail: out of the calendars it went to.
       this.mail.send(a.db, orgId, a.callerId, 'cancelled', [{ ...now[0], mailInvite: true }], new Map([[id, before]]));
@@ -365,9 +394,12 @@ export class EventsController {
     if (!c.ok) return c;
     const event = await this.eventOf(a.db, orgId, id);
     if (!event) return { ok: false, error: 'not-found' };
-    if (!invitedTo(a.r, event.teams)) return { ok: false, error: 'forbidden' };
+    if (!invitedTo(a.r, event.teams, event.refs)) return { ok: false, error: 'forbidden' };
     if (!event.askResponse || event.cancelled) return { ok: false, error: 'no-response-asked' };
     await saveAnswer(a.db, id, a.callerId, c.answer, c.reason);
+    // One answer per person: what was given for the caller's people before (through a module's page) gives way.
+    const persons = [...(a.r.mine?.persons ?? [])];
+    if (persons.length) await a.db.execute(sql`DELETE FROM event_guest_responses WHERE event_id = ${id}::uuid AND person_ref = ANY(${`{${persons.join(',')}}`}::text[])`);
     void this.versions.record('event_responses', id, 'update_delta', a.callerId, { answer: c.answer }).catch(() => {});
     return { ok: true, answer: c.answer, reason: c.reason };
   }
@@ -395,21 +427,17 @@ export class EventsController {
     if (!a) return { ok: true, people: [] };
     const event = await this.eventOf(a.db, orgId, id);
     if (!event) return { ok: true, people: [] };
-    const editable = this.maySet(a.r, event.teams);
-    if (!editable && !(a.r.see && event.answersPublic && (a.seeAll || invitedTo(a.r, event.teams)))) return { ok: true, people: [] };
-    const rows = (await a.db.execute(sql`
-      WITH invited AS (
-        SELECT DISTINCT m.user_id FROM organization_memberships m
-        WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()}) AND (
-          NOT EXISTS (SELECT 1 FROM event_teams et WHERE et.event_id = ${id}::uuid)
-          OR EXISTS (SELECT 1 FROM event_teams et JOIN team_members tm ON tm.team_id = et.team_id WHERE et.event_id = ${id}::uuid AND tm.membership_id = m.id)
-          OR EXISTS (SELECT 1 FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = ${id}::uuid AND t.lead_user_id = m.user_id))
-      )
-      SELECT u.id AS user_id, COALESCE(NULLIF(u.display_name, ''), u.email) AS name, r.answer, r.reason, r.answered_at
-      FROM invited i JOIN users u ON u.id = i.user_id
-      LEFT JOIN event_responses r ON r.event_id = ${id}::uuid AND r.user_id = u.id
-      ORDER BY name`)).rows as { user_id: string; name: string; answer: EventAnswer | null; reason: string | null; answered_at: string | null }[];
-    return { ok: true, people: rows.map((r) => ({ userId: r.user_id, name: r.name, answer: r.answer, reason: editable ? r.reason ?? '' : '', answeredAt: r.answered_at ? new Date(r.answered_at).toISOString() : null })) };
+    const editable = this.maySet(a.r, event.teams, event.refs);
+    if (!editable && !(a.r.see && event.answersPublic && (a.seeAll || invitedTo(a.r, event.teams, event.refs)))) return { ok: true, people: [] };
+    // Accounts and the modules' people without one (`userId` null: they answer through the module's page or by mail).
+    const people = (await eventInvitees(a.db, orgId, [id])).get(id) ?? [];
+    return {
+      ok: true,
+      people: people.map((p) => ({
+        userId: p.userId, key: p.key, name: p.name, answer: p.answer, reason: editable ? p.reason : '',
+        answeredAt: p.answeredAt, guest: p.userId === null,
+      })),
+    };
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -421,19 +449,20 @@ export class EventsController {
     return rows[0]?.n === teamIds.length;
   }
 
-  private async eventOf(db: Db, orgId: string, id: string): Promise<{ id: string; seriesId: string | null; startsAt: string; teams: string[]; askResponse: boolean; answersPublic: boolean; cancelled: boolean } | null> {
+  private async eventOf(db: Db, orgId: string, id: string): Promise<{ id: string; seriesId: string | null; startsAt: string; teams: string[]; refs: string[]; askResponse: boolean; answersPublic: boolean; cancelled: boolean } | null> {
     if (!UUID.test(id)) return null;
     const [e] = (await db.execute(sql`
       SELECT e.id, e.series_id, e.starts_at, e.ask_response, e.answers_public, e.cancelled_at IS NOT NULL AS cancelled,
-        COALESCE((SELECT array_agg(et.team_id::text) FROM event_teams et WHERE et.event_id = e.id), '{}') AS teams
+        COALESCE((SELECT array_agg(et.team_id::text) FROM event_teams et WHERE et.event_id = e.id), '{}') AS teams,
+        COALESCE((SELECT array_agg(a.ref) FROM event_audiences a WHERE a.event_id = e.id), '{}') AS refs
       FROM events e WHERE e.id = ${id}::uuid AND e.organization_id = ${orgId}::uuid`)).rows as Record<string, any>[];
-    return e ? { id: e.id, seriesId: e.series_id, startsAt: new Date(e.starts_at).toISOString(), teams: e.teams, askResponse: e.ask_response, answersPublic: e.answers_public, cancelled: e.cancelled } : null;
+    return e ? { id: e.id, seriesId: e.series_id, startsAt: new Date(e.starts_at).toISOString(), teams: e.teams, refs: e.refs, askResponse: e.ask_response, answersPublic: e.answers_public, cancelled: e.cancelled } : null;
   }
 
-  /** The date, when the caller may edit it (everyone's, or every one of its teams led by the caller). */
+  /** The date, when the caller may edit it (everyone's, or every one of its teams and audiences led by the caller). */
   private async editableEvent(a: { db: Db; r: Rights }, orgId: string, id: string) {
     const e = await this.eventOf(a.db, orgId, id);
-    return e && this.maySet(a.r, e.teams) ? e : null;
+    return e && this.maySet(a.r, e.teams, e.refs) ? e : null;
   }
 
   /** The occurrence, or with `series` it and the later ones of its series (the caller may edit them). */

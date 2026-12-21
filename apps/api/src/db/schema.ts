@@ -2411,6 +2411,24 @@ export const role_permissions = pgTable("role_permissions", {
   WHERE (p.id = role_permissions.role_id)))`  }),
 ]);
 
+export const event_audiences = pgTable("event_audiences", {
+	event_id: uuid().notNull(),
+	ref: varchar({ length: 120 }).notNull(),
+}, (table) => [
+	index("idx_event_audiences_ref").using("btree", table.ref.asc().nullsLast()),
+	foreignKey({
+			columns: [table.event_id],
+			foreignColumns: [events.id],
+			name: "event_audiences_event_id_fkey"
+		}).onDelete("cascade"),
+	primaryKey({ columns: [table.event_id, table.ref], name: "event_audiences_pkey"}),
+	pgPolicy("event_audiences_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_audiences.event_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_audiences.event_id)))`  }),
+]);
+
 export const project_teams = pgTable("project_teams", {
 	project_id: uuid().notNull(),
 	team_id: uuid().notNull(),
@@ -2762,6 +2780,30 @@ export const list_entry_interests = pgTable("list_entry_interests", {
 	primaryKey({ columns: [table.entry_id, table.user_id], name: "list_entry_interests_pkey"}),
 	pgPolicy("list_entry_interests_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("list_entry_interests_message_check", sql`length(message) <= 1000`),
+]);
+
+export const event_guest_responses = pgTable("event_guest_responses", {
+	event_id: uuid().notNull(),
+	person_ref: varchar({ length: 120 }).notNull(),
+	answer: text().notNull(),
+	reason: text().default('').notNull(),
+	answered_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+	via: varchar({ length: 10 }).default('link').notNull(),
+}, (table) => [
+	index("idx_event_guest_responses_person").using("btree", table.person_ref.asc().nullsLast()),
+	foreignKey({
+			columns: [table.event_id],
+			foreignColumns: [events.id],
+			name: "event_guest_responses_event_id_fkey"
+		}).onDelete("cascade"),
+	primaryKey({ columns: [table.event_id, table.person_ref], name: "event_guest_responses_pkey"}),
+	pgPolicy("event_guest_responses_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_guest_responses.event_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM events p
+  WHERE (p.id = event_guest_responses.event_id)))`  }),
+	check("event_guest_responses_answer_check", sql`answer = ANY (ARRAY['yes'::text, 'no'::text, 'maybe'::text])`),
+	check("event_guest_responses_via_check", sql`(via)::text = ANY ((ARRAY['link'::character varying, 'mail'::character varying])::text[])`),
 ]);
 
 export const vault_object_keys = pgTable("vault_object_keys", {

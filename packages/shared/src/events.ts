@@ -26,8 +26,10 @@ export interface EventInput {
   /** HH:MM or '' (no end); on the same day, not before the start. */
   end: string;
   allDay: boolean;
-  /** The teams it is for; none = everyone in the organization. */
+  /** The teams it is for; none (and no audiences) = everyone in the organization. */
   teamIds: string[];
+  /** The modules' audiences it is for (`<module>:<kind>:<id>`, e.g. a club's Gruppe `club:group:<id>`). */
+  audienceRefs: string[];
   /** Ask those it is for to say yes, no or maybe. */
   askResponse: boolean;
   /** yyyy-mm-dd: repeat weekly until this day (inclusive); '' = once. */
@@ -43,6 +45,10 @@ export interface EventInput {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** A module's audience: `<module>:<kind>:<id>`. */
+const AUDIENCE_REF = /^[a-z][a-z0-9]*:[a-z]+:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Audiences a date may be for at most. */
+export const EVENT_AUDIENCES_MAX = 50;
 
 const validDate = (v: string) => DATE.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -63,11 +69,15 @@ export function cleanEvent(raw: unknown): { ok: true; value: EventInput } | { ok
   if (repeatUntil !== '' && (!validDate(repeatUntil) || repeatUntil < date)) return { ok: false, error: 'invalid-repeat' };
   const teamIds = Array.isArray(r.teamIds) ? [...new Set(r.teamIds.filter((t): t is string => typeof t === 'string' && UUID.test(t)))] : [];
   if (Array.isArray(r.teamIds) && teamIds.length !== r.teamIds.length) return { ok: false, error: 'invalid-team' };
+  const rawRefs = Array.isArray(r.audienceRefs) ? r.audienceRefs : [];
+  if (!rawRefs.every((t) => typeof t === 'string' && AUDIENCE_REF.test(t))) return { ok: false, error: 'invalid-audience' };
+  const audienceRefs = [...new Set(rawRefs as string[])];
+  if (audienceRefs.length > EVENT_AUDIENCES_MAX) return { ok: false, error: 'invalid-audience' };
   return {
     ok: true,
     value: {
       title, description: text(r.description, EVENT_TEXT_CHARS), location: text(r.location, EVENT_LOCATION_CHARS),
-      date, start, end, allDay, teamIds, askResponse: r.askResponse !== false, repeatUntil, mailInvite: r.mailInvite !== false, answersPublic: r.answersPublic === true, onWebsite: r.onWebsite === true,
+      date, start, end, allDay, teamIds, audienceRefs, askResponse: r.askResponse !== false, repeatUntil, mailInvite: r.mailInvite !== false, answersPublic: r.answersPublic === true, onWebsite: r.onWebsite === true,
     },
   };
 }

@@ -6,7 +6,8 @@ import { appBaseUrl } from './app-url';
 import type { Db } from './db.service';
 import { buildCalendar, eventsMailbox, type IcalEvent } from './ical';
 import { sendMail } from './mailer';
-import { clock, sqlNow } from './clock';
+import { clock } from './clock';
+import { answerLinkOf, eventInvitees } from './event-audiences';
 import { PRODUCT } from '@apensum/shared/product';
 import { DEFAULT_COUNTRY, countryTimeZone, regionalLocale } from '@apensum/shared/country';
 
@@ -27,48 +28,66 @@ export interface MailEvent {
   sequence: number;
 }
 
-/** One a date is for: their address, name and language. */
-export interface Invitee { userId: string; email: string; name: string; locale: string }
+/**
+ * One a date is for: their address, name and language. `key` is `user:<id>` for an account, the module's person
+ * (`club:person:<id>`) for one without an account (`userId` null), who answers through the module's page.
+ */
+export interface Invitee { key: string; userId: string | null; email: string; name: string; locale: string }
 
 type Kind = 'new' | 'changed' | 'cancelled';
 
-const TEXTS: Record<string, { subject: Record<Kind, string>; when: string; where: string; answer: string; noAnswer: string; series: (n: number) => string; open: string }> = {
+const TEXTS: Record<string, { subject: Record<Kind, string>; when: string; where: string; answer: string; answerGuest: string; noAnswer: string; series: (n: number) => string; open: string; openGuest: string }> = {
   de: {
     subject: { new: 'Einladung', changed: 'Geändert', cancelled: 'Abgesagt' },
     when: 'Wann', where: 'Wo',
     answer: `Sagen Sie in Ihrem Kalender zu oder ab, oder in ${PRODUCT.name} unter Termine.`,
+    answerGuest: 'Sagen Sie in Ihrem Kalender zu oder ab, oder über den Link unten.',
     noAnswer: 'Eine Antwort ist nicht nötig.',
     series: (n) => `Wöchentlich, ${n} Mal.`,
     open: `Termine in ${PRODUCT.name}`,
+    openGuest: 'Ihre Termine',
   },
   fr: {
     subject: { new: 'Invitation', changed: 'Modifié', cancelled: 'Annulé' },
     when: 'Quand', where: 'Où',
     answer: `Acceptez ou refusez dans votre calendrier, ou dans ${PRODUCT.name} sous Rendez-vous.`,
+    answerGuest: 'Acceptez ou refusez dans votre calendrier, ou par le lien ci-dessous.',
     noAnswer: 'Aucune réponse n’est nécessaire.',
     series: (n) => `Chaque semaine, ${n} fois.`,
     open: `Rendez-vous dans ${PRODUCT.name}`,
+    openGuest: 'Vos rendez-vous',
   },
   it: {
     subject: { new: 'Invito', changed: 'Modificato', cancelled: 'Annullato' },
     when: 'Quando', where: 'Dove',
     answer: `Accetti o rifiuti nel suo calendario, oppure in ${PRODUCT.name} sotto Appuntamenti.`,
+    answerGuest: 'Accetti o rifiuti nel suo calendario, oppure con il link qui sotto.',
     noAnswer: 'Non serve una risposta.',
     series: (n) => `Ogni settimana, ${n} volte.`,
     open: `Appuntamenti in ${PRODUCT.name}`,
+    openGuest: 'I suoi appuntamenti',
   },
   en: {
     subject: { new: 'Invitation', changed: 'Changed', cancelled: 'Cancelled' },
     when: 'When', where: 'Where',
     answer: `Accept or decline in your calendar, or in ${PRODUCT.name} under Events.`,
+    answerGuest: 'Accept or decline in your calendar, or through the link below.',
     noAnswer: 'No answer is needed.',
     series: (n) => `Weekly, ${n} times.`,
     open: `Events in ${PRODUCT.name}`,
+    openGuest: 'Your events',
   },
 };
 /** The informal form of address (an organization's `addressForm`): the texts that differ. */
-const INFORMAL: Record<string, { answer?: string }> = {
-  de: { answer: `Sag in deinem Kalender zu oder ab, oder in ${PRODUCT.name} unter Termine.` },
+const INFORMAL: Record<string, { answer?: string; answerGuest?: string; openGuest?: string }> = {
+  de: {
+    answer: `Sag in deinem Kalender zu oder ab, oder in ${PRODUCT.name} unter Termine.`,
+    answerGuest: 'Sag in deinem Kalender zu oder ab, oder über den Link unten.',
+    openGuest: 'Deine Termine',
+  },
+  fr: { answerGuest: 'Accepte ou refuse dans ton calendrier, ou par le lien ci-dessous.', openGuest: 'Tes rendez-vous' },
+  it: { answerGuest: 'Accetta o rifiuta nel tuo calendario, oppure con il link qui sotto.', openGuest: 'I tuoi appuntamenti' },
+  en: {},
 };
 
 /** Where the organization is: its time zone (the dates' wall times) and country (how it writes them). */
@@ -90,8 +109,11 @@ export function eventWhen(e: Pick<MailEvent, 'startsAt' | 'endsAt' | 'allDay'>, 
   return `${day}, ${time(e.startsAt)}${e.endsAt ? `–${time(e.endsAt)}` : ''}`;
 }
 
-/** The mail's subject and text for one reader: what happened, the date, when and where, how to answer. */
-export function eventMailText(kind: Kind, events: MailEvent[], locale: string, link: string, place: EventPlace = DEFAULT_PLACE, form: AddressForm = 'formal'): { subject: string; text: string } {
+/**
+ * The mail's subject and text for one reader: what happened, the date, when and where, how to answer. A `guest` (one
+ * without an account) answers through `link`, the module's page for their address.
+ */
+export function eventMailText(kind: Kind, events: MailEvent[], locale: string, link: string, place: EventPlace = DEFAULT_PLACE, form: AddressForm = 'formal', guest = false): { subject: string; text: string } {
   const t = addressed(form, TEXTS[locale] ?? TEXTS.de, TEXTS[locale] ? INFORMAL[locale] : INFORMAL.de);
   const first = events[0];
   const subject = `${t.subject[kind]}: ${first.title.replace(/[\r\n]+/g, ' ')}, ${eventWhen(first, locale, place)}`;
@@ -99,8 +121,8 @@ export function eventMailText(kind: Kind, events: MailEvent[], locale: string, l
   if (events.length > 1) lines.push(t.series(events.length));
   if (first.location) lines.push(`${t.where}: ${first.location}`);
   if (first.description) lines.push('', first.description);
-  if (kind !== 'cancelled') lines.push('', first.askResponse ? t.answer : t.noAnswer);
-  lines.push('', `${t.open}: ${link}`);
+  if (kind !== 'cancelled') lines.push('', first.askResponse ? (guest ? t.answerGuest : t.answer) : t.noAnswer);
+  if (link) lines.push('', `${guest ? t.openGuest : t.open}: ${link}`);
   return { subject, text: lines.join('\n') + '\n' };
 }
 
@@ -130,21 +152,17 @@ export class EventMailService {
     }));
   }
 
-  /** Who each date is for (its teams' members and leads, or everyone in the organization), active, with an address. */
+  /**
+   * Who each date is for (event-audiences.ts: its teams' members and leads, its audiences' people, or everyone), with
+   * an address: active accounts, and the modules' people without an account.
+   */
   async invitees(db: Db, orgId: string, ids: string[]): Promise<Map<string, Invitee[]>> {
-    const out = new Map<string, Invitee[]>(ids.map((id) => [id, []]));
-    if (ids.length === 0) return out;
-    const rows = (await db.execute(sql`
-      SELECT e.id AS event_id, u.id AS user_id, u.email::text AS email, COALESCE(NULLIF(u.display_name, ''), u.email::text) AS name, u.locale
-      FROM events e
-      JOIN organization_memberships m ON m.organization_id = e.organization_id AND m.status = 'active'
-      JOIN users u ON u.id = m.user_id AND u.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
-      WHERE e.organization_id = ${orgId}::uuid AND e.id = ANY(${`{${ids.join(',')}}`}::uuid[]) AND (
-        NOT EXISTS (SELECT 1 FROM event_teams et WHERE et.event_id = e.id)
-        OR EXISTS (SELECT 1 FROM event_teams et JOIN team_members tm ON tm.team_id = et.team_id WHERE et.event_id = e.id AND tm.membership_id = m.id)
-        OR EXISTS (SELECT 1 FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = e.id AND t.lead_user_id = m.user_id))
-      ORDER BY u.email`)).rows as { event_id: string; user_id: string; email: string; name: string; locale: string | null }[];
-    for (const r of rows) out.get(r.event_id)?.push({ userId: r.user_id, email: r.email, name: r.name, locale: (r.locale ?? 'de').slice(0, 2) });
+    const all = await eventInvitees(db, orgId, ids);
+    const out = new Map<string, Invitee[]>();
+    for (const [id, list] of all) {
+      out.set(id, list.filter((i) => i.email && (i.userId ? i.active : true))
+        .map((i) => ({ key: i.key, userId: i.userId, email: i.email!, name: i.name, locale: i.locale })));
+    }
     return out;
   }
 
@@ -170,9 +188,9 @@ export class EventMailService {
     const byPerson = new Map<string, { who: Invitee; events: MailEvent[] }>();
     for (const e of events) {
       for (const who of invited.get(e.id) ?? []) {
-        const p = byPerson.get(who.userId) ?? { who, events: [] };
+        const p = byPerson.get(who.key) ?? { who, events: [] };
         p.events.push(e);
-        byPerson.set(who.userId, p);
+        byPerson.set(who.key, p);
       }
     }
     const method = kind === 'cancelled' ? 'CANCEL' : 'REQUEST';
@@ -190,7 +208,9 @@ export class EventMailService {
         stamp: clock.now().toISOString(),
         timeZone: place.timeZone,
       });
-      const mail = eventMailText(kind, mine, who.locale, link, place, form);
+      // One without an account answers through the module's page for their address (a club's «Mein Verein»).
+      const guestLink = who.userId ? null : kind === 'cancelled' ? '' : (await answerLinkOf(db, orgId, who.key, who.email)) ?? '';
+      const mail = eventMailText(kind, mine, who.locale, guestLink ?? link, place, form, !who.userId);
       await sendMail({
         to: who.email, from: `"${fromName}" <${mailbox}>`, replyTo: actor?.email, subject: mail.subject, text: mail.text,
         icalEvent: { method, content },

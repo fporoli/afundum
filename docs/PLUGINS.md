@@ -273,6 +273,16 @@ Termine shows them in its lists and its calendar, the team calendar (`#/calendar
 `calendarPeople(db, { orgId, callerId })` says whose entries the caller may see (`'all'` or ids, e.g. everyone for whoever has "see all" of the module); the calendar's filter by people offers them besides whom the caller may set dates for.\
 `CalendarMailService` (plugin contract) sends one person a calendar mail from the organization's mailbox (`mailbox`, `send`: iTIP REQUEST or CANCEL, `askResponse` for an answer, the module's texts in the person's language, `true` when it went out); the UID is `<module>-<uid>@<PRODUCT.domain>`, so the inbox never takes an answer to it for a Termin's, and the module keeps what it sent.
 
+## Event audiences
+
+`eventAudiences` in `defineApiPlugin` (`EventAudienceSource`, `event-audiences.ts`) offers groups the module keeps as whom a Termin is for (e.g. a club's Gruppen), besides the core's teams; the core keeps the dates, the answers and the mails, the module only says who is in what, asked while its module is on (a source that fails is logged and left out).\
+A reference is `<module>:<kind>:<id>`, the module giving `<kind>:<id>` (`group:<id>`, a person `person:<id>`), the id a row of its table `<kind>s` (moving an organization maps it so).\
+`list(db, { orgId })` gives the audiences (key, name, `parentKey` to indent it); whoever sets dates for everyone picks any, others those they lead.\
+`people(db, { orgId, keys, day })` gives their people on that local day (no keys: everyone the module counts, e.g. a club's members, for a date for everyone): key, name, the address an invitation goes to, language, and the account linked to them by hand; the core ties a person to an account also when their address is an active member's proven one, and one tied so is that account (one answer, the account's first).\
+`account(db, { orgId, userId, email, day })` gives an account's part: its people (linked by hand, or by its proven address `email`), the audiences they are in, and those they lead, whose dates they set (with `nav.events` see or `edit:own`).\
+`byEmail(db, { orgId, email, day })` gives the people of an address, for a mail calendar's answer from one without an account; `answerLink(db, { orgId, email })` the module's page where they see and answer their dates (in the invitation, instead of the app).\
+The module's page reads and answers for its people through the plugin contract: `guestEvents(db, orgId, personRefs, from, to)` (the dates they are among those they are for, their answers, who else comes where that is public) and `answerAsGuest(db, orgId, eventId, personRef, answer, reason)` (only a date they are for, that asks and stands); the module checks first that the caller speaks for them (e.g. a personal link of their address).
+
 ## Approvals (Workflow page)
 
 An approval a plugin owns is a workflow like the core's (`WorkflowsService`: `ensureDefinition`, `start`, `findPending`, `resolve`; the plugin's controller starts it).\

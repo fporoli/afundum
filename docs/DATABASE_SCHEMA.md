@@ -805,7 +805,7 @@ erDiagram
     DOCUMENTS { uuid id PK }
 ```
 
-## Events (4 tables)
+## Events (6 tables)
 
 ```mermaid
 erDiagram
@@ -814,6 +814,8 @@ erDiagram
     teams ||--o{ event_teams : "invited"
     events ||--o{ event_responses : "answered by"
     users ||--o{ event_responses : "answers"
+    events ||--o{ event_audiences : "for"
+    events ||--o{ event_guest_responses : "answered by"
     events ||--o{ event_signups : "signed up to"
 
     events {
@@ -850,6 +852,18 @@ erDiagram
         text reason
         timestamptz answered_at
     }
+    event_audiences {
+        uuid event_id PK,FK
+        varchar ref PK "a module's audience: club:group:<id>"
+    }
+    event_guest_responses {
+        uuid event_id PK,FK
+        varchar person_ref PK "a module's person: club:person:<id>"
+        text answer "yes | no | maybe"
+        text reason
+        timestamptz answered_at
+        varchar via "link | mail"
+    }
     event_signups {
         uuid id PK
         uuid organization_id FK
@@ -869,6 +883,9 @@ erDiagram
 Termine (145, module `events`, `events.controller.ts`): a date for everyone in the organization, or for the members and
 leads of its `event_teams`; a weekly series is its occurrences, one row each with the same `series_id` (changed, cancelled
 or deleted one at a time or from one on). `event_responses` is each invited person's yes / no / maybe with a reason.
+`event_audiences` (217) are the modules' groups a date is for (`<module>:<kind>:<id>`, e.g. a club's Gruppe,
+event-audiences.ts); `event_guest_responses` (217) the answers of a module's people without an account (through the
+module's page or by mail), which give way to the account's own once they have one.
 `mail_invite` (147) sends it as a calendar invitation; `original_start` names an occurrence in the calendars after it
 moved, `ical_sequence` counts the changes sent (`event-mail.service.ts`). `answers_public` (148) lets those it is for
 see who comes (names and answers, not the reasons).
