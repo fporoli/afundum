@@ -270,6 +270,12 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   return (
     <Stack spacing={2}>
       <PageHeader title={t('website.title')} subtitle={t('website.subtitle')} />
+      {/* Below the title, on every tab: the published site in a new tab. */}
+      {data?.site?.published && data.site.url && (
+        <Box>
+          <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
+        </Box>
+      )}
       <ApiErrorAlert error={error} errorRef={errorRef} onRetry={() => void reload()} onClose={clearError} />
       {failure && <Alert severity="error" onClose={() => setFailure(null)}>{failure}</Alert>}
       {loading && !data && <LinearProgress />}
@@ -323,9 +329,6 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
               <FormControlLabel control={<Switch checked={settings.membersOnly} onChange={(e) => setSettings({ ...settings, membersOnly: e.target.checked })} />}
                 label={t('website.membersOnly')} />
               <Box sx={{ flex: 1 }} />
-              {data.site?.published && data.site.url && (
-                <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
-              )}
               <Button variant="contained" disabled={busy || !nameOk || !linksOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
             </Stack>
             <Typography variant="body2" color="text.secondary">{settings.membersOnly ? t('website.membersOnlyHint') : t('website.publicHint')}</Typography>
@@ -418,9 +421,6 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
             </Accordion>
             <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
               <Box sx={{ flex: 1 }} />
-              {data.site?.published && data.site.url && (
-                <Button startIcon={<PublicIcon />} href={data.site.url} target="_blank" rel="noopener">{t('website.open')}</Button>
-              )}
               <Button variant="contained" disabled={busy || !nameOk || !linksOk || frameProblem(settings.customHtml) !== null} onClick={() => void saveSettings()}>{saved ? t('website.saved') : t('website.save')}</Button>
             </Stack>
           </Stack>
