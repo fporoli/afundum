@@ -30,20 +30,40 @@ export type VatClass = 'rate1' | 'rate2' | 'exempt' | 'subsidy' | 'donation';
 export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'subsidy', 'donation'];
 
 /**
+ * A line's VAT under the effective method (`VatSettings.method`; Switzerland's form): output tax at a rate's kind
+ * (`out-standard`, `out-reduced`, `out-accommodation`), a sale without tax (`out-exempt`: exempt, `out-export`: exports
+ * and services abroad), input tax on material and services (`in-*`) or on investments and other operating costs
+ * (`inv-*`), each at a kind's rate.
+ */
+export type VatCode =
+  | 'out-standard' | 'out-reduced' | 'out-accommodation' | 'out-exempt' | 'out-export'
+  | 'in-standard' | 'in-reduced' | 'in-accommodation' | 'inv-standard' | 'inv-reduced' | 'inv-accommodation';
+export const VAT_CODES: readonly VatCode[] = [
+  'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export',
+  'in-standard', 'in-reduced', 'in-accommodation', 'inv-standard', 'inv-reduced', 'inv-accommodation',
+];
+
+/** The VAT of a line booked net: its code, the rate in percent on the entry's day, the tax (on its own line, `vatTax`). */
+export interface LineVat { code: VatCode; rate: number; amount: number }
+
+/**
  * An account. `donations`: an income account whose entries name a donor (their party); `openingOn`: the day a money
- * account is kept from; `vat`: what its credits are to VAT (income only).
+ * account is kept from; `vat`: what its credits are to VAT at flat rates (income only); `vatCode`: the code its lines
+ * get under the effective method unless one is chosen.
  */
 export interface LedgerAccount {
   id: string; number: string | null; name: string; type: AccountType; role: LedgerRole | null; donations: boolean; openingOn: string | null; sort: number; active: boolean;
-  vat: VatClass | null;
+  vat: VatClass | null; vatCode?: VatCode | null;
 }
 export interface LedgerGroup { id: string; number: string; name: string }
 
 /**
  * A line: a debit or a credit on an account; on an income or expense account it may name a cost centre. When
  * `costCentreId` is left out (undefined) on a line written anew, the line keeps the one it had (`keepCostCentres`).
+ * Under the effective method a line booked net names its VAT (`vat`), and the tax of the entry's lines lies on lines
+ * of their own (`vatTax`: on the output or input tax account, made by the books).
  */
-export interface LedgerLine { accountId: string; debit: number; credit: number; costCentreId?: string | null }
+export interface LedgerLine { accountId: string; debit: number; credit: number; costCentreId?: string | null; vat?: LineVat | null; vatTax?: boolean }
 
 /** A cost centre: the organization's own split of its income and expenses besides the accounts. */
 export interface CostCentre { id: string; number: string | null; name: string; active: boolean }
@@ -117,13 +137,17 @@ export function openingLines(accountId: string, equityId: string, balance: numbe
 // ------------------------------------------------------------------ VAT at flat rates
 
 /**
- * Whether and how an organization reports VAT at flat rates (net tax rates, the Saldosteuersatz or Pauschalsteuersatz
- * in Switzerland): off unless switched on (`active`; switched off, the rest is kept). Its VAT number, the period it
- * reports (`half` a year, a `quarter`), one or two rates in percent, the account the tax is booked to (an expense or
- * an income account it reduces) and the liability it is owed on.
+ * Whether and how an organization reports VAT: off unless switched on (`active`; switched off, the rest is kept). Its
+ * VAT number, the period it reports (`half` a year, a `quarter`), the liability the tax is owed on, and its method:
+ * - `flat`: at flat rates (net tax rates, the Saldosteuersatz or Pauschalsteuersatz in Switzerland), one or two rates
+ *   in percent and the account the tax is booked to (an expense or an income account it reduces);
+ * - `effective`: from `effectiveFrom` on (a year's first day), lines are booked net with their VAT code (`LineVat`),
+ *   the output tax on the liability, the input tax on material and services on `inputAccountId`, on investments and
+ *   other operating costs on `investAccountId`.
  */
 export interface VatSettings {
   active: boolean; number: string | null; period: 'half' | 'quarter'; rate1: number; rate2: number | null; taxAccountId: string | null; debtAccountId: string | null;
+  method: 'flat' | 'effective'; effectiveFrom: string | null; inputAccountId: string | null; investAccountId: string | null;
 }
 
 /** A period's VAT booked: its days, the tax, and the entry (cause `accounting.vat`, none for no tax). */
@@ -167,13 +191,16 @@ function lineAmount(v: unknown): number {
   return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? cents(n) : NaN;
 }
 
-export interface LedgerEntryInput { bookedOn: string; text: string; lines: LedgerLine[] }
+/** A line as entered: under the effective method gross, with the VAT code it is booked with (the books split it). */
+export interface LedgerLineInput extends LedgerLine { vatCode?: VatCode | null }
+
+export interface LedgerEntryInput { bookedOn: string; text: string; lines: LedgerLineInput[] }
 
 /**
  * An entry of full accounting from a request, or the error code: `invalid-date`, `text-missing`, `invalid-entry` (text
  * too long, no lines, too many), `invalid-account`, `invalid-amount` (a line with both sides, neither, or not a number),
- * `not-balanced` (debits and credits differ), `invalid-cost-centre`. The accounts and cost centres are the caller's
- * to check against the organization's.
+ * `not-balanced` (debits and credits differ), `invalid-cost-centre`, `invalid-vat-code`. The accounts and cost centres
+ * are the caller's to check against the organization's, a code against its account.
  */
 export function cleanLedgerEntry(body: unknown): LedgerEntryInput | string {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -182,7 +209,7 @@ export function cleanLedgerEntry(body: unknown): LedgerEntryInput | string {
   const text = typeof b.text === 'string' ? b.text.trim() : '';
   if (!text) return 'text-missing';
   if (text.length > 300 || !Array.isArray(b.lines) || b.lines.length > MAX_LINES) return 'invalid-entry';
-  const lines: LedgerLine[] = [];
+  const lines: LedgerLineInput[] = [];
   for (const raw of b.lines as unknown[]) {
     const l = (raw ?? {}) as Record<string, unknown>;
     const debit = lineAmount(l.debit), credit = lineAmount(l.credit);
@@ -194,7 +221,9 @@ export function cleanLedgerEntry(body: unknown): LedgerEntryInput | string {
     // A cost centre named, none (null or empty), or left out (undefined: the line keeps what it had).
     const c = l.costCentreId;
     if (c !== undefined && c !== null && c !== '' && !(typeof c === 'string' && UUID.test(c))) return 'invalid-cost-centre';
-    lines.push({ accountId: l.accountId, debit, credit, ...(c === undefined ? {} : { costCentreId: c ? (c as string) : null }) });
+    const v = l.vatCode;
+    if (v !== undefined && v !== null && v !== '' && !VAT_CODES.includes(v as VatCode)) return 'invalid-vat-code';
+    lines.push({ accountId: l.accountId, debit, credit, ...(c === undefined ? {} : { costCentreId: c ? (c as string) : null }), ...(v ? { vatCode: v as VatCode } : {}) });
   }
   if (lines.length < 2) return 'invalid-entry';
   return balanced(lines) ? { bookedOn, text, lines } : 'not-balanced';

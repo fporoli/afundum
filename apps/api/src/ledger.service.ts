@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
-  AccountType, Chart, ChartAccount, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole, VatClass, VatReturn, VatSettings,
+  AccountType, Chart, ChartAccount, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole, VatClass, VatCode, VatReturn, VatSettings,
 } from '@apensum/shared/ledger';
 import type { Db } from './db.service';
 import { can, permissionIdsOf } from './access';
@@ -8,7 +8,7 @@ import { modulesOf } from './modules-of';
 
 /** An account as a module adds it. `sort` left out: after the organization's last. */
 export interface LedgerAccountInput {
-  number: string | null; name: string; type: AccountType; role?: LedgerRole | null; donations?: boolean; openingOn?: string | null; sort?: number; active?: boolean; vat?: VatClass | null;
+  number: string | null; name: string; type: AccountType; role?: LedgerRole | null; donations?: boolean; openingOn?: string | null; sort?: number; active?: boolean; vat?: VatClass | null; vatCode?: VatCode | null;
 }
 
 /** What an entry says besides its lines. */
