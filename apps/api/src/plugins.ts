@@ -2,6 +2,7 @@ import { registerMembersPage } from './members-page';
 import { registerBillableSource } from './billables.service';
 import { registerBookingSource } from './bookings.service';
 import { registerLedgerBooker, registerLedgerProvider } from './ledger.service';
+import { registerPaymentTaker } from './payment-takers.service';
 import { registerReturnableSource } from './returnables.service';
 import { registerProjectBillingSource } from './project-billing.service';
 import { registerVaultObjects } from './vault.service';
@@ -234,6 +235,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       for (const source of plugin.bookings ?? []) registerBookingSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       if (plugin.ledger) registerLedgerProvider(plugin.ledger, manifest.id, manifest.module?.objects ?? []);
       if (plugin.ledgerBooker) registerLedgerBooker(manifest.module?.id ?? manifest.id, plugin.ledgerBooker);
+      if (plugin.paymentTaker) registerPaymentTaker(manifest.module?.id ?? manifest.id, plugin.paymentTaker);
       for (const source of plugin.returnables ?? []) registerReturnableSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       if (plugin.projectBilling) registerProjectBillingSource(plugin.projectBilling);
       for (const source of plugin.vaultObjects ?? []) registerVaultObjects(source);

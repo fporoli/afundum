@@ -23,7 +23,7 @@ plugins/<id>/
   tsconfig.api.json   the build: api/ -> dist/api (against the core's built declarations)
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
-  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, bookings, ledger, ledgerBooker, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore })
+  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, bookings, ledger, ledgerBooker, paymentTaker, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore })
   web/index.tsx       export default defineWebPlugin({ id, texts, informalTexts, pages, navGroups, usesOrgSettings, orgSettings, publicRoutes, workflowKinds, teamViews, documentCategories, bookingObjects, ledgerViews, backupCounts, reports, notificationSections, notificationPages, encryptedFields, projectDialog, projectActions, customerCards, customerTabs, customerFiles, homeCards, stepActions })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
@@ -440,6 +440,13 @@ A plugin reads the core's lists as a member sees them only through `ListsReadSer
 The module that bills (one at most, `projectBilling: ProjectBillingSource` in its API plugin; `apps/api/src/project-billing.service.ts`) says how far each subproject's work is billed: `nothing`, `open`, `partly`, `billed` or `paid`, and whether someone reported it ready to bill.\
 Any other module asks `ProjectBillingService` (`available`, `states`, `closed`) and never learns about invoices: it may show the state on its records and filter "completed, not billed", and calls `closed` when its work is completed (the billing module then tells whoever bills when work is left).\
 Without such a module, or with it off in the organization, `available` is false and `states` answers nothing.
+
+## Payments
+
+A module that waits for payments it billed (customer invoices, members' fees) takes them from a bank statement another module reads (`paymentTaker: PaymentTaker` in its API plugin; `apps/api/src/payment-takers.service.ts`): `credits(ctx, credits, apply)` gets the statement's credits (`CamtCreditEntry` of `@apensum/shared/camt`) and answers the ones it claims, each with the bank's id, `matched` (one of its bills, recorded when `apply`) or `duplicate` (paid already), and a label without personal words (`#17 · Customer`).\
+`ctx` holds `db`, `orgId`, the caller's `req` and `get(Type)` for the module's own services; the module checks the caller's permissions itself, as its own import does, and records the payment exactly as there.\
+Whoever reads the statement (the accounting module's bank import) asks `PaymentTakersService.credits(db, orgId, req, credits, apply)`: only modules on are asked, in the order of the plugins, and the first claim of a credit keeps it; one that fails is logged and left out.\
+A statement is read with `parseCamtMovements` (credits and debits, the counterparty, the end-to-end id) or `parseCamtXml` (credits only); a payment file is written with `pain001` of `@apensum/shared/pain001` (pain.001.001.09, Swiss Payment Standards: a QR reference as `QRR`, another as `SCOR`, else free text).
 
 ## Rules
 

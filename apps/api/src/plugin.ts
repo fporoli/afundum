@@ -8,6 +8,7 @@
  * code at runtime through the workspace link, so they share the core's class instances (Nest
  * injects the same DbService, exception classes match).
  */
+import type { PaymentTaker } from './payment-takers.service';
 import type { Provider, Type } from '@nestjs/common';
 import type { ApiReport } from './report-sources';
 import type { ApiTeamView } from './team-overview.controller';
@@ -209,6 +210,11 @@ export interface ApiPlugin {
    */
   ledgerBooker?: LedgerBooker;
   /**
+   * When it takes payments to its bills (e.g. billing's invoices): the books' bank import hands it the credits of a
+   * bank file through PaymentTakersService, so a file is read once (docs/PLUGINS.md "Payments").
+   */
+  paymentTaker?: PaymentTaker;
+  /**
    * What it lends people (e.g. hrplus's inventory): what a person still has and taking it back, for other modules
    * through ReturnablesService, never this plugin's tables (docs/PLUGINS.md "Returnables").
    */
@@ -387,6 +393,8 @@ export { ReturnablesService, type ReturnableItem, type ReturnableSource } from '
 // Bookings: what modules hand over to the accounting, put into one file by the core's booking export.
 export { BOOKING_LANGS, bookingLinesForBooks, type BookingLang, type BookingSource, type BookingSourceResult } from './bookings.service';
 export type { BookingLine, SourcedBookingLine } from '@apensum/shared/bookings';
+// Payments: the credits of a bank file, handed by the books' bank import to the modules that take payments.
+export { PaymentTakersService, type PaymentClaim, type PaymentTaker, type PaymentTakerContext } from './payment-takers.service';
 // The ledger: the organization's books, kept by one module (accounting), booked into by others through the core only.
 export {
   LedgerService, accountUsedByModules, bookerChart, canKeepBooks, ledger, ledgerInstalled, ledgerParties, type LedgerAccountInput, type LedgerBooker, type LedgerEntryFields, type LedgerEntryFilter, type LedgerProvider, type LedgerResult } from './ledger.service';
