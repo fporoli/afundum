@@ -214,5 +214,11 @@ export const CH: CountryPack = {
   },
   // Abacus and Bexio, Swiss payroll software: their CSV files (apps/api/src/import-export.service.ts).
   payrollExports: ['abacus', 'bexio'],
+  // MWST (ESTV): the rates since 2024, 2018 and 2011.
+  vatRates: [
+    { from: '2024-01-01', standard: 8.1, reduced: 2.6, accommodation: 3.8 },
+    { from: '2018-01-01', standard: 7.7, reduced: 2.5, accommodation: 3.7 },
+    { from: '2011-01-01', standard: 8.0, reduced: 2.5, accommodation: 3.8 },
+  ],
   defaults: { currency: 'CHF', timeZone: 'Europe/Zurich' },
 };

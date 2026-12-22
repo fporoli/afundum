@@ -1,0 +1,31 @@
+/**
+ * Value added tax rates by country and day, from the country packs (`vatRates`; Switzerland's MWST in `country/ch.ts`),
+ * and the VAT a booking line carries (`@apensum/shared/bookings`): what a module that bills or pays hands to the books.
+ * Pure, used by the API, the web and the plugins. Keep it erasable TypeScript.
+ */
+import { countryPack } from './country/index.ts';
+import type { VatKind } from './country/types.ts';
+
+export type { VatKind } from './country/types.ts';
+export const VAT_KINDS: readonly VatKind[] = ['standard', 'reduced', 'accommodation'];
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** The country's rate in percent of a kind on a day (YYYY-MM-DD); null when its pack knows no VAT rates. */
+export function vatRateOn(country: unknown, kind: VatKind, day: string): number | null {
+  const rates = countryPack(country)?.vatRates;
+  if (!rates?.length) return null;
+  return (rates.find((r) => day >= r.from) ?? rates[rates.length - 1])[kind];
+}
+
+/**
+ * The kind of a rate in percent (e.g. 8.1) on a day: `exempt` for 0, null when it is none of the country's rates
+ * then (or its pack knows none).
+ */
+export function vatKindOfRate(country: unknown, rate: number, day: string): VatKind | 'exempt' | null {
+  if (rate === 0) return 'exempt';
+  return VAT_KINDS.find((k) => { const r = vatRateOn(country, k, day); return r !== null && Math.abs(r - rate) < 0.05; }) ?? null;
+}
+
+/** The VAT contained in a gross amount at a rate in percent, to the cent. */
+export const vatIn = (gross: number, rate: number): number => (rate ? cents((gross * rate) / (100 + rate)) : 0);

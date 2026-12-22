@@ -3,8 +3,23 @@
  * accounting for a period, one booking line each (a plugin's `bookings` sources, apps/api/src/bookings.service.ts),
  * written as one file: a generic CSV that Abacus' import can map, or Banana's import file.
  * Amounts are gross; the accounting software takes the VAT out by its code (the CSV also carries the VAT amount).
+ * The organization's own books (the ledger provider) read a line's VAT from `vat` instead, the code being the
+ * external software's.
  * Pure, used by the API and the web. Keep it erasable TypeScript.
  */
+import type { VatKind } from './country/types.ts';
+
+/**
+ * The VAT in a line as the module knows it: output tax (what the organization charged: an invoice) or input tax (what
+ * it paid: a receipt), its kind (`exempt` for a sale without VAT by an organization that charges VAT; null for a rate
+ * the country does not have that day), the rate in percent where the line has one, and the amount in the gross.
+ */
+export interface BookingVat {
+  side: 'output' | 'input';
+  kind: VatKind | 'exempt' | null;
+  rate?: number;
+  amount: number;
+}
 
 export interface BookingLine {
   /** YYYY-MM-DD. */
@@ -23,6 +38,8 @@ export interface BookingLine {
   vatAmount: number;
   /** Cost centre; empty when none. */
   costCenter: string;
+  /** The VAT in the line, whatever the code; absent when the module knows of none (no VAT number, a payment). */
+  vat?: BookingVat;
   /**
    * The module's row the line is about (an invoice, a payment, a payment run: `billing.invoice` on `billing.invoices`),
    * so the organization's books book it once and again when it changes; the lines of one row make one entry.

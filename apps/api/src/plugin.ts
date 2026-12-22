@@ -392,7 +392,7 @@ export { BillablesService, type BillableItem, type BillableSource } from './bill
 export { ReturnablesService, type ReturnableItem, type ReturnableSource } from './returnables.service';
 // Bookings: what modules hand over to the accounting, put into one file by the core's booking export.
 export { BOOKING_LANGS, bookingLinesForBooks, type BookingLang, type BookingSource, type BookingSourceResult } from './bookings.service';
-export type { BookingLine, SourcedBookingLine } from '@apensum/shared/bookings';
+export type { BookingLine, BookingVat, SourcedBookingLine } from '@apensum/shared/bookings';
 // Payments: the credits of a bank file, handed by the books' bank import to the modules that take payments.
 export { PaymentTakersService, type PaymentClaim, type PaymentTaker, type PaymentTakerContext } from './payment-takers.service';
 // The ledger: the organization's books, kept by one module (accounting), booked into by others through the core only.

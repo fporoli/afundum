@@ -234,6 +234,12 @@ export interface PersonalData {
   residencePermits?: Readonly<Record<string, Texts>>;
 }
 
+/** A rate of value added tax by its kind: the normal rate, the reduced one (food, books, …), the one for accommodation. */
+export type VatKind = 'standard' | 'reduced' | 'accommodation';
+
+/** The VAT rates in percent from a day (YYYY-MM-DD) on. */
+export interface VatRates { from: string; standard: number; reduced: number; accommodation: number }
+
 export interface CountryPack {
   /** ISO 3166-1 alpha-2, upper case (`CH`). */
   code: string;
@@ -261,6 +267,8 @@ export interface CountryPack {
    * `abacus`, `bexio`): the API's formatters by key (`apps/api/src/import-export.service.ts`).
    */
   payrollExports?: readonly string[];
+  /** Its VAT rates, newest first (`@apensum/shared/vat`); absent = the core knows none, a line keeps its rate without a kind. */
+  vatRates?: readonly VatRates[];
   /**
    * What an organization in the country starts with: its currency (also where none is set) and its time zone, the one
    * its business date follows (`organizations.time_zone`).
