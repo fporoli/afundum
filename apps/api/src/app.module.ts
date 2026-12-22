@@ -81,6 +81,7 @@ import { FlowsService } from './flows.service';
 import { ProjectsService } from './projects.service';
 import { BillablesService } from './billables.service';
 import { BookingsService } from './bookings.service';
+import { LedgerService } from './ledger.service';
 import { BookingsController } from './bookings.controller';
 import { ReturnablesService } from './returnables.service';
 import { ListsReadService } from './lists-read.service';
@@ -262,6 +263,7 @@ const plugins = loadApiPlugins();
     ProjectsService,
     BillablesService,
     BookingsService,
+    LedgerService,
     ReturnablesService,
     ListsReadService,
     ProjectBillingService,

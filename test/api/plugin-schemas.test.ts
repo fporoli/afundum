@@ -66,3 +66,30 @@ test('a table referring to itself imports nothing for it', () => {
   const out: string = finishPluginSchema({ id: 'demo', dbSchema: 'demo', tables: [] }, src);
   assert.match(out, /import \{ organizations \} from '@apensum\/api\/schema';/);
 });
+
+test("a foreign key to another plugin's schema stays in the database, out of the TypeScript", () => {
+  const src = `${header}export const demo = pgSchema("demo");
+
+export const thingsInDemo = demo.table("things", {
+	id: uuid().primaryKey().notNull(),
+	organization_id: uuid().notNull(),
+	account_id: uuid(),
+}, (table) => [
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "fk1"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.account_id],
+			foreignColumns: [accounts.id],
+			name: "fk2"
+		}).onDelete("set null"),
+]);
+`;
+  // drizzle-kit names a table of a schema it was not asked for by its bare name: neither the plugin's nor the core's.
+  const out: string = finishPluginSchema({ id: 'demo', dbSchema: 'demo', tables: [] }, src, new Set(['organizations', 'users']));
+  assert.match(out, /import \{ organizations \} from '@apensum\/api\/schema';/);
+  assert.doesNotMatch(out, /accounts/);
+  assert.match(out, /foreignColumns: \[organizations\.id\]/);
+});

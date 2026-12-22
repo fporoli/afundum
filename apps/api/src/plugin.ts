@@ -30,6 +30,7 @@ import type { ListKeeperSource } from './list-keepers';
 import type { TriggerSource } from './triggers';
 import type { BillableSource } from './billables.service';
 import type { BookingSource } from './bookings.service';
+import type { LedgerProvider } from './ledger.service';
 import type { ReturnableSource } from './returnables.service';
 import type { DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import type { VaultObjectSource } from './vault.service';
@@ -197,6 +198,11 @@ export interface ApiPlugin {
    * export puts the sources' lines of a period into one file (docs/PLUGINS.md "Bookings").
    */
   bookings?: BookingSource[];
+  /**
+   * The organization's double-entry books, when this plugin keeps them (one per installation): the modules that book
+   * (they require it) read and write them through LedgerService, never its tables (docs/PLUGINS.md "Ledger").
+   */
+  ledger?: LedgerProvider;
   /**
    * What it lends people (e.g. hrplus's inventory): what a person still has and taking it back, for other modules
    * through ReturnablesService, never this plugin's tables (docs/PLUGINS.md "Returnables").
@@ -376,6 +382,11 @@ export { ReturnablesService, type ReturnableItem, type ReturnableSource } from '
 // Bookings: what modules hand over to the accounting, put into one file by the core's booking export.
 export { BOOKING_LANGS, type BookingLang, type BookingSource, type BookingSourceResult } from './bookings.service';
 export type { BookingLine } from '@apensum/shared/bookings';
+// The ledger: the organization's books, kept by one module (accounting), booked into by others through the core only.
+export { LedgerService, ledger, ledgerInstalled, type LedgerAccountInput, type LedgerEntryFields, type LedgerEntryFilter, type LedgerProvider, type LedgerResult } from './ledger.service';
+export type {
+  AccountType, Chart, ChartAccount, ChartGroup, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole,
+} from '@apensum/shared/ledger';
 // The core's lists as a member sees them, e.g. a list's inventory as PDF (docs/PLUGINS.md "Lists").
 export { ListsReadService } from './lists-read.service';
 export { ProjectBillingService, PROJECT_BILLING_STATES, type ProjectBillingSource, type ProjectBillingState, type ProjectBillingStatus } from './project-billing.service';

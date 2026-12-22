@@ -84,6 +84,13 @@ export interface MoveSource extends ApiPluginMove {
   objects: readonly string[];
   /** Only these tables of its schema (the core's parts, a module's in schema public: `apensum.tables`); else every table of it. */
   tables?: readonly string[];
+  /**
+   * A plugin with no module of its own (accounting, which keeps the books for the modules that book): its part moves
+   * with every organization, and who moves it must reach all of each module whose plugin requires it (`requires`).
+   */
+  always?: boolean;
+  /** The plugins it requires (its manifest's `requires`). */
+  requires?: readonly string[];
 }
 
 /**
@@ -230,9 +237,15 @@ export function registerMoveSource(source: MoveSource): void {
   SOURCES.set(source.id, source);
 }
 
-/** The core's parts, then the modules'. */
+/**
+ * The core's parts, then the modules'. A part with no module of its own and no objects of its own takes those of the
+ * modules that require it: its rows are theirs (the books hold what each module booked).
+ */
 export function moveSources(): MoveSource[] {
-  return [...CORE_MOVE_SOURCES, ...SOURCES.values()];
+  const modules = [...SOURCES.values()];
+  return [...CORE_MOVE_SOURCES, ...modules.map((s) => (s.always && !s.objects.length
+    ? { ...s, objects: [...new Set(modules.filter((m) => m.requires?.includes(s.id)).flatMap((m) => m.objects))] }
+    : s))];
 }
 
 /** For tests. */

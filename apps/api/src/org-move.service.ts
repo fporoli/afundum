@@ -107,9 +107,10 @@ async function movableTables(db: Db, sources: readonly MoveSource[]): Promise<Se
  * Which rows of a part's table are the organization's: its `organization_id`, or its parent's (`scopedVia`); of those
  * only the ones that move (`kept`).
  */
-/** The modules on in the organization, and the personnel file (no module, always there). */
+/** The modules on in the organization, the personnel file and the plugins with no module of their own (always there). */
 async function modulesOf(db: Db, orgId: string): Promise<Record<string, boolean>> {
-  return { ...(await modulesOn(db, orgId)), [PERSONNEL_FILE_PART]: true };
+  const always = Object.fromEntries(moveSources().filter((s) => s.always).map((s) => [s.module, true]));
+  return { ...(await modulesOn(db, orgId)), [PERSONNEL_FILE_PART]: true, ...always };
 }
 
 function orgRows(source: MoveSource, table: MoveTable, orgId: string, tables: readonly MoveTable[] = []): SQL {
@@ -196,7 +197,9 @@ export class OrgMoveService {
   async modules(db: Db, orgId: string): Promise<{ id: string; moves: boolean }[]> {
     const on = await modulesOf(db, orgId);
     const sources = new Set(moveSources().map((s) => s.module));
-    return Object.entries(on).filter(([, v]) => v).map(([m]) => ({ id: m, moves: sources.has(m) }));
+    // A plugin with no module of its own (the books) is no module people turn on: it moves along, unlisted.
+    const always = new Set(moveSources().filter((s) => s.always).map((s) => s.module));
+    return Object.entries(on).filter(([m, v]) => v && !always.has(m)).map(([m]) => ({ id: m, moves: sources.has(m) }));
   }
 
   /**
@@ -511,7 +514,8 @@ export class OrgMoveService {
             ids.set('document', doc.id, newId);
             await tx.execute(sql`UPDATE documents SET created_at = ${doc.createdAt}::timestamptz WHERE id = ${newId}::uuid`);
           }
-          for (const plan of plans) await this.clearStarters(tx, orgId, plan.source, plan.names);
+          // Later parts first: a module's starters may name those of a plugin it requires (the club's settings its accounts).
+          for (const plan of [...plans].reverse()) await this.clearStarters(tx, orgId, plan.source, plan.names);
           // The static data lists the moved rows name by key: the source's replaces the target's (its rows are new here).
           if (takesLists) {
             for (const l of lists) {

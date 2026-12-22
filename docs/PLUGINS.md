@@ -23,7 +23,7 @@ plugins/<id>/
   tsconfig.api.json   the build: api/ -> dist/api (against the core's built declarations)
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
-  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, bookings, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore })
+  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, bookings, ledger, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore })
   web/index.tsx       export default defineWebPlugin({ id, texts, informalTexts, pages, navGroups, usesOrgSettings, orgSettings, publicRoutes, workflowKinds, teamViews, documentCategories, bookingObjects, backupCounts, reports, notificationSections, notificationPages, encryptedFields, projectDialog, projectActions, customerCards, customerTabs, customerFiles, homeCards, stepActions })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
@@ -403,6 +403,17 @@ A plugin hands over what its records mean for the organization's accounting (`bo
 `lines` answers `{ ok: true, lines }` (each a `BookingLine` of `@apensum/shared/bookings`: date, document, description in `lang`, debit and credit account, gross amount, currency, VAT code and amount, cost centre) or `{ ok: false, problem: { key, vars } }` when it cannot book (an account missing), a text key of the plugin's dictionaries; one that throws is logged and named, the others still come.\
 The web part names the same objects in `bookingObjects`: who holds one gets the Booking export page.
 
+## Ledger
+
+An organization's double-entry books are kept by one plugin, the ledger provider (`ledger: LedgerProvider` in its API plugin, e.g. Apensum's accounting; `apps/api/src/ledger.service.ts`, the contract's types in `@apensum/shared/ledger`); a second one stops the start.\
+A plugin that books requires it (`requires` in its manifest) and reads and writes the books only through the core: `LedgerService` (injected, `.books`) or `ledger()` where it holds only a `db`, always in its own transaction; never the provider's tables.\
+The provider keeps what makes the books: accounts of five types with an optional number and a role (`bank`, `cash`, `fees`, `opening`, `debtors`, `creditors`, `reminders`), their groups by number, cost centres, entries whose lines balance (checked at commit) and get the next number of their year, opening balances against the `opening` account, the budgets per account and cost centre, the closed years.\
+Errors come back as codes (`number-exists`, `name-exists`, `in-use`, `not-found`); an account a booking plugin's row still names (its own foreign key to the provider's table, which the introspection leaves out of the TypeScript) is `in-use`.\
+An entry a plugin made names its cause (`{ kind, table, id }`: `club.payment` on `club.payments`), one cause one entry, so the plugin finds, writes anew and deletes it by its cause; one about a person names its party (the plugin's `table` and `id`, else a name and an address).\
+What a plugin's rules ask (a closed year, an automatic entry kept as it is, who may see the books) is the plugin's to check first: the provider checks no permissions.\
+The provider's rows name a booking plugin's only by table and id, so that plugin's changelog deletes the entries of a row it deletes and clears the party of a person it deletes (triggers; the club's changeset 030).\
+Without a ledger provider `LedgerService` throws `ledger-not-installed`; `ledgerInstalled()` says whether one is there.
+
 ## Returnables
 
 A plugin that lends people things (`returnables: ReturnableSource[]` in its API plugin; `apps/api/src/returnables.service.ts`) says what a person still has and takes it back: each source has a `kind` (named like the plugin), an optional `module` that must be on (the plugin's own when not given), `open` (what the person has not returned, with a title and the day it is due back) and `setReturned` (returned on a day, or out again with null).\
@@ -506,6 +517,7 @@ What no foreign key says, the module declares:
 - `sealed`: `table.column` -> the record its sealed value is bound to (`{ table, id }` as the module passes to `sealValue`); the export opens it, the import seals it again for the new organization and row.
 
 Who moves a module must reach all of its data: `see` on every permission object of its module (or of its `objects`) to export, `edit` to import.\
+A plugin with no module and no permissions of its own (the ledger provider) moves with every organization and is not listed among its modules; who moves it must reach all of the data of each module whose plugin requires it, and its starters are cleared after theirs (a module's settings may name its accounts).\
 A row that cannot be without a document that stays (a NOT NULL reference to a confidential one, end to end) stays with it, and so do the rows that cannot be without that row.
 The import checks the columns: every column the file holds must exist on the target, and every column the target requires (NOT NULL without default) must be in the file; so a target newer than the source takes a file, an older one refuses it (`move-schema-mismatch`).
 

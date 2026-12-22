@@ -1,6 +1,7 @@
 import { registerMembersPage } from './members-page';
 import { registerBillableSource } from './billables.service';
 import { registerBookingSource } from './bookings.service';
+import { registerLedgerProvider } from './ledger.service';
 import { registerReturnableSource } from './returnables.service';
 import { registerProjectBillingSource } from './project-billing.service';
 import { registerVaultObjects } from './vault.service';
@@ -228,6 +229,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       if (plugin.listKeepers) registerListKeepers(manifest.module?.id ?? manifest.id, plugin.listKeepers);
       for (const source of plugin.billables ?? []) registerBillableSource(source);
       for (const source of plugin.bookings ?? []) registerBookingSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
+      if (plugin.ledger) registerLedgerProvider(plugin.ledger, manifest.id);
       for (const source of plugin.returnables ?? []) registerReturnableSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       if (plugin.projectBilling) registerProjectBillingSource(plugin.projectBilling);
       for (const source of plugin.vaultObjects ?? []) registerVaultObjects(source);
@@ -245,6 +247,8 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
           ...plugin.move, id: manifest.id, module: manifest.module?.id ?? manifest.id,
           schema: manifest.dbSchema ?? 'public', ...(manifest.dbSchema ? {} : { tables: manifest.tables }),
           objects: plugin.move.objects ?? manifest.module?.objects ?? (manifest.permissions ?? []).map((o) => o.id),
+          // No module of its own and no permissions (accounting): always there, reached through the modules that require it.
+          always: !manifest.module && !manifest.permissions?.length, requires: manifest.requires ?? [],
         });
       }
       if (plugin.restore) {

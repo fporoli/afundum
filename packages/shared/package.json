@@ -187,6 +187,11 @@
       "types": "./dist/bookings.d.ts",
       "default": "./dist/bookings.js"
     },
+    "./ledger": {
+      "source": "./src/ledger.ts",
+      "types": "./dist/ledger.d.ts",
+      "default": "./dist/ledger.js"
+    },
     "./vault": {
       "source": "./src/vault.ts",
       "types": "./dist/vault.d.ts",

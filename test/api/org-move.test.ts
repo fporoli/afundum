@@ -8,7 +8,7 @@ import {
   MOVED_PERSONAL_KEYS, MoveRefusal, moveOrder, movedBasicdata, movedPersonal, movedStaticData, splitBasicdata, refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
 } from '../../apps/api/src/org-move';
 import { moveFileName } from '../../apps/api/src/org-move.controller';
-import { moveCountLines, moveEntryStock, moveListDepartments, moveSeriesId } from '../../apps/api/src/org-move-sources';
+import { clearMoveSources, moveCountLines, moveEntryStock, moveListDepartments, moveSeriesId, moveSources, registerMoveSource } from '../../apps/api/src/org-move-sources';
 
 async function scratch() {
   return mkdtemp(join(tmpdir(), 'org-move-test-'));
@@ -269,4 +269,15 @@ test('the target takes the sections the importer edits for everyone, its own key
     { flat: { street: 'Bahnhofstrasse' }, own: { birthDate: '1964-03-15', personnelNumber: '1010' }, left: true });
   assert.deepEqual(splitBasicdata(data, groupOf, () => true, own),
     { flat: { street: 'Bahnhofstrasse', iban: 'CH44' }, own: { birthDate: '1964-03-15', personnelNumber: '1010', shoeSize: 42 }, left: false });
+});
+
+test('a plugin with no module of its own (the books) is reached through the modules that require it', () => {
+  clearMoveSources();
+  registerMoveSource({ id: 'books', module: 'books', schema: 'books', objects: [], always: true, requires: [] });
+  registerMoveSource({ id: 'club', module: 'club', schema: 'club', objects: ['nav.club', 'nav.clubMe'], requires: ['books'] });
+  registerMoveSource({ id: 'notes', module: 'notes', schema: 'notes', objects: ['nav.notes'], requires: [] });
+  const books = moveSources().find((s) => s.id === 'books')!;
+  assert.equal(books.always, true);
+  assert.deepEqual(books.objects, ['nav.club', 'nav.clubMe']);
+  clearMoveSources();
 });
