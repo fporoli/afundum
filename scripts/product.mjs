@@ -197,6 +197,7 @@ export const SCHEDULER_MAY = { 'backup.yml': "(inputs.action == 'backup' || inpu
  * `ref` with every input and the product's secrets. null for a workflow a product doesn't call.
  */
 export function callerWorkflow(file, text, ref, repository = 'fporoli/afundum') {
+  text = text.replace(/\r\n/g, '\n');
   const inputs = callInputs(text);
   if (!inputs) return null;
   const out = [

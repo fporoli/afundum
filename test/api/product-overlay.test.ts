@@ -111,6 +111,13 @@ test('a product calls every core workflow but its website\'s, with the same trig
   }
 });
 
+test('a product caller is generated from Windows line endings', () => {
+  const text = readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8').replace(/\r?\n/g, '\r\n');
+  const caller = callerWorkflow('ci.yml', text, REF);
+  assert.ok(caller);
+  assert.match(caller, /on:\n  push:\n/);
+});
+
 test('a run of the product\'s scheduler may only back up, verify and monitor', () => {
   const callerOf = (file: string) => callerWorkflow(file, readFileSync(join(WORKFLOWS, file), 'utf8'), REF);
   assert.match(callerOf('backup.yml'),
