@@ -154,8 +154,11 @@ export async function modulesBeyondReach(db: Db, orgId: string, callerId: string
   // An object nobody may hold for everyone (one's own self-service page, the club's nav.clubMe) is nobody's to reach.
   const forAll = new Set(((await db.execute(sql`SELECT id FROM permissions WHERE id LIKE '%:all'`)).rows as { id: string }[])
     .map((r) => r.id.slice(0, r.id.indexOf(':'))));
+  // A part that is always there counts the objects of the modules on here only (its own module's, the requiring ones').
+  const on = sources.some((s) => s.objectsOf) ? await modulesOn(db, orgId) : {};
   for (const s of sources) {
-    for (const object of s.objects) {
+    const objects = s.objectsOf ? Object.entries(s.objectsOf).filter(([m]) => on[m] === true).flatMap(([, o]) => o) : s.objects;
+    for (const object of objects) {
       if (!forAll.has(object)) continue;
       if (!(await reachesAll(db, orgId, callerId, object, action))) {
         short.push(s.module);
@@ -197,9 +200,10 @@ export class OrgMoveService {
   async modules(db: Db, orgId: string): Promise<{ id: string; moves: boolean }[]> {
     const on = await modulesOf(db, orgId);
     const sources = new Set(moveSources().map((s) => s.module));
-    // A plugin with no module of its own (the books) is no module people turn on: it moves along, unlisted.
+    // A part that is always there (the books) moves along, listed only when its own module is on.
     const always = new Set(moveSources().filter((s) => s.always).map((s) => s.module));
-    return Object.entries(on).filter(([m, v]) => v && !always.has(m)).map(([m]) => ({ id: m, moves: sources.has(m) }));
+    const real = await modulesOn(db, orgId);
+    return Object.entries(on).filter(([m, v]) => v && (!always.has(m) || real[m] === true)).map(([m]) => ({ id: m, moves: sources.has(m) }));
   }
 
   /**

@@ -82,3 +82,26 @@ export class BookingsService {
     return { parts, lines: sortBookings(lines) };
   }
 }
+
+/**
+ * The lines of the sources whose module is on, for the organization's books (the ledger provider books them itself,
+ * docs/PLUGINS.md "Ledger"): no caller's permissions; `answered` the sources that gave their lines, `failed` those that
+ * could not (their accounts missing, an error), whose entries the books then leave as they are.
+ */
+export async function bookingLinesForBooks(db: Db, q: { orgId: string; from: string; to: string; lang: BookingLang }): Promise<{ lines: SourcedBookingLine[]; answered: string[]; failed: string[] }> {
+  const failed: string[] = [];
+  const answered: string[] = [];
+  const lines: SourcedBookingLine[] = [];
+  if (!SOURCES.length) return { lines, answered, failed };
+  const modules = await modulesOf(db, q.orgId);
+  for (const s of SOURCES.filter((x) => !x.module || modules[x.module] === true)) {
+    try {
+      const r = await s.lines(db, q);
+      if (r.ok) { lines.push(...r.lines.map((l) => ({ ...l, source: s.key }))); answered.push(s.key); }
+      else failed.push(s.key);
+    } catch {
+      failed.push(s.key);
+    }
+  }
+  return { lines: sortBookings(lines), answered, failed };
+}

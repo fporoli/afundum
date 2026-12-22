@@ -279,5 +279,17 @@ test('a plugin with no module of its own (the books) is reached through the modu
   const books = moveSources().find((s) => s.id === 'books')!;
   assert.equal(books.always, true);
   assert.deepEqual(books.objects, ['nav.club', 'nav.clubMe']);
+  assert.deepEqual(books.objectsOf, { club: ['nav.club', 'nav.clubMe'] });
+  clearMoveSources();
+});
+
+test('a required plugin with a module of its own (accounting) is reached through it or through the modules that require it', () => {
+  clearMoveSources();
+  registerMoveSource({ id: 'accounting', module: 'accounting', schema: 'accounting', objects: ['nav.accounting'], always: true, requires: [] });
+  registerMoveSource({ id: 'club', module: 'club', schema: 'club', objects: ['nav.club'], requires: ['accounting'] });
+  const books = moveSources().find((s) => s.id === 'accounting')!;
+  assert.deepEqual(books.objectsOf, { club: ['nav.club'], accounting: ['nav.accounting'] });
+  assert.deepEqual(books.objects, ['nav.club', 'nav.accounting']);
+  assert.equal(moveSources().find((s) => s.id === 'club')!.objectsOf, undefined);
   clearMoveSources();
 });

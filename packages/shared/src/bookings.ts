@@ -23,6 +23,11 @@ export interface BookingLine {
   vatAmount: number;
   /** Cost centre; empty when none. */
   costCenter: string;
+  /**
+   * The module's row the line is about (an invoice, a payment, a payment run: `billing.invoice` on `billing.invoices`),
+   * so the organization's books book it once and again when it changes; the lines of one row make one entry.
+   */
+  cause?: { kind: string; table: string; id: string };
 }
 
 /** A line with the source it came from (a source's key, e.g. `billing`). */

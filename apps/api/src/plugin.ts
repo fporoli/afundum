@@ -30,7 +30,7 @@ import type { ListKeeperSource } from './list-keepers';
 import type { TriggerSource } from './triggers';
 import type { BillableSource } from './billables.service';
 import type { BookingSource } from './bookings.service';
-import type { LedgerProvider } from './ledger.service';
+import type { LedgerBooker, LedgerProvider } from './ledger.service';
 import type { ReturnableSource } from './returnables.service';
 import type { DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import type { VaultObjectSource } from './vault.service';
@@ -203,6 +203,11 @@ export interface ApiPlugin {
    * (they require it) read and write them through LedgerService, never its tables (docs/PLUGINS.md "Ledger").
    */
   ledger?: LedgerProvider;
+  /**
+   * When it books into the organization's books (it requires the provider): who sees and keeps them through it, the
+   * people an entry may name, whether its rows name an account, its chart of accounts (docs/PLUGINS.md "Ledger").
+   */
+  ledgerBooker?: LedgerBooker;
   /**
    * What it lends people (e.g. hrplus's inventory): what a person still has and taking it back, for other modules
    * through ReturnablesService, never this plugin's tables (docs/PLUGINS.md "Returnables").
@@ -380,10 +385,11 @@ export { CustomersService, type CustomerNoteInput, type CustomerRecord } from '.
 export { BillablesService, type BillableItem, type BillableSource } from './billables.service';
 export { ReturnablesService, type ReturnableItem, type ReturnableSource } from './returnables.service';
 // Bookings: what modules hand over to the accounting, put into one file by the core's booking export.
-export { BOOKING_LANGS, type BookingLang, type BookingSource, type BookingSourceResult } from './bookings.service';
-export type { BookingLine } from '@apensum/shared/bookings';
+export { BOOKING_LANGS, bookingLinesForBooks, type BookingLang, type BookingSource, type BookingSourceResult } from './bookings.service';
+export type { BookingLine, SourcedBookingLine } from '@apensum/shared/bookings';
 // The ledger: the organization's books, kept by one module (accounting), booked into by others through the core only.
-export { LedgerService, ledger, ledgerInstalled, type LedgerAccountInput, type LedgerEntryFields, type LedgerEntryFilter, type LedgerProvider, type LedgerResult } from './ledger.service';
+export {
+  LedgerService, accountUsedByModules, bookerChart, canKeepBooks, ledger, ledgerInstalled, ledgerParties, type LedgerAccountInput, type LedgerBooker, type LedgerEntryFields, type LedgerEntryFilter, type LedgerProvider, type LedgerResult } from './ledger.service';
 export type {
   AccountType, Chart, ChartAccount, ChartGroup, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole,
   VatClass, VatReturn, VatSettings, VatTurnover,

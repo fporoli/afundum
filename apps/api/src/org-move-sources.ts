@@ -91,6 +91,11 @@ export interface MoveSource extends ApiPluginMove {
   always?: boolean;
   /** The plugins it requires (its manifest's `requires`). */
   requires?: readonly string[];
+  /**
+   * Of a part that is always there: the objects to reach per module (its own module's and each requiring module's);
+   * only those of the modules on in the organization count (moveSources sets it).
+   */
+  objectsOf?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -238,14 +243,19 @@ export function registerMoveSource(source: MoveSource): void {
 }
 
 /**
- * The core's parts, then the modules'. A part with no module of its own and no objects of its own takes those of the
- * modules that require it: its rows are theirs (the books hold what each module booked).
+ * The core's parts, then the modules'. A part that is always there (the books) is also reached through the modules
+ * that require it: its rows are theirs too (the books hold what each module booked), so each such module's objects
+ * count beside its own module's, of the modules on in the organization (`objectsOf`).
  */
 export function moveSources(): MoveSource[] {
   const modules = [...SOURCES.values()];
-  return [...CORE_MOVE_SOURCES, ...modules.map((s) => (s.always && !s.objects.length
-    ? { ...s, objects: [...new Set(modules.filter((m) => m.requires?.includes(s.id)).flatMap((m) => m.objects))] }
-    : s))];
+  return [...CORE_MOVE_SOURCES, ...modules.map((s) => {
+    if (!s.always) return s;
+    const requirers = modules.filter((m) => m.requires?.includes(s.id));
+    const objectsOf: Record<string, readonly string[]> = Object.fromEntries(requirers.map((m) => [m.module, m.objects]));
+    if (s.objects.length) objectsOf[s.module] = s.objects;
+    return { ...s, objects: [...new Set(Object.values(objectsOf).flat())], objectsOf };
+  })];
 }
 
 /** For tests. */

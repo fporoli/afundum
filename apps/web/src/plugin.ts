@@ -10,6 +10,7 @@ import type { HomeSlot } from '@apensum/shared/homeLayout';
 import type { ReportDefinition } from '@apensum/shared/reports';
 import type { Locale, TFunction } from './i18n';
 import type { ClubPlace } from './navigation';
+import type { LedgerViews } from './LedgerViews';
 
 export interface PluginRoles {
   isAdmin: boolean;
@@ -298,6 +299,8 @@ export interface WebPlugin {
    * holds one gets the core's Booking export page.
    */
   bookingObjects?: string[];
+  /** The organization's books as its pages show them, when it keeps them (the ledger provider; docs/PLUGINS.md "Ledger"). */
+  ledgerViews?: LedgerViews;
   /** @deprecated Not shown since the ZIP export is gone; goes with the next PLUGIN_API_VERSION. */
   backupCounts?: Record<string, string>;
   /** Reports on the Reports page. */
@@ -537,3 +540,5 @@ export {
 } from './vaultKeyring';
 export { VaultControl } from './VaultControl';
 export { EsignDialog, type EsignQuality, type EsignRequest, type EsignStatus } from './EsignDialog';
+// The organization's books, as the ledger provider shows them (docs/PLUGINS.md "Ledger"): for the modules that book.
+export { ledgerViews, type LedgerActions, type LedgerTab as LedgerViewTab, type LedgerViewProps, type LedgerViews } from './LedgerViews';

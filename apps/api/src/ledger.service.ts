@@ -3,6 +3,8 @@ import type {
   AccountType, Chart, ChartAccount, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole, VatClass, VatReturn, VatSettings,
 } from '@apensum/shared/ledger';
 import type { Db } from './db.service';
+import { can, permissionIdsOf } from './access';
+import { modulesOf } from './modules-of';
 
 /** An account as a module adds it. `sort` left out: after the organization's last. */
 export interface LedgerAccountInput {
@@ -110,11 +112,77 @@ export interface LedgerProvider {
   unbookVatReturn(db: Db, orgId: string, id: string): Promise<LedgerResult>;
 }
 
-let PROVIDER: LedgerProvider | null = null;
+/**
+ * What a module that books tells the books (ApiPlugin.ledgerBooker, docs/PLUGINS.md "Ledger"), while it is on in an
+ * organization: who may see (`see`) and keep (`edit`) the books there besides the holders of the provider's own module
+ * (the club's board through `nav.club`), the people an entry may name as its party (the club's register, for donors),
+ * whether one of its rows names an account (an outlay's item: its type then stays), and the chart of accounts the
+ * organization starts with (the club's), else the provider's own.
+ */
+export interface LedgerBooker {
+  objects: readonly string[];
+  parties?: { table: string; list: (db: Db, orgId: string) => Promise<{ id: string; name: string; address: string | null }[]> };
+  accountUsed?: (db: Db, orgId: string, accountId: string) => Promise<boolean>;
+  chart?: { id: string; chart: Chart };
+}
 
-export function registerLedgerProvider(provider: LedgerProvider, by: string): void {
+let PROVIDER: LedgerProvider | null = null;
+/** The objects of the provider's own module (e.g. `nav.accounting`), when it has one. */
+let PROVIDER_OBJECTS: readonly string[] = [];
+const BOOKERS: { module: string; booker: LedgerBooker }[] = [];
+
+export function registerLedgerProvider(provider: LedgerProvider, by: string, objects: readonly string[] = []): void {
   if (PROVIDER) throw new Error(`a second ledger provider (${by}): only one module keeps the books`);
   PROVIDER = provider;
+  PROVIDER_OBJECTS = objects;
+}
+
+export function registerLedgerBooker(module: string, booker: LedgerBooker): void {
+  BOOKERS.push({ module, booker });
+}
+
+/** For tests. */
+export function clearLedgerRegistry(): void {
+  PROVIDER = null;
+  PROVIDER_OBJECTS = [];
+  BOOKERS.length = 0;
+}
+
+/** The bookers of the modules on in the organization. */
+export async function ledgerBookers(db: Db, orgId: string): Promise<LedgerBooker[]> {
+  if (!BOOKERS.length) return [];
+  const on = await modulesOf(db, orgId);
+  return BOOKERS.filter((b) => on[b.module] === true).map((b) => b.booker);
+}
+
+/**
+ * Whether the caller may see (`see`) or keep (`edit`) the organization's books: through the provider's own module (its
+ * objects), or through a module on there that books (its `objects`). The provider's pages and endpoints ask this.
+ */
+export async function canKeepBooks(db: Db, orgId: string, userId: string, action: 'see' | 'edit'): Promise<boolean> {
+  const objects = [...PROVIDER_OBJECTS, ...(await ledgerBookers(db, orgId)).flatMap((b) => b.objects)];
+  const held = await permissionIdsOf(db, orgId, userId);
+  for (const o of new Set(objects)) if (await can(db, orgId, userId, o, action, undefined, held)) return true;
+  return false;
+}
+
+/** The people an entry may name as party, of the modules on (their table, id, name and address). */
+export async function ledgerParties(db: Db, orgId: string): Promise<{ table: string; id: string; name: string; address: string | null }[]> {
+  const out: { table: string; id: string; name: string; address: string | null }[] = [];
+  for (const b of await ledgerBookers(db, orgId)) if (b.parties) out.push(...(await b.parties.list(db, orgId)).map((p) => ({ table: b.parties!.table, ...p })));
+  return out;
+}
+
+/** Whether a row of a module on names the account (so its type stays). */
+export async function accountUsedByModules(db: Db, orgId: string, accountId: string): Promise<boolean> {
+  for (const b of await ledgerBookers(db, orgId)) if (b.accountUsed && (await b.accountUsed(db, orgId, accountId))) return true;
+  return false;
+}
+
+/** The chart of accounts of a module on (the club's), or null for the provider's own. */
+export async function bookerChart(db: Db, orgId: string): Promise<{ id: string; chart: Chart } | null> {
+  for (const b of await ledgerBookers(db, orgId)) if (b.chart) return b.chart;
+  return null;
 }
 
 /** Whether a module keeps the books on this installation. */

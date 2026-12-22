@@ -68,7 +68,8 @@ export interface LedgerEntry {
 export interface DatedLine extends LedgerLine { entryId: string; bookedOn: string; opening: boolean }
 
 export interface ChartGroup { number: string; names: Record<LedgerLanguage, string> }
-export interface ChartAccount { number: string; type: AccountType; role?: LedgerRole; donations?: boolean; names: Record<LedgerLanguage, string> }
+/** A template's account; `vat` the VAT class proposed for it when VAT is switched on. */
+export interface ChartAccount { number: string; type: AccountType; role?: LedgerRole; donations?: boolean; vat?: VatClass; names: Record<LedgerLanguage, string> }
 /** A chart of accounts as a template: groups by number and accounts, named in the four languages. */
 export interface Chart { groups: ChartGroup[]; accounts: ChartAccount[] }
 
@@ -153,3 +154,135 @@ export function vatTurnover(accounts: readonly Pick<LedgerAccount, 'id' | 'type'
 
 /** The tax on a turnover at a rate in percent, to the cent. */
 export const vatTax = (turnover: number, rate: number) => cents((turnover * rate) / 100) || 0;
+
+// ------------------------------------------------------------------ entries, accounts and numbers from requests and templates
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const MAX_LINES = 100;
+
+/** An amount of a line: empty or 0 is none, else positive (Swiss 1'234.50, a comma) in centimes; NaN when it is not one. */
+function lineAmount(v: unknown): number {
+  if (v === undefined || v === null || v === '') return 0;
+  const n = typeof v === 'string' ? Number(v.replace(/['\s]/g, '').replace(',', '.')) : Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? cents(n) : NaN;
+}
+
+export interface LedgerEntryInput { bookedOn: string; text: string; lines: LedgerLine[] }
+
+/**
+ * An entry of full accounting from a request, or the error code: `invalid-date`, `text-missing`, `invalid-entry` (text
+ * too long, no lines, too many), `invalid-account`, `invalid-amount` (a line with both sides, neither, or not a number),
+ * `not-balanced` (debits and credits differ), `invalid-cost-centre`. The accounts and cost centres are the caller's
+ * to check against the organization's.
+ */
+export function cleanLedgerEntry(body: unknown): LedgerEntryInput | string {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const bookedOn = isoDay(b.bookedOn);
+  if (!bookedOn) return 'invalid-date';
+  const text = typeof b.text === 'string' ? b.text.trim() : '';
+  if (!text) return 'text-missing';
+  if (text.length > 300 || !Array.isArray(b.lines) || b.lines.length > MAX_LINES) return 'invalid-entry';
+  const lines: LedgerLine[] = [];
+  for (const raw of b.lines as unknown[]) {
+    const l = (raw ?? {}) as Record<string, unknown>;
+    const debit = lineAmount(l.debit), credit = lineAmount(l.credit);
+    if (!(typeof l.accountId === 'string' && UUID.test(l.accountId))) {
+      if (!debit && !credit && !l.accountId) continue; // an empty row of the form
+      return 'invalid-account';
+    }
+    if (Number.isNaN(debit) || Number.isNaN(credit) || (debit > 0) === (credit > 0)) return 'invalid-amount';
+    // A cost centre named, none (null or empty), or left out (undefined: the line keeps what it had).
+    const c = l.costCentreId;
+    if (c !== undefined && c !== null && c !== '' && !(typeof c === 'string' && UUID.test(c))) return 'invalid-cost-centre';
+    lines.push({ accountId: l.accountId, debit, credit, ...(c === undefined ? {} : { costCentreId: c ? (c as string) : null }) });
+  }
+  if (lines.length < 2) return 'invalid-entry';
+  return balanced(lines) ? { bookedOn, text, lines } : 'not-balanced';
+}
+
+/** A cost centre from a request: its number (optional), name and whether it is in use; or the error code. */
+export function cleanCostCentre(body: unknown): { number: string | null; name: string; active: boolean } | string {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const name = typeof b.name === 'string' ? b.name.trim() : '';
+  if (!name || name.length > 100) return 'name-missing';
+  const number = numberOf(b.number);
+  if (number === undefined) return 'invalid-number';
+  return { number, name, active: b.active !== false };
+}
+
+/** An account or group number from a request: digits, 1 to 12; '' or null is none; undefined when it is not one. */
+export function numberOf(v: unknown): string | null | undefined {
+  if (v === null || v === undefined || v === '') return null;
+  const s = String(v).trim();
+  if (!s) return null;
+  return /^\d{1,12}$/.test(s) ? s : undefined;
+}
+
+/** The group an account sits in: the one whose number is the longest start of the account's. */
+export function groupOf<G extends { number: string }>(number: string | null, groups: readonly G[]): G | null {
+  if (!number) return null;
+  let best: G | null = null;
+  for (const g of groups) if (number.startsWith(g.number) && number !== g.number && (!best || g.number.length > best.number.length)) best = g;
+  return best;
+}
+
+/** An account as the lists show it: its number before its name when it has one and numbers are shown. */
+export const accountLabel = (a: { number?: string | null; name: string }, numbers = true) => (numbers && a.number ? `${a.number} ${a.name}` : a.name);
+
+/** Where a number is looked for when the template has none for an account: from here up, by this step. */
+const FREE_FROM: Record<AccountType | LedgerRole, [number, number]> = {
+  cash: [1001, 1], bank: [1021, 1], asset: [1010, 1], liability: [2100, 10], equity: [2900, 10], income: [3600, 10], expense: [6900, 10],
+  fees: [3400, 1], opening: [2800, 1], debtors: [1101, 1], creditors: [2001, 1], reminders: [3691, 1],
+};
+
+/**
+ * Numbers for an organization's accounts from a chart template (one that kept a cash book and opens full accounting):
+ * an account keeps its number; else by role (the cash box, the bank, the fees, the equity), by being the donations'
+ * account, by name in any of the template's languages (of the same type), by its name's first word, else the next
+ * number of its type that neither the organization nor the template uses. The
+ * treasurer confirms or changes them. Returns each account's number and the template's accounts nothing matched.
+ */
+export function proposeNumbers(accounts: readonly Pick<LedgerAccount, 'id' | 'number' | 'name' | 'type' | 'role' | 'donations'>[], chart: Chart): { numbers: Map<string, string>; missing: Chart['accounts'] } {
+  const taken = new Set(accounts.map((a) => a.number).filter((x): x is string => !!x));
+  const used = new Set<string>();
+  const numbers = new Map<string, string>();
+  // A number of its own: not one of the organization's, nor one the template has for another account.
+  const reserved = new Set(chart.accounts.map((c) => c.number));
+  const free = (key: AccountType | LedgerRole) => {
+    let [n] = FREE_FROM[key];
+    const [, step] = FREE_FROM[key];
+    while (taken.has(String(n)) || reserved.has(String(n))) n += step;
+    taken.add(String(n));
+    return String(n);
+  };
+  const take = (id: string, number: string) => { numbers.set(id, number); taken.add(number); used.add(number); };
+  const fits = (c: Chart['accounts'][number], a: { type: AccountType }) => c.type === a.type && !taken.has(c.number) && !used.has(c.number);
+  const plain = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  // The first word's start: "Mieten" and "Miete und Hallen", "Anlässe" and "Anlässe und Startgelder".
+  const stem = (s: string) => plain(s).split(/[ ,/-]/)[0].slice(0, 5);
+  for (const a of accounts) if (a.number) { numbers.set(a.id, a.number); used.add(a.number); }
+  const rest = accounts.filter((a) => !a.number);
+  const passes: ((c: Chart['accounts'][number], a: (typeof rest)[number]) => boolean)[] = [
+    (c, a) => !!a.role && c.role === a.role,
+    (c, a) => a.donations && !!c.donations,
+    (c, a) => Object.values(c.names).some((x) => plain(x) === plain(a.name)),
+    (c, a) => stem(a.name).length >= 4 && Object.values(c.names).some((x) => stem(x) === stem(a.name)),
+  ];
+  for (const pass of passes) {
+    for (const a of rest) {
+      if (numbers.has(a.id)) continue;
+      const c = chart.accounts.find((x) => fits(x, a) && pass(x, a));
+      if (c) take(a.id, c.number);
+    }
+  }
+  for (const a of rest) if (!numbers.has(a.id)) numbers.set(a.id, free(a.role ?? a.type));
+  const missing = chart.accounts.filter((c) => !used.has(c.number) && !taken.has(c.number) && !(c.role && accounts.some((a) => a.role === c.role)));
+  return { numbers, missing };
+}
+
+/** A day as YYYY-MM-DD that exists; null otherwise. */
+function isoDay(v: unknown): string | null {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v) ? v : null;
+}

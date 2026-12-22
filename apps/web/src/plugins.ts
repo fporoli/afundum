@@ -7,6 +7,7 @@ import { DICTIONARIES, type Locale } from './dictionaries';
 import { INFORMAL } from './dictionariesInformal';
 import { CORE_WORKFLOW_KINDS } from './coreWorkflowKinds';
 import { registerProjectActions } from './ProjectActions';
+import { registerLedgerViews } from './LedgerViews';
 import { registerCustomerCards, registerCustomerTabs } from './CustomerCards';
 import { registerHomeCards } from './HomeCards';
 import { registerStepActions } from './StepActions';
@@ -83,6 +84,8 @@ export const ORG_SECTION_MODULES = sectionModules(WEB_PLUGINS.map((p) => ({
 export const PLUGIN_PROJECT_DIALOGS: readonly PluginProjectDialog[] = WEB_PLUGINS.flatMap((p) => p.projectDialog ?? []);
 export const PLUGIN_PROJECT_ACTIONS: readonly PluginProjectAction[] = WEB_PLUGINS.flatMap((p) => p.projectActions ?? []);
 registerProjectActions(PLUGIN_PROJECT_ACTIONS);
+// The books' views, of the one plugin that keeps them (docs/PLUGINS.md "Ledger").
+for (const p of WEB_PLUGINS) if (p.ledgerViews) registerLedgerViews(p.ledgerViews, p.id);
 export const PLUGIN_CUSTOMER_CARDS: readonly PluginCustomerCard[] = WEB_PLUGINS.flatMap((p) => p.customerCards ?? []);
 registerCustomerCards(PLUGIN_CUSTOMER_CARDS);
 registerCustomerTabs(WEB_PLUGINS.flatMap((p) => p.customerTabs ?? []), WEB_PLUGINS.flatMap((p) => p.customerFiles ?? []));
