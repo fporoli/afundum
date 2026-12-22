@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bookingPeriodError, bookingTotals, bookingsBanana, bookingsCsv, sortBookings } from './bookings.ts';
+import { bookingPeriodError, bookingTotals, bookingsBanana, bookingsBexio, bookingsCsv, sortBookings, vatAccountOf } from './bookings.ts';
 
 const line = (over = {}) => ({
   date: '2026-03-02', doc: '7', description: 'Rechnung 7 Muster AG', debit: '1100', credit: '3400',
@@ -25,6 +25,21 @@ test('Banana takes the base currency only and names the others', () => {
   assert.ok(ok.ok);
   assert.equal(ok.text, 'Date\tDoc\tDescription\tAccountDebit\tAccountCredit\tAmount\tVatCode\tCc1\r\n2026-03-02\t7\ta b\t1100\t3400\t108.10\tV81\t.200\r\n');
   assert.deepEqual(bookingsBanana([line({ currency: 'USD' }), line({ currency: 'EUR' }), line()], 'CHF'), { ok: false, error: 'other-currency', currencies: ['EUR', 'USD'] });
+});
+
+test('the Bexio file: importly\'s columns, Swiss dates, the VAT on the income or expense side', () => {
+  const ok = bookingsBexio([
+    line({ description: 'Rechnung 7, Muster "AG"' }),
+    line({ doc: 'R1', debit: '6500', credit: '1020', vatCode: 'VM81' }),
+    line({ doc: '8', debit: '1020', credit: '1100', amount: 50, vatCode: '', vatAmount: 0 }),
+  ], 'CHF');
+  assert.ok(ok.ok);
+  assert.equal(ok.text, 'Document number,Date,Description,Amount,Currency,Exchange Rate,Debit,Credit,VAT Code,VAT Account\r\n'
+    + '7,02.03.2026,"Rechnung 7, Muster ""AG""",108.10,CHF,,1100,3400,V81,3400\r\n'
+    + 'R1,02.03.2026,Rechnung 7 Muster AG,108.10,CHF,,6500,1020,VM81,6500\r\n'
+    + '8,02.03.2026,Rechnung 7 Muster AG,50.00,CHF,,1020,1100,,\r\n');
+  assert.deepEqual(bookingsBexio([line({ currency: 'EUR' })], 'CHF'), { ok: false, error: 'other-currency', currencies: ['EUR'] });
+  assert.equal(vatAccountOf(line({ debit: '1100', credit: '2200' })), '1100');
 });
 
 test('totals per currency', () => {
