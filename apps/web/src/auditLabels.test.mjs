@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DICTIONARIES } from './dictionaries.ts';
 
-const ROOT = new URL('../../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const LANGS = ['en', 'de', 'fr', 'it'];
 
 /** The values of the actions built at run time (`workflow.${outcome}`), by their pattern as written. */
@@ -74,7 +75,7 @@ function actionsIn(dir) {
 async function pluginTexts(id) {
   const path = join(ROOT, 'plugins', id, 'web', 'texts.ts');
   if (!existsSync(path)) return null;
-  const mod = await import(path);
+  const mod = await import(pathToFileURL(path));
   return Object.values(mod).find((v) => v && typeof v === 'object' && LANGS.every((l) => v[l] && typeof v[l] === 'object')) ?? null;
 }
 

@@ -37,7 +37,7 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
 const owner = decodeURIComponent(url.username) || 'worktime';
 const target = `${url.hostname}:${url.port || 5432}${url.pathname}`;
 const shell = process.platform === 'win32';
-const run = (command, args) => execFileSync(command, args, { stdio: 'inherit', shell });
+const run = (command, args) => execFileSync(command, args, { stdio: 'inherit', shell: command === 'npm' && shell });
 let schemaInSync = true;
 
 try {

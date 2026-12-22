@@ -145,7 +145,7 @@ if (command === 'list') {
     // the files that tsconfig includes: the plugin's tsconfig, extended to the core's sources the tests load through
     // the contract (`source` condition), so a parameter decorator there (`@Optional()`) compiles as in the API.
     const tsconfig = existsSync(join(p.dir, 'tsconfig.json')) ? ['--tsconfig', testTsconfig(p.dir)] : [];
-    if (ts.length) run(join(root, 'node_modules/.bin/tsx'), [...tsconfig, '--conditions=source', '--test', ...ts], join(root, 'apps/api'));
+    if (ts.length) run(process.execPath, [join(root, 'node_modules/tsx/dist/cli.mjs'), ...tsconfig, '--conditions=source', '--test', ...ts], join(root, 'apps/api'));
     if (mjs.length) run(process.execPath, ['--conditions=source', '--test', ...mjs], root);
   }
 } else if (command === 'stage-changelogs') {
