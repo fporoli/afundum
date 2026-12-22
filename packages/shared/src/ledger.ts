@@ -22,11 +22,20 @@ export const LEDGER_ROLES: readonly LedgerRole[] = ['bank', 'cash', 'fees', 'ope
 export type LedgerLanguage = 'de' | 'fr' | 'it' | 'en';
 
 /**
+ * What an income account's credits are to VAT, for an organization that reports VAT (optional, `VatSettings`): its
+ * first or second flat rate (`rate1`, `rate2`), exempt (`exempt`, part of the turnover, deducted), or no consideration
+ * at all (`subsidy`, `donation`: shown apart, never taxed). Null: not marked.
+ */
+export type VatClass = 'rate1' | 'rate2' | 'exempt' | 'subsidy' | 'donation';
+export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'subsidy', 'donation'];
+
+/**
  * An account. `donations`: an income account whose entries name a donor (their party); `openingOn`: the day a money
- * account is kept from.
+ * account is kept from; `vat`: what its credits are to VAT (income only).
  */
 export interface LedgerAccount {
   id: string; number: string | null; name: string; type: AccountType; role: LedgerRole | null; donations: boolean; openingOn: string | null; sort: number; active: boolean;
+  vat: VatClass | null;
 }
 export interface LedgerGroup { id: string; number: string; name: string }
 
@@ -103,3 +112,44 @@ export function openingLines(accountId: string, equityId: string, balance: numbe
     { accountId: equityId, debit: Math.max(-b, 0), credit: Math.max(b, 0) },
   ];
 }
+
+// ------------------------------------------------------------------ VAT at flat rates
+
+/**
+ * Whether and how an organization reports VAT at flat rates (net tax rates, the Saldosteuersatz or Pauschalsteuersatz
+ * in Switzerland): off unless switched on (`active`; switched off, the rest is kept). Its VAT number, the period it
+ * reports (`half` a year, a `quarter`), one or two rates in percent, the account the tax is booked to (an expense or
+ * an income account it reduces) and the liability it is owed on.
+ */
+export interface VatSettings {
+  active: boolean; number: string | null; period: 'half' | 'quarter'; rate1: number; rate2: number | null; taxAccountId: string | null; debtAccountId: string | null;
+}
+
+/** A period's VAT booked: its days, the tax, and the entry (cause `accounting.vat`, none for no tax). */
+export interface VatReturn { id: string; from: string; to: string; tax: number; entryId: string | null }
+
+/** A period's income per VAT class (credits less debits), and what lies on income accounts not marked. */
+export type VatTurnover = Record<VatClass | 'unmarked', number>;
+
+/** The periods of a year, each its first and last day. */
+export function vatPeriods(year: number, period: VatSettings['period']): { from: string; to: string }[] {
+  const ends = period === 'half' ? ['06-30', '12-31'] : ['03-31', '06-30', '09-30', '12-31'];
+  const starts = period === 'half' ? ['01-01', '07-01'] : ['01-01', '04-01', '07-01', '10-01'];
+  return starts.map((s, i) => ({ from: `${year}-${s}`, to: `${year}-${ends[i]}` }));
+}
+
+/** The income of the days `from` to `to` (both included) per VAT class; opening balances left out. */
+export function vatTurnover(accounts: readonly Pick<LedgerAccount, 'id' | 'type' | 'vat'>[], lines: readonly DatedLine[], from: string, to: string): VatTurnover {
+  const sums: VatTurnover = { rate1: 0, rate2: 0, exempt: 0, subsidy: 0, donation: 0, unmarked: 0 };
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  for (const l of lines) {
+    const a = byId.get(l.accountId);
+    if (!a || a.type !== 'income' || l.opening || l.bookedOn < from || l.bookedOn > to) continue;
+    sums[a.vat ?? 'unmarked'] += l.credit - l.debit;
+  }
+  for (const k of Object.keys(sums) as (keyof VatTurnover)[]) sums[k] = cents(sums[k]) || 0;
+  return sums;
+}
+
+/** The tax on a turnover at a rate in percent, to the cent. */
+export const vatTax = (turnover: number, rate: number) => cents((turnover * rate) / 100) || 0;

@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type {
-  AccountType, Chart, ChartAccount, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole,
+  AccountType, Chart, ChartAccount, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole, VatClass, VatReturn, VatSettings,
 } from '@apensum/shared/ledger';
 import type { Db } from './db.service';
 
 /** An account as a module adds it. `sort` left out: after the organization's last. */
 export interface LedgerAccountInput {
-  number: string | null; name: string; type: AccountType; role?: LedgerRole | null; donations?: boolean; openingOn?: string | null; sort?: number; active?: boolean;
+  number: string | null; name: string; type: AccountType; role?: LedgerRole | null; donations?: boolean; openingOn?: string | null; sort?: number; active?: boolean; vat?: VatClass | null;
 }
 
 /** What an entry says besides its lines. */
@@ -93,6 +93,21 @@ export interface LedgerProvider {
   closedYears(db: Db, orgId: string): Promise<Map<number, string>>;
   closeYear(db: Db, orgId: string, year: number, day: string): Promise<void>;
   reopenYear(db: Db, orgId: string, year: number): Promise<void>;
+
+  // ---------------------------------------------------------------- VAT at flat rates (optional per organization)
+  /** Whether and how the organization reports VAT; null when it never switched it on. */
+  vatSettings(db: Db, orgId: string): Promise<VatSettings | null>;
+  /** The settings as given (the module checks that the accounts are the organization's). */
+  setVatSettings(db: Db, orgId: string, s: VatSettings): Promise<void>;
+  /** The periods booked, by their first day. */
+  vatReturns(db: Db, orgId: string): Promise<VatReturn[]>;
+  /**
+   * A period's VAT booked: the return and, with tax, its entry (cause `accounting.vat` on the return, `lines`
+   * balanced); `period-booked` when the period is booked already.
+   */
+  bookVatReturn(db: Db, orgId: string, r: { from: string; to: string; tax: number }, entry: { bookedOn: string; text: string }, lines: readonly LedgerLine[]): Promise<LedgerResult<{ id: string }>>;
+  /** A return and its entry gone; `not-found`. */
+  unbookVatReturn(db: Db, orgId: string, id: string): Promise<LedgerResult>;
 }
 
 let PROVIDER: LedgerProvider | null = null;

@@ -386,6 +386,7 @@ export type { BookingLine } from '@apensum/shared/bookings';
 export { LedgerService, ledger, ledgerInstalled, type LedgerAccountInput, type LedgerEntryFields, type LedgerEntryFilter, type LedgerProvider, type LedgerResult } from './ledger.service';
 export type {
   AccountType, Chart, ChartAccount, ChartGroup, CostCentre, DatedLine, LedgerAccount, LedgerCause, LedgerEntry, LedgerGroup, LedgerLanguage, LedgerLine, LedgerParty, LedgerRole,
+  VatClass, VatReturn, VatSettings, VatTurnover,
 } from '@apensum/shared/ledger';
 // The core's lists as a member sees them, e.g. a list's inventory as PDF (docs/PLUGINS.md "Lists").
 export { ListsReadService } from './lists-read.service';

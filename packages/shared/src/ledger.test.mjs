@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { balanced, keepCostCentres, openingLines } from './ledger.ts';
+import { balanced, keepCostCentres, openingLines, vatPeriods, vatTax, vatTurnover } from './ledger.ts';
 
 test('an entry balances with two lines at least, each one side, debits equal to credits', () => {
   assert.equal(balanced([{ accountId: 'a', debit: 10.1, credit: 0 }, { accountId: 'b', debit: 0, credit: 10.1 }]), true);
@@ -23,4 +23,25 @@ test('an opening balance against the equity account, a negative one the other wa
   assert.deepEqual(openingLines('a', 'e', 100), [{ accountId: 'a', debit: 100, credit: 0 }, { accountId: 'e', debit: 0, credit: 100 }]);
   assert.deepEqual(openingLines('a', 'e', -5), [{ accountId: 'a', debit: 0, credit: 5 }, { accountId: 'e', debit: 5, credit: 0 }]);
   assert.deepEqual(openingLines('a', 'e', 0), []);
+});
+
+test('VAT periods: two halves or four quarters of a year', () => {
+  assert.deepEqual(vatPeriods(2026, 'half'), [{ from: '2026-01-01', to: '2026-06-30' }, { from: '2026-07-01', to: '2026-12-31' }]);
+  assert.equal(vatPeriods(2026, 'quarter').length, 4);
+  assert.deepEqual(vatPeriods(2026, 'quarter')[2], { from: '2026-07-01', to: '2026-09-30' });
+});
+
+test('VAT turnover per class in a period: income only, credits less debits, opening balances left out', () => {
+  const accounts = [
+    { id: 'bar', type: 'income', vat: 'rate1' }, { id: 'fees', type: 'income', vat: 'exempt' }, { id: 'gift', type: 'income', vat: 'donation' },
+    { id: 'other', type: 'income', vat: null }, { id: 'bank', type: 'asset', vat: null },
+  ];
+  const line = (accountId, bookedOn, debit, credit, opening = false) => ({ entryId: 'e', accountId, bookedOn, debit, credit, opening });
+  const lines = [
+    line('bar', '2026-03-01', 0, 1000.1), line('bar', '2026-04-01', 0.1, 0), line('bar', '2026-07-01', 0, 500),
+    line('fees', '2026-02-01', 0, 3000), line('gift', '2026-05-05', 0, 200), line('other', '2026-01-10', 0, 50), line('bank', '2026-03-01', 1000, 0),
+  ];
+  assert.deepEqual(vatTurnover(accounts, lines, '2026-01-01', '2026-06-30'), { rate1: 1000, rate2: 0, exempt: 3000, subsidy: 0, donation: 200, unmarked: 50 });
+  assert.equal(vatTax(1000, 6.2), 62);
+  assert.equal(vatTax(1234.55, 5.1), 62.96);
 });
