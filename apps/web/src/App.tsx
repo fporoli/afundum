@@ -694,6 +694,17 @@ export default function App() {
     setSession(null);
   }
 
+  // The navbar shows the page's entry: opened by a link, a bookmark or a notification, a page low in a long navbar
+  // would be highlighted out of sight. Only when it is out of view ('nearest'), after an opening group has unfolded.
+  const navRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const selected = navRef.current?.querySelector('.Mui-selected');
+      if (selected instanceof HTMLElement) selected.scrollIntoView({ block: 'nearest' });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [section, currentHash, permissionsVersion, mobileNavOpen]);
+
   if (session?.twoFactorSetupRequired) {
     return (
       <TwoFactorRequired
@@ -1266,7 +1277,7 @@ export default function App() {
           }}
         >
           {!isMobile && <Box sx={{ height: appBarHeight, flexShrink: 0 }} />}
-          {navList}
+          <Box ref={navRef}>{navList}</Box>
         </Drawer>
 
         <Box component="main" sx={{ flexGrow: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
