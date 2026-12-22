@@ -1264,8 +1264,11 @@ UPDATE events SET on_website = true
 WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND title IN ('Training', 'Vereinsversammlung', 'Weihnachtsessen')
   AND NOT EXISTS (SELECT 1 FROM websites WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c');
 INSERT INTO websites (organization_id, name, title, published, template, language, contact_email, background)
-VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Verein Social', true, 'friendly', 'de', 'admin@social.com', 'mountains')
+VALUES ('5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', 'social', 'Verein Social', true, 'friendly', 'de', 'admin@social.com', 'alps')
 ON CONFLICT DO NOTHING;
+-- The Alps photo (209) behind it; a site seeded before with the drawn mountains gets it too, one changed since keeps its own.
+UPDATE websites SET background = 'alps'
+WHERE organization_id = '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c' AND background = 'mountains' AND background_document_id IS NULL;
 INSERT INTO website_pages (id, organization_id, path, title, body, in_menu, sort_order)
 VALUES (pg_temp.seed_id('social:site:home'), '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c', '', 'Willkommen',
         E'Wir sind **Social**, ein kleiner Verein mit Training jeden Dienstag auf dem Sportplatz Allmend. Neue Gesichter sind immer willkommen.\n\n## Nächste Termine\n\n[[events]]\n\n## Mitmachen\n\nKomm unverbindlich an ein Training oder melde dich gleich an.\n\n[[club_join]]\n\n## Mithelfen\n\nFür unsere Anlässe brauchen wir Helferinnen und Helfer. Hier siehst du, wo noch Plätze frei sind; als Mitglied bekommst du deinen Link zum Eintragen per Mail.\n\n[[club_helpers]]\n\n[[library]]',
