@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Box, LinearProgress, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import dayjs, { type Dayjs } from 'dayjs';
-import { bookingsBanana, bookingsBexio, bookingsCsv, type BookingFile, type SourcedBookingLine } from '@apensum/shared/bookings';
+import { bookingsBanana, bookingsCsv, type SourcedBookingLine } from '@apensum/shared/bookings';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { Button } from './Button';
 import { PageHeader, TableEmptyRow } from './components';
@@ -32,7 +32,7 @@ export function lastMonth(today: string): [string, string] {
 /**
  * The booking export (docs/dev/FEATURES.md "Booking export"): what the modules hand over to the accounting for a
  * period (billing's invoices and payments, the expenses' payment runs, ...), each source only for who may see it, as
- * one file: a CSV that Abacus' import maps, Banana's import file, or the file importly.ch takes into Bexio. Read only.
+ * one file: a CSV that Bexio's and Abacus' imports map, or Banana's import file. Read only.
  */
 export default function BookingExport({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();
@@ -62,10 +62,11 @@ export default function BookingExport({ orgId, authHeaders }: { orgId: string; a
     setNotice(null);
     saveFile(bookingsCsv(lines), 'text/csv;charset=utf-8', name('csv'));
   }
-  function download(file: BookingFile, type: string, fileName: string) {
+  function downloadBanana() {
     setNotice(null);
+    const file = bookingsBanana(lines, base);
     if (!file.ok) { setNotice(t('bookingExport.otherCurrency', { currency: base, others: file.currencies.join(', ') })); return; }
-    saveFile(file.text, type, fileName);
+    saveFile(file.text, 'text/plain;charset=utf-8', name('txt'));
   }
 
   const picker = (label: string, value: string, set: (v: string) => void, min?: string) => (
@@ -90,11 +91,8 @@ export default function BookingExport({ orgId, authHeaders }: { orgId: string; a
           <Button size="small" variant="contained" startIcon={<DownloadIcon fontSize="small" />} disabled={!lines.length} onClick={downloadCsv}>
             {t('bookingExport.csv')}
           </Button>
-          <Button size="small" variant="outlined" startIcon={<DownloadIcon fontSize="small" />} disabled={!lines.length} onClick={() => download(bookingsBanana(lines, base), 'text/plain;charset=utf-8', name('txt'))}>
+          <Button size="small" variant="outlined" startIcon={<DownloadIcon fontSize="small" />} disabled={!lines.length} onClick={downloadBanana}>
             {t('bookingExport.banana')}
-          </Button>
-          <Button size="small" variant="outlined" startIcon={<DownloadIcon fontSize="small" />} disabled={!lines.length} onClick={() => download(bookingsBexio(lines, base), 'text/csv;charset=utf-8', `bookings-bexio-${from}-${to}.csv`)}>
-            {t('bookingExport.bexio')}
           </Button>
         </Box>
         {answer.loading && <LinearProgress />}
