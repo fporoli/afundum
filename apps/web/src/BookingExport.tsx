@@ -32,7 +32,7 @@ export function lastMonth(today: string): [string, string] {
 /**
  * The booking export (docs/dev/FEATURES.md "Booking export"): what the modules hand over to the accounting for a
  * period (billing's invoices and payments, the expenses' payment runs, ...), each source only for who may see it, as
- * one file: a CSV that Bexio's and Abacus' imports map, or Banana's import file. Read only.
+ * one file: a CSV that Abacus' import maps, or Banana's import file. Read only.
  */
 export default function BookingExport({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
   const { t, locale } = useI18n();

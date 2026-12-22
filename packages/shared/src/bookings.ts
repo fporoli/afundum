@@ -1,7 +1,7 @@
 /**
  * The booking export (docs/dev/FEATURES.md "Booking export"): what the modules hand over to the organization's
  * accounting for a period, one booking line each (a plugin's `bookings` sources, apps/api/src/bookings.service.ts),
- * written as one file: a generic CSV that Bexio's and Abacus' imports can map, or Banana's import file.
+ * written as one file: a generic CSV that Abacus' import can map, or Banana's import file.
  * Amounts are gross; the accounting software takes the VAT out by its code (the CSV also carries the VAT amount).
  * Pure, used by the API and the web. Keep it erasable TypeScript.
  */
