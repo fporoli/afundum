@@ -80,6 +80,8 @@ import { BalancesService } from './balances.service';
 import { FlowsService } from './flows.service';
 import { ProjectsService } from './projects.service';
 import { BillablesService } from './billables.service';
+import { BookingsService } from './bookings.service';
+import { BookingsController } from './bookings.controller';
 import { ReturnablesService } from './returnables.service';
 import { ListsReadService } from './lists-read.service';
 import { ProjectBillingService } from './project-billing.service';
@@ -228,6 +230,7 @@ const plugins = loadApiPlugins();
     OrgMailController,
     TestMailboxController,
     SentMailController,
+    BookingsController,
     ReceivedMailController,
     LinkedLoginsController,
     ExchangeRatesController,
@@ -258,6 +261,7 @@ const plugins = loadApiPlugins();
     FlowsService,
     ProjectsService,
     BillablesService,
+    BookingsService,
     ReturnablesService,
     ListsReadService,
     ProjectBillingService,

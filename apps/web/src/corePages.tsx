@@ -37,8 +37,9 @@ import {
   WebIcon,
   ChecklistIcon,
   SendIcon,
+  MenuBookIcon,
 } from './icons';
-import { PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
+import { PLUGIN_BOOKING_OBJECTS, PLUGIN_DOCUMENT_CATEGORIES } from './plugins';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 
 const Home = lazy(() => import('./Home'));
@@ -73,6 +74,7 @@ const Documents = lazy(() => import('./Documents'));
 const Directory = lazy(() => import('./Directory'));
 const News = lazy(() => import('./News'));
 const ImportExport = lazy(() => import('./ImportExport'));
+const BookingExport = lazy(() => import('./BookingExport'));
 const SuperAdminHome = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminHome })));
 const SuperAdminLicenses = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminLicenses })));
 const SuperAdminAi = lazy(() => import('./SuperAdmin').then((m) => ({ default: m.SuperAdminAi })));
@@ -450,6 +452,16 @@ export const CORE_PAGES: AppPage[] = [
     allowedByRole: (r) => r.isHr,
     nav: { group: 'administration', label: 'nav.importExport', icon: <ImportExportIcon fontSize="small" /> },
     render: (c) => <ImportExport orgId={c.orgId} isAdmin={c.roles.isAdmin} isHr={c.roles.isHr} authHeaders={c.authHeaders} />,
+  },
+  // The booking export (docs/dev/FEATURES.md "Booking export"): no object of its own; whoever sees one of the modules'
+  // bookings (their objects, e.g. nav.billing) opens it, and sees only those. Without a module that books, no page.
+  {
+    section: 'bookingExport',
+    hash: '#/booking-export',
+    alsoNeeds: () => PLUGIN_BOOKING_OBJECTS,
+    allowedByRole: (r) => r.isHr || r.isBillingAdmin,
+    nav: { group: 'administration', label: 'nav.bookingExport', icon: <MenuBookIcon fontSize="small" />, after: 'importExport' },
+    render: (c) => <BookingExport orgId={c.orgId} authHeaders={c.authHeaders} />,
   },
   {
     section: 'audit',

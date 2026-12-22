@@ -29,6 +29,7 @@ import type { CalendarAnswerHandler, CalendarItemSource, CalendarPeopleSource } 
 import type { ListKeeperSource } from './list-keepers';
 import type { TriggerSource } from './triggers';
 import type { BillableSource } from './billables.service';
+import type { BookingSource } from './bookings.service';
 import type { ReturnableSource } from './returnables.service';
 import type { DemoCompanyContext, DemoCompanyPart } from './demo-company-part';
 import type { VaultObjectSource } from './vault.service';
@@ -191,6 +192,11 @@ export interface ApiPlugin {
    * BillablesService, never this plugin's tables (docs/PLUGINS.md "Billables").
    */
   billables?: BillableSource[];
+  /**
+   * What it hands over to the organization's accounting (e.g. billing's invoices and payments): the core's booking
+   * export puts the sources' lines of a period into one file (docs/PLUGINS.md "Bookings").
+   */
+  bookings?: BookingSource[];
   /**
    * What it lends people (e.g. hrplus's inventory): what a person still has and taking it back, for other modules
    * through ReturnablesService, never this plugin's tables (docs/PLUGINS.md "Returnables").
@@ -367,6 +373,9 @@ export { CustomersService, type CustomerNoteInput, type CustomerRecord } from '.
 // Billables: what modules offer to bill (expenses), read by another module (billing) through the core only.
 export { BillablesService, type BillableItem, type BillableSource } from './billables.service';
 export { ReturnablesService, type ReturnableItem, type ReturnableSource } from './returnables.service';
+// Bookings: what modules hand over to the accounting, put into one file by the core's booking export.
+export { BOOKING_LANGS, type BookingLang, type BookingSource, type BookingSourceResult } from './bookings.service';
+export type { BookingLine } from '@apensum/shared/bookings';
 // The core's lists as a member sees them, e.g. a list's inventory as PDF (docs/PLUGINS.md "Lists").
 export { ListsReadService } from './lists-read.service';
 export { ProjectBillingService, PROJECT_BILLING_STATES, type ProjectBillingSource, type ProjectBillingState, type ProjectBillingStatus } from './project-billing.service';

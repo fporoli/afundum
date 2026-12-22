@@ -182,6 +182,11 @@
       "types": "./dist/customers.d.ts",
       "default": "./dist/customers.js"
     },
+    "./bookings": {
+      "source": "./src/bookings.ts",
+      "types": "./dist/bookings.d.ts",
+      "default": "./dist/bookings.js"
+    },
     "./vault": {
       "source": "./src/vault.ts",
       "types": "./dist/vault.d.ts",

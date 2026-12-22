@@ -293,6 +293,11 @@ export interface WebPlugin {
   teamViews?: PluginTeamView[];
   /** Document categories on the Documents page. */
   documentCategories?: PluginDocumentCategory[];
+  /**
+   * The objects whose holders see its bookings (its API part's `bookings` sources' `objects`, e.g. `nav.billing`): who
+   * holds one gets the core's Booking export page.
+   */
+  bookingObjects?: string[];
   /** @deprecated Not shown since the ZIP export is gone; goes with the next PLUGIN_API_VERSION. */
   backupCounts?: Record<string, string>;
   /** Reports on the Reports page. */

@@ -127,10 +127,11 @@ const ASSISTANT_PANEL_WIDTH = 380;
 function isSectionAllowed(sec: Section, flags: RoleFlags, permissions: Set<string> | null): boolean {
   const page = pageOf(sec);
   if (!page) return false;
-  if (!page.object) return true;
+  // A page without an object of its own may still need one of others (alsoNeeds), e.g. the booking export.
+  if (!page.object && !page.alsoNeeds) return true;
   if (permissions) {
     const also = typeof page.alsoNeeds === 'function' ? page.alsoNeeds() : page.alsoNeeds ? [page.alsoNeeds] : null;
-    return holdsAny(permissions, page.object) && (!also || also.some((o) => holdsAny(permissions, o)));
+    return (!page.object || holdsAny(permissions, page.object)) && (!also || also.some((o) => holdsAny(permissions, o)));
   }
   return page.allowedByRole ? page.allowedByRole(flags) : true;
 }

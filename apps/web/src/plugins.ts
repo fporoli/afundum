@@ -102,6 +102,8 @@ export const PLUGIN_SITE_HOMES: readonly { module: string; siteHome: (slug: stri
 export const PLUGIN_WORKFLOW_KINDS: readonly PluginWorkflowKind[] = [...CORE_WORKFLOW_KINDS, ...WEB_PLUGINS.flatMap((p) => p.workflowKinds ?? [])];
 export const PLUGIN_TEAM_VIEWS: readonly PluginTeamView[] = WEB_PLUGINS.flatMap((p) => p.teamViews ?? []);
 export const PLUGIN_DOCUMENT_CATEGORIES: readonly PluginDocumentCategory[] = WEB_PLUGINS.flatMap((p) => p.documentCategories ?? []);
+/** Who holds one of these sees the Booking export page (the plugins' `bookingObjects`). */
+export const PLUGIN_BOOKING_OBJECTS: readonly string[] = [...new Set(WEB_PLUGINS.flatMap((p) => p.bookingObjects ?? []))];
 export const PLUGIN_NOTIFICATION_SECTIONS: Readonly<Record<string, string>> = Object.assign({}, ...WEB_PLUGINS.map((p) => p.notificationSections ?? {}));
 export const PLUGIN_ENCRYPTED_FIELDS: readonly EncryptedField[] = WEB_PLUGINS.flatMap((p) => p.encryptedFields ?? []);
 export const PLUGIN_NOTIFICATION_PAGES: Readonly<Record<string, (id: string) => string>> = Object.assign({}, ...WEB_PLUGINS.map((p) => p.notificationPages ?? {}));

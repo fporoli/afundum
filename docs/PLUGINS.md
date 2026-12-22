@@ -23,8 +23,8 @@ plugins/<id>/
   tsconfig.api.json   the build: api/ -> dist/api (against the core's built declarations)
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
-  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore })
-  web/index.tsx       export default defineWebPlugin({ id, texts, informalTexts, pages, navGroups, usesOrgSettings, orgSettings, publicRoutes, workflowKinds, teamViews, documentCategories, backupCounts, reports, notificationSections, notificationPages, encryptedFields, projectDialog, projectActions, customerCards, customerTabs, customerFiles, homeCards, stepActions })
+  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, bookings, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore })
+  web/index.tsx       export default defineWebPlugin({ id, texts, informalTexts, pages, navGroups, usesOrgSettings, orgSettings, publicRoutes, workflowKinds, teamViews, documentCategories, bookingObjects, backupCounts, reports, notificationSections, notificationPages, encryptedFields, projectDialog, projectActions, customerCards, customerTabs, customerFiles, homeCards, stepActions })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
   test/*.test.ts      API tests (tsx, node:test), like test/api
@@ -396,6 +396,12 @@ The web part uses the contract's `EsignDialog` (`endToEnd` asks the person to co
 A plugin offers what may be billed to a customer (`billables: BillableSource[]` in its API plugin; `apps/api/src/billables.service.ts`): each source has a `kind` (named like the plugin, `<id>`), an optional `module` that must be on, `open` (what is ready to bill on given projects, one subproject, up to a date) and `byIds` (its records by id, for what was billed or written off).\
 Whoever bills (a billing module) asks `BillablesService` (`open`, `byIds`, `kinds`), never the owner's tables; a source of a module switched off offers nothing, one that fails is logged and left out.\
 An item carries the project, the date, the text the customer may see (never an internal note), amount and currency, the person, and its receipt (a core `documents` id, read through `DocumentsService`).
+
+## Bookings
+
+A plugin hands over what its records mean for the organization's accounting (`bookings: BookingSource[]` in its API plugin; `apps/api/src/bookings.service.ts`, the core's booking export, docs/dev/FEATURES.md "Booking export"): each source has a `key` (named like the plugin; the CSV's Source column), a `caption` (a text key of the plugin), the `objects` whose holders (`see`) get its lines, an optional `module` that must be on (the plugin's own when not given) and `lines(db, { orgId, from, to, lang })`.\
+`lines` answers `{ ok: true, lines }` (each a `BookingLine` of `@apensum/shared/bookings`: date, document, description in `lang`, debit and credit account, gross amount, currency, VAT code and amount, cost centre) or `{ ok: false, problem: { key, vars } }` when it cannot book (an account missing), a text key of the plugin's dictionaries; one that throws is logged and named, the others still come.\
+The web part names the same objects in `bookingObjects`: who holds one gets the Booking export page.
 
 ## Returnables
 

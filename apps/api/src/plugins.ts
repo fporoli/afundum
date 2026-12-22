@@ -1,5 +1,6 @@
 import { registerMembersPage } from './members-page';
 import { registerBillableSource } from './billables.service';
+import { registerBookingSource } from './bookings.service';
 import { registerReturnableSource } from './returnables.service';
 import { registerProjectBillingSource } from './project-billing.service';
 import { registerVaultObjects } from './vault.service';
@@ -141,6 +142,7 @@ export function pluginNames(manifest: PluginManifest, plugin: ApiPlugin | undefi
   for (const f of plugin?.forms ?? []) names.push({ kind: 'form', name: f.id });
   for (const t of plugin?.assistantTools ?? []) names.push({ kind: 'assistant tool', name: t.name });
   for (const b of plugin?.billables ?? []) names.push({ kind: 'billable kind', name: b.kind });
+  for (const b of plugin?.bookings ?? []) names.push({ kind: 'booking source', name: b.key });
   for (const v of plugin?.vaultObjects ?? []) names.push({ kind: 'vault object kind', name: v.kind });
   for (const e of plugin?.esignSources ?? []) names.push({ kind: 'e-signature source', name: e.kind });
   for (const h of plugin?.historySources ?? []) names.push({ kind: 'history table', name: h.table });
@@ -225,6 +227,7 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
       if (plugin.eventAudiences) registerEventAudiences(manifest.module?.id ?? manifest.id, plugin.eventAudiences);
       if (plugin.listKeepers) registerListKeepers(manifest.module?.id ?? manifest.id, plugin.listKeepers);
       for (const source of plugin.billables ?? []) registerBillableSource(source);
+      for (const source of plugin.bookings ?? []) registerBookingSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       for (const source of plugin.returnables ?? []) registerReturnableSource({ ...source, module: source.module ?? manifest.module?.id ?? manifest.id });
       if (plugin.projectBilling) registerProjectBillingSource(plugin.projectBilling);
       for (const source of plugin.vaultObjects ?? []) registerVaultObjects(source);
