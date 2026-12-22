@@ -72,6 +72,11 @@ export const PLUGIN_NAV_GROUPS: readonly PluginNavGroup[] = WEB_PLUGINS.flatMap(
 export const PLUGIN_ORG_SETTINGS: readonly PluginSettingsSection[] = WEB_PLUGINS.flatMap((p) => p.orgSettings ?? []);
 /** A plugin's module (its manifest's `apensum.module.id`), or null when it has none (always there). */
 const moduleOf = (plugin: WebPlugin): string | null => PLUGIN_MANIFESTS.find((m) => m.id === plugin.id)?.module ?? null;
+/** The module of each plugin page whose plugin has one (the menu's editor leaves out the pages of modules that are off). */
+export const PLUGIN_PAGE_MODULES: Readonly<Record<string, string>> = Object.fromEntries(WEB_PLUGINS.flatMap((p) => {
+  const module = moduleOf(p);
+  return module ? (p.pages ?? []).map((page) => [page.section, module] as const) : [];
+}));
 /** The core's pages the plugins' groups take in while their module is on (PluginNavGroup.adopts, navigation.ts adoptPages). */
 export const PLUGIN_NAV_ADOPTIONS: readonly NavAdoption[] = WEB_PLUGINS.flatMap((p) => {
   const module = moduleOf(p);

@@ -40,7 +40,8 @@ import { DesignModeNotice, DesignModeProvider, useDesignAccess } from './designM
 import NotificationBell from './NotificationBell';
 import { useNotifications, type Notification } from './useNotifications';
 import { ORG_PLACE_EVENT, formatDurationMinutes, notifyFormatPlace, setFormatPlace, type OrgPlaceDetail } from './localeFormat';
-import { PLUGIN_NAV_ADOPTIONS, PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_PAGES, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
+import { PLUGIN_NAV_ADOPTIONS, PLUGIN_NAV_GROUPS, PLUGIN_NOTIFICATION_PAGES, PLUGIN_NOTIFICATION_SECTIONS, PLUGIN_PAGE_MODULES, PLUGIN_PAGES, PLUGIN_WORKFLOW_KINDS } from './plugins';
+import { MODULES } from '@apensum/shared/modules';
 import { ProductMark } from './ProductMark';
 import InstanceInfo from './InstanceInfo';
 import { ReadOnlyModuleNotice } from './ReadOnlyModuleNotice';
@@ -101,6 +102,12 @@ function navTreeFor(permissions: Set<string> | null, modules: Set<string> | null
     trees.set(kind, tree);
   }
   return tree;
+}
+/** The module a page belongs to: its plugin's, else the core module that holds its object; none: always there. */
+const CORE_OBJECT_MODULES = new Map(MODULES.flatMap((m) => m.objects.map((o) => [o, m.id] as const)));
+function moduleOfPage(section: string): string | undefined {
+  const page = PAGES.find((p) => p.section === section);
+  return PLUGIN_PAGE_MODULES[section] ?? (page?.object ? CORE_OBJECT_MODULES.get(page.object) : undefined);
 }
 const { toHash: SECTION_TO_HASH, toSection: HASH_TO_SECTION } = sectionHashes(PAGES);
 
@@ -822,9 +829,13 @@ export default function App() {
   }));
   // Laid out by the organization's own menu, if it has one.
   const NAV_GROUPS = navGroupsOf(applyNavLayout(NAV_TREE, navLayout), navLayout);
+  // The editor of the organization's menu shows every page of the modules that are on, those the caller may not open
+  // marked (`disabled`): whoever arranges the menu arranges it for everyone.
+  const moduleOn = (section: string) => { const m = moduleOfPage(section); return !m || !modules || modules.has(m); };
   const navMenu: NavMenuValue = {
     defaults: navGroupsOf(NAV_TREE)
-      .map((g) => ({ id: g.id, header: g.header, items: g.items.filter((n) => n.visible).map((n) => ({ section: n.section, label: n.label, icon: n.icon })) }))
+      .map((g) => ({ id: g.id, header: g.header, items: g.items.filter((n) => n.visible || moduleOn(n.section))
+        .map((n) => ({ section: n.section, label: n.label, icon: n.icon, ...(n.visible ? {} : { disabled: true }) })) }))
       .filter((g) => g.items.length > 0),
     layout: navLayout,
     setLayout: setNavLayout,

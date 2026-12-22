@@ -42,7 +42,8 @@ function move<T>(list: T[], from: number, to: number): T[] {
 /**
  * Organization settings -> Menü: the organization's own menu. Its areas in order (renamed, new ones added, empty ones
  * removed) and the pages in each (moved up, down or to another area, renamed, left out of the menu); a page not
- * named stays where the default menu puts it, and who may not open a page still does not see it. Saved for everyone (PUT nav-layout); "Reset" goes back
+ * named stays where the default menu puts it, and who may not open a page still does not see it. It lists every page
+ * of the modules that are on, those the caller may not open in light red (NavMenuEntry.disabled), to be arranged too. Saved for everyone (PUT nav-layout); "Reset" goes back
  * to the default menu.
  */
 export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: string; authHeaders: () => Promise<Record<string, string>> }) {
@@ -107,6 +108,9 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
     <Box sx={{ display: 'grid', gap: 2 }}>
       <Typography variant="body2" color="text.secondary">{t('navLayout.intro')}</Typography>
       {layout && !dirty && <Alert severity="info" sx={{ py: 0 }}>{t('navLayout.custom')}</Alert>}
+      {draft.some((g) => g.items.some((i) => i.disabled)) && (
+        <Typography variant="body2" sx={{ color: 'error.light' }}>{t('navLayout.notForYouHint')}</Typography>
+      )}
       <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(auto-fill, minmax(360px, 1fr))' }, alignItems: 'start' }}>
         {draft.map((g, gi) => (
           <Paper key={g.id} variant="outlined" sx={{ p: 1.5, display: 'grid', gap: 1 }}>
@@ -136,17 +140,19 @@ export default function NavLayoutSettings({ orgId, authHeaders }: { orgId: strin
             {g.items.map((item, ii) => {
               const off = hidden.includes(item.section);
               const always = NAV_ALWAYS_SHOWN.includes(item.section);
+              // A page the caller may not open: shown in light red, arranged like the others.
+              const notMine = !!item.disabled;
               return (
-              <Box key={item.section} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 0.5 }}>
-                <Box sx={{ display: 'flex', color: 'text.secondary', width: 24, opacity: off ? 0.4 : 1 }}>{item.icon}</Box>
+              <Box key={item.section} title={notMine ? t('navLayout.notForYou') : undefined} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 0.5 }}>
+                <Box sx={{ display: 'flex', color: notMine ? 'error.light' : 'text.secondary', width: 24, opacity: off ? 0.4 : 1 }}>{item.icon}</Box>
                 <TextField variant="standard" size="small" value={names[item.section] ?? ''} placeholder={item.label}
                   aria-label={t('navLayout.entryName')}
                   slotProps={{ input: { disableUnderline: true }, htmlInput: { maxLength: MAX_NAV_GROUP_TITLE, title: t('navLayout.entryName') } }}
                   onChange={(e) => { setNames({ ...names, [item.section]: e.target.value }); edited(); }}
                   sx={{ flexGrow: 1, minWidth: 0, opacity: off ? 0.5 : 1,
                     '& .MuiInputBase-root': { borderRadius: 1, px: 0.5, '&:hover, &.Mui-focused': { bgcolor: 'action.hover' } },
-                    '& input': { fontSize: '0.875rem', py: 0.25, textDecoration: off ? 'line-through' : 'none' },
-                    '& input::placeholder': { opacity: 1, color: 'text.primary' } }} />
+                    '& input': { fontSize: '0.875rem', py: 0.25, textDecoration: off ? 'line-through' : 'none', color: notMine ? 'error.light' : undefined },
+                    '& input::placeholder': { opacity: 1, color: notMine ? 'error.light' : 'text.primary' } }} />
                 <Tooltip title={t(always ? 'navLayout.alwaysShown' : off ? 'navLayout.show' : 'navLayout.hide')}>
                   <span>
                     <IconButton size="small" disabled={always}

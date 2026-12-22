@@ -6,6 +6,8 @@ export interface NavMenuEntry {
   section: string;
   label: string;
   icon?: ReactNode;
+  /** The caller may not open it (the editor shows it marked; the menu leaves it out for them). */
+  disabled?: boolean;
 }
 
 /** A group (area) of the default menu as the caller sees it: only those with an entry for them. */
