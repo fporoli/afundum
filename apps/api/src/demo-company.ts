@@ -423,7 +423,7 @@ class DemoCompany {
     this.people.push(founder);
     // SQL: the installed modules' licences (the operator's: the demo shows them all), and a set-up company's settings (its
     // rules written down as the defaults they are, so the setup checklist is done), as the demo seed has them.
-    const modules = loadedDemoModules().map((m) => m.module);
+    const modules = loadedDemoModules().flatMap((m) => (m.module ? [m.module] : []));
     for (const mod of modules) {
       await this.q(`INSERT INTO organization_licenses (organization_id, module_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [this.org, mod]);
     }

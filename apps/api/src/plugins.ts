@@ -152,9 +152,9 @@ export function pluginNames(manifest: PluginManifest, plugin: ApiPlugin | undefi
 }
 
 /** The modules of the plugins loaded at startup (AppModule) and their parts in the demo company (demo-company.ts). */
-let DEMO_MODULES: { module: string; demoCompany?: ApiPlugin['demoCompany'] }[] = [];
+let DEMO_MODULES: { module: string | null; demoCompany?: ApiPlugin['demoCompany'] }[] = [];
 
-export function loadedDemoModules(): readonly { module: string; demoCompany?: ApiPlugin['demoCompany'] }[] {
+export function loadedDemoModules(): readonly { module: string | null; demoCompany?: ApiPlugin['demoCompany'] }[] {
   return DEMO_MODULES;
 }
 
@@ -259,7 +259,8 @@ export function loadApiPlugins(dir = pluginsDir()): LoadedPlugins {
         if (!manifest.dbSchema) throw new Error(`Plugin ${manifest.id}: restore needs apensum.dbSchema (its tables in a schema of its own)`);
         registerRestoreSource(manifest.id, manifest.module?.id ?? manifest.id, manifest.dbSchema, plugin.restore);
       }
-      DEMO_MODULES.push({ module: manifest.module?.id ?? manifest.id, demoCompany: plugin.demoCompany });
+      // Its module, if it has one (a plugin without, such as the website's chatbot, is no module to license or switch on).
+      DEMO_MODULES.push({ module: manifest.module?.id ?? null, demoCompany: plugin.demoCompany });
     }
     loaded.ids.push(manifest.id);
   }
