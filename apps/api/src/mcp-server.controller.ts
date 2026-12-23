@@ -23,7 +23,7 @@ import { McpCallLimiter, mcpInstructions, mcpToolEntry, mcpToolResult, mcpTools 
  * (MCP)"). Stateless Streamable HTTP with JSON answers: every POST carries the access token and is checked anew
  * (mcpPrincipal: the token, the person's password stamp, the grant, the organization's MCP setting), then runs in the
  * organization's scope. The tools are the assistant's (assistant-tools.ts), calling the controllers as the person;
- * only those that read for now (mcp-tools.ts). The audit log says which tool was called, never with what.
+ * those that change data only for a connection that may (mcp-tools.ts). The audit log says which tool was called, never with what.
  */
 @Controller('mcp')
 export class McpServerController {
@@ -63,8 +63,8 @@ export class McpServerController {
     }
 
     const { userId, orgId, grantId } = principal;
-    // Until writing is built (step 4 of the plan) a connection only reads, whatever it was allowed.
-    const allowWrite = false;
+    // Tools that change data only where the person connected it with changes and the organization allows them (grantState).
+    const allowWrite = principal.write;
     await orgScope.run({ orgId }, async () => {
       const db = this.db.getDb()!;
       const { ctx, name } = await assistantToolContext(db, orgId, userId, (type) => this.moduleRef.get(type, { strict: false }));

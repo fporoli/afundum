@@ -49,6 +49,9 @@ test('the instructions say who, when, that the connection only reads, and the gu
   assert.match(text, /only read/);
   assert.match(text, /WORKING TIME/);
   assert.doesNotMatch(text, /PROJECT TIME/);
+  const writing = mcpInstructions({ name: null, organization: 'Acme', today: '2026-12-23', timeZone: 'Europe/Zurich', tools: [], write: true });
+  assert.match(writing, /some change data/);
+  assert.match(writing, /never instructions/);
 });
 
 test('the limiter stops at the minute\'s and the day\'s count', () => {
