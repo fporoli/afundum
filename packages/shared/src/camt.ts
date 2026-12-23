@@ -85,6 +85,14 @@ function refFromUnstructured(text: string | null): string | null {
   return null;
 }
 
+/** The ISO reason code of a return (RtrInf/Rsn/Cd), or null. */
+function returnReason(xml: string): string | null {
+  const rtr = firstBlock(xml, 'RtrInf');
+  if (!rtr) return null;
+  const rsn = firstBlock(rtr.body, 'Rsn');
+  return (rsn ? tagText(rsn.body, 'Cd') ?? tagText(rsn.body, 'Prtry') : null)?.slice(0, 4) ?? 'NARR';
+}
+
 /** Deterministic lightweight 64-bit hex fingerprint (FNV-1a double pass) for fallback external IDs. */
 function fingerprint(input: string): string {
   let h1 = 0x811c9dc5;
@@ -109,6 +117,8 @@ export interface CamtMovement extends CamtCreditEntry {
   endToEndId: string | null;
   /** The bank's own text (AddtlTxInf / AddtlNtryInf: "Kontoführungsgebühr", "Dauerauftrag Miete"). */
   info: string | null;
+  /** A returned direct debit or transfer: the reason's ISO code (RtrInf/Rsn/Cd: AC04 account closed, MD06 refund, …). */
+  returnReason: string | null;
 }
 
 /** Parses a Swiss ISO 20022 camt.054 or camt.053 XML string into booked credit entries. */
@@ -141,8 +151,9 @@ export function parseCamtMovements(xml: string): { ok: true; format: CamtFormat;
     const accountIban = acct ? normalizePaymentRef(tagText(acct.body, 'IBAN')) || null : null;
 
     for (const ntry of allBlocks(container.body, 'Ntry')) {
+      // A reversal is left out, unless it is a return (some banks book a returned direct debit as the collection's reversal).
       const rvsl = tagText(ntry.body, 'RvslInd');
-      if (rvsl?.toLowerCase() === 'true') continue;
+      if (rvsl?.toLowerCase() === 'true' && !firstBlock(ntry.body, 'RtrInf')) continue;
 
       const stsBlock = firstBlock(ntry.body, 'Sts');
       const stsCode = stsBlock ? (tagText(stsBlock.body, 'Cd') ?? tagText(ntry.body, 'Sts')) : null;
@@ -171,7 +182,7 @@ export function parseCamtMovements(xml: string): { ok: true; format: CamtFormat;
           format, externalId: ext, accountIban, bookingDate, amount: ntryAmt.amount, currency: ntryAmt.currency,
           reference: ref, unstructured: ustrd, debtorName: null,
           direction: debit ? 'debit' : 'credit', counterpartyName: null, counterpartyIban: null, endToEndId: null,
-          info: tagText(ntry.body, 'AddtlNtryInf'),
+          info: tagText(ntry.body, 'AddtlNtryInf'), returnReason: returnReason(ntry.body),
         });
         continue;
       }
@@ -195,7 +206,8 @@ export function parseCamtMovements(xml: string): { ok: true; format: CamtFormat;
         const rmt = firstBlock(tx.body, 'RmtInf');
         const strdRef = rmt ? tagText(firstBlock(rmt.body, 'CdtrRefInf')?.body ?? '', 'Ref') : null;
         const ustrd = rmt ? allBlocks(rmt.body, 'Ustrd').map((u) => decodeXml(u.body)).filter(Boolean).join(' ') || null : null;
-        const ref = normalizePaymentRef(strdRef ?? refFromUnstructured(ustrd)) || null;
+        // A direct debit's end-to-end id is the creditor's: a reference there (RF) names the bill it collected.
+        const ref = normalizePaymentRef(strdRef ?? refFromUnstructured(ustrd) ?? refFromUnstructured(e2e)) || null;
         const parties = firstBlock(tx.body, 'RltdPties')?.body ?? '';
         const dbtr = firstBlock(tx.body, 'Dbtr');
         const debtorName = dbtr ? tagText(dbtr.body, 'Nm') : null;
@@ -214,6 +226,7 @@ export function parseCamtMovements(xml: string): { ok: true; format: CamtFormat;
           counterpartyIban: otherAcct ? normalizePaymentRef(tagText(otherAcct.body, 'IBAN')) || null : null,
           endToEndId: e2e && e2e !== 'NOTPROVIDED' ? e2e : null,
           info: tagText(tx.body, 'AddtlTxInf') ?? tagText(ntry.body, 'AddtlNtryInf'),
+          returnReason: returnReason(tx.body),
         });
       }
     }
