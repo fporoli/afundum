@@ -127,6 +127,11 @@
       "types": "./dist/pain001.d.ts",
       "default": "./dist/pain001.js"
     },
+    "./einvoice": {
+      "source": "./src/einvoice.ts",
+      "types": "./dist/einvoice.d.ts",
+      "default": "./dist/einvoice.js"
+    },
     "./sepaDebit": {
       "source": "./src/sepa-debit.ts",
       "types": "./dist/sepa-debit.d.ts",
