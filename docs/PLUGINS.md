@@ -316,9 +316,10 @@ Assignees name departments and teams by their code (`department:<code>`, `team:<
 
 ## AI assistant tools
 
-`assistantTools: [{ name, description, parameters, object?, run(args, ctx) }]` gives the assistant (header sparkle button) tools for the plugin's data.\
+`assistantTools: [{ name, description, parameters, object?, readOnly?, destructive?, run(args, ctx) }]` gives the assistant (header sparkle button) tools for the plugin's data, and the AI clients people connect (MCP, docs/dev/AI.md).\
 Names start with the plugin's id (`notes_add`).\
 A tool is offered only to whoever may see `object` (a module switched off hides it).\
+Mark a tool that only reads `readOnly: true`: a client that may only read gets only those; one that removes or undoes something `destructive: true` (the client asks before).\
 `run` calls the plugin's own controller method as the caller, `ctx.get(MyController).create(ctx.orgId, body, ctx.req)`, so the endpoint's checks run unchanged; it returns `{ data, action? }` (`data` goes to the model, `action` is a line in the "done" list).\
 `ctx` also has `today`, `timeZone`, `instant(date, 'HH:MM')`, `local(iso)`, `findPerson(name)` and `findProject(name)`.\
 Never read or write the database around the controller's checks.\

@@ -55,6 +55,13 @@ export interface AssistantTool {
    * switched off hides it). The controller checks every call anyway.
    */
   object?: string;
+  /**
+   * It only reads: offered to AI clients that may only read (MCP, docs/dev/AI.md). A tool without it may change data
+   * and is offered to a client only where the person and the organization allow changes.
+   */
+  readOnly?: boolean;
+  /** It may remove or undo something (MCP's `destructiveHint`: the client asks before). */
+  destructive?: boolean;
   run(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult>;
 }
 

@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { chatErrorCode, retryStaleConnection } from './ai-client';
 import { AiBudgetService, ASSISTANT_KIND, azureOpenAiAvailable, chatParams, targetChf, targetClient, targetEstimateChf, type ChatTarget } from './ai-budget.service';
-import { DbService } from './db.service';
+import { DbService, type Db } from './db.service';
 import { can } from './access';
 import { users } from './db/schema';
 import { registerCoreAssistantTools } from './assistant-core-tools';
@@ -43,13 +43,27 @@ export async function offeredTools(
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** The day as the instructions name it: 'Monday 2026-12-21'. */
+export function namedDay(today: string): string {
+  return `${WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()]} ${today}`;
+}
+
 /** The system prompt: who and when, and the app's terms the model must keep apart. */
 export function assistantSystemPrompt(input: { today: string; timeZone: string; role: string; name: string | null; tools: string[] }): string {
-  const weekday = WEEKDAYS[new Date(`${input.today}T12:00:00Z`).getUTCDay()];
-  const has = (prefix: string) => input.tools.some((t) => t.startsWith(prefix));
-  const lines = [
-    `You are the assistant of ${PRODUCT.name}, a Swiss business app. Today is ${weekday} ${input.today}. Times are local wall-clock times in ${input.timeZone} (24h).`,
+  return [
+    `You are the assistant of ${PRODUCT.name}, a Swiss business app. Today is ${namedDay(input.today)}. Times are local wall-clock times in ${input.timeZone} (24h).`,
     `You talk to ${input.name ?? 'a user'}, whose role in this organization is "${input.role}". Answer in the user's language, briefly.`,
+    ...assistantGuide(input.tools),
+  ].join('\n');
+}
+
+/**
+ * The app's terms the model must keep apart and how to use the tools, for the tools offered: the assistant's system
+ * prompt and the MCP server's instructions (mcp-server.controller.ts) share them.
+ */
+export function assistantGuide(tools: string[]): string[] {
+  const has = (prefix: string) => tools.some((t) => t.startsWith(prefix));
+  const lines = [
     'The app keeps these apart; never mix them up:',
     has('work_time') ? '- WORKING TIME (Arbeitszeit, Präsenz, attendance, check-in/check-out): when the person was at work. Overtime, balances and the monthly timesheet come from it. Tools work_time_*.' : '',
     has('project_time') ? '- PROJECT TIME (Projektzeit, hours on a project): what the hours were spent on. Recorded separately and does not count as attendance. Tools project_time_*, projects_list.' : '',
@@ -70,7 +84,24 @@ export function assistantSystemPrompt(input: { today: string; timeZone: string; 
     'Deleting, withdrawing, approving or rejecting only when the user asked for that specific item. ' +
       'After changes, report exactly what was saved and what failed, with dates and times. Do not invent data: look it up.',
   ];
-  return lines.filter(Boolean).join('\n');
+  return lines.filter(Boolean);
+}
+
+/** What a tool runs with for a person in an organization (their zone, today there, the app's controllers as them). */
+export async function assistantToolContext(db: Db, orgId: string, callerId: string, get: <T>(type: Type<T>) => T): Promise<{ ctx: AssistantToolContext; name: string | null }> {
+  const [me] = await db.select({ name: users.display_name, timezone: users.timezone }).from(users).where(eq(users.id, callerId));
+  const timeZone = assistantZone(me?.timezone, await orgTimeZone(db, orgId));
+  const today = zonedLocal(clock.now(), timeZone).date;
+  const ctx: AssistantToolContext = {
+    db, orgId, callerId, timeZone, today,
+    req: { user: { kind: 'local', sub: callerId } },
+    get,
+    findPerson: (text) => findOrgMember(db, orgId, text),
+    findProject: (text) => findOrgProject(db, orgId, text),
+    instant: (date, time) => zonedInstant(date, time, timeZone),
+    local: (instant) => zonedLocal(instant, timeZone),
+  };
+  return { ctx, name: me?.name ?? null };
 }
 
 /**
@@ -111,18 +142,8 @@ export class AssistantService {
       throw new ServiceUnavailableException('assistant-not-configured');
     }
 
-    const [me] = await db.select({ name: users.display_name, timezone: users.timezone }).from(users).where(eq(users.id, callerId));
-    const timeZone = assistantZone(me?.timezone, await orgTimeZone(db, orgId));
-    const today = zonedLocal(clock.now(), timeZone).date;
-    const ctx: AssistantToolContext = {
-      db, orgId, callerId, timeZone, today,
-      req: { user: { kind: 'local', sub: callerId } },
-      get: <T>(type: Type<T>) => this.moduleRef.get(type, { strict: false }),
-      findPerson: (text) => findOrgMember(db, orgId, text),
-      findProject: (text) => findOrgProject(db, orgId, text),
-      instant: (date, time) => zonedInstant(date, time, timeZone),
-      local: (instant) => zonedLocal(instant, timeZone),
-    };
+    const { ctx, name } = await assistantToolContext(db, orgId, callerId, <T>(type: Type<T>) => this.moduleRef.get(type, { strict: false }));
+    const { today, timeZone } = ctx;
 
     const tools = await offeredTools(assistantTools(), (object) => can(db, orgId, callerId, object, 'see'));
     const toolDefs: ChatCompletionTool[] = tools.map((t) => ({
@@ -131,7 +152,7 @@ export class AssistantService {
     const byName = new Map(tools.map((t) => [t.name, t]));
 
     const convo: ChatCompletionMessageParam[] = [
-      { role: 'system', content: assistantSystemPrompt({ today, timeZone, role, name: me?.name ?? null, tools: tools.map((t) => t.name) }) },
+      { role: 'system', content: assistantSystemPrompt({ today, timeZone, role, name, tools: tools.map((t) => t.name) }) },
       ...history.slice(-20).map((m): ChatCompletionMessageParam => ({
         role: m.role === 'assistant' ? 'assistant' : 'user',
         content: typeof m.content === 'string' ? m.content.slice(0, 2000) : '',

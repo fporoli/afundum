@@ -154,6 +154,7 @@ async function entryInput(args: Args, list: ListDetail, ctx: AssistantToolContex
 
 const listsOverview: AssistantTool = {
   name: 'lists_overview',
+  readOnly: true,
   object: 'nav.lists',
   description: "LISTS (the organization's shared lists, e.g. inventory, library, staff market, shopping list, and the user's private ones): which there are, with how many entries and their functions.",
   parameters: { type: 'object', properties: {} },
@@ -172,6 +173,7 @@ const listsOverview: AssistantTool = {
 
 const listsEntries: AssistantTool = {
   name: 'lists_entries',
+  readOnly: true,
   object: 'nav.lists',
   description: "LISTS: a list's entries (title, number, category, status, the list's fields, stock: quantity, place, kept by), optionally filtered, with totals per category (entries, quantity, the sums of number fields; a per-piece value times the quantity). For 'what do we have in the store room', 'how many balls', 'what is our material worth', 'what is on the shopping list'.",
   parameters: {

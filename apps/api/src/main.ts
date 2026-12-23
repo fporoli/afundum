@@ -18,7 +18,7 @@ async function bootstrap() {
   // Only the web app and the website (cors.ts), the public paths for every origin; without APP_BASE_URL every origin, as before.
   const origins = corsOrigins();
   app.enableCors((req: { url?: string }, done: (err: Error | null, options: object) => void) =>
-    done(null, { origin: corsOriginsFor(req.url, origins), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id', 'Content-Disposition'] }));
+    done(null, { origin: corsOriginsFor(req.url, origins), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id', 'Content-Disposition', 'WWW-Authenticate', 'Mcp-Session-Id', 'Mcp-Protocol-Version'] }));
   // The OAuth metadata AI clients look for (MCP, mcp-oauth.controller.ts) lives at the origin's root.
   app.setGlobalPrefix('api/v1', { exclude: WELL_KNOWN.map((path) => ({ path, method: RequestMethod.GET })) });
   // Notifications' WebSocket gateway (path '/ws/notifications') shares this same HTTP

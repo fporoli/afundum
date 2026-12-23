@@ -12,6 +12,7 @@ const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : unde
 
 const notesList: AssistantTool = {
   name: 'notes_list',
+  readOnly: true,
   object: 'nav.notes',
   description: "NOTES: the user's own notes, newest first; with a query only those containing every word.",
   parameters: { type: 'object', properties: { query: { type: 'string', description: 'Words to look for (optional)' } } },
@@ -47,6 +48,7 @@ const notesUpdate: AssistantTool = {
 
 const notesDelete: AssistantTool = {
   name: 'notes_delete',
+  destructive: true,
   object: 'nav.notes',
   description: 'NOTES: delete one of the user\'s notes by its id (from notes_list), only when they ask to delete that note.',
   parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },

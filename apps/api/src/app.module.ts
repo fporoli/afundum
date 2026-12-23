@@ -135,6 +135,7 @@ import { ImportExportService } from './import-export.service';
 import { CalendarFeedController } from './calendar-feed.controller';
 import { McpOAuthController } from './mcp-oauth.controller';
 import { McpController } from './mcp.controller';
+import { McpServerController } from './mcp-server.controller';
 import { McpCleanupService } from './mcp-cleanup.service';
 import { CalendarFeedService } from './calendar-feed.service';
 import { AiSettingsController } from './ai-settings.controller';
@@ -230,6 +231,7 @@ const plugins = loadApiPlugins();
     CalendarFeedController,
     McpOAuthController,
     McpController,
+    McpServerController,
     AiSettingsController,
     OperatorController,
     OperatorStaticDataController,

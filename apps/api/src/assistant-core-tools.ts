@@ -96,6 +96,7 @@ const entriesParam = (extra: Record<string, unknown>) => ({
 
 const workTimeList: AssistantTool = {
   name: 'work_time_list',
+  readOnly: true,
   object: 'nav.workTime',
   description: 'WORKING TIME (attendance, Arbeitszeit/Präsenz, check-in/check-out sessions): list the sessions in a period, with the total. Not project time.',
   parameters: { type: 'object', properties: { ...dateRange, ...person } },
@@ -175,6 +176,7 @@ const workTimeCheckOut: AssistantTool = {
 
 const workTimeDelete: AssistantTool = {
   name: 'work_time_delete',
+  destructive: true,
   object: 'nav.workTime',
   description: 'WORKING TIME: delete one session by its id (from work_time_list). Only when the user asked to delete that session.',
   parameters: {
@@ -195,6 +197,7 @@ const workTimeDelete: AssistantTool = {
 
 const projectsList: AssistantTool = {
   name: 'projects_list',
+  readOnly: true,
   object: 'nav.time',
   description: 'The projects the user may book project time on (names to use in project_time_add).',
   parameters: { type: 'object', properties: {} },
@@ -206,6 +209,7 @@ const projectsList: AssistantTool = {
 
 const projectTimeList: AssistantTool = {
   name: 'project_time_list',
+  readOnly: true,
   object: 'nav.time',
   description: 'PROJECT TIME (hours booked on projects, Projektzeit): list the entries in a period with project and total. Not working time.',
   parameters: { type: 'object', properties: { ...dateRange, ...person } },
@@ -275,6 +279,7 @@ const projectTimeAdd: AssistantTool = {
 
 const projectTimeDelete: AssistantTool = {
   name: 'project_time_delete',
+  destructive: true,
   object: 'nav.time',
   description: 'PROJECT TIME: delete one entry by its id (from project_time_list). Only when the user asked to delete that entry.',
   parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
@@ -286,6 +291,7 @@ const projectTimeDelete: AssistantTool = {
 
 const teamHours: AssistantTool = {
   name: 'team_hours',
+  readOnly: true,
   object: 'nav.time',
   description: "PROJECT TIME per member of a team, by the team's name, in a period. Only the members the user may see.",
   parameters: { type: 'object', properties: { teamName: { type: 'string' }, ...dateRange }, required: ['teamName'] },
@@ -325,6 +331,7 @@ const teamHours: AssistantTool = {
 
 const absencesList: AssistantTool = {
   name: 'absences_list',
+  readOnly: true,
   object: 'nav.absences',
   description: 'ABSENCES (vacation, sickness, ...): the user\'s own, or a colleague\'s they may see; optionally by status and period.',
   parameters: {
@@ -349,6 +356,7 @@ const absencesList: AssistantTool = {
 
 const absencesTypes: AssistantTool = {
   name: 'absences_types',
+  readOnly: true,
   object: 'nav.absences',
   description: 'The absence types of this organization (keys for absences_request) and whether each needs the manager\'s approval.',
   parameters: { type: 'object', properties: {} },
@@ -386,6 +394,7 @@ const absencesRequest: AssistantTool = {
 
 const absencesCancel: AssistantTool = {
   name: 'absences_cancel',
+  destructive: true,
   object: 'nav.absences',
   description: "ABSENCES: withdraw one of the user's own still pending requests, by id (absences_list). Only when the user asked to.",
   parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
@@ -397,6 +406,7 @@ const absencesCancel: AssistantTool = {
 
 const balancesGet: AssistantTool = {
   name: 'balances_get',
+  readOnly: true,
   description: 'BALANCES this year: overtime (hours, from working time) and vacation days left, of the user or a colleague they may see.',
   parameters: { type: 'object', properties: { ...person } },
   async run(args, ctx) {
@@ -418,6 +428,7 @@ const balancesGet: AssistantTool = {
 
 const approvalsList: AssistantTool = {
   name: 'approvals_list',
+  readOnly: true,
   object: 'nav.approvals',
   description: 'APPROVALS waiting for the user (absence requests, timesheets, project months, expense reports, ...).',
   parameters: { type: 'object', properties: {} },
@@ -460,6 +471,7 @@ const approvalsDecide: AssistantTool = {
 
 const flowsList: AssistantTool = {
   name: 'flows_list',
+  readOnly: true,
   object: 'nav.flows',
   description: "FLOWS (Free Flows to the manager or a department, and flows of the organization's own types): box 'mine' = the user's own, 'inbox' = the ones they handle, 'archived'.",
   parameters: { type: 'object', properties: { box: { type: 'string', enum: ['mine', 'inbox', 'archived'] } } },
@@ -476,6 +488,7 @@ const flowsList: AssistantTool = {
 
 const flowsGet: AssistantTool = {
   name: 'flows_get',
+  readOnly: true,
   object: 'nav.flows',
   description: 'FLOWS: one flow with its messages, by id (flows_list).',
   parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
@@ -566,6 +579,7 @@ function monthOf(args: Args, ctx: AssistantToolContext): string | { error: strin
 
 const timesheetStatus: AssistantTool = {
   name: 'timesheet_status',
+  readOnly: true,
   object: 'nav.timesheet',
   description: "MONTHLY REPORT (working time, Monatsrapport): whether the user's month (or a colleague's they may see) is open, submitted, approved or rejected; without a month, the last months.",
   parameters: { type: 'object', properties: { month: { type: 'string', description: 'YYYY-MM (optional)' }, ...person } },
@@ -598,6 +612,7 @@ const timesheetSubmit: AssistantTool = {
 
 const projectTimesheetStatus: AssistantTool = {
   name: 'project_timesheet_status',
+  readOnly: true,
   object: 'nav.time',
   description: "PROJECT TIMESHEET (project time per project and month, Projektrapport): the user's (or a colleague's) hours per project in a month and each project month's status (open, submitted, approved, rejected).",
   parameters: { type: 'object', properties: { ...monthArg, ...person } },
@@ -638,6 +653,7 @@ const projectTimesheetSubmit: AssistantTool = {
 
 const calendarAbsences: AssistantTool = {
   name: 'calendar_absences',
+  readOnly: true,
   object: 'nav.calendar',
   description: 'TEAM CALENDAR: who of the people the user may see (their reporting line, or everyone for HR) is absent on which days of a period, with the type, as the Calendar page shows it.',
   parameters: { type: 'object', properties: { ...dateRange } },
@@ -670,6 +686,7 @@ const calendarAbsences: AssistantTool = {
 
 const directoryFind: AssistantTool = {
   name: 'directory_find',
+  readOnly: true,
   object: 'nav.directory',
   description: "DIRECTORY: colleagues by name, department, function or location, with e-mail, phone, function, department, manager and whether they are checked in or absent today (never why). For 'how do I reach X', 'who leads Y'.",
   parameters: { type: 'object', properties: { query: { type: 'string', description: 'Words to look for (name, department, function, location); empty = everyone' } } },
