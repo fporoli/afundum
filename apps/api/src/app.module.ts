@@ -133,6 +133,9 @@ import { DbService } from './db.service';
 import { ImportExportController } from './import-export.controller';
 import { ImportExportService } from './import-export.service';
 import { CalendarFeedController } from './calendar-feed.controller';
+import { McpOAuthController } from './mcp-oauth.controller';
+import { McpController } from './mcp.controller';
+import { McpCleanupService } from './mcp-cleanup.service';
 import { CalendarFeedService } from './calendar-feed.service';
 import { AiSettingsController } from './ai-settings.controller';
 import { OperatorController } from './operator.controller';
@@ -225,6 +228,8 @@ const plugins = loadApiPlugins();
     NotificationsController,
     ImportExportController,
     CalendarFeedController,
+    McpOAuthController,
+    McpController,
     AiSettingsController,
     OperatorController,
     OperatorStaticDataController,
@@ -310,6 +315,7 @@ const plugins = loadApiPlugins();
     CalendarMailService,
     EventInboxService,
     EventSignupsPurgeService,
+    McpCleanupService,
     BasicDataService,
     FieldsService,
     { provide: API_PLUGINS, useValue: plugins.plugins },

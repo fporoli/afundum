@@ -27,6 +27,8 @@ import { Button } from './Button';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { apiRequest } from './apiRequest';
 import { takeSiteLogin } from './siteLoginHash';
+import { takeMcpConnect } from './mcpConnectHash';
+const McpConnectDialog = lazy(() => import('./McpConnectDialog'));
 import { useI18n, type Locale } from './i18n';
 import { useBranding } from './theme';
 import { navColor } from './colorful';
@@ -332,6 +334,16 @@ export default function App() {
     const token = session.token;
     return token ? { Authorization: `Bearer ${token}` } : {};
   }, [session]);
+
+  // An AI client sent someone here to connect it (#/mcp-connect/<id>, kept by main.tsx): once signed in, they choose.
+  const [mcpConnect, setMcpConnect] = useState<string | null>(null);
+  useEffect(() => {
+    if (!session) return;
+    let store: Storage | null = null;
+    try { store = window.sessionStorage; } catch { /* private browsing */ }
+    const pending = store ? takeMcpConnect(store) : null;
+    if (pending) setMcpConnect(pending);
+  }, [session?.userId]);
 
   // A website only for members sent someone here (#/site-login/<name>, kept by main.tsx): once signed in, back to it
   // with a ticket; who is not a member of its organization is told so.
@@ -1298,6 +1310,9 @@ export default function App() {
           <Container maxWidth="xl" sx={{ py: 3, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
             {demoWelcome && <DemoWelcome name={demoWelcome} onClose={() => setDemoWelcome(null)} />}
             {siteLoginError && <ApiErrorAlert error={siteLoginError} onClose={() => setSiteLoginError(null)} />}
+            {mcpConnect && (
+              <Suspense fallback={null}><McpConnectDialog requestId={mcpConnect} authHeaders={authHeaders} onClose={() => setMcpConnect(null)} /></Suspense>
+            )}
             <CopyNotice />
             <TestModeNotice orgId={orgId} authHeaders={authHeaders} />
             <DesignModeNotice />

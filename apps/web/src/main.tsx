@@ -24,6 +24,7 @@ import { parseEmailChangeHash, parseResetHash, parseVerifyHash } from './resetHa
 import { PLUGIN_PUBLIC_ROUTES } from './plugins';
 import { parseLibraryHash } from './libraryHash';
 import { parseSiteLoginHash, rememberSiteLogin } from './siteLoginHash';
+import { parseMcpConnectHash, rememberMcpConnect } from './mcpConnectHash';
 
 // A plugin's page opened without signing in (e.g. the expenses plugin's phone upload for a QR code).
 const publicRoute = PLUGIN_PUBLIC_ROUTES.map((r) => ({ route: r, match: r.match(window.location.hash) })).find((r) => r.match);
@@ -44,6 +45,14 @@ const PublicLibrary = lazy(() => import('./PublicLibrary'));
 const siteLogin = parseSiteLoginHash(window.location.hash);
 if (siteLogin) {
   try { rememberSiteLogin(siteLogin, window.sessionStorage); } catch { /* private browsing */ }
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+}
+
+// An AI client (MCP) sent someone to connect it (#/mcp-connect/<id>): kept for after the sign-in (App.tsx asks which
+// organization), and the address goes back to the app's start.
+const mcpConnect = parseMcpConnectHash(window.location.hash);
+if (mcpConnect) {
+  try { rememberMcpConnect(mcpConnect, window.sessionStorage); } catch { /* private browsing */ }
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
 }
 

@@ -1,9 +1,11 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import { RequestMethod } from '@nestjs/common';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module';
 import { verifySmtp } from './mailer';
 import { corsOrigins, corsOriginsFor } from './cors';
+import { WELL_KNOWN } from './mcp-oauth';
 
 async function bootstrap() {
   // forceCloseConnections: on a stop, open keep-alive connections (the edge Caddy holds some) and WebSockets are
@@ -17,7 +19,8 @@ async function bootstrap() {
   const origins = corsOrigins();
   app.enableCors((req: { url?: string }, done: (err: Error | null, options: object) => void) =>
     done(null, { origin: corsOriginsFor(req.url, origins), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id', 'Content-Disposition'] }));
-  app.setGlobalPrefix('api/v1');
+  // The OAuth metadata AI clients look for (MCP, mcp-oauth.controller.ts) lives at the origin's root.
+  app.setGlobalPrefix('api/v1', { exclude: WELL_KNOWN.map((path) => ({ path, method: RequestMethod.GET })) });
   // Notifications' WebSocket gateway (path '/ws/notifications') shares this same HTTP
   // server/port — only upgrade requests on that path are intercepted, every REST route
   // is untouched. No Caddy changes needed: reverse_proxy already forwards WS upgrades.

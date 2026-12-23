@@ -31,6 +31,7 @@ import ModuleSettings from './ModuleSettings';
 import { ORG_SECTION_MODULES, PLUGIN_ORG_SETTINGS } from './plugins';
 import { sectionShown } from './orgSettingsModules';
 import { AiSettingsPanel } from './AiSettingsPanel';
+import { McpSettingsPanel } from './McpSettings';
 import { VaultSettingsPanel } from './VaultSettingsPanel';
 import { EncryptionOverview } from './EncryptionOverview';
 import ExchangeRateSettings from './ExchangeRateSettings';
@@ -416,6 +417,7 @@ export default function OrganizationSettings({ orgId, authHeaders, onModulesChan
         <>
         <SettingsSection id="org.ai" defaultExpanded title={t('ai.settings.title')} subtitle={t('ai.settings.intro')}>
           <AiSettingsPanel orgId={orgId} authHeaders={authHeaders} />
+          <McpSettingsPanel orgId={orgId} authHeaders={authHeaders} />
           {PLUGIN_ORG_SETTINGS.filter((section) => section.within === 'org.ai' && shown(section.id)).map((section) => (
             <Suspense key={section.id} fallback={<LinearProgress />}>{section.render({ orgId, authHeaders })}</Suspense>
           ))}

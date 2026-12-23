@@ -21,10 +21,17 @@ export function corsOrigins(env: NodeJS.ProcessEnv = process.env): true | string
 }
 
 /**
+ * What an AI client may call from any origin (MCP, mcp-oauth.controller.ts): the metadata, registration, tokens and
+ * revocation; answers without credentials, as an OAuth client in a browser (an MCP inspector) needs them.
+ */
+const OAUTH_PUBLIC = ['/.well-known/oauth-authorization-server', '/.well-known/openid-configuration', '/.well-known/oauth-protected-resource', '/api/v1/oauth/register', '/api/v1/oauth/token', '/api/v1/oauth/revoke'];
+
+/**
  * The origins for one request: any for the public paths (`/api/v1/public/...`: what anyone may ask without signing in,
  * e.g. a website's members' page at the site's own address, publicMain.tsx, and the pieces other websites show),
  * `corsOrigins` for everything else. Never credentials: a public answer is the same for every origin.
  */
 export function corsOriginsFor(path: string | undefined, origins: true | string[] = corsOrigins()): true | string[] {
-  return (path ?? '').startsWith('/api/v1/public/') ? true : origins;
+  const p = path ?? '';
+  return p.startsWith('/api/v1/public/') || OAUTH_PUBLIC.some((x) => p === x || p.startsWith(`${x}?`) || p.startsWith(`${x}/`)) ? true : origins;
 }

@@ -9,6 +9,7 @@ import { LinkedLoginsPanel, type LinkResult } from './LinkedLogins';
 import { VaultDialog, type VaultDialogMode } from './VaultControl';
 import { lockKeyring, minutesUntilAutoLock, useKeyringState } from './vaultKeyring';
 
+import { McpConnectionsPanel } from './McpSettings';
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 type Headers = () => Promise<Record<string, string>>;
 
@@ -51,6 +52,7 @@ export function SecurityDialog({ open, onClose, email, orgId, authHeaders, linkR
               <Box sx={{ mt: 2 }}><TwoFactorPanel authHeaders={authHeaders} /></Box>
             </Box>
             <LinkedLoginsPanel authHeaders={authHeaders} linkResult={linkResult} />
+            <McpConnectionsPanel authHeaders={authHeaders} />
             <Divider />
             <Box>
               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{t('security.vault.title')}</Typography>

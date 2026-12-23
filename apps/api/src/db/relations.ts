@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { documents, websites, organizations, website_imports, users, sent_mails, received_mails, organization_invitations, roles, organization_memberships, audit_logs, project_times, projects, subprojects, customer_contacts, customers, static_data, timesheet_periods, teams, workflows, workflow_definitions, versions, absences, work_times, field_config, departments, work_time_months, vacation_entitlements, locations, org_holidays, employee_assignments, timesheet_documents, saved_reports, flow_messages, flows, report_schedules, report_runs, ai_usage, exchange_rates, assistant_prompts, flow_trigger_runs, flow_triggers, personnel_documents, organization_ai_keys, demo_companies, organization_esign_keys, scim_tokens, support_conversations, support_messages, customer_documents, notifications, vault_groups, organization_domains, balance_years, esign_requests, project_time_periods, work_schedules, vault_user_keys, news_posts, balance_adjustments, core_events, absence_blocks, customer_notes, library_folders, library_files, mail_outbox, events, website_albums, organization_mail, website_pages, lists, list_entries, list_counts, event_signups, test_mails, permissions, role_permissions, event_audiences, project_teams, event_teams, newsletter_deliveries, newsletter_subscribers, team_members, website_views, membership_roles, vault_group_members, news_post_reads, backup_tombstones, organization_licenses, vault_object_escrow, organization_module_trials, vault_object_group_keys, event_responses, list_entry_interests, event_guest_responses, vault_object_keys } from "./schema";
+import { documents, websites, organizations, website_imports, users, sent_mails, received_mails, organization_invitations, roles, organization_memberships, audit_logs, project_times, projects, subprojects, customer_contacts, customers, static_data, timesheet_periods, teams, workflows, workflow_definitions, versions, absences, work_times, field_config, departments, work_time_months, vacation_entitlements, locations, org_holidays, employee_assignments, timesheet_documents, saved_reports, flow_messages, flows, report_schedules, report_runs, ai_usage, exchange_rates, assistant_prompts, flow_trigger_runs, flow_triggers, personnel_documents, organization_ai_keys, demo_companies, organization_esign_keys, scim_tokens, support_conversations, support_messages, customer_documents, notifications, vault_groups, organization_domains, balance_years, esign_requests, project_time_periods, work_schedules, vault_user_keys, news_posts, balance_adjustments, core_events, absence_blocks, customer_notes, library_folders, library_files, mail_outbox, events, website_albums, organization_mail, website_pages, lists, list_entries, list_counts, event_signups, test_mails, permissions, role_permissions, event_audiences, project_teams, event_teams, newsletter_deliveries, newsletter_subscribers, team_members, website_views, membership_roles, vault_group_members, news_post_reads, backup_tombstones, organization_licenses, vault_object_escrow, organization_module_trials, vault_object_group_keys, event_responses, list_entry_interests, event_guest_responses, vault_object_keys, mcp_clients, mcp_requests, mcp_grants, mcp_codes, mcp_tokens } from "./schema";
 
 export const websitesRelations = relations(websites, ({one}) => ({
 	document: one(documents, {
@@ -127,6 +127,7 @@ export const organizationsRelations = relations(organizations, ({one, many}) => 
 	vault_object_group_keys: many(vault_object_group_keys),
 	list_entry_interests: many(list_entry_interests),
 	vault_object_keys: many(vault_object_keys),
+	mcp_grants: many(mcp_grants),
 }));
 
 export const website_importsRelations = relations(website_imports, ({one}) => ({
@@ -284,6 +285,7 @@ export const usersRelations = relations(users, ({one, many}) => ({
 	vault_object_keys_user_id: many(vault_object_keys, {
 		relationName: "vault_object_keys_user_id_users_id"
 	}),
+	mcp_grants: many(mcp_grants),
 }));
 
 export const sent_mailsRelations = relations(sent_mails, ({one}) => ({
@@ -1486,5 +1488,48 @@ export const vault_object_keysRelations = relations(vault_object_keys, ({one}) =
 		fields: [vault_object_keys.user_id],
 		references: [users.id],
 		relationName: "vault_object_keys_user_id_users_id"
+	}),
+}));
+
+export const mcp_requestsRelations = relations(mcp_requests, ({one}) => ({
+	mcp_client: one(mcp_clients, {
+		fields: [mcp_requests.client_id],
+		references: [mcp_clients.id]
+	}),
+}));
+
+export const mcp_clientsRelations = relations(mcp_clients, ({many}) => ({
+	mcp_requests: many(mcp_requests),
+	mcp_grants: many(mcp_grants),
+}));
+
+export const mcp_grantsRelations = relations(mcp_grants, ({one, many}) => ({
+	mcp_client: one(mcp_clients, {
+		fields: [mcp_grants.client_id],
+		references: [mcp_clients.id]
+	}),
+	organization: one(organizations, {
+		fields: [mcp_grants.organization_id],
+		references: [organizations.id]
+	}),
+	user: one(users, {
+		fields: [mcp_grants.user_id],
+		references: [users.id]
+	}),
+	mcp_codes: many(mcp_codes),
+	mcp_tokens: many(mcp_tokens),
+}));
+
+export const mcp_codesRelations = relations(mcp_codes, ({one}) => ({
+	mcp_grant: one(mcp_grants, {
+		fields: [mcp_codes.grant_id],
+		references: [mcp_grants.id]
+	}),
+}));
+
+export const mcp_tokensRelations = relations(mcp_tokens, ({one}) => ({
+	mcp_grant: one(mcp_grants, {
+		fields: [mcp_tokens.grant_id],
+		references: [mcp_grants.id]
 	}),
 }));

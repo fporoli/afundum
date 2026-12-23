@@ -2843,3 +2843,95 @@ export const audit = pgView("audit", {	uuid: uuid(),
 	organization_id: uuid(),
 	created_at: timestamp({ withTimezone: true, mode: 'string' }),
 }).as(sql`SELECT id AS uuid, target_type AS entity, target_id AS entity_uuid, action, actor_user_id AS actionby, organization_id, created_at FROM audit_logs`);
+
+export const mcp_clients = pgTable("mcp_clients", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	name: varchar({ length: 100 }).notNull(),
+	redirect_uris: text().array().notNull(),
+	expires_at: timestamp({ withTimezone: true, mode: 'string' }),
+});
+
+export const mcp_requests = pgTable("mcp_requests", {
+	id: varchar({ length: 64 }).primaryKey().notNull(),
+	client_id: uuid().notNull(),
+	redirect_uri: text().notNull(),
+	code_challenge: varchar({ length: 128 }).notNull(),
+	state: varchar({ length: 500 }),
+	expires_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.client_id],
+			foreignColumns: [mcp_clients.id],
+			name: "mcp_requests_client_id_fkey"
+		}).onDelete("cascade"),
+]);
+
+export const mcp_grants = pgTable("mcp_grants", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	client_id: uuid().notNull(),
+	user_id: uuid().notNull(),
+	organization_id: uuid().notNull(),
+	write: boolean().default(false).notNull(),
+	last_used_at: timestamp({ withTimezone: true, mode: 'string' }),
+}, (table) => [
+	index("idx_mcp_grants_org").using("btree", table.organization_id.asc().nullsLast()),
+	index("idx_mcp_grants_user").using("btree", table.user_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.client_id],
+			foreignColumns: [mcp_clients.id],
+			name: "mcp_grants_client_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "mcp_grants_organization_id_fkey"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.user_id],
+			foreignColumns: [users.id],
+			name: "mcp_grants_user_id_fkey"
+		}).onDelete("cascade"),
+	unique("mcp_grants_client_id_user_id_organization_id_key").on(table.client_id, table.user_id, table.organization_id),
+	pgPolicy("mcp_grants_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+]);
+
+export const mcp_codes = pgTable("mcp_codes", {
+	hash: varchar({ length: 64 }).primaryKey().notNull(),
+	grant_id: uuid().notNull(),
+	redirect_uri: text().notNull(),
+	code_challenge: varchar({ length: 128 }).notNull(),
+	expires_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	foreignKey({
+			columns: [table.grant_id],
+			foreignColumns: [mcp_grants.id],
+			name: "mcp_codes_grant_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("mcp_codes_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM mcp_grants p
+  WHERE (p.id = mcp_codes.grant_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM mcp_grants p
+  WHERE (p.id = mcp_codes.grant_id)))`  }),
+]);
+
+export const mcp_tokens = pgTable("mcp_tokens", {
+	hash: varchar({ length: 64 }).primaryKey().notNull(),
+	grant_id: uuid().notNull(),
+	kind: varchar({ length: 10 }).notNull(),
+	pv: varchar({ length: 64 }).notNull(),
+	used: boolean().default(false).notNull(),
+	expires_at: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
+}, (table) => [
+	index("idx_mcp_tokens_grant").using("btree", table.grant_id.asc().nullsLast()),
+	foreignKey({
+			columns: [table.grant_id],
+			foreignColumns: [mcp_grants.id],
+			name: "mcp_tokens_grant_id_fkey"
+		}).onDelete("cascade"),
+	pgPolicy("mcp_tokens_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
+   FROM mcp_grants p
+  WHERE (p.id = mcp_tokens.grant_id)))`, withCheck: sql`(EXISTS ( SELECT 1
+   FROM mcp_grants p
+  WHERE (p.id = mcp_tokens.grant_id)))`  }),
+	check("mcp_tokens_kind_check", sql`(kind)::text = ANY ((ARRAY['access'::character varying, 'refresh'::character varying])::text[])`),
+]);
