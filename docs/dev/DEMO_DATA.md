@@ -30,6 +30,18 @@ The seed also writes an open vacation request each from Ueli (to Marco) and Ulla
 Last month stays unsubmitted for Ueli and Uma (`pg_temp.seed_last_month_open`, not in January), so HR's month-end close has something open.\
 After the seed, `npm run db:close-years` (`apps/api/src/cli/close-demo-years.ts`, the balance logic, which SQL can't repeat) closes last year (Year-end closing) for every Acme member but Uma, whose year stays open to close in the demo; `dev:seed`, `dev:resetdb`, `local:seed` run it, and `infra/vps/remote.sh` runs the built one in the API container after `seed`/`reset-seed`.
 
+## Acme DE and Social DE
+
+The seed's company and club in Germany (`seed.sql`, its section "Germany"), so the demo shows the German country pack and the modules' German parts beside Switzerland's; passwords as everywhere: the address's local part.\
+Acme DE (`acme-de`, `<name>@acme-de.com`): a software agency in Munich, Bavaria's holidays (`holidayRegion` BY), euro, Europe/Berlin.\
+Anna Becker (managing director: owner, admin, hr, manager), Max Wagner (lead developer, manager of Lisa Schulz and Jonas Hoffmann, 80 %, Monday to Thursday), Finn Richter (accounts: `billing_admin`, so he keeps the books); departments Geschäftsführung, Entwicklung, Finanzen.\
+Its customers: Stadtwerke Musterstadt (a public client: XRechnung with the Leitweg-ID 991-01234-38) and Brauerei Huber GmbH (ZUGFeRD), a supplier; the projects Kundenportal Stadtwerke (Konzeption, Umsetzung) and Onlineshop Brauerei Huber, owned by Max, and Intern.\
+Its history since 1 January of last year (or the start): each year two weeks in summer, a week in autumn, three single days and two sick days, a morning and an afternoon session on every other working day (Bavaria's holidays, `pg_temp.seed_workday_by`) with project time, the timesheets approved but Lisa's last month.\
+The modules: billing invoices both customers their monthly fee every month of this year (paid, last month's open), with RF references and a GiroCode; accounting is on with VAT by the effective method, monthly, and the DATEV numbers set, the books laid out on SKR03 when Finn first opens them.\
+Social DE (`social-de`, `<name>@social-de.com`): a sports club in Cologne (e.V.), North Rhine-Westphalia's holidays; Klaus Neumann (chair: owner, admin, hr), Petra Krüger (treasurer, hr), Tim Schröder (trainer); the Mitgliederversammlung in 30 days and the Thursday trainings.\
+The club's seed gives it the register (15 people, two households), the chart for Germany (club-de) with the year's bookings in all four spheres, eight SEPA mandates and the collection file of 1 February (Sophie's debit returned, AM04), the tax status, Tim's Übungsleiterpauschale and Petra's Ehrenamtspauschale, and two donations for the Zuwendungsbestätigung (the module's docs/DEV.md "Demo data").\
+On the login's demo accounts: Acme DE's Anna, Finn and Lisa (`sme`), Social DE's Klaus and Petra (`club`).
+
 ## Demo companies
 
 On the demo instance (`DEMO_POOL`, e.g. 10; dev, local and test keep 2, `scripts/with-env.mjs` and the VS Code launch set it) every visitor gets a company of their own instead of the shared Acme: `apps/api/src/demo-company.ts` builds it through the API's own controllers, as the person who acts, day by day inside the business clock (`clock.at`, scoped to the build, so requests served meanwhile are untouched), in about 15 seconds.\

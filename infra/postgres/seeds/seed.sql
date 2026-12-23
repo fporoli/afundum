@@ -1381,6 +1381,355 @@ SELECT 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', pg_temp.seed_id('acme:list:market
 WHERE EXISTS (SELECT 1 FROM list_entries WHERE id = pg_temp.seed_id('acme:list:market:Standing desk'))
 ON CONFLICT DO NOTHING;
 
+-- =====================================================================================================================
+-- Germany (docs/dev/DEMO_DATA.md "Acme DE and Social DE"): a company and a club in Germany, so the demo shows the German
+-- country pack and the modules' German parts beside Switzerland's. Passwords as in Acme: the address's local part.
+--   Acme DE (acme-de.com): a software agency in Munich, Bavaria's holidays, euro. Anna (managing director: owner, admin,
+--   HR), Max (lead developer, manager of Lisa and Jonas), Lisa, Jonas (80 %, Monday to Thursday) and Finn (accounts:
+--   billing admin, so he keeps the books). The modules' seeds add invoicing with e-invoices and the books on SKR03.
+--   Social DE (social-de.com): a sports club in Cologne (e.V.), its board Klaus (chair: owner, admin) and Petra
+--   (treasurer), and Tim (trainer). The club's seed adds the register, SEPA direct debits and the non-profit status.
+INSERT INTO users (id, email, display_name, first_name, last_name, locale, timezone, status)
+VALUES
+  ('acde0000-0000-4000-8000-000000000001', 'anna@acme-de.com',  'Anna Becker',    'Anna',  'Becker',   'de', 'Europe/Berlin', 'active'),
+  ('acde0000-0000-4000-8000-000000000002', 'max@acme-de.com',   'Max Wagner',     'Max',   'Wagner',   'de', 'Europe/Berlin', 'active'),
+  ('acde0000-0000-4000-8000-000000000003', 'lisa@acme-de.com',  'Lisa Schulz',    'Lisa',  'Schulz',   'de', 'Europe/Berlin', 'active'),
+  ('acde0000-0000-4000-8000-000000000004', 'jonas@acme-de.com', 'Jonas Hoffmann', 'Jonas', 'Hoffmann', 'de', 'Europe/Berlin', 'active'),
+  ('acde0000-0000-4000-8000-000000000005', 'finn@acme-de.com',  'Finn Richter',   'Finn',  'Richter',  'de', 'Europe/Berlin', 'active'),
+  ('5cde0000-0000-4000-8000-000000000001', 'klaus@social-de.com', 'Klaus Neumann', 'Klaus', 'Neumann', 'de', 'Europe/Berlin', 'active'),
+  ('5cde0000-0000-4000-8000-000000000002', 'petra@social-de.com', 'Petra Krüger',  'Petra', 'Krüger',  'de', 'Europe/Berlin', 'active'),
+  ('5cde0000-0000-4000-8000-000000000003', 'tim@social-de.com',   'Tim Schröder',  'Tim',   'Schröder', 'de', 'Europe/Berlin', 'active')
+ON CONFLICT (id) DO NOTHING;
+
+UPDATE users u SET login = u.login || jsonb_build_object('password', jsonb_build_object('hash', v.hash))
+FROM (VALUES
+  ('acde0000-0000-4000-8000-000000000001', '$2a$10$7N6hrrLWRMS/qn1opYOH8O0Zt//z5P4OOTKJh9o5i.oc99UETEghC'),
+  ('acde0000-0000-4000-8000-000000000002', '$2a$10$l5U976HexRJml3LKyg7s6egv.CBHsdJeWqVDpOEreb3bR8mZOCpKO'),
+  ('acde0000-0000-4000-8000-000000000003', '$2a$10$Q6XKNiKEME0QQ0oNwukIQeeJBNSycPa/Q9bhMStEqOxoaPii4GXdy'),
+  ('acde0000-0000-4000-8000-000000000004', '$2a$10$/C/7jNCVqOySG5sYm4BepuOrrE3MbeZD0aKRNWpy818iNCfpz2ViC'),
+  ('acde0000-0000-4000-8000-000000000005', '$2a$10$AyqqooM2zrFWoydcNmv6AOW2wJ.aPGfXC81xbVGNCzr0AGevWqxBC'),
+  ('5cde0000-0000-4000-8000-000000000001', '$2a$10$uwxyc6cnTqjxzzlJP5QjZeWbc/IeDWlJGTBprlJkJ.2ZMu6e2khd6'),
+  ('5cde0000-0000-4000-8000-000000000002', '$2a$10$Www1G8hQXYQ0eTcdy232XOVTcRVGD80jjlNqIUFVDpBUCs.pz95Q6'),
+  ('5cde0000-0000-4000-8000-000000000003', '$2a$10$1bFBNyI/fjgyCmZOWaom9.CFxdGEl.MHJt9hOOs58q1t495fvO4KS')
+) AS v(id, hash)
+WHERE u.email = (SELECT email FROM users WHERE id = v.id::uuid) AND NOT u.login ? 'password';
+-- real time: an account's proof is a technical fact
+UPDATE users SET email_verified_at = now()
+WHERE (email LIKE '%@acme-de.com' OR email LIKE '%@social-de.com') AND email_verified_at IS NULL;
+
+-- The organizations, in Germany's time zone (the column's default is Zurich's) with the euro; Acme DE with Bavaria's
+-- holidays and its working-time rules written down (40-hour week), so its admins see no setup checklist; Social DE a
+-- club as Social is, with North Rhine-Westphalia's holidays. Settings only while unset.
+INSERT INTO organizations (id, slug, name, type, country, created_by_user_id, is_active, time_zone)
+VALUES ('acde0000-0000-4000-8000-000000000000', 'acme-de', 'Acme DE', 'team', 'DE', 'acde0000-0000-4000-8000-000000000001', TRUE, 'Europe/Berlin'),
+       ('5cde0000-0000-4000-8000-000000000000', 'social-de', 'Social DE', 'team', 'DE', '5cde0000-0000-4000-8000-000000000001', TRUE, 'Europe/Berlin')
+ON CONFLICT (slug) DO NOTHING;
+UPDATE organizations SET settings = '{"holidayRegion": "BY", "defaultCurrency": "EUR", "homeOffice": true,
+  "fullTimeWeeklyMinutes": 2400, "projectTimeToleranceMinutes": 15}'::jsonb || settings
+WHERE id = 'acde0000-0000-4000-8000-000000000000';
+UPDATE organizations SET settings = settings || '{
+  "kind": "club",
+  "holidayRegion": "NW",
+  "defaultCurrency": "EUR",
+  "modules": {"workTime": false, "absences": false, "projectTime": false, "customers": false, "flows": false, "reports": false,
+              "news": true, "events": true, "library": true},
+  "events": {"seeAll": true}
+}'::jsonb
+WHERE id = '5cde0000-0000-4000-8000-000000000000' AND NOT jsonb_exists(settings, 'kind');
+
+INSERT INTO roles(organization_id, "name", description, is_system_role, settings, translations, admin_user_ids)
+SELECT o.id, v.name, v.description, true, '{}'::jsonb, '{}'::jsonb, '{}'
+FROM organizations o
+CROSS JOIN (VALUES
+  ('owner', 'Full organization owner and legal contact'),
+  ('admin', 'Organization administrator'),
+  ('member', 'Standard collaborator with read/write access'),
+  ('guest', 'Restricted access to tbd'),
+  ('billing_admin', 'Can manage billing and subscription tiers only'),
+  ('manager', 'Manager with team, project, and subproject access'),
+  ('hr', 'Human resources'),
+  ('developer', 'Developer')
+) AS v(name, description)
+WHERE o.id IN ('acde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000000')
+ON CONFLICT (organization_id, name) DO NOTHING;
+UPDATE roles SET translations = '{"de":"Administrator"}'::jsonb || translations
+WHERE name = 'admin' AND organization_id IN ('acde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000000');
+UPDATE roles SET translations = '{"de":"Manager"}'::jsonb || translations
+WHERE name = 'manager' AND organization_id IN ('acde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000000');
+UPDATE roles SET translations = '{"de":"Benutzer"}'::jsonb || translations
+WHERE name = 'member' AND organization_id IN ('acde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000000');
+
+INSERT INTO organization_memberships (id, organization_id, user_id, status, joined_at, start_date)
+VALUES
+  ('acde0000-0000-4000-8001-000000000001', 'acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000001', 'active', '2022-04-01', '2022-04-01'),
+  ('acde0000-0000-4000-8001-000000000002', 'acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000002', 'active', '2023-01-01', '2023-01-01'),
+  ('acde0000-0000-4000-8001-000000000003', 'acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000003', 'active', '2024-03-01', '2024-03-01'),
+  ('acde0000-0000-4000-8001-000000000004', 'acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000004', 'active', '2025-09-01', '2025-09-01'),
+  ('acde0000-0000-4000-8001-000000000005', 'acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000005', 'active', '2024-07-01', '2024-07-01'),
+  ('5cde0000-0000-4000-8001-000000000001', '5cde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000001', 'active', '2026-01-01', '2026-01-01'),
+  ('5cde0000-0000-4000-8001-000000000002', '5cde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000002', 'active', '2026-01-01', '2026-01-01'),
+  ('5cde0000-0000-4000-8001-000000000003', '5cde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000003', 'active', '2026-02-01', '2026-02-01')
+ON CONFLICT (organization_id, user_id) DO NOTHING;
+UPDATE users u SET organization_id = m.organization_id
+FROM organization_memberships m
+WHERE m.user_id = u.id AND u.organization_id IS NULL
+  AND m.organization_id IN ('acde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000000');
+
+INSERT INTO membership_roles (membership_id, role_id)
+SELECT v.membership_id::uuid, r.id
+FROM (VALUES
+  ('acde0000-0000-4000-8001-000000000001', 'owner'), ('acde0000-0000-4000-8001-000000000001', 'admin'),
+  ('acde0000-0000-4000-8001-000000000001', 'hr'), ('acde0000-0000-4000-8001-000000000001', 'manager'),
+  ('acde0000-0000-4000-8001-000000000001', 'member'),
+  ('acde0000-0000-4000-8001-000000000002', 'manager'), ('acde0000-0000-4000-8001-000000000002', 'member'),
+  ('acde0000-0000-4000-8001-000000000003', 'member'),
+  ('acde0000-0000-4000-8001-000000000004', 'member'),
+  ('acde0000-0000-4000-8001-000000000005', 'billing_admin'), ('acde0000-0000-4000-8001-000000000005', 'member'),
+  ('5cde0000-0000-4000-8001-000000000001', 'owner'), ('5cde0000-0000-4000-8001-000000000001', 'admin'),
+  ('5cde0000-0000-4000-8001-000000000001', 'manager'), ('5cde0000-0000-4000-8001-000000000001', 'member'),
+  ('5cde0000-0000-4000-8001-000000000002', 'member'),
+  ('5cde0000-0000-4000-8001-000000000003', 'member')
+) AS v(membership_id, role_name)
+JOIN organization_memberships m ON m.id = v.membership_id::uuid
+JOIN roles r ON r.organization_id = m.organization_id AND r.name = v.role_name
+ON CONFLICT (membership_id, role_id) DO NOTHING;
+
+INSERT INTO departments (id, organization_id, name, leader_user_id, sort_order, code) VALUES
+  ('acde0000-0000-4000-8002-000000000001', 'acde0000-0000-4000-8000-000000000000', 'Geschäftsführung', 'acde0000-0000-4000-8000-000000000001', 1, 'management'),
+  ('acde0000-0000-4000-8002-000000000002', 'acde0000-0000-4000-8000-000000000000', 'Entwicklung', 'acde0000-0000-4000-8000-000000000002', 2, 'development'),
+  ('acde0000-0000-4000-8002-000000000003', 'acde0000-0000-4000-8000-000000000000', 'Finanzen', 'acde0000-0000-4000-8000-000000000001', 3, 'finance')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO employee_assignments (organization_id, user_id, valid_from, department_id, job_function, manager_user_id)
+VALUES
+  ('acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000001', '2022-04-01', 'acde0000-0000-4000-8002-000000000001', 'Geschäftsführerin', NULL),
+  ('acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000002', '2023-01-01', 'acde0000-0000-4000-8002-000000000002', 'Lead Developer', 'acde0000-0000-4000-8000-000000000001'),
+  ('acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000003', '2024-03-01', 'acde0000-0000-4000-8002-000000000002', 'Softwareentwicklerin', 'acde0000-0000-4000-8000-000000000002'),
+  ('acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000004', '2025-09-01', 'acde0000-0000-4000-8002-000000000002', 'Werkstudent Entwicklung', 'acde0000-0000-4000-8000-000000000002'),
+  ('acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8000-000000000005', '2024-07-01', 'acde0000-0000-4000-8002-000000000003', 'Buchhaltung', 'acde0000-0000-4000-8000-000000000001'),
+  ('5cde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000001', '2026-01-01', NULL, '1. Vorsitzender', NULL),
+  ('5cde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000002', '2026-01-01', NULL, 'Kassenwartin', '5cde0000-0000-4000-8000-000000000001'),
+  ('5cde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000003', '2026-02-01', NULL, 'Übungsleiter', '5cde0000-0000-4000-8000-000000000001')
+ON CONFLICT (organization_id, user_id, valid_from) DO NOTHING;
+
+-- Acme DE's customers: the municipal utility (a public client: it takes XRechnung, billing's seed sets its Leitweg-ID)
+-- and a brewery (ZUGFeRD), each with a contact, and a supplier; their projects, owned by Max, and an internal one.
+INSERT INTO customers (id, organization_id, name, street, house_number, zip, city, country, email, language, category, vat_number, website, number)
+VALUES
+  ('acde0000-0000-4000-8005-000000000001', 'acde0000-0000-4000-8000-000000000000', 'Stadtwerke Musterstadt',
+   'Am Wasserwerk', '3', '80335', 'München', 'DE', 'rechnung@stadtwerke-musterstadt.example', 'de', 'customer', 'DE129273398', 'https://stadtwerke-musterstadt.example', 1),
+  ('acde0000-0000-4000-8005-000000000002', 'acde0000-0000-4000-8000-000000000000', 'Brauerei Huber GmbH',
+   'Hopfenweg', '12', '85354', 'Freising', 'DE', 'buchhaltung@brauerei-huber.example', 'de', 'customer', 'DE811569869', 'https://brauerei-huber.example', 2),
+  ('acde0000-0000-4000-8005-000000000003', 'acde0000-0000-4000-8000-000000000000', 'Rechenzentrum Nord GmbH',
+   'Hafenstraße', '40', '20457', 'Hamburg', 'DE', 'billing@rz-nord.example', 'de', 'supplier', 'DE814584193', NULL, 3)
+ON CONFLICT DO NOTHING;
+INSERT INTO customer_contacts (id, organization_id, customer_id, name, role, email, phone, sort)
+VALUES
+  ('acde0000-0000-4000-8006-000000000001', 'acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8005-000000000001',
+   'Frau Sabine Vogel', 'IT-Projektleitung', 'it@stadtwerke-musterstadt.example', '089 5550 2210', 0),
+  ('acde0000-0000-4000-8006-000000000002', 'acde0000-0000-4000-8000-000000000000', 'acde0000-0000-4000-8005-000000000002',
+   'Herr Josef Huber', 'Geschäftsführer', 'josef.huber@brauerei-huber.example', '08161 555 30', 0)
+ON CONFLICT DO NOTHING;
+INSERT INTO projects (id, organization_id, name, owner_user_id, cost_item, type, customer_id, customer_reference, customer_contact_id)
+VALUES
+  ('acde0000-0000-4000-8003-000000000001', 'acde0000-0000-4000-8000-000000000000', 'Kundenportal Stadtwerke', 'acde0000-0000-4000-8000-000000000002', 'KST-200', 'customer',
+   'acde0000-0000-4000-8005-000000000001', 'Bestellung 4711-2026', 'acde0000-0000-4000-8006-000000000001'),
+  ('acde0000-0000-4000-8003-000000000002', 'acde0000-0000-4000-8000-000000000000', 'Onlineshop Brauerei Huber', 'acde0000-0000-4000-8000-000000000002', 'KST-210', 'customer',
+   'acde0000-0000-4000-8005-000000000002', NULL, 'acde0000-0000-4000-8006-000000000002'),
+  ('acde0000-0000-4000-8003-000000000003', 'acde0000-0000-4000-8000-000000000000', 'Intern', 'acde0000-0000-4000-8000-000000000001', 'KST-900', 'internal',
+   NULL, NULL, NULL)
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO subprojects (id, project_id, organization_id, name, owner_user_id, cost_item, type)
+VALUES
+  ('acde0000-0000-4000-8004-000000000001', 'acde0000-0000-4000-8003-000000000001', 'acde0000-0000-4000-8000-000000000000', 'Konzeption', 'acde0000-0000-4000-8000-000000000002', 'KST-201', 'phase'),
+  ('acde0000-0000-4000-8004-000000000002', 'acde0000-0000-4000-8003-000000000001', 'acde0000-0000-4000-8000-000000000000', 'Umsetzung', 'acde0000-0000-4000-8000-000000000002', 'KST-202', 'phase'),
+  ('acde0000-0000-4000-8004-000000000003', 'acde0000-0000-4000-8003-000000000003', 'acde0000-0000-4000-8000-000000000000', 'Verwaltung', 'acde0000-0000-4000-8000-000000000001', 'KST-901', 'phase'),
+  ('acde0000-0000-4000-8004-000000000004', 'acde0000-0000-4000-8003-000000000003', 'acde0000-0000-4000-8000-000000000000', 'Weiterbildung', 'acde0000-0000-4000-8000-000000000001', 'KST-902', 'phase')
+ON CONFLICT (id) DO NOTHING;
+
+-- Weekly schedules: full time, Monday to Friday 8 hours; Jonas 80 %, Monday to Thursday.
+INSERT INTO work_schedules (id, organization_id, user_id, valid_from, workload_percent, day_minutes)
+SELECT md5('worktime3-demo-schedule:' || m.organization_id || ':' || m.user_id)::uuid, m.organization_id, m.user_id, m.start_date,
+       CASE WHEN m.user_id = 'acde0000-0000-4000-8000-000000000004' THEN 80 ELSE 100 END,
+       CASE WHEN m.user_id = 'acde0000-0000-4000-8000-000000000004' THEN ARRAY[480, 480, 480, 480, 0, 0, 0] ELSE ARRAY[480, 480, 480, 480, 480, 0, 0] END
+FROM organization_memberships m
+WHERE m.organization_id = 'acde0000-0000-4000-8000-000000000000' AND m.start_date IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM work_schedules w WHERE w.organization_id = m.organization_id AND w.user_id = m.user_id)
+ON CONFLICT DO NOTHING;
+
+-- A working day in Munich: Monday to Friday and not one of Bavaria's public holidays (the country pack's, de.ts).
+CREATE FUNCTION pg_temp.seed_workday_by(day date) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE e date := pg_temp.seed_easter(extract(year FROM day)::int); md text := to_char(day, 'MM-DD');
+BEGIN
+  RETURN extract(isodow FROM day) < 6
+    AND md NOT IN ('01-01', '01-06', '05-01', '10-03', '11-01', '12-25', '12-26')
+    AND day NOT IN (e - 2, e + 1, e + 39, e + 50, e + 60);
+END $$;
+
+-- Acme DE's history since 1 January of last year (or the person's start): each year a two-week summer holiday, a week
+-- in autumn and three single days (approved by the manager in force; only once over), two sick days; on every other
+-- scheduled working day a morning and an afternoon session around eight hours, each with project time (Anna and Finn
+-- internal, the developers mostly on the customer projects). Deterministic as Acme's (seed_rnd, seed_id); a day that
+-- already has attendance is left alone.
+DO $$
+DECLARE
+  org constant uuid := 'acde0000-0000-4000-8000-000000000000';
+  tz constant text := 'Europe/Berlin';
+  today constant date := (now() AT TIME ZONE 'Europe/Berlin')::date;
+  p record;
+  y int;
+  k int;
+  key text;
+  s date;
+  e date;
+  kind text;
+  day date;
+  mins int;
+  a_start timestamp;
+  a_end timestamp;
+  b_start timestamp;
+  b_end timestamp;
+  pick uuid;
+  sub uuid;
+  comments text[];
+BEGIN
+  FOR p IN
+    SELECT m.user_id, greatest(m.start_date, make_date(extract(year FROM today)::int - 1, 1, 1)) AS start_date
+    FROM organization_memberships m WHERE m.organization_id = org AND m.status = 'active' AND m.start_date IS NOT NULL
+    ORDER BY m.user_id
+  LOOP
+    -- Absences.
+    FOR y IN extract(year FROM p.start_date)::int .. extract(year FROM today)::int LOOP
+      FOR k IN 1..7 LOOP
+        key := 'acme-de:' || p.user_id || ':' || y || ':absence:' || k;
+        IF k = 1 THEN      -- two weeks between mid-July and August
+          s := make_date(y, 7, 13) + (floor(pg_temp.seed_rnd(key) * 5) * 7)::int; s := s - (extract(isodow FROM s)::int - 1); e := s + 11; kind := 'vacation';
+        ELSIF k = 2 THEN   -- a week in October or early November
+          s := make_date(y, 10, 5) + (floor(pg_temp.seed_rnd(key) * 4) * 7)::int; s := s - (extract(isodow FROM s)::int - 1); e := s + 4; kind := 'vacation';
+        ELSIF k <= 5 THEN  -- single days, a Friday in March, May or June
+          s := make_date(y, CASE k WHEN 3 THEN 3 WHEN 4 THEN 5 ELSE 6 END, 1) + floor(pg_temp.seed_rnd(key) * 21)::int;
+          s := s + ((5 - extract(isodow FROM s)::int + 7) % 7); e := s; kind := 'vacation';
+        ELSE               -- sick days, a Tuesday in February or November
+          s := make_date(y, CASE k WHEN 6 THEN 2 ELSE 11 END, 3) + floor(pg_temp.seed_rnd(key) * 20)::int;
+          s := s + ((2 - extract(isodow FROM s)::int + 7) % 7); e := s; kind := 'sickness';
+        END IF;
+        CONTINUE WHEN s < p.start_date OR e >= today;
+        CONTINUE WHEN EXISTS (SELECT 1 FROM absences a WHERE a.organization_id = org AND a.user_id = p.user_id AND a.date_start <= e AND a.date_end >= s);
+        INSERT INTO absences (id, organization_id, user_id, date_start, date_end, status, reviewed_by_user_id, reviewed_at, note, absence_type, half_day)
+        VALUES (pg_temp.seed_id(key), org, p.user_id, s, e, 'approved',
+          CASE WHEN kind = 'vacation' THEN pg_temp.seed_manager(org, p.user_id, s) END,
+          CASE WHEN kind = 'vacation' THEN ((s - 21)::timestamp + TIME '10:15') AT TIME ZONE tz ELSE (s::timestamp + TIME '08:05') AT TIME ZONE tz END,
+          CASE WHEN kind = 'sickness' THEN 'Erkältung' WHEN k = 1 THEN 'Sommerurlaub' END, kind, false)
+        ON CONFLICT (id) DO NOTHING;
+      END LOOP;
+    END LOOP;
+
+    -- Attendance and project time.
+    FOR day IN SELECT g::date FROM generate_series(p.start_date, today - 1, INTERVAL '1 day') AS g LOOP
+      CONTINUE WHEN NOT pg_temp.seed_workday_by(day);
+      CONTINUE WHEN p.user_id = 'acde0000-0000-4000-8000-000000000004' AND extract(isodow FROM day) = 5;
+      CONTINUE WHEN EXISTS (SELECT 1 FROM absences a WHERE a.organization_id = org AND a.user_id = p.user_id AND a.status = 'approved'
+                                                     AND a.date_start <= day AND a.date_end >= day);
+      CONTINUE WHEN EXISTS (SELECT 1 FROM work_times w WHERE w.organization_id = org AND w.user_id = p.user_id
+                                                     AND w.check_in >= (day::timestamp AT TIME ZONE tz) AND w.check_in < ((day + 1)::timestamp AT TIME ZONE tz));
+      key := 'acme-de:' || p.user_id || ':' || day;
+      a_start := day + TIME '07:45' + make_interval(mins => (floor(pg_temp.seed_rnd(key || ':in') * 4) * 15)::int);
+      a_end := day + TIME '12:00' + make_interval(mins => (floor(pg_temp.seed_rnd(key || ':lunch') * 3) * 10)::int);
+      b_start := a_end + INTERVAL '45 minutes';
+      mins := 480 - extract(epoch FROM a_end - a_start)::int / 60 + (floor(pg_temp.seed_rnd(key || ':out') * 7) * 10)::int - 20;
+      b_end := b_start + make_interval(mins => mins);
+      INSERT INTO work_times (id, user_id, organization_id, check_in, check_out)
+      VALUES (pg_temp.seed_id(key || ':work:1'), p.user_id, org, a_start AT TIME ZONE tz, a_end AT TIME ZONE tz),
+             (pg_temp.seed_id(key || ':work:2'), p.user_id, org, b_start AT TIME ZONE tz, b_end AT TIME ZONE tz)
+      ON CONFLICT (id) DO NOTHING;
+      IF p.user_id IN ('acde0000-0000-4000-8000-000000000001', 'acde0000-0000-4000-8000-000000000005') THEN
+        pick := 'acde0000-0000-4000-8003-000000000003';
+        sub := CASE WHEN pg_temp.seed_rnd(key || ':sub') < 0.85 THEN 'acde0000-0000-4000-8004-000000000003' ELSE 'acde0000-0000-4000-8004-000000000004' END::uuid;
+        comments := ARRAY['Buchhaltung', 'Angebote und Verträge', 'Personalthemen', 'Abstimmung Steuerberatung', 'Planung', 'Schulung'];
+      ELSIF pg_temp.seed_rnd(key || ':project') < 0.55 THEN
+        pick := 'acde0000-0000-4000-8003-000000000001';
+        sub := CASE WHEN day < make_date(extract(year FROM today)::int, 3, 1) THEN 'acde0000-0000-4000-8004-000000000001' ELSE 'acde0000-0000-4000-8004-000000000002' END::uuid;
+        comments := ARRAY['Workshop mit den Stadtwerken', 'Schnittstelle Zählerstände', 'Frontend Kundenkonto', 'Code-Review', 'Tests und Fehlerbehebung', 'Abstimmung mit Frau Vogel'];
+      ELSIF pg_temp.seed_rnd(key || ':project') < 0.9 THEN
+        pick := 'acde0000-0000-4000-8003-000000000002'; sub := NULL;
+        comments := ARRAY['Produktkatalog', 'Warenkorb und Checkout', 'Anbindung Zahlungsanbieter', 'Design-Abstimmung', 'Deployment', 'Fehlerbehebung'];
+      ELSE
+        pick := 'acde0000-0000-4000-8003-000000000003'; sub := 'acde0000-0000-4000-8004-000000000004';
+        comments := ARRAY['Team-Meeting', 'Weiterbildung', 'Interne Werkzeuge', 'Planung Sprint', 'Dokumentation', 'Wissensaustausch'];
+      END IF;
+      INSERT INTO project_times (id, user_id, organization_id, project_id, subproject_id, start_time, end_time, comment)
+      VALUES (pg_temp.seed_id(key || ':project:1'), p.user_id, org, pick, sub, a_start AT TIME ZONE tz, (a_end - INTERVAL '10 minutes') AT TIME ZONE tz,
+              comments[1 + floor(pg_temp.seed_rnd(key || ':c1') * 6)::int]),
+             (pg_temp.seed_id(key || ':project:2'), p.user_id, org, pick, sub, b_start AT TIME ZONE tz, (b_end - INTERVAL '15 minutes') AT TIME ZONE tz,
+              comments[1 + floor(pg_temp.seed_rnd(key || ':c2') * 6)::int])
+      ON CONFLICT (id) DO NOTHING;
+    END LOOP;
+  END LOOP;
+END $$;
+UPDATE project_times t SET description = t.comment
+WHERE t.organization_id = 'acde0000-0000-4000-8000-000000000000' AND t.description IS NULL
+  AND t.project_id IN ('acde0000-0000-4000-8003-000000000001', 'acde0000-0000-4000-8003-000000000002');
+
+-- Acme DE's timesheets: every month of the history before this one submitted and approved, the working-time one by the
+-- manager in force, the project ones by the project's owner; Lisa has not handed in last month yet.
+INSERT INTO timesheet_periods (id, organization_id, user_id, period_start, period_end, status, submitted_at, reviewed_by_user_id, reviewed_at)
+SELECT pg_temp.seed_id(m.user_id || ':timesheet:' || mo::date), m.organization_id, m.user_id, mo::date, (mo + INTERVAL '1 month')::date, 'approved',
+       ((mo + INTERVAL '1 month')::timestamp + TIME '17:30') AT TIME ZONE 'Europe/Berlin',
+       pg_temp.seed_manager(m.organization_id, m.user_id, (mo + INTERVAL '1 month - 1 day')::date),
+       ((mo + INTERVAL '1 month 2 days')::timestamp + TIME '09:10') AT TIME ZONE 'Europe/Berlin'
+FROM organization_memberships m
+CROSS JOIN LATERAL generate_series(date_trunc('month', greatest(m.start_date, make_date(extract(year FROM (now() AT TIME ZONE 'Europe/Berlin'))::int - 1, 1, 1))),
+                                   date_trunc('month', (now() AT TIME ZONE 'Europe/Berlin')::date) - INTERVAL '1 month', INTERVAL '1 month') AS mo
+WHERE m.organization_id = 'acde0000-0000-4000-8000-000000000000' AND m.status = 'active' AND m.start_date IS NOT NULL
+  AND pg_temp.seed_manager(m.organization_id, m.user_id, (mo + INTERVAL '1 month - 1 day')::date) IS NOT NULL
+  AND NOT (m.user_id = 'acde0000-0000-4000-8000-000000000003'
+           AND mo = date_trunc('month', (now() AT TIME ZONE 'Europe/Berlin')::date) - INTERVAL '1 month')
+ON CONFLICT (organization_id, user_id, period_start) DO NOTHING;
+INSERT INTO project_time_periods (id, organization_id, user_id, project_id, period_start, period_end, status, submitted_at, reviewed_by_user_id, reviewed_at)
+SELECT pg_temp.seed_id(t.user_id || ':project-timesheet:' || t.project_id || ':' || t.month), t.organization_id, t.user_id, t.project_id,
+       t.month, (t.month + INTERVAL '1 month')::date, 'approved',
+       ((t.month + INTERVAL '1 month')::timestamp + TIME '17:35') AT TIME ZONE 'Europe/Berlin',
+       COALESCE(pr.owner_user_id, t.user_id),
+       ((t.month + INTERVAL '1 month 3 days')::timestamp + TIME '11:00') AT TIME ZONE 'Europe/Berlin'
+FROM (
+  SELECT DISTINCT pt.user_id, pt.organization_id, pt.project_id, date_trunc('month', pt.start_time AT TIME ZONE 'Europe/Berlin')::date AS month
+  FROM project_times pt
+  WHERE pt.organization_id = 'acde0000-0000-4000-8000-000000000000' AND pt.project_id IS NOT NULL
+    AND pt.start_time < (date_trunc('month', now() AT TIME ZONE 'Europe/Berlin') AT TIME ZONE 'Europe/Berlin')
+) t
+JOIN projects pr ON pr.id = t.project_id
+WHERE NOT (t.user_id = 'acde0000-0000-4000-8000-000000000003'
+           AND t.month = date_trunc('month', (now() AT TIME ZONE 'Europe/Berlin')::date) - INTERVAL '1 month')
+ON CONFLICT (organization_id, user_id, project_id, period_start) DO NOTHING;
+
+-- Social DE's dates: training every Thursday evening for the next six weeks and the Mitgliederversammlung.
+INSERT INTO events (id, organization_id, title, description, location, starts_at, original_start, ends_at, all_day, ask_response, mail_invite, answers_public, created_by)
+SELECT pg_temp.seed_id('social-de:' || v.k), '5cde0000-0000-4000-8000-000000000000', v.title, v.description, v.location,
+       (v.d::timestamp + v.t) AT TIME ZONE 'Europe/Berlin', (v.d::timestamp + v.t) AT TIME ZONE 'Europe/Berlin',
+       (v.d::timestamp + v.t + v.len) AT TIME ZONE 'Europe/Berlin', false, v.ask, false, true, '5cde0000-0000-4000-8000-000000000001'
+FROM (
+  SELECT 'training:' || g::date AS k, 'Training' AS title, 'Training der ersten Mannschaft' AS description, 'Sportpark Müngersdorf, Platz 3' AS location,
+         g::date AS d, TIME '19:00' AS t, INTERVAL '90 minutes' AS len, false AS ask
+  FROM generate_series((now() AT TIME ZONE 'Europe/Berlin')::date + ((4 - extract(isodow FROM (now() AT TIME ZONE 'Europe/Berlin')::date)::int + 7) % 7),
+                       (now() AT TIME ZONE 'Europe/Berlin')::date + 42, INTERVAL '7 days') g
+  UNION ALL
+  SELECT 'mv', 'Mitgliederversammlung', 'Tagesordnung: Berichte des Vorstands, Kassenbericht, Entlastung, Haushaltsplan, Beiträge, Verschiedenes.',
+         'Vereinsheim, Aachener Straße 703, Köln', (now() AT TIME ZONE 'Europe/Berlin')::date + 30, TIME '19:30', INTERVAL '150 minutes', true
+) v
+ON CONFLICT DO NOTHING;
+
+-- On the login screen's demo-account dropdown: Acme DE's managing director and accountant, Social DE's chair.
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('13', '{"name":"Acme DE (Geschäftsführerin)","user":"anna@acme-de.com","password":"anna","group":"sme"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '13');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('14', '{"name":"Acme DE (Buchhaltung)","user":"finn@acme-de.com","password":"finn","group":"sme"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '14');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('15', '{"name":"Acme DE (User)","user":"lisa@acme-de.com","password":"lisa","group":"sme"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '15');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('16', '{"name":"Verein (Social DE, Vorsitz)","user":"klaus@social-de.com","password":"klaus","group":"club"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '16');
+UPDATE instance_settings SET "values" = "values" || jsonb_build_object('17', '{"name":"Verein (Social DE, Kasse)","user":"petra@social-de.com","password":"petra","group":"club"}')
+WHERE key = 'login.demo_accounts' AND NOT ("values" ? '17');
+
 -- The club on the login screen's demo-account dropdown.
 UPDATE instance_settings SET "values" = "values" || jsonb_build_object('08', '{"name":"Verein (Social, owner)","user":"admin@social.com","password":"admin"}')
 WHERE key = 'login.demo_accounts' AND NOT ("values" ? '08');

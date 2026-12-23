@@ -1043,12 +1043,13 @@ export async function dropSharedDemoOrganizations(pool: Pool): Promise<string[]>
 }
 
 /**
- * The demo seed's organizations (fixed ids): Acme, Globx and Social (infra/postgres/seeds/seed.sql), the modules' own,
- * Assess (plugin cases) and Vendo (plugin sales).
+ * The demo seed's organizations (fixed ids): Acme, Globx, Social, Acme DE and Social DE (infra/postgres/seeds/seed.sql),
+ * the modules' own, Assess (plugin cases) and Vendo (plugin sales).
  */
 export const SEED_DEMO_ORGANIZATIONS = [
   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', '5c5c5c5c-5c5c-5c5c-5c5c-5c5c5c5c5c5c',
   'a55e55a5-0000-4000-8000-000000000000', '5a1e5000-0000-4000-8000-000000000000',
+  'acde0000-0000-4000-8000-000000000000', '5cde0000-0000-4000-8000-000000000000',
 ] as const;
 
 /**
