@@ -29,6 +29,9 @@ test('VAT periods: two halves or four quarters of a year', () => {
   assert.deepEqual(vatPeriods(2026, 'half'), [{ from: '2026-01-01', to: '2026-06-30' }, { from: '2026-07-01', to: '2026-12-31' }]);
   assert.equal(vatPeriods(2026, 'quarter').length, 4);
   assert.deepEqual(vatPeriods(2026, 'quarter')[2], { from: '2026-07-01', to: '2026-09-30' });
+  assert.equal(vatPeriods(2026, 'month').length, 12);
+  assert.deepEqual(vatPeriods(2028, 'month')[1], { from: '2028-02-01', to: '2028-02-29' });
+  assert.deepEqual(vatPeriods(2026, 'month')[1], { from: '2026-02-01', to: '2026-02-28' });
 });
 
 test('VAT turnover per class in a period: income only, credits less debits, opening balances left out', () => {

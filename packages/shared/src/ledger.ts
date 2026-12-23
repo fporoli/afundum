@@ -30,17 +30,23 @@ export type VatClass = 'rate1' | 'rate2' | 'exempt' | 'subsidy' | 'donation';
 export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'subsidy', 'donation'];
 
 /**
- * A line's VAT under the effective method (`VatSettings.method`; Switzerland's form): output tax at a rate's kind
- * (`out-standard`, `out-reduced`, `out-accommodation`), a sale without tax (`out-exempt`: exempt, `out-export`: exports
- * and services abroad), input tax on material and services (`in-*`) or on investments and other operating costs
- * (`inv-*`), each at a kind's rate.
+ * A line's VAT under the effective method (`VatSettings.method`; the organization's country's form): output tax at a
+ * rate's kind (`out-standard`, `out-reduced`, `out-accommodation`), a sale without tax (`out-exempt`: exempt,
+ * `out-export`: exports and services abroad; in the EU `out-eu`: a supply of goods to a business in another member
+ * state, `out-eu-service`: a service to one, its tax owed by the recipient), input tax on material and services
+ * (`in-*`) or on investments and other operating costs (`inv-*`), each at a kind's rate; and the tax the organization
+ * owes as the recipient and deducts again at once (entered net): on a service from abroad or another case of reverse
+ * charge (`rc-*`, Germany's § 13b UStG, Switzerland's acquisition tax) and on goods acquired from another member state
+ * (`acq-*`, the innergemeinschaftlicher Erwerb).
  */
 export type VatCode =
-  | 'out-standard' | 'out-reduced' | 'out-accommodation' | 'out-exempt' | 'out-export'
-  | 'in-standard' | 'in-reduced' | 'in-accommodation' | 'inv-standard' | 'inv-reduced' | 'inv-accommodation';
+  | 'out-standard' | 'out-reduced' | 'out-accommodation' | 'out-exempt' | 'out-export' | 'out-eu' | 'out-eu-service'
+  | 'in-standard' | 'in-reduced' | 'in-accommodation' | 'inv-standard' | 'inv-reduced' | 'inv-accommodation'
+  | 'rc-standard' | 'rc-reduced' | 'acq-standard' | 'acq-reduced';
 export const VAT_CODES: readonly VatCode[] = [
-  'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export',
+  'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export', 'out-eu', 'out-eu-service',
   'in-standard', 'in-reduced', 'in-accommodation', 'inv-standard', 'inv-reduced', 'inv-accommodation',
+  'rc-standard', 'rc-reduced', 'acq-standard', 'acq-reduced',
 ];
 
 /** The VAT of a line booked net: its code, the rate in percent on the entry's day, the tax (on its own line, `vatTax`). */
@@ -88,8 +94,8 @@ export interface LedgerEntry {
 export interface DatedLine extends LedgerLine { entryId: string; bookedOn: string; opening: boolean }
 
 export interface ChartGroup { number: string; names: Record<LedgerLanguage, string> }
-/** A template's account; `vat` the VAT class proposed for it when VAT is switched on. */
-export interface ChartAccount { number: string; type: AccountType; role?: LedgerRole; donations?: boolean; vat?: VatClass; names: Record<LedgerLanguage, string> }
+/** A template's account; `vat` the VAT class proposed for it when VAT is switched on, `vatCode` the code under the effective method. */
+export interface ChartAccount { number: string; type: AccountType; role?: LedgerRole; donations?: boolean; vat?: VatClass; vatCode?: VatCode; names: Record<LedgerLanguage, string> }
 /** A chart of accounts as a template: groups by number and accounts, named in the four languages. */
 export interface Chart { groups: ChartGroup[]; accounts: ChartAccount[] }
 
@@ -138,16 +144,19 @@ export function openingLines(accountId: string, equityId: string, balance: numbe
 
 /**
  * Whether and how an organization reports VAT: off unless switched on (`active`; switched off, the rest is kept). Its
- * VAT number, the period it reports (`half` a year, a `quarter`), the liability the tax is owed on, and its method:
+ * VAT number, the period it reports (`half` a year, a `quarter`, a `month`), the liability the tax is owed on, and its method:
  * - `flat`: at flat rates (net tax rates, the Saldosteuersatz or Pauschalsteuersatz in Switzerland), one or two rates
  *   in percent and the account the tax is booked to (an expense or an income account it reduces);
  * - `effective`: from `effectiveFrom` on (a year's first day), lines are booked net with their VAT code (`LineVat`),
  *   the output tax on the liability, the input tax on material and services on `inputAccountId`, on investments and
  *   other operating costs on `investAccountId`.
+ * In Germany also: `smallBusiness`, a Kleinunternehmer (§ 19 UStG) who charges no VAT and files no advance return;
+ * `cashBasis`, the tax owed on payment received (Ist-Versteuerung) rather than on the supply (Soll).
  */
 export interface VatSettings {
-  active: boolean; number: string | null; period: 'half' | 'quarter'; rate1: number; rate2: number | null; taxAccountId: string | null; debtAccountId: string | null;
+  active: boolean; number: string | null; period: 'half' | 'quarter' | 'month'; rate1: number; rate2: number | null; taxAccountId: string | null; debtAccountId: string | null;
   method: 'flat' | 'effective'; effectiveFrom: string | null; inputAccountId: string | null; investAccountId: string | null;
+  smallBusiness?: boolean; cashBasis?: boolean;
 }
 
 /** A period's VAT booked: its days, the tax, and the entry (cause `accounting.vat`, none for no tax). */
@@ -158,6 +167,14 @@ export type VatTurnover = Record<VatClass | 'unmarked', number>;
 
 /** The periods of a year, each its first and last day. */
 export function vatPeriods(year: number, period: VatSettings['period']): { from: string; to: string }[] {
+  if (period === 'month') {
+    return Array.from({ length: 12 }, (_, i) => {
+      const m = String(i + 1).padStart(2, '0');
+      const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+      const last = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][i];
+      return { from: `${year}-${m}-01`, to: `${year}-${m}-${last}` };
+    });
+  }
   const ends = period === 'half' ? ['06-30', '12-31'] : ['03-31', '06-30', '09-30', '12-31'];
   const starts = period === 'half' ? ['01-01', '07-01'] : ['01-01', '04-01', '07-01', '10-01'];
   return starts.map((s, i) => ({ from: `${year}-${s}`, to: `${year}-${ends[i]}` }));
