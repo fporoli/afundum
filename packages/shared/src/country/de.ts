@@ -199,5 +199,13 @@ export const DE: CountryPack = {
       normalize: normalizeRentenversicherungsnummer,
     },
   },
+  // Umsatzsteuer (§12 UStG): 19 % and 7 %, short-term accommodation at 7 % since 2010, 16 % and 5 % from July to
+  // December 2020. Food in restaurants (reduced since 2026, and from July 2020 to 2023) is the reduced kind.
+  vatRates: [
+    { from: '2021-01-01', standard: 19, reduced: 7, accommodation: 7 },
+    { from: '2020-07-01', standard: 16, reduced: 5, accommodation: 5 },
+    { from: '2010-01-01', standard: 19, reduced: 7, accommodation: 7 },
+    { from: '2007-01-01', standard: 19, reduced: 7, accommodation: 19 },
+  ],
   defaults: { currency: 'EUR', timeZone: 'Europe/Berlin' },
 };

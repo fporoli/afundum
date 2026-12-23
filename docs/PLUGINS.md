@@ -422,7 +422,7 @@ The provider may be a module of its own (`module` in its manifest, e.g. `account
 - `objects`: the permission objects whose holders keep the books there besides the provider module's (the club's `nav.club`); `canKeepBooks(db, orgId, userId, 'see' | 'edit')` asks both, and the provider's endpoints use it.
 - `parties` (optional): the people an entry may name as its party (`table` and `list`, the club's register for donors); `ledgerParties(db, orgId)` lists them.
 - `accountUsed` (optional): whether a row of the plugin names an account (an outlay's item), so its type stays; `accountUsedByModules`.
-- `chart` (optional): the chart of accounts the organization's books start on (`{ id, chart }`, the club's); `bookerChart(db, orgId)` gives it, else the provider uses its own.
+- `chart` (optional): the chart of accounts the organization's books start on, by its country (`(country) => { id, chart }`, the club's Swiss or German one); `bookerChart(db, orgId, country)` gives it, else the provider uses its own for the country.
 
 The provider's web part shows the books (`ledgerViews: LedgerViews` in its web plugin: `Books` with the journal, the chart, an account's sheet and the cost centres, `Reports`, `Vat`, `VatSettings`); a plugin that books shows them only through `ledgerViews()` of `@apensum/web/plugin` (the club's Kassabuch in its full view), never by importing the provider, and adds its own buttons to the journal's and the chart's toolbar (`journalActions`, `chartActions`).
 

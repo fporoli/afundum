@@ -437,3 +437,4 @@ export { buildReceiptMessages, isHeic, parseReceiptAnswer, receiptImageMime, typ
 
 // The Swiss QR bill's payment part on a PDFKit page (the rules: `@apensum/shared/qrBill`, the CH country pack).
 export { drawQrBill, qrAddressLines, QR_BILL_TEXTS, type QrBillLanguage, type QrBillTexts } from './qr-bill-pdf';
+export { drawTransferSlip, TRANSFER_SLIP_TEXTS, type TransferSlip, type TransferSlipTexts } from './transfer-slip-pdf';

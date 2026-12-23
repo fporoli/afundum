@@ -127,6 +127,11 @@
       "types": "./dist/pain001.d.ts",
       "default": "./dist/pain001.js"
     },
+    "./sepa": {
+      "source": "./src/sepa.ts",
+      "types": "./dist/sepa.d.ts",
+      "default": "./dist/sepa.js"
+    },
     "./reportTable": {
       "source": "./src/reportTable.ts",
       "types": "./dist/reportTable.d.ts",

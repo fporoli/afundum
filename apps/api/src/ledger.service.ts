@@ -123,7 +123,8 @@ export interface LedgerBooker {
   objects: readonly string[];
   parties?: { table: string; list: (db: Db, orgId: string) => Promise<{ id: string; name: string; address: string | null }[]> };
   accountUsed?: (db: Db, orgId: string, accountId: string) => Promise<boolean>;
-  chart?: { id: string; chart: Chart };
+  /** The chart its books start on in a country (the organization's, `orgCountry`). */
+  chart?: (country: string) => { id: string; chart: Chart };
 }
 
 let PROVIDER: LedgerProvider | null = null;
@@ -179,9 +180,9 @@ export async function accountUsedByModules(db: Db, orgId: string, accountId: str
   return false;
 }
 
-/** The chart of accounts of a module on (the club's), or null for the provider's own. */
-export async function bookerChart(db: Db, orgId: string): Promise<{ id: string; chart: Chart } | null> {
-  for (const b of await ledgerBookers(db, orgId)) if (b.chart) return b.chart;
+/** The chart of accounts of a module on (the club's) for the organization's country, or null for the provider's own. */
+export async function bookerChart(db: Db, orgId: string, country: string): Promise<{ id: string; chart: Chart } | null> {
+  for (const b of await ledgerBookers(db, orgId)) if (b.chart) return b.chart(country);
   return null;
 }
 

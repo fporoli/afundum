@@ -41,9 +41,12 @@ export const QR_BILL_TEXTS: Record<QrBillLanguage, QrBillTexts> = {
 
 const mm = (v: number) => (v * 72) / 25.4;
 
-/** An address as lines: name, the contact, street and number, the place (with the country before it abroad). */
-export function qrAddressLines(a: QrAddress, contact?: string | null): string[] {
-  return [a.name, contact ?? '', [a.street, a.houseNumber].filter(Boolean).join(' '), [a.country !== 'CH' ? `${a.country}-` : '', a.zip, ' ', a.city].join('').trim()]
+/**
+ * An address as lines: name, the contact, street and number, the place (with the country before it abroad, seen from
+ * `home`: Switzerland for the QR bill, the sender's country on a letter).
+ */
+export function qrAddressLines(a: QrAddress, contact?: string | null, home = 'CH'): string[] {
+  return [a.name, contact ?? '', [a.street, a.houseNumber].filter(Boolean).join(' '), [a.country !== home ? `${a.country}-` : '', a.zip, ' ', a.city].join('').trim()]
     .filter((l) => l.trim());
 }
 

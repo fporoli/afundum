@@ -24,15 +24,16 @@ test('a booking module counts for the books only while it is on: its parties, it
     objects: ['nav.club'],
     parties: { table: 'club.persons', list: async () => [{ id: 'p1', name: 'Hofer Lea', address: null }] },
     accountUsed: async (_db, _org, id) => id === 'item',
-    chart: { id: 'club', chart: { groups: [], accounts: [] } },
+    chart: (country) => ({ id: country === 'DE' ? 'club-de' : 'club', chart: { groups: [], accounts: [] } }),
   });
   const off = dbWith({ events: false });
   assert.deepEqual(await ledgerParties(off, 'org'), []);
   assert.equal(await accountUsedByModules(off, 'org', 'item'), false);
-  assert.equal(await bookerChart(off, 'org'), null);
+  assert.equal(await bookerChart(off, 'org', 'CH'), null);
   const on = dbWith({ events: true });
   assert.deepEqual(await ledgerParties(on, 'org'), [{ table: 'club.persons', id: 'p1', name: 'Hofer Lea', address: null }]);
   assert.equal(await accountUsedByModules(on, 'org', 'item'), true);
-  assert.equal((await bookerChart(on, 'org'))?.id, 'club');
+  assert.equal((await bookerChart(on, 'org', 'CH'))?.id, 'club');
+  assert.equal((await bookerChart(on, 'org', 'DE'))?.id, 'club-de', 'the chart of the country');
   clearLedgerRegistry();
 });
