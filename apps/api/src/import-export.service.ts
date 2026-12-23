@@ -193,10 +193,10 @@ export function latestAssignmentPerUser<T extends { userId: string; validFrom: s
   return out;
 }
 
-@Injectable()
 /** The free test of a hosted instance is full (seats.ts): the employee import stops as a whole. */
 class SeatLimitReached extends Error {}
 
+@Injectable()
 export class ImportExportService {
   constructor(
     private readonly balances: BalancesService,

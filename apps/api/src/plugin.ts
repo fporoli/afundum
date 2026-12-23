@@ -423,6 +423,9 @@ export { WorkTimeModelService } from './work-time-model.service';
 
 // A person's Personalien as the payroll export reads them (the organization's section over the shared one).
 export { payrollPersonalien } from './payroll-personalien';
+// A month's payroll data per active member as the payroll export reads it (`getPayrollData`: hours, overtime paid out,
+// unpaid leave, the plugins' payroll items) and the registered items with their wage types. Callers authorize first.
+export { ImportExportService, payrollItems, type PayrollRow } from './import-export.service';
 
 // AI: Azure OpenAI (Switzerland) only, every call through AiBudgetService
 export { azureOpenAiClient, azureOpenAiConfig, chatErrorCode, retryStaleConnection } from './ai-client';
