@@ -100,6 +100,13 @@ export interface ApiPlugin {
   /** Amounts on the payroll export (Import/Export), per person and month: e.g. approved expenses. */
   payroll?: ApiPayrollItem[];
   /**
+   * Keys of the organization's section of a person's basic data (`orgs.<orgId>.<key>`) that the plugin keeps for itself,
+   * each starting with its id (e.g. payroll's sealed pay data): the core leaves them out of the basic data as it shows,
+   * exports or moves them (`scopeToOrg`); the plugin reads and writes them through `PeopleService.basicData` and
+   * `BasicDataService.applyDirectEdit`, after its own access check.
+   */
+  basicDataKeys?: string[];
+  /**
    * A shift plan's minutes per day for a person (e.g. the roster's published months): such a day's target is the
    * plan's instead of the work schedule's (a day off = 0); days with an approved absence keep the schedule's.
    * Only for days the plan decides: a day left out keeps the schedule. WorkTimeModelService.model reads it.

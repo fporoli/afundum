@@ -17,7 +17,7 @@ import {
 import { FieldsController } from '../../apps/api/src/fields.controller';
 import { FieldsService } from '../../apps/api/src/fields.service';
 import { BASICDATA_HR_KEYS, BASICDATA_SELF_KEYS, BASICDATA_USER_COLUMNS, allowedKeys } from '../../apps/api/src/basicdata.controller';
-import { keepOrgSection, nestOrgKeys, scopeToOrg } from '../../apps/api/src/basicdata.service';
+import { keepOrgSection, nestOrgKeys, registerPluginBasicDataKeys, scopeToOrg } from '../../apps/api/src/basicdata.service';
 import type { DbService } from '../../apps/api/src/db.service';
 import type { AuditService } from '../../apps/api/src/audit.service';
 import type { VersionsService } from '../../apps/api/src/versions.service';
@@ -371,6 +371,12 @@ test('FieldsController: deleting a custom field retires it', async () => {
   // A saved custom field is edited with plain PUTs; an incompatible type change is refused.
   const changed: any = await dev.controller.putOrg('org-1', 'basicdata', 'placeOfBirth', { config: { ...placeOfBirth, type: 'number' } }, dev.req);
   assert.equal(changed.reason, 'type-not-allowed');
+});
+
+test('basic data: a key a plugin keeps for itself (ApiPlugin.basicDataKeys) never shows in the org view', () => {
+  registerPluginBasicDataKeys(['demoPay']);
+  const stored = { street: 'A', orgs: { 'org-1': { demoPay: { amount: 7000 }, shoeSize: 42 } } };
+  assert.deepEqual(scopeToOrg(stored, 'org-1'), { street: 'A', shoeSize: 42 });
 });
 
 test('basic data: org custom fields live in the org section, and each org sees only its own', () => {

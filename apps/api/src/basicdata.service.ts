@@ -40,9 +40,18 @@ export function nestOrgKeys(patch: Record<string, unknown>, orgKeys: readonly st
   return out;
 }
 
+// Keys of an org's section that a plugin keeps for itself (ApiPlugin.basicDataKeys, registered at start): never shown.
+const pluginKeys = new Set<string>();
+
+/** Registers a plugin's own keys of the org section (plugin-registrar), which `scopeToOrg` leaves out. */
+export function registerPluginBasicDataKeys(keys: readonly string[]): void {
+  for (const k of keys) pluginKeys.add(k);
+}
+
 /**
  * Basic data as one org sees it: built-in and global keys, plus that org's own section flattened
- * in. Other orgs' sections are dropped, so one org's custom data never reaches another.
+ * in. Other orgs' sections are dropped, so one org's custom data never reaches another; the keys a
+ * plugin keeps for itself (registerPluginBasicDataKeys) are dropped too.
  */
 export function scopeToOrg(data: Record<string, unknown>, orgId: string): Record<string, unknown> {
   // The employee import's sections (`personalien`, the account's older one and the org's) are shown as fields, so HR
@@ -54,7 +63,7 @@ export function scopeToOrg(data: Record<string, unknown>, orgId: string): Record
     ...(isPlainObject(personalien) ? personalien : {}),
     ...rest,
     ...(isPlainObject(ownPersonalien) ? ownPersonalien : {}),
-    ...ownRest,
+    ...Object.fromEntries(Object.entries(ownRest).filter(([key]) => !pluginKeys.has(key))),
   };
 }
 
@@ -166,6 +175,16 @@ export class BasicDataService {
     if (!db) return;
     await db.update(users).set({ basicdata: mergedBasicdata(patch) }).where(eq(users.id, userId));
     await this.appendEntry(db, userId, { status: 'approved', data: patch, requested_by_user_id: actorUserId, reviewed_by_user_id: actorUserId, reviewed_at: clock.now().toISOString() });
+  }
+
+  /**
+   * A plugin's own key of the org section (ApiPlugin.basicDataKeys) set to `value` without a history entry: only for
+   * the same content in another form, e.g. a plain value replaced by its sealed envelope. Changes go through applyDirectEdit.
+   */
+  async storeOrgKey(userId: string, orgId: string, key: string, value: unknown): Promise<void> {
+    const db = this.db.getDb();
+    if (!db) return;
+    await db.update(users).set({ basicdata: mergedBasicdata({ orgs: { [orgId]: { [key]: value } } }) }).where(eq(users.id, userId));
   }
 
   /** Employee self-service: records a 'changerequested' entry without touching users.basicdata yet. */

@@ -149,6 +149,7 @@ export function pluginNames(manifest: PluginManifest, plugin: ApiPlugin | undefi
   for (const e of plugin?.esignSources ?? []) names.push({ kind: 'e-signature source', name: e.kind });
   for (const h of plugin?.historySources ?? []) names.push({ kind: 'history table', name: h.table });
   for (const b of plugin?.websiteBlocks ?? []) names.push({ kind: 'website block', name: b.id });
+  for (const k of plugin?.basicDataKeys ?? []) names.push({ kind: 'basic data key', name: k });
   return names;
 }
 

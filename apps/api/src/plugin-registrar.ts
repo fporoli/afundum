@@ -6,6 +6,7 @@ import { VersionsService } from './versions.service';
 import { NotificationsService } from './notifications.service';
 import { WorkflowsService } from './workflows.service';
 import { PeopleService } from './people.service';
+import { registerPluginBasicDataKeys } from './basicdata.service';
 
 /** The loaded plugins (plugins.ts), for providers that register what they declare. */
 export const API_PLUGINS = Symbol('API_PLUGINS');
@@ -41,6 +42,8 @@ export class PluginRegistrar implements OnModuleInit {
       for (const name of wf?.managerRouted ?? []) this.workflows.registerManagerRoutedWorkflow(name);
       for (const kind of wf?.kinds ?? []) this.workflows.registerKind(kind);
       for (const [category, list] of Object.entries(plugin.documents ?? {})) this.documents.registerPersonalDocuments(category, list, plugin.documentsSeenWith?.[category]);
+      // Named after the plugin (the start refuses other names, plugins.ts pluginNames).
+      registerPluginBasicDataKeys(plugin.basicDataKeys ?? []);
     }
   }
 }

@@ -23,7 +23,7 @@ plugins/<id>/
   tsconfig.api.json   the build: api/ -> dist/api (against the core's built declarations)
   shared/             optional: code both parts import (e.g. a report's definition and texts)
   changelog/          Liquibase: db.changelog-master.xml + NNN-name.sql, run after the core's (below)
-  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, bookings, ledger, ledgerBooker, paymentTaker, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore })
+  api/index.ts        export default defineApiPlugin({ id, controllers, providers, reports, teamViews, payroll, plannedMinutes, calendarItems, calendarPeople, calendarAnswers, listKeepers, workflows, forms, documents, documentsSeenWith, libraryFolders, websiteBlocks, assistantTools, assistantHint, flowAssignees, permitReminders, triggers, billables, bookings, ledger, ledgerBooker, paymentTaker, returnables, projectBilling, vaultObjects, esignSources, historySources, coreEvents, demoCompany, move, restore, basicDataKeys })
   web/index.tsx       export default defineWebPlugin({ id, texts, informalTexts, pages, navGroups, usesOrgSettings, orgSettings, publicRoutes, workflowKinds, teamViews, documentCategories, bookingObjects, ledgerViews, backupCounts, reports, notificationSections, notificationPages, encryptedFields, projectDialog, projectActions, customerCards, customerTabs, customerFiles, homeCards, stepActions })
   web/tsconfig.json   editor only: extends apps/web/tsconfig.json
   web/texts.ts        the plugin's UI texts, en/de/fr/it with the same keys
@@ -383,6 +383,11 @@ The organization's key never leaves the key store (docs/dev/ACCESS.md "Sealed fi
 Sealed columns cannot be searched in SQL.\
 A sealed field's label gets the quiet grey lock `EncryptedFieldMark` (`@apensum/web/plugin`; `kind="e2e"` with `lock` for end-to-end values, in the confidential documents' colors by the caller's key), and a confidential document's row `DocumentLockIcon`.\
 The web part lists what it encrypts in `encryptedFields` (`{ id: '<id>.<what>', module, level: 'sealed' | 'e2e' | 'sealedOrE2e', label, why }`, text keys), for Organization settings -> What is encrypted how (docs/VAULT.md).
+
+### A person's data a module keeps for itself
+
+A module may keep per-person data in the organization's section of the person's basic data (`users.basicdata.orgs.<orgId>.<key>`, e.g. payroll's sealed pay data) instead of a table of its own: it names the key in `basicDataKeys` (starting with its id), and the core leaves it out of the basic data it shows, exports and moves (`scopeToOrg`).\
+It reads the values with `PeopleService.basicData` and writes them with `BasicDataService.applyDirectEdit` (a history entry), both after its own access check; `BasicDataService.storeOrgKey` replaces a value by the same content in another form (a plain value by its sealed envelope) without a history entry.
 
 ## E-signature
 
