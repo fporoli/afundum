@@ -871,8 +871,7 @@ erDiagram
     }
 ```
 
-The tables `event_teams`, `event_audiences` and `project_teams` held the lists before 219; they are unused and stay one
-release, with triggers that take over what the version before still writes during a deploy, then a later changeset drops them.
+The tables `event_teams`, `event_audiences` and `project_teams` held the lists before 219; 220 dropped them.
 
 Termine (145, module `events`, `events.controller.ts`): a date for everyone in the organization, or for the members and
 leads of its teams (`team_ids`); a weekly series is its occurrences, one row each with the same `series_id` (changed, cancelled
