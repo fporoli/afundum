@@ -102,16 +102,16 @@ interface PersonSpec {
 }
 
 const PEOPLE: PersonSpec[] = [
-  { key: 'alice', display: 'Alice A', first: 'Alice', last: 'Amsler', month: 0, dept: 'administration', manager: null, base: 'owner', extra: ['admin'], job: 'Managing Director', gender: 'female', born: '1978-03-14', street: 'Seefeldstrasse 41', zip: '8008', city: 'Zürich' },
-  { key: 'admin', display: 'Admin AG', first: 'Andreas', last: 'Gubler', month: 0, dept: 'administration', manager: 'alice', base: 'admin', extra: [], job: 'System Administrator', gender: 'male', born: '1985-11-02', street: 'Hardstrasse 201', zip: '8005', city: 'Zürich' },
-  { key: 'super', display: 'Super A', first: 'Simon', last: 'Aebi', month: 0, dept: 'finance', manager: 'alice', base: 'admin', extra: ['owner', 'hr', 'manager', 'finance'], job: 'Test Account', gender: 'male', born: '1990-06-21', street: 'Badenerstrasse 88', zip: '8004', city: 'Zürich' },
-  { key: 'fido', display: 'Fido A', first: 'Fido', last: 'Arnold', month: 1, dept: 'finance', manager: 'alice', base: 'member', extra: ['finance'], job: 'Accountant', gender: 'male', born: '1982-09-30', street: 'Zürichstrasse 12', zip: '8600', city: 'Dübendorf' },
-  { key: 'ulla', display: 'Ulla A', first: 'Ulla', last: 'Ammann', month: 1, dept: 'hr', manager: 'alice', base: 'hr', extra: [], job: 'HR Specialist', gender: 'female', born: '1987-01-17', street: 'Bahnhofstrasse 7', zip: '8302', city: 'Kloten' },
-  { key: 'adam', display: 'Adam A', first: 'Adam', last: 'Aeschbacher', month: 2, dept: 'research-development', manager: 'alice', base: 'manager', extra: [], job: 'Head of R&D', gender: 'male', born: '1980-04-08', street: 'Rosengartenstrasse 3', zip: '8037', city: 'Zürich' },
-  { key: 'marta', display: 'Marta A', first: 'Marta', last: 'Albrecht', month: 3, dept: 'sales', manager: 'adam', base: 'manager', extra: [], job: 'Head of Sales', gender: 'female', born: '1983-12-05', street: 'Forchstrasse 120', zip: '8032', city: 'Zürich' },
-  { key: 'marco', display: 'Marco A', first: 'Marco', last: 'Arcangeli', month: 4, dept: 'research-development', manager: 'adam', base: 'manager', extra: [], job: 'Team Lead', gender: 'male', born: '1988-07-23', street: 'Langstrasse 64', zip: '8004', city: 'Zürich', nationality: 'IT' },
-  { key: 'uma', display: 'Uma A', first: 'Uma', last: 'Anliker', month: 6, dept: 'research-development', manager: 'adam', base: 'member', extra: ['developer'], job: 'Software Developer', gender: 'female', born: '1995-02-11', street: 'Winterthurerstrasse 52', zip: '8006', city: 'Zürich' },
-  { key: 'ueli', display: 'Ueli A', first: 'Ueli', last: 'Aregger', month: 8, dept: 'research-development', manager: 'marco', base: 'member', extra: [], job: 'Software Developer', gender: 'male', born: '1997-10-19', street: 'Schaffhauserstrasse 230', zip: '8057', city: 'Zürich' },
+  { key: 'alice', display: 'Alice Amsler', first: 'Alice', last: 'Amsler', month: 0, dept: 'administration', manager: null, base: 'owner', extra: ['admin'], job: 'Managing Director', gender: 'female', born: '1978-03-14', street: 'Seefeldstrasse 41', zip: '8008', city: 'Zürich' },
+  { key: 'admin', display: 'Andreas Gubler', first: 'Andreas', last: 'Gubler', month: 0, dept: 'administration', manager: 'alice', base: 'admin', extra: [], job: 'System Administrator', gender: 'male', born: '1985-11-02', street: 'Hardstrasse 201', zip: '8005', city: 'Zürich' },
+  { key: 'super', display: 'Simon Aebi', first: 'Simon', last: 'Aebi', month: 0, dept: 'finance', manager: 'alice', base: 'admin', extra: ['owner', 'hr', 'manager', 'finance'], job: 'Test Account', gender: 'male', born: '1990-06-21', street: 'Badenerstrasse 88', zip: '8004', city: 'Zürich' },
+  { key: 'fido', display: 'Fido Arnold', first: 'Fido', last: 'Arnold', month: 1, dept: 'finance', manager: 'alice', base: 'member', extra: ['finance'], job: 'Accountant', gender: 'male', born: '1982-09-30', street: 'Zürichstrasse 12', zip: '8600', city: 'Dübendorf' },
+  { key: 'ulla', display: 'Ulla Ammann', first: 'Ulla', last: 'Ammann', month: 1, dept: 'hr', manager: 'alice', base: 'hr', extra: [], job: 'HR Specialist', gender: 'female', born: '1987-01-17', street: 'Bahnhofstrasse 7', zip: '8302', city: 'Kloten' },
+  { key: 'adam', display: 'Adam Aeschbacher', first: 'Adam', last: 'Aeschbacher', month: 2, dept: 'research-development', manager: 'alice', base: 'manager', extra: [], job: 'Head of R&D', gender: 'male', born: '1980-04-08', street: 'Rosengartenstrasse 3', zip: '8037', city: 'Zürich' },
+  { key: 'marta', display: 'Marta Albrecht', first: 'Marta', last: 'Albrecht', month: 3, dept: 'sales', manager: 'adam', base: 'manager', extra: [], job: 'Head of Sales', gender: 'female', born: '1983-12-05', street: 'Forchstrasse 120', zip: '8032', city: 'Zürich' },
+  { key: 'marco', display: 'Marco Arcangeli', first: 'Marco', last: 'Arcangeli', month: 4, dept: 'research-development', manager: 'adam', base: 'manager', extra: [], job: 'Team Lead', gender: 'male', born: '1988-07-23', street: 'Langstrasse 64', zip: '8004', city: 'Zürich', nationality: 'IT' },
+  { key: 'uma', display: 'Uma Anliker', first: 'Uma', last: 'Anliker', month: 6, dept: 'research-development', manager: 'adam', base: 'member', extra: ['developer'], job: 'Software Developer', gender: 'female', born: '1995-02-11', street: 'Winterthurerstrasse 52', zip: '8006', city: 'Zürich' },
+  { key: 'ueli', display: 'Ueli Aregger', first: 'Ueli', last: 'Aregger', month: 8, dept: 'research-development', manager: 'marco', base: 'member', extra: [], job: 'Software Developer', gender: 'male', born: '1997-10-19', street: 'Schaffhauserstrasse 230', zip: '8057', city: 'Zürich' },
 ];
 
 const DEPARTMENTS: [string, string, string][] = [
@@ -327,7 +327,7 @@ class DemoCompany {
     return (this.hired('ulla') ?? this.person('alice')).userId;
   }
 
-  /** Who does HR's work on `p`'s records: never `p` themselves (four eyes), then Super A. */
+  /** Who does HR's work on `p`'s records: never `p` themselves (four eyes), then Simon Aebi (super). */
   hrFor(p: Person): string {
     const hr = this.hr();
     return hr === p.userId ? (this.hired('super') ?? this.person('alice')).userId : hr;
@@ -467,7 +467,7 @@ class DemoCompany {
     }
     await this.newProject('Acme Internal Project', 'alice', this.founded, null);
     await this.newTeam('Platform', 'platform', 'alice');
-    // Super A (every role, the demo's test account) comes at the founding; he records the founder's own data (four eyes).
+    // Simon Aebi (super@, every role, the demo's test account) comes at the founding; he records the founder's own data (four eyes).
     await this.hire(PEOPLE.find((x) => x.key === 'super')!, this.founded);
     await this.must('employment.startDate', () => employment.setStartDate(this.org, founder.userId, { startDate: this.founded }, as(this.hrFor(founder))));
     await this.assign(founder, this.founded);
