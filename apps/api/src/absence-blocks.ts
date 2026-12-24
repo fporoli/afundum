@@ -93,8 +93,8 @@ export function blockReaches(user: SQL): SQL {
     OR (b.scope = 'team' AND (EXISTS (SELECT 1 FROM teams t WHERE t.id = b.team_id AND t.lead_user_id = ${user}) OR ${memberOf(sql`b.team_id`, user)}))
     OR (b.scope = 'project' AND (
       EXISTS (SELECT 1 FROM projects p WHERE p.id = b.project_id AND p.owner_user_id = ${user})
-      OR EXISTS (SELECT 1 FROM project_teams ptm JOIN teams t ON t.id = ptm.team_id
-        WHERE ptm.project_id = b.project_id AND (t.lead_user_id = ${user} OR ${memberOf(sql`t.id`, user)}))
+      OR EXISTS (SELECT 1 FROM projects p JOIN teams t ON t.id = ANY(p.team_ids)
+        WHERE p.id = b.project_id AND (t.lead_user_id = ${user} OR ${memberOf(sql`t.id`, user)}))
       OR EXISTS (SELECT 1 FROM project_times pti WHERE pti.organization_id = b.organization_id AND pti.project_id = b.project_id
         AND pti.user_id = ${user} AND pti.start_time >= (LEAST(b.date_start, ${sqlToday(sql`b.organization_id`)}) - ${PROJECT_BOOKING_DAYS}::int)::timestamptz))))`;
 }

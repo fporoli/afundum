@@ -48,8 +48,8 @@ export class EventSignupsController {
     if (!callerId || !(await isOrgMember(db, orgId, callerId))) return null;
     const e = await signupEvent(db, orgId, id);
     if (!e) return null;
-    const teams = (await db.execute(sql`SELECT team_id::text AS id FROM event_teams WHERE event_id = ${id}::uuid`)).rows as { id: string }[];
-    return maySetEvent(await eventRights(db, orgId, callerId), teams.map((t) => t.id)) ? { db, callerId, e } : null;
+    const [row] = (await db.execute(sql`SELECT team_ids::text[] AS teams FROM events WHERE id = ${id}::uuid AND organization_id = ${orgId}::uuid`)).rows as { teams: string[] }[];
+    return maySetEvent(await eventRights(db, orgId, callerId), row?.teams ?? []) ? { db, callerId, e } : null;
   }
 
   /** Mails those who moved up from the waiting list, best effort. */

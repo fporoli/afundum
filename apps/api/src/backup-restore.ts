@@ -60,9 +60,9 @@ export const CORE_RESTORE_KINDS: readonly RestoreKind[] = [
 /**
  * Rows that hang on a thing but do not come back with it: who read a post and the newsletters sent (they would say
  * something happened again), a flow's reminders, and documents (their files are not in reach of the API: a reference
- * to one may be empty, else the row stays out).
+ * to one may be empty, else the row stays out); the old table project_teams (219: `projects.team_ids` holds it now).
  */
-export const RESTORE_LEAVES_OUT: readonly string[] = ['public.news_post_reads', 'public.newsletter_deliveries', 'public.notifications', 'public.documents'];
+export const RESTORE_LEAVES_OUT: readonly string[] = ['public.news_post_reads', 'public.newsletter_deliveries', 'public.notifications', 'public.documents', 'public.project_teams'];
 
 /** The core's tables of the end-to-end encrypted objects' keys (docs/VAULT.md), by object kind and id. */
 export const VAULT_KEY_TABLES: readonly string[] = ['public.vault_object_keys', 'public.vault_object_escrow', 'public.vault_object_group_keys'];

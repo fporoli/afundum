@@ -8,7 +8,7 @@ import {
   MOVED_PERSONAL_KEYS, MoveRefusal, moveOrder, movedBasicdata, movedPersonal, movedStaticData, splitBasicdata, refTarget, remapRow, tableOrder, type MoveTable, type MovedUser,
 } from '../../apps/api/src/org-move';
 import { moveFileName } from '../../apps/api/src/org-move.controller';
-import { clearMoveSources, moveCountLines, moveEntryStock, moveListDepartments, moveSeriesId, moveSources, registerMoveSource } from '../../apps/api/src/org-move-sources';
+import { clearMoveSources, moveCountLines, moveEntryStock, moveListDepartments, moveSeriesId, moveSources, moveTeams, registerMoveSource } from '../../apps/api/src/org-move-sources';
 
 async function scratch() {
   return mkdtemp(join(tmpdir(), 'org-move-test-'));
@@ -292,4 +292,11 @@ test('a required plugin with a module of its own (accounting) is reached through
   assert.deepEqual(books.objects, ['nav.club', 'nav.accounting']);
   assert.equal(moveSources().find((s) => s.id === 'club')!.objectsOf, undefined);
   clearMoveSources();
+});
+
+test('the teams a project or a date names all come along, else it is refused (without them it would be for everyone)', () => {
+  const id = (table: string, old: string) => (table === 'teams' && old === 't1' ? 'T1' : null);
+  assert.deepEqual(moveTeams('projects', ['t1'], id), ['T1']);
+  assert.deepEqual(moveTeams('projects', [], id), []);
+  assert.throws(() => moveTeams('events', ['t1', 't2'], id), (e: unknown) => e instanceof MoveRefusal && e.code === 'move-reference-missing');
 });

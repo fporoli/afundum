@@ -236,8 +236,7 @@ export class EventInboxService implements OnModuleInit {
   private async answerable(db: Db, orgId: string, uidId: string, recurrenceId: string | null): Promise<{ id: string; teams: string[]; refs: string[] }[]> {
     const now = clock.now().toISOString();
     return (await db.execute(sql`
-      SELECT e.id, COALESCE((SELECT array_agg(et.team_id::text) FROM event_teams et WHERE et.event_id = e.id), '{}') AS teams,
-        COALESCE((SELECT array_agg(a.ref) FROM event_audiences a WHERE a.event_id = e.id), '{}') AS refs
+      SELECT e.id, e.team_ids::text[] AS teams, e.audience_refs AS refs
       FROM events e
       WHERE e.organization_id = ${orgId}::uuid AND (e.id = ${uidId}::uuid OR e.series_id = ${uidId}::uuid)
         AND e.ask_response AND e.cancelled_at IS NULL AND e.mail_invite

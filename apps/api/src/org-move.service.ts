@@ -544,7 +544,7 @@ export class OrgMoveService {
           }
           // The rules the moved records are counted by (vacation, holidays, full time): the source's, only the keys the part
           // names, the ids in them mapped (every row has its new id by now).
-          const idOf = (t: string, old: string) => ids.get(t === 'users' ? 'user' : t === 'documents' ? 'document' : `own:${t}`, old);
+          const idOf = (t: string, old: string) => ids.get(t === 'users' ? 'user' : t === 'teams' ? 'team' : t === 'documents' ? 'document' : `own:${t}`, old);
           for (const m of manifest.modules) {
             const source = plans.find((p) => p.source.id === m.id)?.source;
             const settings = Object.fromEntries(Object.entries(m.settings ?? {}).filter(([k]) => source?.settings?.includes(k))
@@ -725,7 +725,7 @@ export class OrgMoveService {
   ): Promise<void> {
     const name = table.name;
     const qualified = (t: string) => (t.includes('.') ? t : `${source.schema}.${t}`);
-    const idOf = (t: string, old: string) => ids.get(t === 'users' ? 'user' : t === 'documents' ? 'document' : `own:${qualified(t)}`, old);
+    const idOf = (t: string, old: string) => ids.get(t === 'users' ? 'user' : t === 'teams' ? 'team' : t === 'documents' ? 'document' : `own:${qualified(t)}`, old);
     const refs = refsOf(table, source.schema, movable);
     const ownKind = `own:${source.schema}.${name}`;
     if (!rows.length) return;

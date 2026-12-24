@@ -54,7 +54,7 @@ interface Option {
   name: string;
   /** Subprojects only: closed for booking (e.g. its case archived), offered only for an entry already on it. */
   closed_at?: string | null;
-  /** Projects only: whether the person shown may book on it (teams, project_teams). */
+  /** Projects only: whether the person shown may book on it (its teams, `team_ids`). */
   bookable?: boolean;
   /** Projects only: the customer it bills; its time then needs an item text (the customer sees it). */
   customer_id?: string | null;

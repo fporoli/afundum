@@ -179,12 +179,17 @@ export class TeamsController {
     }
     if (team.code && (await this.workflows.unitInUse(db, team.organization_id, 'team', team.code))) return { ok: false, error: 'team-in-workflow' };
 
-    // A team that limits projects stays until it is removed from them (070), so no project
-    // silently opens up to everyone.
-    const used = await db.execute(sql`SELECT 1 FROM project_teams WHERE team_id = ${id} LIMIT 1`);
-    if (used.rows.length > 0) return { ok: false, error: 'team-has-projects' };
-
-    await db.delete(teams).where(eq(teams.id, id));
+    // A team that limits projects stays until it is removed from them (`projects.team_ids`), so no project
+    // silently opens up to everyone; the dates for it (`events.team_ids`) no longer name it.
+    const deleted = await db.transaction(async (tx) => {
+      const gone = await tx.execute(sql`DELETE FROM teams t WHERE t.id = ${id}::uuid
+        AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = t.organization_id AND t.id = ANY(p.team_ids)) RETURNING t.id`);
+      if (!gone.rows.length) return false;
+      await tx.execute(sql`UPDATE events SET team_ids = array_remove(team_ids, ${id}::uuid)
+        WHERE organization_id = ${team.organization_id}::uuid AND ${id}::uuid = ANY(team_ids)`);
+      return true;
+    });
+    if (!deleted) return { ok: false, error: 'team-has-projects' };
     void this.versions.record('teams', id, 'delete', callerId, team).catch(() => {});
     return { ok: true };
   }

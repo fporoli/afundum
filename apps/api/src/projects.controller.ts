@@ -4,13 +4,13 @@ import { DbService, runInOrg, type Db } from './db.service';
 import { bookableProjectCondition, callerUserId, can, canManageItem, canSeeUserData, isOrgMember, reachesAll } from './access';
 import { VersionsService } from './versions.service';
 import type { AuthenticatedRequest } from './jwt.guard';
-import { project_teams, projects, subprojects, users } from './db/schema';
+import { projects, subprojects, users } from './db/schema';
 import { cleanReference } from '@apensum/shared/customers';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The teams a project is limited to (project_teams, 070), from a request body: `undefined` when the
+ * The teams a project is limited to (`projects.team_ids`), from a request body: `undefined` when the
  * body doesn't set them, else the distinct ids; `null` when it is not a list of ids.
  */
 export function teamIdsFromBody(value: unknown): string[] | null | undefined {
@@ -63,7 +63,6 @@ export class ProjectsController {
         owner_name: users.display_name,
         owner_email: users.email,
         subproject_count: sql<number>`count(${subprojects.id})::int`,
-        team_ids: sql<string[]>`coalesce((SELECT array_agg(pt.team_id ORDER BY pt.team_id) FROM project_teams pt WHERE pt.project_id = ${projects.id}), '{}')`,
         bookable: sql<boolean>`EXISTS (SELECT 1 FROM projects p WHERE p.id = ${projects.id} AND ${bookableProjectCondition(forUser)})`,
       })
       .from(projects)
@@ -106,11 +105,11 @@ export class ProjectsController {
         owner_user_id: ownerUserId,
         cost_item: body.costItem ?? null,
         type: (body.type as (typeof projects.$inferInsert)['type']) ?? 'internal',
+        team_ids: teamIds ?? [],
         ...customer.patch,
       })
       .returning();
-    if (teamIds?.length) await this.setTeams(db, project.id, teamIds);
-    void this.versions.record('projects', project.id, 'insert', callerId, { ...project, team_ids: teamIds ?? [] }).catch(() => {});
+    void this.versions.record('projects', project.id, 'insert', callerId, project).catch(() => {});
     return { ok: true, id: project.id, project };
   }
 
@@ -135,7 +134,8 @@ export class ProjectsController {
     }
 
     const teamIds = teamIdsFromBody(body.teamIds);
-    if (teamIds === null || (teamIds && !(await this.teamsInOrg(db, project.organization_id, teamIds)))) {
+    // A team it already names may stay (a project taken back from a backup may name one that is gone).
+    if (teamIds === null || (teamIds && !(await this.teamsInOrg(db, project.organization_id, teamIds.filter((t) => !project.team_ids.includes(t)))))) {
       return { ok: false, error: 'unknown-team' };
     }
 
@@ -147,13 +147,13 @@ export class ProjectsController {
     if (body.ownerUserId !== undefined) patch.owner_user_id = body.ownerUserId || null;
     if (body.costItem !== undefined) patch.cost_item = body.costItem || null;
     if (body.type !== undefined) patch.type = body.type as (typeof projects.$inferInsert)['type'];
+    if (teamIds) patch.team_ids = teamIds; // an empty list opens it to everyone
     const customer = await this.projectCustomer(project.organization_id, body, project);
     if (!customer.ok) return customer;
     Object.assign(patch, customer.patch);
 
     const [updated] = Object.keys(patch).length ? await db.update(projects).set(patch).where(eq(projects.id, id)).returning() : [project];
-    if (teamIds) await this.setTeams(db, id, teamIds);
-    void this.versions.record('projects', id, 'update_delta', callerId, teamIds ? { ...patch, team_ids: teamIds } : patch).catch(() => {});
+    void this.versions.record('projects', id, 'update_delta', callerId, patch).catch(() => {});
     return { ok: true, project: updated };
   }
 
@@ -234,14 +234,6 @@ export class ProjectsController {
           AND id IN (${sql.join(teamIds.map((x) => sql`${x}::uuid`), sql`, `)})`,
     );
     return (rows.rows[0]?.n as number) === teamIds.length;
-  }
-
-  /** Replaces the teams a project is limited to (an empty list opens it to everyone). */
-  private async setTeams(db: Db, projectId: string, teamIds: string[]) {
-    await db.transaction(async (tx) => {
-      await tx.delete(project_teams).where(eq(project_teams.project_id, projectId));
-      if (teamIds.length) await tx.insert(project_teams).values(teamIds.map((team_id) => ({ project_id: projectId, team_id })));
-    });
   }
 
   @Get('organizations/:orgId/subprojects')

@@ -168,8 +168,8 @@ export class EventsController {
     const last = to && DATE.test(to) ? to : new Date(Date.parse(`${first}T12:00:00Z`) + 92 * 86_400_000).toISOString().slice(0, 10);
     const rows = (await a.db.execute(sql`
       SELECT e.id, e.series_id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.all_day, e.ask_response, e.mail_invite, e.answers_public, e.on_website, e.cancelled_at IS NOT NULL AS cancelled,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) ORDER BY t.name) FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = e.id), '[]'::jsonb) AS teams,
-        COALESCE((SELECT array_agg(a.ref ORDER BY a.ref) FROM event_audiences a WHERE a.event_id = e.id), '{}') AS refs,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) ORDER BY t.name) FROM teams t WHERE t.id = ANY(e.team_ids)), '[]'::jsonb) AS teams,
+        e.audience_refs AS refs,
         r.answer AS my_answer, r.reason AS my_reason,
         -- The answers of accounts and of people without one (event_guest_responses).
         ((SELECT count(*) FILTER (WHERE x.answer = 'yes') FROM event_responses x WHERE x.event_id = e.id)
@@ -279,11 +279,10 @@ export class EventsController {
         const id = randomUUID();
         ids.push(id);
         await tx.execute(sql`
-          INSERT INTO events (id, organization_id, series_id, title, description, location, starts_at, original_start, ends_at, all_day, ask_response, mail_invite, answers_public, on_website, created_by)
+          INSERT INTO events (id, organization_id, series_id, title, description, location, starts_at, original_start, ends_at, all_day, ask_response, mail_invite, answers_public, on_website, team_ids, audience_refs, created_by)
           VALUES (${id}::uuid, ${orgId}::uuid, ${seriesId}::uuid, ${e.title}, ${e.description}, ${e.location}, ${o.startsAt}::timestamptz, ${o.startsAt}::timestamptz,
-                  ${o.endsAt}::timestamptz, ${e.allDay}, ${e.askResponse}, ${e.mailInvite}, ${e.answersPublic}, ${e.onWebsite}, ${a.callerId}::uuid)`);
-        for (const t of e.teamIds) await tx.execute(sql`INSERT INTO event_teams (event_id, team_id) VALUES (${id}::uuid, ${t}::uuid)`);
-        for (const ref of e.audienceRefs) await tx.execute(sql`INSERT INTO event_audiences (event_id, ref) VALUES (${id}::uuid, ${ref})`);
+                  ${o.endsAt}::timestamptz, ${e.allDay}, ${e.askResponse}, ${e.mailInvite}, ${e.answersPublic}, ${e.onWebsite},
+                  ${sql.param(e.teamIds)}::uuid[], ${sql.param(e.audienceRefs)}::text[], ${a.callerId}::uuid)`);
       }
     });
     for (const id of ids) void this.versions.record('events', id, 'insert', a.callerId, { title: e.title, teams: e.teamIds, audiences: e.audienceRefs, series_id: seriesId }).catch(() => {});
@@ -309,15 +308,9 @@ export class EventsController {
     // Who it was for: whoever is no longer gets a cancellation.
     const before = (await this.mail.invitees(a.db, orgId, [id])).get(id) ?? [];
     const [wasMailed] = await this.mail.load(a.db, orgId, [id]);
-    await a.db.transaction(async (tx) => {
-      await tx.execute(sql`UPDATE events SET title = ${e.title}, description = ${e.description}, location = ${e.location}, starts_at = ${o.startsAt}::timestamptz,
+    await a.db.execute(sql`UPDATE events SET title = ${e.title}, description = ${e.description}, location = ${e.location}, starts_at = ${o.startsAt}::timestamptz,
         ends_at = ${o.endsAt}::timestamptz, all_day = ${e.allDay}, ask_response = ${e.askResponse}, mail_invite = ${e.mailInvite}, answers_public = ${e.answersPublic}, on_website = ${e.onWebsite},
-        ical_sequence = ical_sequence + 1 WHERE id = ${id}::uuid`);
-      await tx.execute(sql`DELETE FROM event_teams WHERE event_id = ${id}::uuid`);
-      for (const t of e.teamIds) await tx.execute(sql`INSERT INTO event_teams (event_id, team_id) VALUES (${id}::uuid, ${t}::uuid)`);
-      await tx.execute(sql`DELETE FROM event_audiences WHERE event_id = ${id}::uuid`);
-      for (const ref of e.audienceRefs) await tx.execute(sql`INSERT INTO event_audiences (event_id, ref) VALUES (${id}::uuid, ${ref})`);
-    });
+        team_ids = ${sql.param(e.teamIds)}::uuid[], audience_refs = ${sql.param(e.audienceRefs)}::text[], ical_sequence = ical_sequence + 1 WHERE id = ${id}::uuid`);
     void this.versions.record('events', id, 'update_delta', a.callerId, { title: e.title, starts_at: o.startsAt, teams: e.teamIds, audiences: e.audienceRefs }).catch(() => {});
     this.log(orgId, a.callerId, 'event.update', 'event', id);
     const now = await this.mail.load(a.db, orgId, [id]);
@@ -453,8 +446,7 @@ export class EventsController {
     if (!UUID.test(id)) return null;
     const [e] = (await db.execute(sql`
       SELECT e.id, e.series_id, e.starts_at, e.ask_response, e.answers_public, e.cancelled_at IS NOT NULL AS cancelled,
-        COALESCE((SELECT array_agg(et.team_id::text) FROM event_teams et WHERE et.event_id = e.id), '{}') AS teams,
-        COALESCE((SELECT array_agg(a.ref) FROM event_audiences a WHERE a.event_id = e.id), '{}') AS refs
+        e.team_ids::text[] AS teams, e.audience_refs AS refs
       FROM events e WHERE e.id = ${id}::uuid AND e.organization_id = ${orgId}::uuid`)).rows as Record<string, any>[];
     return e ? { id: e.id, seriesId: e.series_id, startsAt: new Date(e.starts_at).toISOString(), teams: e.teams, refs: e.refs, askResponse: e.ask_response, answersPublic: e.answers_public, cancelled: e.cancelled } : null;
   }

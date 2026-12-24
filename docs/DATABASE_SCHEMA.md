@@ -243,10 +243,10 @@ erDiagram
 ## Projects & Time Tracking (4 tables)
 
 Work entries tag an optional project/subproject; both fall back to null on
-delete rather than orphan the entry. `project_teams` (070) limits a project to
+delete rather than orphan the entry. `projects.team_ids` (219) limits a project to
 teams: only their members and leads, and the project's owner, book time on it;
-a project without rows is open to everyone. A team still assigned to a project
-can't be deleted (RESTRICT).
+an empty list is open to everyone. A team a project still names
+can't be deleted (`teams.controller.ts`).
 
 ```mermaid
 erDiagram
@@ -805,16 +805,13 @@ erDiagram
     DOCUMENTS { uuid id PK }
 ```
 
-## Events (6 tables)
+## Events (4 tables)
 
 ```mermaid
 erDiagram
     organizations ||--o{ events : "has"
-    events ||--o{ event_teams : "for"
-    teams ||--o{ event_teams : "invited"
     events ||--o{ event_responses : "answered by"
     users ||--o{ event_responses : "answers"
-    events ||--o{ event_audiences : "for"
     events ||--o{ event_guest_responses : "answered by"
     events ||--o{ event_signups : "signed up to"
 
@@ -840,10 +837,8 @@ erDiagram
         integer signup_capacity "nullable: no limit"
         timestamptz signup_deadline "nullable: until it begins"
         jsonb signup_spec "the questions"
-    }
-    event_teams {
-        uuid event_id PK,FK
-        uuid team_id PK,FK
+        uuid[] team_ids "for these teams (219)"
+        text[] audience_refs "for a module's audiences: club:group:<id> (219)"
     }
     event_responses {
         uuid event_id PK,FK
@@ -851,10 +846,6 @@ erDiagram
         text answer "yes | no | maybe"
         text reason
         timestamptz answered_at
-    }
-    event_audiences {
-        uuid event_id PK,FK
-        varchar ref PK "a module's audience: club:group:<id>"
     }
     event_guest_responses {
         uuid event_id PK,FK
@@ -880,10 +871,13 @@ erDiagram
     }
 ```
 
+The tables `event_teams`, `event_audiences` and `project_teams` held the lists before 219; they are unused and stay one
+release, with triggers that take over what the version before still writes during a deploy, then a later changeset drops them.
+
 Termine (145, module `events`, `events.controller.ts`): a date for everyone in the organization, or for the members and
-leads of its `event_teams`; a weekly series is its occurrences, one row each with the same `series_id` (changed, cancelled
+leads of its teams (`team_ids`); a weekly series is its occurrences, one row each with the same `series_id` (changed, cancelled
 or deleted one at a time or from one on). `event_responses` is each invited person's yes / no / maybe with a reason.
-`event_audiences` (217) are the modules' groups a date is for (`<module>:<kind>:<id>`, e.g. a club's Gruppe,
+`audience_refs` are the modules' groups a date is for (`<module>:<kind>:<id>`, e.g. a club's Gruppe,
 event-audiences.ts); `event_guest_responses` (217) the answers of a module's people without an account (through the
 module's page or by mail), which give way to the account's own once they have one.
 `mail_invite` (147) sends it as a calendar invitation; `original_start` names an occurrence in the calendars after it

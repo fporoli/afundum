@@ -63,7 +63,7 @@ export class ProjectTimeController {
       if (!(await isOrgMember(db, orgId, userId))) return { ok: false, error: 'unknown-user' };
       if (!(await canEditUserData(db, orgId, callerId, 'nav.time', userId))) return { ok: false, error: 'forbidden' };
     }
-    // The project must be open to the person (its teams, project_teams); checked for whoever books it.
+    // The project must be open to the person (its teams, `team_ids`); checked for whoever books it.
     const bookingError = await projectBookingError(db, orgId, userId, body.projectId, body.subprojectId);
     if (bookingError) return { ok: false, error: bookingError };
     // On a customer project the customer sees the item text on the invoice's hours report: it is required there.

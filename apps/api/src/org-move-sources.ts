@@ -32,7 +32,7 @@ export interface ApiPluginMove {
   refs?: Record<string, string>;
   /**
    * Columns holding ids (JSON, or text built from an id): `table.column` -> the value with its ids mapped; `id(table, old)`
-   * gives the new id of a row of the module's table (or of `users`, `documents`, or another moving part's `schema.table`),
+   * gives the new id of a row of the module's table (or of `users`, `teams`, `documents`, or another moving part's `schema.table`),
    * null when it did not move; `row` is the row as the target gets it (its new id, its references mapped).
    */
   json?: Record<string, (value: unknown, id: (table: string, old: string) => string | null, row: Record<string, unknown>) => unknown>;
@@ -110,7 +110,7 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
   },
   {
     id: 'core.projects', module: 'projectTime', schema: 'public', objects: ['nav.management'],
-    tables: ['projects', 'subprojects', 'project_teams'], scopedVia: { project_teams: 'project_id' },
+    tables: ['projects', 'subprojects'], json: { 'projects.team_ids': (v, id) => moveTeams('projects', v, id) },
   },
   {
     id: 'core.workTime', module: 'workTime', schema: 'public',
@@ -150,11 +150,12 @@ export const CORE_MOVE_SOURCES: readonly MoveSource[] = [
   {
     // Termine with their teams, the modules' audiences (a club's Gruppen) and the answers given.
     id: 'core.events', module: 'events', schema: 'public', objects: ['nav.events'],
-    tables: ['events', 'event_teams', 'event_audiences', 'event_responses', 'event_guest_responses', 'event_signups'],
-    scopedVia: { event_teams: 'event_id', event_audiences: 'event_id', event_responses: 'event_id', event_guest_responses: 'event_id' },
+    tables: ['events', 'event_responses', 'event_guest_responses', 'event_signups'],
+    scopedVia: { event_responses: 'event_id', event_guest_responses: 'event_id' },
     json: {
       'events.series_id': (v, id) => moveSeriesId(v, id),
-      'event_audiences.ref': (v, id) => moveModuleRef(v, id),
+      'events.team_ids': (v, id) => moveTeams('events', v, id),
+      'events.audience_refs': (v, id) => (Array.isArray(v) ? v.map((ref) => moveModuleRef(ref, id)) : v),
       'event_guest_responses.person_ref': (v, id) => moveModuleRef(v, id),
     },
   },
@@ -177,6 +178,19 @@ export function moveListDepartments(value: unknown, id: IdOf): unknown {
   const mapped = value.map((d) => (typeof d === 'string' ? id('public.departments', d) : null)).filter((d): d is string => !!d);
   if (!mapped.length) throw new MoveRefusal('move-reference-missing', { table: 'public.lists', columns: ['department_ids'] });
   return mapped;
+}
+
+/**
+ * The teams a project or a date names (`team_ids`, no foreign key): every one must have come along, else the import is
+ * refused, as without its teams it would be open to everyone.
+ */
+export function moveTeams(table: string, value: unknown, id: IdOf): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((team) => {
+    const to = typeof team === 'string' ? id('teams', team) : null;
+    if (!to) throw new MoveRefusal('move-reference-missing', { table: `public.${table}`, columns: ['team_ids'] });
+    return to;
+  });
 }
 
 /** An entry's stock (`list_entries.stock`): who keeps it (a person, or someone a module knows, `club:<id>`) and who counted it. */

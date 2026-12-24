@@ -233,6 +233,7 @@
     <include file="216-received-replies.sql" relativeToChangelogFile="true"/>
     <include file="217-event-audiences.sql" relativeToChangelogFile="true"/>
     <include file="218-mcp-oauth.sql" relativeToChangelogFile="true"/>
+    <include file="219-team-lists.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
 

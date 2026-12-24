@@ -331,15 +331,15 @@ export async function canManageTeamMembers(db: Executor, organizationId: string,
 
 /**
  * SQL condition (over `p` = projects) for "`userId` may book time on project p": the project has
- * no teams (project_teams, 070), or the person owns it, or is an active member or the lead of one
+ * no teams (`team_ids`), or the person owns it, or is an active member or the lead of one
  * of its teams.
  */
 export function bookableProjectCondition(userId: string): SQL {
-  return sql`(NOT EXISTS (SELECT 1 FROM project_teams pt WHERE pt.project_id = p.id)
+  return sql`(cardinality(p.team_ids) = 0
     OR p.owner_user_id = ${userId}
     OR EXISTS (
-      SELECT 1 FROM project_teams pt JOIN teams t ON t.id = pt.team_id
-      WHERE pt.project_id = p.id AND (t.lead_user_id = ${userId} OR EXISTS (
+      SELECT 1 FROM teams t
+      WHERE t.id = ANY(p.team_ids) AND (t.lead_user_id = ${userId} OR EXISTS (
         SELECT 1 FROM team_members tm JOIN organization_memberships m ON m.id = tm.membership_id
         WHERE tm.team_id = t.id AND m.user_id = ${userId} AND m.status = 'active'))))`;
 }

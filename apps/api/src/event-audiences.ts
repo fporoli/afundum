@@ -174,8 +174,7 @@ export async function eventInvitees(db: Db, orgId: string, ids: readonly string[
   const zone = await orgTimeZone(db, orgId);
   const scopes = (await db.execute(sql`
     SELECT e.id, to_char(e.starts_at AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS day,
-      (SELECT count(*) FROM event_teams et WHERE et.event_id = e.id)::int AS teams,
-      COALESCE((SELECT array_agg(a.ref ORDER BY a.ref) FROM event_audiences a WHERE a.event_id = e.id), '{}') AS refs
+      cardinality(e.team_ids) AS teams, e.audience_refs AS refs
     FROM events e WHERE e.organization_id = ${orgId}::uuid AND e.id = ANY(${idList}::uuid[])`)).rows as unknown as Scope[];
 
   // The accounts by the core's rule: everyone (no teams, no audiences), or the members and leads of the date's teams.
@@ -186,9 +185,9 @@ export async function eventInvitees(db: Db, orgId: string, ids: readonly string[
     JOIN organization_memberships m ON m.organization_id = e.organization_id AND m.status = 'active'
     JOIN users u ON u.id = m.user_id AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
     WHERE e.organization_id = ${orgId}::uuid AND e.id = ANY(${idList}::uuid[]) AND (
-      (NOT EXISTS (SELECT 1 FROM event_teams et WHERE et.event_id = e.id) AND NOT EXISTS (SELECT 1 FROM event_audiences a WHERE a.event_id = e.id))
-      OR EXISTS (SELECT 1 FROM event_teams et JOIN team_members tm ON tm.team_id = et.team_id WHERE et.event_id = e.id AND tm.membership_id = m.id)
-      OR EXISTS (SELECT 1 FROM event_teams et JOIN teams t ON t.id = et.team_id WHERE et.event_id = e.id AND t.lead_user_id = m.user_id))`)).rows as
+      (cardinality(e.team_ids) = 0 AND cardinality(e.audience_refs) = 0)
+      OR EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = ANY(e.team_ids) AND tm.membership_id = m.id)
+      OR EXISTS (SELECT 1 FROM teams t WHERE t.id = ANY(e.team_ids) AND t.lead_user_id = m.user_id))`)).rows as
     { event_id: string; user_id: string; email: string; name: string; locale: string | null; active: boolean }[];
   const byEvent = new Map<string, Map<string, EventInvitee>>(ids.map((id) => [id, new Map()]));
   const account = (r: { user_id: string; email: string; name: string; locale: string | null; active: boolean }): EventInvitee => ({

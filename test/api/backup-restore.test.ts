@@ -12,7 +12,6 @@ const ref = (child: string, column: string, parent: string, onDelete: string): R
 const p = (t: string) => `public.${t}`;
 const REFS: Reference[] = [
   ref(p('subprojects'), 'project_id', p('projects'), 'c'),
-  ref(p('project_teams'), 'project_id', p('projects'), 'c'),
   ref(p('project_times'), 'project_id', p('projects'), 'n'),
   ref(p('project_times'), 'subproject_id', p('subprojects'), 'n'),
   ref(p('expenses'), 'subproject_id', p('subprojects'), 'n'),
@@ -43,15 +42,15 @@ test('the loaded backup is reached with the same connection, another database', 
 
 test('a kind brings what its deletion took along, parents first, less what it leaves out', () => {
   const parts = (root: string) => partsOf(root, REFS, RESTORE_LEAVES_OUT).map((x) => x.table);
-  assert.deepEqual(parts(p('projects')), [p('projects'), p('subprojects'), p('project_teams'), 'billing.project_rates']);
+  assert.deepEqual(parts(p('projects')), [p('projects'), p('subprojects'), 'billing.project_rates']);
   assert.deepEqual(parts(p('lists')), [p('lists'), p('list_entries'), p('list_entry_interests')]);
   assert.deepEqual(parts(p('news_posts')), [p('news_posts')]);
   assert.equal(partsOf(p('lists'), REFS, RESTORE_LEAVES_OUT)[2].via?.parent, p('list_entries'));
-  assert.deepEqual(partsOf(p('projects'), REFS, ['billing.project_rates']).map((x) => x.table), [p('projects'), p('subprojects'), p('project_teams')]);
+  assert.deepEqual(partsOf(p('projects'), REFS, ['billing.project_rates']).map((x) => x.table), [p('projects'), p('subprojects')]);
 });
 
 test('the links its deletion cleared are set again, from tables that do not come back', () => {
-  const links = linksInto([p('projects'), p('subprojects'), p('project_teams')], REFS).map((r) => `${r.child}.${r.column}`);
+  const links = linksInto([p('projects'), p('subprojects')], REFS).map((r) => `${r.child}.${r.column}`);
   assert.deepEqual(links, ['public.project_times.project_id', 'public.project_times.subproject_id', 'public.expenses.subproject_id']);
 });
 

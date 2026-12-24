@@ -371,6 +371,7 @@ export const projects = pgTable("projects", {
 	customer_id: uuid(),
 	customer_reference: text(),
 	customer_contact_id: uuid(),
+	team_ids: uuid().array().default(sql`'{}'`).notNull(),
 }, (table) => [
 	index("idx_projects_customer").using("btree", table.customer_id.asc().nullsLast()),
 	index("idx_projects_org").using("btree", table.organization_id.asc().nullsLast()),
@@ -2213,6 +2214,8 @@ export const events = pgTable("events", {
 	signup_capacity: integer(),
 	signup_deadline: timestamp({ withTimezone: true, mode: 'string' }),
 	signup_spec: jsonb().default({}).notNull(),
+	team_ids: uuid().array().default(sql`'{}'`).notNull(),
+	audience_refs: text().array().default(sql`'{}'`).notNull(),
 }, (table) => [
 	index("idx_events_org_start").using("btree", table.organization_id.asc().nullsLast(), table.starts_at.asc().nullsLast()),
 	index("idx_events_series").using("btree", table.series_id.asc().nullsLast()).where(sql`(series_id IS NOT NULL)`),
@@ -2443,7 +2446,7 @@ export const project_teams = pgTable("project_teams", {
 			columns: [table.team_id],
 			foreignColumns: [teams.id],
 			name: "project_teams_team_id_fkey"
-		}).onDelete("restrict"),
+		}).onDelete("cascade"),
 	primaryKey({ columns: [table.project_id, table.team_id], name: "project_teams_pkey"}),
 	pgPolicy("project_teams_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(EXISTS ( SELECT 1
    FROM projects p

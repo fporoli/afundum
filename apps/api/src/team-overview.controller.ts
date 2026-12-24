@@ -250,9 +250,9 @@ export class TeamOverviewController {
       SELECT p.id, p.name, x.user_id FROM projects p
       JOIN LATERAL (
         SELECT p.owner_user_id AS user_id WHERE p.owner_user_id IS NOT NULL
-        UNION SELECT om.user_id FROM project_teams ptm JOIN team_members tm ON tm.team_id = ptm.team_id
-          JOIN organization_memberships om ON om.id = tm.membership_id AND om.status = 'active' WHERE ptm.project_id = p.id
-        UNION SELECT t.lead_user_id FROM project_teams ptm JOIN teams t ON t.id = ptm.team_id WHERE ptm.project_id = p.id AND t.lead_user_id IS NOT NULL
+        UNION SELECT om.user_id FROM team_members tm
+          JOIN organization_memberships om ON om.id = tm.membership_id AND om.status = 'active' WHERE tm.team_id = ANY(p.team_ids)
+        UNION SELECT t.lead_user_id FROM teams t WHERE t.id = ANY(p.team_ids) AND t.lead_user_id IS NOT NULL
         UNION SELECT pti.user_id FROM project_times pti WHERE pti.organization_id = p.organization_id AND pti.project_id = p.id
           AND pti.start_time >= ${from}::date AND pti.start_time < ${toExclusive}::date
       ) x ON x.user_id IN (${list})
