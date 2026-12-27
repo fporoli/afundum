@@ -37,6 +37,10 @@ test('problems per profile', () => {
   assert.deepEqual(eInvoiceProblems({ ...inv, buyerReference: null, buyer: { ...inv.buyer, email: null } }, 'xrechnung'), ['buyer-reference', 'buyer-email']);
   assert.ok(eInvoiceProblems({ ...inv, buyerReference: '991-01234-45' }, 'xrechnung').includes('invalid-leitweg-id'));
   assert.ok(eInvoiceProblems({ ...inv, lines: [{ ...inv.lines[0], category: 'AE', rate: 0 }] }, 'en16931').includes('buyer-vat-id'));
+  // The tax number alone is enough at a rate, not for reverse charge.
+  const taxOnly = { ...inv.seller, vatId: null, taxNumber: '143/123/45678' };
+  assert.ok(!eInvoiceProblems({ ...inv, seller: taxOnly }, 'en16931').includes('seller-tax-id'));
+  assert.ok(eInvoiceProblems({ ...inv, seller: taxOnly, lines: [{ ...inv.lines[0], category: 'AE', rate: 0 }] }, 'en16931').includes('seller-vat-id'));
   assert.ok(eInvoiceProblems({ ...inv, seller: { ...inv.seller, vatId: null } }, 'en16931').includes('seller-tax-id'));
 });
 

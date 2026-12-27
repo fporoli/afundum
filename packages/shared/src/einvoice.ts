@@ -122,7 +122,7 @@ export function eInvoiceTotals(inv: Pick<EInvoice, 'lines' | 'payable'>): { line
 
 /**
  * What keeps the invoice from being a valid e-invoice of the profile, as codes: `seller-address`, `buyer-address`,
- * `seller-tax-id` (no VAT id or tax number), `buyer-vat-id` (reverse charge or intra-EU without the buyer's VAT id),
+ * `seller-tax-id` (no VAT id or tax number), `seller-vat-id` (reverse charge or intra-EU with the tax number alone), `buyer-vat-id` (reverse charge or intra-EU without the buyer's VAT id),
  * `no-lines`, `buyer-reference` (XRechnung: a Leitweg-ID or reference), `invalid-leitweg-id`, `seller-contact`
  * (XRechnung: name, phone and e-mail of the seller's contact), `seller-email` and `buyer-email` (XRechnung's electronic
  * addresses), `payment` (an amount due without a due day or terms).
@@ -133,7 +133,10 @@ export function eInvoiceProblems(inv: EInvoice, profile: EInvoiceProfile): strin
   if (!address(inv.seller)) p.push('seller-address');
   if (!address(inv.buyer)) p.push('buyer-address');
   if (!inv.seller.vatId && !inv.seller.taxNumber) p.push('seller-tax-id');
-  if (inv.lines.some((l) => l.category === 'AE' || l.category === 'K') && !inv.buyer.vatId) p.push('buyer-vat-id');
+  if (inv.lines.some((l) => l.category === 'AE' || l.category === 'K')) {
+    if (!inv.seller.vatId && inv.seller.taxNumber) p.push('seller-vat-id');
+    if (!inv.buyer.vatId) p.push('buyer-vat-id');
+  }
   if (!inv.lines.length) p.push('no-lines');
   if (eInvoiceTotals(inv).due > 0 && !inv.dueDate && !inv.payment.terms) p.push('payment');
   if (profile === 'xrechnung') {
