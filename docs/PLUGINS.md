@@ -463,7 +463,8 @@ A statement is read with `parseCamtMovements` (credits and debits, the counterpa
   - Web: `@apensum/web/plugin` (i18n, formatting, components, icons, form fields, TeamView, tables, imports, loading, ...).
 
   A plugin's page loads with `useApi` and sends with `apiRequest`, and shows an error with `errorText` or `ApiErrorAlert`.\
-  A list that grows searches, sorts and exports through `TableView` / `useTableView` with `SortHeader`, `TableSearch` and `TableExport` (`ExportColumn`), and imports rows through `ImportDialog` (`ImportColumn`, `ImportFile`, `ImportAnswer`; `readXlsx`, `excelDayIso` for Excel), as described in docs/dev/FEATURES.md "Tables" and "Imports".
+  A list that grows searches, sorts and exports through `TableView` / `useTableView` with `SortHeader`, `TableSearch` and `TableExport` (`ExportColumn`), and imports rows through `ImportDialog` (`ImportColumn`, `ImportFile`, `ImportAnswer`; `readXlsx`, `excelDayIso` for Excel), as described in docs/dev/FEATURES.md "Tables" and "Imports".\
+  An address's postcode and place are entered with `PlaceField` (docs/dev/FEATURES.md "Addresses").
 
   If a plugin needs something more, add it to `apps/api/src/plugin.ts` or `apps/web/src/plugin.ts`.\
   Those files are the public surface, so change them with care.

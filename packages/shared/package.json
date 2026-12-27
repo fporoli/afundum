@@ -138,6 +138,11 @@
       "types": "./dist/sepa-debit.d.ts",
       "default": "./dist/sepa-debit.js"
     },
+    "./postcodes": {
+      "source": "./src/postcodes.ts",
+      "types": "./dist/postcodes.d.ts",
+      "default": "./dist/postcodes.js"
+    },
     "./sepa": {
       "source": "./src/sepa.ts",
       "types": "./dist/sepa.d.ts",

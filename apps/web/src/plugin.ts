@@ -495,6 +495,8 @@ export { Button } from './Button';
 export { TestFileButton } from './TestFileButton';
 export { ProjectActions } from './ProjectActions';
 export { useCustomerTerm, useTermT, termKeyOf } from './customerTerm';
+/** A postcode or place entry with suggestions, in a TextField's place (docs/PLUGINS.md). */
+export { PlaceField, type PlaceFieldProps, type PlacePatch } from './PlaceField';
 export { CustomerDialog, EMPTY_CUSTOMER, loadCustomers, type Customer, type CustomerDraft } from './CustomerDialog';
 /** A customer's history (notes, calls, meetings, mails, chats), as its overview's tab shows it: a module's dialog may show it too. */
 export { default as CustomerHistory } from './CustomerHistory';

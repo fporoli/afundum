@@ -8,6 +8,8 @@ import { DeleteIcon } from './icons';
 import { apiRequest } from './apiRequest';
 import { RecordHistoryButton } from './RecordHistory';
 import { useTermT } from './customerTerm';
+import { formatPlace } from './localeFormat';
+import { PlaceField } from './PlaceField';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
@@ -25,8 +27,9 @@ export type CustomerDraft = Omit<Customer, 'id'> & { id?: string };
 /** A member of the organization a customer may deal with. */
 export interface CustomerPerson { id: string; name: string }
 
+/** A new customer; without a country the dialog starts with the organization's. */
 export const EMPTY_CUSTOMER: CustomerDraft = {
-  name: '', street: '', houseNumber: '', zip: '', city: '', country: 'CH', email: '', phone: '', language: 'de', active: true, contacts: [],
+  name: '', street: '', houseNumber: '', zip: '', city: '', country: '', email: '', phone: '', language: 'de', active: true, contacts: [],
   category: 'customer', website: '', vatNumber: '', registerNumber: '', ownerUserId: null, notes: '',
 };
 
@@ -52,7 +55,7 @@ export function CustomerDialog({ orgId, authHeaders, initial, people, onClose, o
   onSaved: (customer: Customer) => void | Promise<void>;
 }) {
   const t = useTermT();
-  const [edit, setEdit] = useState<CustomerDraft>(initial);
+  const [edit, setEdit] = useState<CustomerDraft>(() => ({ ...initial, country: initial.country || formatPlace().country }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,8 +108,10 @@ export function CustomerDialog({ orgId, authHeaders, initial, people, onClose, o
           {field('houseNumber', t('customers.houseNumber'))}
         </Box>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1fr 2fr 1fr' }}>
-          {field('zip', t('customers.zip'))}
-          {field('city', t('customers.city'))}
+          {(['zip', 'city'] as const).map((part) => (
+            <PlaceField key={part} part={part} size="small" label={t(`customers.${part}`)} zip={edit.zip ?? ''} city={edit.city ?? ''} country={edit.country}
+              onChange={(patch) => setEdit((p) => ({ ...p, ...patch }))} />
+          ))}
           {field('country', t('customers.country'), { inputProps: { maxLength: 2 } })}
         </Box>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1fr 1fr' }}>

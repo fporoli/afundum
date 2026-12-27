@@ -6,6 +6,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Link,
   Table,
   TableBody,
   TableCell,
@@ -254,6 +255,13 @@ export default function AboutDialog({ open, onClose, session, authHeaders, curre
               <Button component="a" href={LICENSE_URL} target="_blank" rel="noopener" variant="outlined">{t('about.licenseLink')}</Button>
               <Button component="a" href={sourceUrl} target="_blank" rel="noopener" variant="outlined">{t('about.sourceLink')}</Button>
             </Box>
+            <Typography variant="subtitle2">{t('about.data')}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {t('about.postcodes')}{' '}
+              <Link href="https://www.swisstopo.admin.ch" target="_blank" rel="noopener">© swisstopo</Link>,{' '}
+              <Link href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</Link>{' '}
+              (<Link href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</Link>)
+            </Typography>
           </Box>
         )}
 

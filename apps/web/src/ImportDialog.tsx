@@ -11,6 +11,7 @@ import { DownloadIcon, UploadIcon } from './icons';
 import { assignTarget, decodeText, guessTargets, missingColumns, splitTable, type ImportColumn } from './importFile';
 import { excelDayIso, readXlsx } from './readXlsx';
 import { saveFile } from './tableExport';
+import { PlaceMismatches } from './PlaceMismatches';
 
 export type { ImportColumn } from './importFile';
 
@@ -150,6 +151,7 @@ export function ImportDialog({ title, hint, columns, maxRows, dateColumns, send,
           )}
           {file && missing.length > 0 && <Alert severity="warning">{t('import.missing', { columns: missing.map((c) => c.label).join(', ') })}</Alert>}
           {file && extra?.(file, targets)}
+          {file && !missing.length && !tooMany && <PlaceMismatches rows={file.rows} targets={targets} />}
           {reason && <Alert severity="warning">{reason}</Alert>}
           {check?.ok && !check.refused && <Alert severity="success">{t('import.checked', { created: String(check.created), updated: String(check.updated) })}</Alert>}
           {check?.ok && check.refused > 0 && (

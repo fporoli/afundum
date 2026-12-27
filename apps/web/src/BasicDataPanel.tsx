@@ -650,6 +650,7 @@ function AddressSection({
           editing={editing}
           onChange={(key, value) => onChange({ ...data, [key]: value })}
           options={{ countries: countryOptions, cantons: cantonOptions }}
+          address={{ zip: 'postalCode', city: 'city', country: addressCountry, onChange: (patch) => onChange({ ...data, ...patch }) }}
           captions={captions}
         />
       </Box>

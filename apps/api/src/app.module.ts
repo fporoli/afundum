@@ -144,6 +144,7 @@ import { OperatorStaticDataController } from './operator-static-data.controller'
 import { TwoFactorController } from './two-factor.controller';
 import { LinkedLoginsController } from './linked-logins.controller';
 import { ExchangeRatesController } from './exchange-rates.controller';
+import { PostcodesController } from './postcodes.controller';
 import { ScimController } from './scim.controller';
 import { EsignController } from './esign.controller';
 import { EsignService } from './esign.service';
@@ -243,6 +244,7 @@ const plugins = loadApiPlugins();
     ReceivedMailController,
     LinkedLoginsController,
     ExchangeRatesController,
+    PostcodesController,
     ScimController,
     EsignController,
     HistoryController,

@@ -18,6 +18,7 @@ import { WIDTH_PX, formFields, resolveText, type FieldDef, type ResolvedField, t
 import { useI18n, type Locale, type TFunction } from './i18n';
 import { useFieldDesign } from './designMode';
 import { useFormatPlace } from './useFormatPlace';
+import { PlaceField, type PlacePatch } from './PlaceField';
 import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, parseLocaleNumber } from './localeFormat';
 import { countryValidator, packText } from '@apensum/shared/country';
 
@@ -158,10 +159,12 @@ export interface ConfigFieldProps {
   disabled?: boolean;
   /** The caption here instead of the dictionary's (e.g. the country pack's region label); the organization's own text still wins. */
   caption?: string;
+  /** The entry is an address's postcode or place: suggestions, and the other one filled in with it. */
+  place?: { part: 'zip' | 'city'; zip: string; city: string; country: string; onChange: (patch: PlacePatch) => void };
 }
 
 /** One configurable field: read-only text when not editing, the right entry for its type when editing. */
-export function ConfigField({ field, value, editing, onChange, options, error, disabled, caption }: ConfigFieldProps) {
+export function ConfigField({ field, value, editing, onChange, options, error, disabled, caption, place }: ConfigFieldProps) {
   const { t, locale } = useI18n();
   const label = field.texts.caption?.[locale] || caption || resolveText(field.texts.caption, field.caption, locale, t);
   const placeholderText = resolveText(field.texts.placeholder, field.placeholder, locale, t);
@@ -260,6 +263,13 @@ export function ConfigField({ field, value, editing, onChange, options, error, d
         break;
       default: {
         const rows = field.height ?? 1;
+        if (place && rows === 1) {
+          content = (
+            <PlaceField {...place} size="small" label={label} placeholder={placeholder} required={field.required} disabled={disabled}
+              error={!!errorText} helperText={errorText} sx={widthSx(field)} />
+          );
+          break;
+        }
         content = (
           <TextField
             size="small"
@@ -308,6 +318,8 @@ export interface ConfigFieldGroupProps {
   after?: Readonly<Record<string, ReactNode>>;
   /** Captions by field key instead of the dictionary's (e.g. the address's region as its country calls it). */
   captions?: Readonly<Record<string, string>>;
+  /** The group holds an address: the keys of its postcode and place, its country, and both set at once. */
+  address?: { zip: string; city: string; country: string; onChange: (patch: Record<string, string>) => void };
 }
 
 /** The group's title from the template, else the dictionary. */
@@ -318,7 +330,17 @@ export function useGroupTitle(form: ResolvedForm, group: string): string {
 }
 
 /** A group's visible fields in their configured order, wrapping like the hand-written forms did. */
-export function ConfigFieldGroup({ form, group, values, editing, onChange, options, errors, readOnlyKeys, disabledKeys, hiddenKeys, after, captions }: ConfigFieldGroupProps) {
+export function ConfigFieldGroup({ form, group, values, editing, onChange, options, errors, readOnlyKeys, disabledKeys, hiddenKeys, after, captions, address }: ConfigFieldGroupProps) {
+  const placeOf = (key: string): ConfigFieldProps['place'] => {
+    if (!address || (key !== address.zip && key !== address.city)) return undefined;
+    // The other one may be read-only here (a change request's): then only this one is set.
+    const open = (k: string) => k === key || (fields.some((f) => f.key === k && !f.readOnly) && !readOnlyKeys?.includes(k) && !disabledKeys?.includes(k));
+    return {
+      part: key === address.zip ? 'zip' : 'city', zip: String(values[address.zip] ?? ''), city: String(values[address.city] ?? ''), country: address.country,
+      onChange: (patch) => address.onChange(Object.fromEntries(([[address.zip, patch.zip], [address.city, patch.city]] as const)
+        .filter((x): x is [string, string] => x[1] !== undefined && open(x[0])))),
+    };
+  };
   const design = useFieldDesign();
   // While designing, hidden and retired fields stay visible (faded) so they can be selected.
   const fields = formFields(form, group).filter((f) => design || (!f.hidden && !f.retired && !hiddenKeys?.includes(f.key)));
@@ -335,6 +357,7 @@ export function ConfigFieldGroup({ form, group, values, editing, onChange, optio
             error={errors?.[field.key]}
             disabled={disabledKeys?.includes(field.key)}
             caption={captions?.[field.key]}
+            place={placeOf(field.key)}
           />
         );
         return (
