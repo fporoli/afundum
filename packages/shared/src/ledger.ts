@@ -5,6 +5,7 @@
  * a module names it as its cause (`cause`, e.g. `club.payment`, on the row `causeTable`/`causeId`); one about a person
  * names them as its party. Pure, so the API, the web and the tests share it. Keep it erasable TypeScript.
  */
+import { euVatId } from './vat.ts';
 
 export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense';
 export const ACCOUNT_TYPES: readonly AccountType[] = ['asset', 'liability', 'equity', 'income', 'expense'];
@@ -34,7 +35,8 @@ export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'su
  * rate's kind (`out-standard`, `out-reduced`, `out-accommodation`; Austria's 13 % `out-reduced2` and 4.9 %
  * `out-superReduced`), a sale without tax (`out-exempt`: exempt,
  * `out-export`: exports and services abroad; in the EU `out-eu`: a supply of goods to a business in another member
- * state, `out-eu-service`: a service to one, its tax owed by the recipient; `out-rc`: a sale at home whose tax the recipient owes), input tax on material and services
+ * state, `out-eu-service`: a service to one, its tax owed by the recipient; `out-abroad`: another one taxed abroad, not at home;
+ * `out-rc`: a sale at home whose tax the recipient owes), input tax on material and services
  * (`in-*`) or on investments and other operating costs (`inv-*`), each at a kind's rate; and the tax the organization
  * owes as the recipient and deducts again at once (entered net): on a service from abroad or another case of reverse
  * charge (`rc-*`, Germany's § 13b UStG, Switzerland's acquisition tax; `rc-construction` Austria's Bauleistungen) and on goods acquired from another member state
@@ -45,17 +47,23 @@ export type VatCode =
   | 'in-standard' | 'in-reduced' | 'in-accommodation' | 'inv-standard' | 'inv-reduced' | 'inv-accommodation'
   | 'rc-standard' | 'rc-reduced' | 'acq-standard' | 'acq-reduced'
   | 'out-reduced2' | 'out-superReduced' | 'out-rc' | 'in-reduced2' | 'in-superReduced' | 'inv-reduced2' | 'inv-superReduced'
-  | 'rc-reduced2' | 'rc-construction' | 'acq-reduced2' | 'acq-superReduced';
+  | 'rc-reduced2' | 'rc-construction' | 'acq-reduced2' | 'acq-superReduced' | 'out-abroad';
 export const VAT_CODES: readonly VatCode[] = [
   'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export', 'out-eu', 'out-eu-service',
   'in-standard', 'in-reduced', 'in-accommodation', 'inv-standard', 'inv-reduced', 'inv-accommodation',
   'rc-standard', 'rc-reduced', 'acq-standard', 'acq-reduced',
   'out-reduced2', 'out-superReduced', 'out-rc', 'in-reduced2', 'in-superReduced', 'inv-reduced2', 'inv-superReduced',
-  'rc-reduced2', 'rc-construction', 'acq-reduced2', 'acq-superReduced',
+  'rc-reduced2', 'rc-construction', 'acq-reduced2', 'acq-superReduced', 'out-abroad',
 ];
 
-/** The VAT of a line booked net: its code, the rate in percent on the entry's day, the tax (on its own line, `vatTax`). */
-export interface LineVat { code: VatCode; rate: number; amount: number }
+/** The codes of a sale to a business in another member state, whose line names the customer's VAT number (the recapitulative statement). */
+export const EU_SALE_CODES: ReadonlySet<VatCode> = new Set<VatCode>(['out-eu', 'out-eu-service']);
+
+/**
+ * The VAT of a line booked net: its code, the rate in percent on the entry's day, the tax (on its own line, `vatTax`);
+ * `partner`: the customer's VAT number on a sale to another member state (`EU_SALE_CODES`).
+ */
+export interface LineVat { code: VatCode; rate: number; amount: number; partner?: string }
 
 /**
  * An account. `donations`: an income account whose entries name a donor (their party); `openingOn`: the day a money
@@ -214,14 +222,15 @@ function lineAmount(v: unknown): number {
 }
 
 /** A line as entered: under the effective method gross, with the VAT code it is booked with (the books split it). */
-export interface LedgerLineInput extends LedgerLine { vatCode?: VatCode | null }
+export interface LedgerLineInput extends LedgerLine { vatCode?: VatCode | null; vatPartner?: string | null }
 
 export interface LedgerEntryInput { bookedOn: string; text: string; lines: LedgerLineInput[] }
 
 /**
  * An entry of full accounting from a request, or the error code: `invalid-date`, `text-missing`, `invalid-entry` (text
  * too long, no lines, too many), `invalid-account`, `invalid-amount` (a line with both sides, neither, or not a number),
- * `not-balanced` (debits and credits differ), `invalid-cost-centre`, `invalid-vat-code`. The accounts and cost centres
+ * `not-balanced` (debits and credits differ), `invalid-cost-centre`, `invalid-vat-code`, `invalid-vat-id` (the customer's VAT number of
+ * a sale to another member state; dropped on another line). The accounts and cost centres
  * are the caller's to check against the organization's, a code against its account.
  */
 export function cleanLedgerEntry(body: unknown): LedgerEntryInput | string {
@@ -245,7 +254,10 @@ export function cleanLedgerEntry(body: unknown): LedgerEntryInput | string {
     if (c !== undefined && c !== null && c !== '' && !(typeof c === 'string' && UUID.test(c))) return 'invalid-cost-centre';
     const v = l.vatCode;
     if (v !== undefined && v !== null && v !== '' && !VAT_CODES.includes(v as VatCode)) return 'invalid-vat-code';
-    lines.push({ accountId: l.accountId, debit, credit, ...(c === undefined ? {} : { costCentreId: c ? (c as string) : null }), ...(v ? { vatCode: v as VatCode } : {}) });
+    const named = EU_SALE_CODES.has(v as VatCode) && typeof l.vatPartner === 'string' ? l.vatPartner.trim() : '';
+    const partner = named ? euVatId(named) : null;
+    if (named && !partner) return 'invalid-vat-id';
+    lines.push({ accountId: l.accountId, debit, credit, ...(c === undefined ? {} : { costCentreId: c ? (c as string) : null }), ...(v ? { vatCode: v as VatCode } : {}), ...(partner ? { vatPartner: partner } : {}) });
   }
   if (lines.length < 2) return 'invalid-entry';
   return balanced(lines) ? { bookedOn, text, lines } : 'not-balanced';

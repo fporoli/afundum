@@ -32,3 +32,12 @@ export function vatKindOfRate(country: unknown, rate: number, day: string): VatK
 
 /** The VAT contained in a gross amount at a rate in percent, to the cent. */
 export const vatIn = (gross: number, rate: number): number => (rate ? cents((gross * rate) / (100 + rate)) : 0);
+
+/** The prefixes of the member states' VAT numbers (Greece's is EL; XI: Northern Ireland, for goods). */
+const EU_VAT = /^(AT|BE|BG|CY|CZ|DE|DK|EE|EL|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK|XI)[0-9A-Z+*]{2,12}$/;
+
+/** A VAT number of a member state as the authorities take it (no spaces, dots or dashes, capitals, EL for Greece); null when it is none. */
+export function euVatId(v: unknown): string | null {
+  const id = typeof v === 'string' ? v.toUpperCase().replace(/[\s.\-/]/g, '').replace(/^GR/, 'EL') : '';
+  return EU_VAT.test(id) ? id : null;
+}
