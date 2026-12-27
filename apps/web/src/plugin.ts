@@ -474,7 +474,8 @@ export {
   formatDurationMinutes, formatFileSize, formatLocaleDate, formatLocaleDateTime, formatLocaleNumber, formatMoney, formatSignedMinutes, parseLocaleNumber,
   // Numbers and dates as the current organization's country writes them; its time zone for its days. `swissLocale` is
   // the old name of `regionalLocale`, kept for plugins.
-  orgTimeZone, regionalLocale, swissLocale,
+  // `formatPlace().country`: its country, e.g. for an imported address without one.
+  formatPlace, orgTimeZone, regionalLocale, swissLocale,
 } from './localeFormat';
 export { ConfigFieldGroup, DateInput, useGroupTitle, type FieldOption } from './ConfigField';
 // Roles as the pickers show them (a club's names where it has them), e.g. a module inviting a person to the app with the core's invitation.

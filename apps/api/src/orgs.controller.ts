@@ -1,6 +1,7 @@
 import { countryCurrency, countryOf, countryTimeZone, isCountryCode } from '@apensum/shared/country';
 import { isTimeZone } from '@apensum/shared/zones';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { followCountryStaticData } from './static-data-templates';
 import { keepingFeed, withoutFeed } from './membership-settings';
 import { grantFreePlans, lapsedLicenses, licensePlans, validLicenses } from './licenses';
 import { CORE_LICENSE, seatLicenseIds, seatLimit, seatRefusal, seatState } from './seats';
@@ -390,7 +391,10 @@ export class OrgsController {
     if (Object.keys(patch).length > 0) {
       await db.update(organizations).set(patch).where(eq(organizations.id, id));
       if (body.country !== undefined || body.defaultCurrency !== undefined) {
-        await runInOrg(this.db, id, (tx) => seedDefaultExchangeRatesOnSetup(tx, id));
+        await runInOrg(this.db, id, async (tx) => {
+          await seedDefaultExchangeRatesOnSetup(tx, id);
+          if (body.country !== undefined) await followCountryStaticData(tx, id, body.country);
+        });
       }
       void this.audit.record(id, callerId, 'organization.update', 'organization', id, { ...patch, settings: settingsPatch }).catch(() => {});
       void this.versions.record('organizations', id, 'update_delta', callerId, { ...patch, settings: settingsPatch }).catch(() => {});

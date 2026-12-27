@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { and, eq, sql } from 'drizzle-orm';
+import { countryOf } from '@apensum/shared/country';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { can, type Executor } from './access';
 import { runInOrg, type DbService } from './db.service';
@@ -15,6 +16,8 @@ export interface StaticDataTemplate {
   translation: Record<string, Record<string, string>>;
   description: Record<string, string>;
   dialog_width: number | null;
+  /** The values an organization in a country starts with instead of `values` (same keys), by country code. */
+  countries?: Record<string, Record<string, unknown>>;
 }
 
 export interface PendingStaticDataDefault {
@@ -46,7 +49,20 @@ function templateOf(row: Record<string, unknown>): StaticDataTemplate {
     translation: isObject(row.translation) ? (row.translation as Record<string, Record<string, string>>) : {},
     description: isObject(row.description) ? (row.description as Record<string, string>) : {},
     dialog_width: typeof row.dialog_width === 'number' ? row.dialog_width : null,
+    ...(isObject(row.countries) ? { countries: row.countries as Record<string, Record<string, unknown>> } : {}),
   };
+}
+
+/** The organization's country, on an executor that only runs SQL (a transaction). */
+async function countryIn(db: Executor, orgId: string): Promise<string> {
+  const rows = (await db.execute(sql`SELECT country FROM organizations WHERE id = ${orgId}::uuid`)).rows as { country?: string }[];
+  return countryOf(rows[0]?.country);
+}
+
+/** A list as an organization in `country` starts with it: the country's own values where the template has some. */
+export function templateForCountry(tpl: StaticDataTemplate, country: string): StaticDataTemplate {
+  const values = tpl.countries?.[country];
+  return values ? { ...tpl, values } : tpl;
 }
 
 /**
@@ -218,12 +234,14 @@ export async function pendingStaticDataDefaults(db: Executor, orgId: string): Pr
     await db.execute(sql`SELECT entity, enum_name, "values" FROM static_data WHERE organization_id = ${orgId}::uuid`)
   ).rows as { entity: string; enum_name: string; values: unknown }[];
   const known = await knownStaticDataOf(db, orgId);
-  return diffStaticDataTemplates(defaultStaticDataTemplates(), rows, known);
+  const country = await countryIn(db, orgId);
+  return diffStaticDataTemplates(defaultStaticDataTemplates().map((t) => templateForCountry(t, country)), rows, known);
 }
 
 /** Seeds all Git static data lists into a new organization (at registration or demo setup). */
 export async function seedDefaultStaticData(db: Executor, orgId: string): Promise<number> {
-  const templates = defaultStaticDataTemplates();
+  const country = await countryIn(db, orgId);
+  const templates = defaultStaticDataTemplates().map((t) => templateForCountry(t, country));
   for (const tpl of templates) {
     await db.execute(sql`
       INSERT INTO static_data (organization_id, entity, enum_name, "values", translation, description, dialog_width)
@@ -233,6 +251,21 @@ export async function seedDefaultStaticData(db: Executor, orgId: string): Promis
   }
   await markKnownStaticData(db, orgId, allStaticDataTemplateKeys(), staticDataTemplateDigest());
   return templates.length;
+}
+
+/**
+ * The organization moved to another country: a list whose template has values per country gets the new country's, as
+ * long as it still holds a template's values (the default's or a country's); one the organization changed stays.
+ */
+export async function followCountryStaticData(db: Executor, orgId: string, country: string): Promise<void> {
+  for (const tpl of defaultStaticDataTemplates()) {
+    if (!tpl.countries) continue;
+    const target = JSON.stringify(templateForCountry(tpl, country).values);
+    const untouched = [tpl.values, ...Object.values(tpl.countries)].map((v) => sql`${JSON.stringify(v)}::jsonb`);
+    await db.execute(sql`UPDATE static_data SET "values" = ${target}::jsonb
+      WHERE organization_id = ${orgId}::uuid AND entity = ${tpl.entity} AND enum_name = ${tpl.enum_name}
+        AND "values" IN (${sql.join(untouched, sql`, `)})`);
+  }
 }
 
 /** Applies pending Git static data additions to an org without overwriting existing values or translations. */

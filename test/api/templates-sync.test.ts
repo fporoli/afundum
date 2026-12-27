@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { MODULE_GRANTS, registerModuleGrants, registerPermissionObjects } from '@apensum/shared/permissions';
 import { defaultRoleTemplates, templateGrantsToAdd, type RoleTemplate } from '../../apps/api/src/role-templates';
-import { defaultStaticDataTemplates, registerStaticDataTemplates } from '../../apps/api/src/static-data-templates';
+import { defaultStaticDataTemplates, registerStaticDataTemplates, templateForCountry } from '../../apps/api/src/static-data-templates';
 
 registerPermissionObjects([{ id: 'nav.tplsync', kind: 'nav', scopes: ['all', 'own'], caption: 'nav.tplsync' }]);
 
@@ -43,4 +43,13 @@ test("a plugin's static data lists join the core's, under its own entity only", 
   assert.throws(() => registerStaticDataTemplates('tplsync2', ['tplsync2'], [{ entity: 'users', enum_name: 'genders', values: {} }]), /entity users is not tplsync2/);
   assert.throws(() => registerStaticDataTemplates('tplsync2', ['tplsync', 'tplsync2'], [{ entity: 'tplsync', enum_name: 'kind', values: {} }]), /exists already/);
   assert.throws(() => registerStaticDataTemplates('tplsync2', ['tplsync2'], { entity: 'tplsync2' }), /must hold a list/);
+});
+
+test('a list with values per country: the country\'s own, else the default\'s, with the same keys', () => {
+  const tpl = { entity: 'demo', enum_name: 'rate', values: { '2000-01-01': '0.70' }, translation: {}, description: {}, dialog_width: null, countries: { DE: { '2000-01-01': '0.30' } } };
+  assert.deepEqual(templateForCountry(tpl, 'DE').values, { '2000-01-01': '0.30' });
+  assert.equal(templateForCountry(tpl, 'CH'), tpl);
+  for (const t of defaultStaticDataTemplates()) {
+    for (const v of Object.values(t.countries ?? {})) assert.deepEqual(Object.keys(v).sort(), Object.keys(t.values).sort(), `${t.entity}/${t.enum_name}`);
+  }
 });
