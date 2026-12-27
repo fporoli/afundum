@@ -22,7 +22,7 @@ import { Button } from './Button';
 import { dayMinutesFor, weeklyMinutes, type WorkSchedule } from '@apensum/shared/worktime';
 import { packText, recordKeeping } from '@apensum/shared/country';
 import { useI18n } from './i18n';
-import { formatLocaleDate, regionalLocale } from './localeFormat';
+import { formatLocaleDate, regionText, regionalLocale } from './localeFormat';
 import { DeleteIcon } from './icons';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -265,7 +265,7 @@ export default function WorkSchedulePanel({ orgId, userId, authHeaders }: WorkSc
       )}
 
       <Typography variant="body2" color="text.secondary">
-        {t('workSchedule.holidayRegion')}: {data?.holidayRegion ?? t('workSchedule.regionNone')}
+        {t('workSchedule.holidayRegion')}: {data?.holidayRegion ? regionText(data.holidayRegion, locale) : t('workSchedule.regionNone')}
       </Typography>
 
       {data?.canEdit && (

@@ -96,6 +96,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
   const [region, setRegion] = useState('');
   const [country, setCountry] = useState<string | undefined>(undefined);
   const pack = countryPack(country);
+  const regionLabel = (code: string) => (pack && code ? regionName(pack, code, locale) : code);
   // The country's statutory extra time (Switzerland: Überzeit), null where it has none.
   const extraTime = extraTimeRules(country);
   const legalDefaultLimitHours = (maxMinutes: number) => (extraTime ? Math.round(extraTime.yearlyLimit(maxMinutes) / 60) : 0);
@@ -381,7 +382,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
         {locations.length > 0 && (
           <TextField select size="small" label={t('locations.holidaysFor')} value={viewLocation} onChange={(e) => setViewLocation(e.target.value)} sx={{ minWidth: 220 }}>
             <MenuItem value="">{t('locations.organization', { canton: region || '—' })}</MenuItem>
-            {locations.map((l) => <MenuItem key={l.id} value={l.id}>{l.canton ? `${l.name} (${l.canton})` : l.name}</MenuItem>)}
+            {locations.map((l) => <MenuItem key={l.id} value={l.id}>{l.canton ? `${l.name} (${regionLabel(l.canton)})` : l.name}</MenuItem>)}
           </TextField>
         )}
         <IconButton size="small" aria-label={t('workTimeSettings.prevYear')} onClick={() => setYear((y) => y - 1)}><ChevronLeftIcon fontSize="small" /></IconButton>
@@ -415,7 +416,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
                     <Chip
                       size="small"
                       variant="outlined"
-                      label={h.source === 'region' ? (shownLocation?.canton ?? region) || '—' : own && shownLocation ? shownLocation.name : t('workTimeSettings.sourceOrg')}
+                      label={h.source === 'region' ? regionLabel(shownLocation?.canton ?? region) || '—' : own && shownLocation ? shownLocation.name : t('workTimeSettings.sourceOrg')}
                     />
                   </TableCell>
                   {savedEveMinutes > 0 && (
@@ -501,7 +502,7 @@ export default function WorkTimeSettings({ orgId, authHeaders }: WorkTimeSetting
         const keeping = recordKeeping(country);
         return keeping && (
           <Typography variant="caption" color="text.secondary">
-            {t('workTimeSettings.retention', { years: String(keeping.retentionYears), source: packText(keeping.source, locale) })}
+            {t(keeping.retentionYears === 1 ? 'workTimeSettings.retentionOne' : 'workTimeSettings.retention', { years: String(keeping.retentionYears), source: packText(keeping.source, locale) })}
           </Typography>
         );
       })()}

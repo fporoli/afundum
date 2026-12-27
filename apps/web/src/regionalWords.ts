@@ -12,8 +12,12 @@ const VAT_WORDS: readonly [RegExp, string][] = [
   [/MWST\b\.?/g, 'USt.'],
 ];
 
+/** Austria's number is the UID. */
+const AUSTRIAN_VAT_WORDS: readonly [RegExp, string][] = [[/MWST-Nummer\b/g, 'UID-Nummer'], [/MWST-Nr\b\.?/g, 'UID-Nr.'], ...VAT_WORDS];
+
 /** `text` with the country's own words for a language's; unchanged where there are none. */
 export function regionalWords(text: string, locale: string, country: string): string {
   if (locale !== 'de' || !GERMAN_VAT.has(country) || !text.includes('MWST')) return text;
-  return VAT_WORDS.reduce((s, [word, own]) => s.replace(word, own), text);
+  const words = country === 'AT' ? AUSTRIAN_VAT_WORDS : VAT_WORDS;
+  return words.reduce((s, [word, own]) => s.replace(word, own), text);
 }

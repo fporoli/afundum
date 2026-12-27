@@ -8,7 +8,7 @@
  * 2.848,77. App.tsx sets the organization's country and time zone (`setFormatPlace`) when it changes.
  */
 
-import { DEFAULT_COUNTRY, countryOf, countryTimeZone, regionalLocale as localeOfCountry } from '@apensum/shared/country';
+import { DEFAULT_COUNTRY, countryOf, countryPack, countryTimeZone, regionName, regionalLocale as localeOfCountry } from '@apensum/shared/country';
 
 /** Where the current organization is: its country (how numbers and dates are written) and time zone (its days). */
 export interface FormatPlace {
@@ -51,6 +51,12 @@ export function subscribeFormatPlace(listener: () => void): () => void {
 export const ORG_PLACE_EVENT = 'org-place';
 export interface OrgPlaceDetail extends FormatPlace {
   orgId: string;
+}
+
+/** A region of the current organization's country as people read it: its name where the pack has one (Wien, Bayern), else its code (ZH). */
+export function regionText(region: string, locale: string): string {
+  const pack = countryPack(place.country);
+  return pack ? regionName(pack, region, locale) : region;
 }
 
 /** The current organization's time zone: its days (today, an event's day) are counted in it. */

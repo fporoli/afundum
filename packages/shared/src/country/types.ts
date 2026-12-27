@@ -234,11 +234,14 @@ export interface PersonalData {
   residencePermits?: Readonly<Record<string, Texts>>;
 }
 
-/** A rate of value added tax by its kind: the normal rate, the reduced one (food, books, …), the one for accommodation. */
-export type VatKind = 'standard' | 'reduced' | 'accommodation';
+/**
+ * A rate of value added tax by its kind: the normal rate, the reduced one (food, books, …), the one for accommodation;
+ * where a country has them, a second reduced rate (Austria's 13 %) and one below 5 % (`superReduced`, Austria's 4.9 %).
+ */
+export type VatKind = 'standard' | 'reduced' | 'accommodation' | 'reduced2' | 'superReduced';
 
-/** The VAT rates in percent from a day (YYYY-MM-DD) on. */
-export interface VatRates { from: string; standard: number; reduced: number; accommodation: number }
+/** The VAT rates in percent from a day (YYYY-MM-DD) on; a kind left out = the country has no such rate then. */
+export interface VatRates { from: string; standard: number; reduced: number; accommodation: number; reduced2?: number; superReduced?: number }
 
 export interface CountryPack {
   /** ISO 3166-1 alpha-2, upper case (`CH`). */

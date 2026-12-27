@@ -25,7 +25,7 @@ import {
 } from '@mui/material';
 import { Button } from './Button';
 import { useI18n } from './i18n';
-import { formatLocaleDate } from './localeFormat';
+import { formatLocaleDate, regionText } from './localeFormat';
 import { ConfirmDialog } from './components';
 import { AddIcon, DeleteIcon, EditIcon } from './icons';
 import { EncryptedFieldMark } from './ConfidentialMarks';
@@ -456,7 +456,7 @@ export default function EmploymentPanel({
                   helperText={t('locations.assignmentHint')}
                 >
                   <MenuItem value=""><em>{t('locations.none')}</em></MenuItem>
-                  {locations.map((l) => <MenuItem key={l.id} value={l.id}>{l.canton ? `${l.name} (${l.canton})` : l.name}</MenuItem>)}
+                  {locations.map((l) => <MenuItem key={l.id} value={l.id}>{l.canton ? `${l.name} (${regionText(l.canton, locale)})` : l.name}</MenuItem>)}
                 </TextField>
               )}
               <TextField

@@ -16,7 +16,7 @@ export interface StaticDataTemplate {
   translation: Record<string, Record<string, string>>;
   description: Record<string, string>;
   dialog_width: number | null;
-  /** The values an organization in a country starts with instead of `values` (same keys), by country code. */
+  /** The values an organization in a country starts with instead of `values` (the same keys, or more), by country code. */
   countries?: Record<string, Record<string, unknown>>;
 }
 

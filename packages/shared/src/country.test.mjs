@@ -158,3 +158,53 @@ test('countryCodeOf: a code or a name in four languages, else null', () => {
   assert.equal(countryCodeOf('Atlantis'), null);
   assert.equal(countryCodeOf(''), null);
 });
+
+test('Austria: thirteen holidays, the same in every Bundesland; vacation, recording and the social security number', async () => {
+  const { AT, austrianHolidays } = await import('./country/at.ts');
+  assert.deepEqual(austrianHolidays(2026).map((h) => h.date), ['2026-01-01', '2026-01-06', '2026-04-06', '2026-05-01', '2026-05-14', '2026-05-25',
+    '2026-06-04', '2026-08-15', '2026-10-26', '2026-11-01', '2026-12-08', '2026-12-25', '2026-12-26']);
+  assert.equal(AT.regions.length, 9);
+  for (const land of AT.regions) assert.equal(AT.holidays(2027, land).length, 13, land);
+  assert.ok(!austrianHolidays(2026).some((h) => h.key === 'goodFriday'), 'no public holiday since 2019');
+  assert.equal(isRegionOf('AT', '9'), true);
+  assert.equal(isRegionOf('AT', 'ZH'), false);
+  assert.equal(regionName(AT, '9', 'de'), 'Wien');
+  assert.equal(countryCurrency('AT'), 'EUR');
+  assert.equal(countryTimeZone('AT'), 'Europe/Vienna');
+  assert.equal(regionalLocale('de', 'AT'), 'de-AT');
+  assert.equal(recordKeeping('AT').retentionYears, 1);
+  assert.deepEqual(exemptionReasons('AT'), ['senior_executive']);
+  assert.equal(isLateEntry('AT', '2025-01-01', '2026-11-28'), false, 'no deadline for an entry');
+  assert.equal(extraTimeRules('AT'), null);
+  assert.equal(vacationLaw('AT').minimumDays(null, null), 25);
+  assert.deepEqual(vacationLaw('AT').probation, { defaultMonths: 1, maxMonths: 1 });
+  assert.equal(applyValidator('postcode:AT', ' 1010 '), '1010');
+  assert.equal(applyValidator('postcode:AT', '0101'), null);
+  assert.equal(applyValidator('ssn:AT', '1237010180'), '1237 010180');
+  assert.equal(applyValidator('ssn:AT', '1238 010180'), null, 'wrong check digit');
+  assert.equal(applyValidator('ssn:AT', '0007 010180'), null, 'serials start at 100');
+  // Month 13 stands for a date whose serials are used up, checked like any other.
+  const digits = [1, 2, 3, 0, 0, 1, 1, 3, 8, 0];
+  const check = [3, 7, 9, 0, 5, 8, 4, 2, 1, 6].reduce((s, w, i) => s + w * digits[i], 0) % 11;
+  assert.ok(check < 10);
+  assert.equal(applyValidator('ssn:AT', `123${check}011380`), `123${check} 011380`);
+});
+
+test("Liechtenstein: its own thirteen holidays, Switzerland's money and VAT, its own AHV number", async () => {
+  const { LI, liechtensteinHolidays } = await import('./country/li.ts');
+  assert.deepEqual(liechtensteinHolidays(2026).map((h) => h.date), ['2026-01-01', '2026-01-06', '2026-04-06', '2026-05-01', '2026-05-14', '2026-05-25',
+    '2026-06-04', '2026-08-15', '2026-09-08', '2026-11-01', '2026-12-08', '2026-12-25', '2026-12-26']);
+  assert.ok(!liechtensteinHolidays(2026).some((h) => h.date === '2026-04-03' || h.date === '2026-08-01'), 'neither Good Friday nor the Swiss National Day');
+  assert.equal(LI.holidayNames.nationalDay.de, 'Staatsfeiertag (Mariä Himmelfahrt)');
+  assert.equal(countryCurrency('LI'), 'CHF');
+  assert.equal(countryTimeZone('LI'), 'Europe/Vaduz');
+  assert.equal((2848.77).toLocaleString(regionalLocale('de', 'LI')), (2848.77).toLocaleString('de-CH'));
+  assert.equal(recordKeeping('LI').retentionYears, 5);
+  assert.deepEqual([vacationLaw('LI').minimumDays(19, 18), vacationLaw('LI').minimumDays(20, 19), vacationLaw('LI').minimumDays(null, null)], [25, 20, 20]);
+  assert.equal(extraTimeRules('LI'), null, 'not the Swiss Überzeit');
+  assert.deepEqual([...payrollExports('LI')], [...payrollExports('CH')]);
+  assert.equal(applyValidator('postcode:LI', '9490'), '9490');
+  assert.equal(applyValidator('postcode:LI', '9470'), null, 'Buchs is in Switzerland');
+  assert.equal(applyValidator('ssn:LI', '123 456'), '123456');
+  assert.equal(applyValidator('ssn:LI', '756.9217.0769.85'), null, 'a Swiss number');
+});

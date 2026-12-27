@@ -10,6 +10,8 @@ test('an organization in Germany or Austria reads USt., one in Switzerland MWST'
   assert.equal(de('MWST-Nummer'), 'USt-IdNr.');
   assert.equal(de('MWST-Nr. {{number}}'), 'USt-IdNr. {{number}}');
   assert.equal(regionalWords('Ohne MWST', 'de', 'AT'), 'Ohne USt.');
+  assert.equal(regionalWords('MWST-Nummer', 'de', 'AT'), 'UID-Nummer');
+  assert.equal(regionalWords('MWST-Nr. {{number}}', 'de', 'AT'), 'UID-Nr. {{number}}');
   assert.equal(regionalWords('Ohne MWST', 'de', 'CH'), 'Ohne MWST');
   assert.equal(regionalWords('VAT number', 'en', 'DE'), 'VAT number');
 });

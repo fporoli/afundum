@@ -1,8 +1,10 @@
 // The country packs and how an organization's country picks one (docs/dev/COUNTRIES.md). A new country is a file
 // next to ch.ts and one entry in COUNTRY_PACKS. Erasable TypeScript; relative imports name the `.ts` file.
 
+import { AT } from './at.ts';
 import { CH } from './ch.ts';
 import { DE } from './de.ts';
+import { LI } from './li.ts';
 import { COUNTRY_CODES } from './codes.ts';
 import type { CountryPack, ExtraTimeRules, IncapacityLaw, Lang, PersonalNumber, RecordKeeping, Texts, VacationLaw, WorkingTimeChecks } from './types.ts';
 import { addDays } from '../dates.ts';
@@ -16,7 +18,7 @@ export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 export { COUNTRY_CODES, countryCodeOf } from './codes.ts';
 
 /** Every country with a pack, by code. */
-export const COUNTRY_PACKS: Readonly<Record<string, CountryPack>> = { CH, DE };
+export const COUNTRY_PACKS: Readonly<Record<string, CountryPack>> = { CH, DE, AT, LI };
 
 /** The country of an organization that has none set (the ones from before countries). */
 export const DEFAULT_COUNTRY = 'CH';
