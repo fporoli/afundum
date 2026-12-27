@@ -1,6 +1,8 @@
 /**
- * A payment file: an ISO 20022 credit transfer (pain.001.001.09, as the Swiss Payment Standards describe it), uploaded
- * to the organization's e-banking; one payment block per currency (CHF and EUR only). The expenses module pays its
+ * A payment file: an ISO 20022 credit transfer (pain.001.001.09), uploaded to the organization's e-banking, in the
+ * format of the debtor account's bank: from a Swiss or Liechtenstein account as the Swiss Payment Standards describe it,
+ * from any other as the German banks' subset does (DK, Anlage 3 des DFÜ-Abkommens, GBIC_5: a structured reference
+ * without additional text; `pain001.test.mjs` validates against its schema); one payment block per currency (CHF and EUR only). The expenses module pays its
  * reports with it (one payment per report and currency, the report's number as the end-to-end reference), the
  * accounting module its supplier invoices (a QR bill's QRR or a creditor reference as structured reference).
  * Pure, used by the API (it holds the people's bank details); `@apensum/shared/pain001`. Keep it erasable TypeScript.
@@ -105,12 +107,15 @@ function address(a: PainAddress | null): string {
   return `<PstlAdr>${part('StrtNm', a.street, 70)}${part('PstCd', a.postalCode, 16)}${part('TwnNm', a.town, 35)}<Ctry>${a.country}</Ctry></PstlAdr>`;
 }
 
-/** The remittance: a structured reference (QRR or SCOR) with the text as additional information, else the text alone. */
-function remittanceOf(p: PainPayment): string {
+/**
+ * The remittance: a structured reference (QRR or SCOR), with the text as additional information only from a Swiss
+ * account (the German banks' schema has no room for it), else the text alone.
+ */
+function remittanceOf(p: PainPayment, swiss: boolean): string {
   const ref = (p.reference ?? '').replace(/\s/g, '').toUpperCase();
   if (!ref) return `<RmtInf><Ustrd>${xml(painText(p.remittance, 140))}</Ustrd></RmtInf>`;
   const type = /^\d{27}$/.test(ref) ? '<Prtry>QRR</Prtry>' : '<Cd>SCOR</Cd>';
-  const extra = p.remittance.trim() ? `<AddtlRmtInf>${xml(painText(p.remittance, 140))}</AddtlRmtInf>` : '';
+  const extra = swiss && p.remittance.trim() ? `<AddtlRmtInf>${xml(painText(p.remittance, 140))}</AddtlRmtInf>` : '';
   return `<RmtInf><Strd><CdtrRefInf><Tp><CdOrPrtry>${type}</CdOrPrtry></Tp><Ref>${xml(ref)}</Ref></CdtrRefInf>${extra}</Strd></RmtInf>`;
 }
 
@@ -125,6 +130,7 @@ export function pain001(input: PainInput): PainResult {
   if (!iban) return { ok: false, error: 'invalid-debtor-iban' };
   const agent = debtorAgent(iban, cleanBic(input.debtor.bic) ?? '');
   if (!agent) return { ok: false, error: 'debtor-bic-missing' };
+  const swiss = /^(CH|LI)/.test(iban);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.executionDate) || Number.isNaN(Date.parse(`${input.executionDate}T00:00:00Z`))) return { ok: false, error: 'invalid-execution-date' };
   const payments = input.payments.filter((p) => Math.round(p.amount * 100) > 0);
   if (payments.length === 0) return { ok: false, error: 'nothing-to-pay' };
@@ -139,7 +145,7 @@ export function pain001(input: PainInput): PainResult {
     + `<Amt><InstdAmt Ccy="${p.currency}">${money(p.amount)}</InstdAmt></Amt>`
     + `<Cdtr><Nm>${xml(painText(p.name, 70))}</Nm>${address(p.address)}</Cdtr>`
     + `<CdtrAcct><Id><IBAN>${p.iban}</IBAN></Id></CdtrAcct>`
-    + remittanceOf(p) + '</CdtTrfTxInf>';
+    + remittanceOf(p, swiss) + '</CdtTrfTxInf>';
   const block = (b: { currency: string; list: PainPayment[] }, i: number) =>
     `<PmtInf><PmtInfId>${xml(painText(`${msgId}-${i + 1}`, 35))}</PmtInfId><PmtMtd>TRF</PmtMtd><BtchBookg>true</BtchBookg>`
     + `<NbOfTxs>${b.list.length}</NbOfTxs><CtrlSum>${money(sum(b.list))}</CtrlSum>`
@@ -149,7 +155,7 @@ export function pain001(input: PainInput): PainResult {
     + b.list.map(tx).join('') + '</PmtInf>';
   const text = '<?xml version="1.0" encoding="UTF-8"?>\n'
     + '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
-    + ' xsi:schemaLocation="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09 pain.001.001.09.ch.03.xsd">'
+    + (swiss ? ' xsi:schemaLocation="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09 pain.001.001.09.ch.03.xsd">' : '>')
     + `<CstmrCdtTrfInitn><GrpHdr><MsgId>${xml(msgId)}</MsgId><CreDtTm>${input.createdAt.slice(0, 19)}</CreDtTm>`
     + `<NbOfTxs>${payments.length}</NbOfTxs><CtrlSum>${money(sum(payments))}</CtrlSum>`
     + `<InitgPty><Nm>${xml(painText(input.debtor.name, 70))}</Nm></InitgPty></GrpHdr>`
