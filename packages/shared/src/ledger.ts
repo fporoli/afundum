@@ -31,22 +31,27 @@ export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'su
 
 /**
  * A line's VAT under the effective method (`VatSettings.method`; the organization's country's form): output tax at a
- * rate's kind (`out-standard`, `out-reduced`, `out-accommodation`), a sale without tax (`out-exempt`: exempt,
+ * rate's kind (`out-standard`, `out-reduced`, `out-accommodation`; Austria's 13 % `out-reduced2` and 4.9 %
+ * `out-superReduced`), a sale without tax (`out-exempt`: exempt,
  * `out-export`: exports and services abroad; in the EU `out-eu`: a supply of goods to a business in another member
- * state, `out-eu-service`: a service to one, its tax owed by the recipient), input tax on material and services
+ * state, `out-eu-service`: a service to one, its tax owed by the recipient; `out-rc`: a sale at home whose tax the recipient owes), input tax on material and services
  * (`in-*`) or on investments and other operating costs (`inv-*`), each at a kind's rate; and the tax the organization
  * owes as the recipient and deducts again at once (entered net): on a service from abroad or another case of reverse
- * charge (`rc-*`, Germany's § 13b UStG, Switzerland's acquisition tax) and on goods acquired from another member state
+ * charge (`rc-*`, Germany's § 13b UStG, Switzerland's acquisition tax; `rc-construction` Austria's Bauleistungen) and on goods acquired from another member state
  * (`acq-*`, the innergemeinschaftlicher Erwerb).
  */
 export type VatCode =
   | 'out-standard' | 'out-reduced' | 'out-accommodation' | 'out-exempt' | 'out-export' | 'out-eu' | 'out-eu-service'
   | 'in-standard' | 'in-reduced' | 'in-accommodation' | 'inv-standard' | 'inv-reduced' | 'inv-accommodation'
-  | 'rc-standard' | 'rc-reduced' | 'acq-standard' | 'acq-reduced';
+  | 'rc-standard' | 'rc-reduced' | 'acq-standard' | 'acq-reduced'
+  | 'out-reduced2' | 'out-superReduced' | 'out-rc' | 'in-reduced2' | 'in-superReduced' | 'inv-reduced2' | 'inv-superReduced'
+  | 'rc-reduced2' | 'rc-construction' | 'acq-reduced2' | 'acq-superReduced';
 export const VAT_CODES: readonly VatCode[] = [
   'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export', 'out-eu', 'out-eu-service',
   'in-standard', 'in-reduced', 'in-accommodation', 'inv-standard', 'inv-reduced', 'inv-accommodation',
   'rc-standard', 'rc-reduced', 'acq-standard', 'acq-reduced',
+  'out-reduced2', 'out-superReduced', 'out-rc', 'in-reduced2', 'in-superReduced', 'inv-reduced2', 'inv-superReduced',
+  'rc-reduced2', 'rc-construction', 'acq-reduced2', 'acq-superReduced',
 ];
 
 /** The VAT of a line booked net: its code, the rate in percent on the entry's day, the tax (on its own line, `vatTax`). */
@@ -150,7 +155,7 @@ export function openingLines(accountId: string, equityId: string, balance: numbe
  * - `effective`: from `effectiveFrom` on (a year's first day), lines are booked net with their VAT code (`LineVat`),
  *   the output tax on the liability, the input tax on material and services on `inputAccountId`, on investments and
  *   other operating costs on `investAccountId`.
- * In Germany also: `smallBusiness`, a Kleinunternehmer (§ 19 UStG) who charges no VAT and files no advance return;
+ * In Germany and Austria also: `smallBusiness`, a Kleinunternehmer (§ 19 UStG; § 6 Abs. 1 Z 27 UStG 1994) who charges no VAT and files no advance return;
  * `cashBasis`, the tax owed on payment received (Ist-Versteuerung) rather than on the supply (Soll).
  */
 export interface VatSettings {

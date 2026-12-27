@@ -13,12 +13,15 @@ import type { VatKind } from './country/types.ts';
  * The VAT in a line as the module knows it: output tax (what the organization charged: an invoice) or input tax (what
  * it paid: a receipt), its kind (`exempt` for a sale without VAT by an organization that charges VAT; null for a rate
  * the country does not have that day), the rate in percent where the line has one, and the amount in the gross.
+ * `abroad`: a sale without VAT to a customer abroad, not taxed at home (`eu`: a business in another member state that
+ * owes the VAT itself; `other`: outside the EU).
  */
 export interface BookingVat {
   side: 'output' | 'input';
   kind: VatKind | 'exempt' | null;
   rate?: number;
   amount: number;
+  abroad?: 'eu' | 'other';
 }
 
 export interface BookingLine {
