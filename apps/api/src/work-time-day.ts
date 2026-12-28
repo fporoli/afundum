@@ -7,7 +7,7 @@
 
 import { addDays, weekStart } from '@apensum/shared/worktime';
 import { AVERAGE_WEEKS } from '@apensum/shared/country';
-import type { WorkingTimeChecks, WorkingTimeFinding } from '@apensum/shared/country';
+import type { WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding } from '@apensum/shared/country';
 import { zonedDate, zonedTime } from './report-schedule';
 
 /** A finding on the edited day; `after` marks a too short rest before the next day's work. */
@@ -73,7 +73,7 @@ export function dayFindings(
   sessions: readonly StoredSession[],
   draft: { id?: string | null; checkIn: string; checkOut: string | null } | null,
   date: string,
-  o: { checks: WorkingTimeChecks; timeZone: string; maxWeeklyMinutes: number | null; yearLimitMinutes: number },
+  o: { checks: WorkingTimeChecks } & Omit<WorkingTimeCheckOptions, 'from' | 'toExclusive'>,
 ): DayFinding[] {
   const spans = sessions
     .filter((s) => s.check_out && s.id !== draft?.id)

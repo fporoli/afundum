@@ -9,6 +9,7 @@
 // Dates are 'YYYY-MM-DD'. Keep this file erasable TypeScript (no enums); relative imports name the `.ts` file.
 
 import { vacationLaw } from './country/index.ts';
+import { weekdayIndex } from './dates.ts';
 
 export const MAX_VACATION_DAYS = 100;
 export const MAX_VACATION_RULES = 20;
@@ -162,8 +163,8 @@ export function vacationDaysOn(date: string, rules: readonly VacationRule[], per
 }
 
 /**
- * Calendar days of `year` covered by unpaid leave (`[dateStart, dateEnd]` inclusive; a half day
- * counts half), each day once.
+ * Working days (Monday to Friday, whatever the person's own days are) of `year` covered by unpaid leave
+ * (`[dateStart, dateEnd]` inclusive; a half day counts half), each day once.
  */
 export function unpaidLeaveDays(year: number, spans: readonly { dateStart: string; dateEnd: string; halfDay: boolean }[]): number {
   const first = `${year}-01-01`;
@@ -174,6 +175,7 @@ export function unpaidLeaveDays(year: number, spans: readonly { dateStart: strin
     const to = s.dateEnd < last ? s.dateEnd : last;
     for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
       const d = new Date(t).toISOString().slice(0, 10);
+      if (weekdayIndex(d) > 4) continue;
       covered.set(d, Math.max(covered.get(d) ?? 0, s.halfDay ? 0.5 : 1));
     }
   }
@@ -183,12 +185,12 @@ export function unpaidLeaveDays(year: number, spans: readonly { dateStart: strin
 }
 
 /**
- * Days the year's entitlement is cut for unpaid leave: one twelfth per full month, as the country's law counts a
- * month (Switzerland: 30 calendar days, CO art. 329b para. 1, which never cuts before a full month); at most the
- * whole entitlement. Nothing where the country's law cuts nothing.
+ * Days the year's entitlement is cut for unpaid leave: one twelfth per full month, `days` being working days
+ * (`unpaidLeaveDays`) and the month as the country's law counts it (Switzerland: 21.75 of them, CO art. 329b para. 1,
+ * which never cuts before a full month); at most the whole entitlement. Nothing where the country's law cuts nothing.
  */
 export function unpaidLeaveCut(entitlement: number, days: number, country?: unknown): number {
-  const monthDays = vacationLaw(country)?.unpaidLeaveMonthDays;
+  const monthDays = vacationLaw(country)?.unpaidLeaveMonthWorkdays;
   if (!monthDays) return 0;
   const months = Math.min(12, Math.floor(days / monthDays));
   return Math.round(((entitlement * months) / 12) * 100) / 100;

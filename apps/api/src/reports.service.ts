@@ -249,6 +249,7 @@ export class ReportsService {
         toExclusive,
         maxWeeklyMinutes,
         yearLimitMinutes: settings.legalOvertimeYearLimitMinutes,
+        week: await this.workTime.weekPlan(db, orgId, p.id, contextFrom, toExclusive, settings),
       });
       for (const f of findings) {
         out.push({ person: p.id, personName: p.name, check: f.check, month: f.date.slice(0, 7), date: f.date, occurrences: 1, hours: hours(f.minutes) });

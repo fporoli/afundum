@@ -484,7 +484,8 @@ export class WorkTimeController {
       // The country's working-time checks (Switzerland's, Liechtenstein's and Austria's), none where its pack has none.
       const checks = workingTimeChecks(settings.country);
       const findings = checks
-        ? dayFindings(sessions, draft, date, { checks, timeZone, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes, yearLimitMinutes: settings.legalOvertimeYearLimitMinutes })
+        ? dayFindings(sessions, draft, date, { checks, timeZone, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes, yearLimitMinutes: settings.legalOvertimeYearLimitMinutes,
+            week: await this.model.weekPlan(tx, orgId, targetUserId, dayContextFrom(date), dayContextTo(date), settings) })
         : [];
       return { ok: true, timeZone, entries, absences: dayAbsences, holiday: holidays.get(date) ?? null, overlaps, findings, law: checks?.law ?? null };
     })) ?? { ok: true, offline: true, ...empty };

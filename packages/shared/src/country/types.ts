@@ -3,19 +3,26 @@
 // without a pack gets none of it (no built-in holidays: the organization adds its own days).
 // Erasable TypeScript; relative imports name the `.ts` file.
 
+import type { WeekPlan } from '../extraTime.ts';
+
 /** The app's languages. */
 export type Lang = 'en' | 'de' | 'fr' | 'it';
 
 /** A text in each of the app's languages. */
 export type Texts = Record<Lang, string>;
 
-/** A built-in public holiday of a region (full days only; an organization's own rows change or add to them). */
+/** A built-in public holiday of a region (an organization's own rows change or add to them). */
 export interface BuiltInHoliday {
   date: string;
   /** The holiday's key within its pack (`christmas`, `genevaFast`, …): its name comes from `holidayNames`. */
   key: string;
   /** Share of the day off: 1 = full day, 0.5 = half day. */
   fraction: number;
+  /**
+   * The working-time law sets the day equal to a Sunday (Switzerland: ArG art. 20a) from this hour on, 0 = all of it;
+   * absent = it does not. Read by the country's own checks and by the extra time (extraTime.ts, `weekMaximum`).
+   */
+  sundayFromHour?: number;
 }
 
 /**
@@ -74,10 +81,10 @@ export interface VacationLaw {
   /** Probation in months: what a new organization starts with and the most the law allows. */
   probation: { defaultMonths: number; maxMonths: number };
   /**
-   * Unpaid leave cuts the year's entitlement by a twelfth per full month of this many calendar days (Switzerland:
-   * 30, CO art. 329b); absent = no cut.
+   * Unpaid leave cuts the year's entitlement by a twelfth per full month of this many working days, Monday to Friday
+   * (Switzerland: 21.75, CO art. 329b); absent = no cut.
    */
-  unpaidLeaveMonthDays?: number;
+  unpaidLeaveMonthWorkdays?: number;
   /** The minimum in a few words with its law, for the settings' note ("20 days, 25 until the 20th birthday (…)"). */
   summary: Texts;
 }
@@ -100,6 +107,11 @@ export interface WorkingTimeCheckOptions {
   /** The organization's statutory weekly maximum and yearly limit for extra time (`extraTime`); null, and the limit then not read, where the country has none. */
   maxWeeklyMinutes: number | null;
   yearLimitMinutes: number;
+  /**
+   * The person's holidays and planned minutes per day, over the whole weeks of the sessions: where the law sets holidays
+   * equal to Sundays (`sundayFromHour`), work on them is told and they lower their week's maximum. Absent = none known.
+   */
+  week?: WeekPlan;
 }
 
 /** The country's checks: closed sessions (`start`/`end` instants) in, findings out, sorted by date. */

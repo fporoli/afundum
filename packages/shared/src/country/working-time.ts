@@ -7,11 +7,11 @@
  */
 
 import { addDays, weekdayIndex } from '../dates.ts';
-import { legalOvertimeByDay, weekStart } from '../extraTime.ts';
+import { legalOvertimeByDay, weekStart, type WeeklyMaximum } from '../extraTime.ts';
 import { minutesByLocalDay, zonedDate, zonedTime, type TimeSpan } from '../zones.ts';
 import type { WorkingTimeCheckOptions, WorkingTimeFinding } from './types.ts';
 
-interface Span { start: number; end: number }
+export interface Span { start: number; end: number }
 export interface BreakRule { over: number; minutes: number }
 
 /** A person's sessions, prepared for the checks. */
@@ -106,7 +106,7 @@ export function weeksOf(a: Attendance): { monday: string; date: string }[] {
 }
 
 /** The weeks (Monday to Sunday) above `max` minutes of attendance, with the minutes above it. */
-export function weekFindings(a: Attendance, check: string, max: number): WorkingTimeFinding[] {
+export function weekFindings(a: Attendance, check: string, max: WeeklyMaximum): WorkingTimeFinding[] {
   const perWeek = new Map<string, number>();
   for (const [d, m] of legalOvertimeByDay(a.minutes, weekStart(a.o.from), a.o.toExclusive, max)) perWeek.set(weekStart(d), (perWeek.get(weekStart(d)) ?? 0) + m);
   return weeksOf(a).flatMap(({ monday, date }) => {

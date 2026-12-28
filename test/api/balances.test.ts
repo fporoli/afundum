@@ -204,6 +204,17 @@ test('computeYearBalances: vacation entitlement prorated from the start, taken a
   assert.equal(b.months[10].absenceByType.sick, 480);
 });
 
+test('computeYearBalances: Überzeit begins earlier in the week of a holiday equal to a Sunday', () => {
+  // Ascension Day 14 May 2026 off, 10 hours on the other four days: 40 h of a maximum of 36 h.
+  const attendance = new Map(['2026-05-11', '2026-05-12', '2026-05-13', '2026-05-15'].map((d) => [d, 600]));
+  const of = (sundayFromHour?: number) => computeYearBalances(inputs({
+    start: '2026-05-01', attendance,
+    model: { schedules: [], fallback: FULL, absences: [], holidays: new Map([['2026-05-14', { date: '2026-05-14', key: 'ascension', fraction: 1, sundayFromHour, source: 'region' as const }]]) },
+  })).legalOvertime?.accrued;
+  assert.equal(of(0), 240);
+  assert.equal(of(undefined), 0);
+});
+
 test('computeYearBalances: a full month of unpaid leave cuts a twelfth of the entitlement', () => {
   const leave = (dateEnd: string) =>
     computeYearBalances(
@@ -213,12 +224,13 @@ test('computeYearBalances: a full month of unpaid leave cuts a twelfth of the en
         unpaidTypes: new Set(['unpaid_leave']),
       }),
     ).vacation;
-  const short = leave('2026-03-29');
-  assert.equal(short.unpaidLeaveDays, 29);
+  // Working days: 21 up to 30 March (Monday), 22 up to 31 March; a month is 21.75.
+  const short = leave('2026-03-30');
+  assert.equal(short.unpaidLeaveDays, 21);
   assert.equal(short.unpaidLeaveCut, 0);
   assert.equal(short.entitlement, 25);
-  const month = leave('2026-03-30');
-  assert.equal(month.unpaidLeaveDays, 30);
+  const month = leave('2026-03-31');
+  assert.equal(month.unpaidLeaveDays, 22);
   assert.equal(month.unpaidLeaveCut, 2.08);
   assert.equal(month.entitlement, 22.92);
   assert.equal(month.entitlementCalculated, 22.92);

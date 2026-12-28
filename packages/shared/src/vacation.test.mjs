@@ -83,9 +83,9 @@ test('no time recording needs a reason; hours per day is not offered yet', () =>
   assert.equal(validateSchedule({ ...base, exemptionReason: 'waiver' }).error, 'invalid-time-recording');
 });
 
-test('unpaid leave: calendar days of the year, a half day half, each day once', () => {
-  assert.equal(unpaidLeaveDays(2026, [{ dateStart: '2026-03-02', dateEnd: '2026-03-31', halfDay: false }]), 30);
-  assert.equal(unpaidLeaveDays(2026, [{ dateStart: '2025-12-20', dateEnd: '2026-01-10', halfDay: false }]), 10);
+test('unpaid leave: working days (Monday to Friday) of the year, a half day half, each day once', () => {
+  assert.equal(unpaidLeaveDays(2026, [{ dateStart: '2026-03-02', dateEnd: '2026-03-31', halfDay: false }]), 22);
+  assert.equal(unpaidLeaveDays(2026, [{ dateStart: '2025-12-20', dateEnd: '2026-01-10', halfDay: false }]), 7);
   assert.equal(unpaidLeaveDays(2026, [
     { dateStart: '2026-05-04', dateEnd: '2026-05-08', halfDay: false },
     { dateStart: '2026-05-08', dateEnd: '2026-05-08', halfDay: true },
@@ -94,10 +94,14 @@ test('unpaid leave: calendar days of the year, a half day half, each day once', 
 });
 
 test('unpaid leave cuts a twelfth per full month, never before one (Art. 329b para. 1 CO)', () => {
-  assert.equal(unpaidLeaveCut(25, 29.5), 0);
-  assert.equal(unpaidLeaveCut(25, 30), 2.08);
-  assert.equal(unpaidLeaveCut(25, 75), 4.17);
+  // A month is 21.75 working days: 1 to 30 May 2027 has 20 of them, 1 to 31 March 23.
+  assert.equal(unpaidLeaveCut(25, 21.5), 0);
+  assert.equal(unpaidLeaveCut(25, 22), 2.08);
+  assert.equal(unpaidLeaveCut(25, 43.5), 4.17);
+  assert.equal(unpaidLeaveCut(25, 261), 25);
   assert.equal(unpaidLeaveCut(25, 400), 25);
+  const cut = (dateStart, dateEnd) => unpaidLeaveCut(20, unpaidLeaveDays(2027, [{ dateStart, dateEnd, halfDay: false }]));
+  assert.deepEqual([cut('2027-05-01', '2027-05-30'), cut('2027-03-01', '2027-03-31'), cut('2027-06-01', '2027-08-31')], [0, 1.67, 5]);
 });
 
 test('the minimum is the country\'s: Germany 20 days, more for young people by their age at the start of the year', () => {
@@ -120,7 +124,7 @@ test('a country without a pack sets no minimum, no probation limit and no cut fo
   assert.equal(probationLimits('US').maxMonths, 12);
   assert.equal(unpaidLeaveCut(20, 365, 'US'), 0);
   assert.equal(unpaidLeaveCut(20, 365, 'DE'), 0);
-  assert.equal(unpaidLeaveCut(24, 60, 'CH'), 4);
+  assert.equal(unpaidLeaveCut(24, 44, 'CH'), 4);
   const rule = { ...rules[0], baseDays: 10, managementDays: null };
   assert.equal(validateVacationSettings({ rules: [rule], probationMonths: 1 }).error, 'invalid-days', 'Switzerland by default');
   assert.equal(validateVacationSettings({ rules: [rule], probationMonths: 1 }, 'US').ok, true);

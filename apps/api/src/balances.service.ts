@@ -11,7 +11,6 @@ import { resolveAbsenceTypes, unpaidAbsenceTypes } from './absence-types';
 import {
   addDays,
   dayTargets,
-  defaultSchedule,
   legalOvertimeBetween,
   monthStart,
   monthsBetween,
@@ -21,6 +20,8 @@ import {
   scheduleOn,
   summarizeDays,
   vacationEntitlement,
+  weekMaximum,
+  weekPlanOf,
   weekStart,
   type MonthSummary,
   type WorkTimeModel,
@@ -283,7 +284,8 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
       .reduce((s, a) => s + a.amount, 0);
   const legalMax = settings.legalMaxWeeklyMinutes;
   // No statutory extra time in the country: none counted, and its adjustments ignored.
-  const legalBetween = (from: string, to: string) => (legalMax === null ? 0 : legalOvertimeBetween(attendance, from, to, legalMax));
+  const maximum = legalMax === null ? null : weekMaximum(legalMax, weekPlanOf(model), attendance);
+  const legalBetween = (from: string, to: string) => (maximum === null ? 0 : legalOvertimeBetween(attendance, from, to, maximum));
   let legalRunning = opening?.legalOvertime ?? 0;
   let legalOpening = legalRunning;
 
@@ -376,8 +378,8 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
   const firstYear = opening ? opening.year + 1 : Math.min(startYear, year);
   let carryOver = opening?.vacation ?? 0;
   let current = { entitlement: 0, calculated: 0, overridden: false, adjustments: 0, taken: 0, planned: 0, unpaidDays: 0, unpaidCut: 0 };
-  // Only where the country's law cuts the entitlement for unpaid leave (its pack's `vacation.unpaidLeaveMonthDays`).
-  const cutsForUnpaidLeave = !!vacationLaw(settings.country)?.unpaidLeaveMonthDays;
+  // Only where the country's law cuts the entitlement for unpaid leave (its pack's `vacation.unpaidLeaveMonthWorkdays`).
+  const cutsForUnpaidLeave = !!vacationLaw(settings.country)?.unpaidLeaveMonthWorkdays;
   const unpaidSpans = input.unpaidTypes?.size ? model.absences.filter((a) => a.type !== undefined && input.unpaidTypes!.has(a.type)) : [];
   for (let y = firstYear; y <= year; y++) {
     const ys = `${y}-01-01`;
@@ -557,15 +559,15 @@ export class BalancesService {
     // Only the days of the employment carry a target (a first or last month is partly before the start or after the end).
     const { start, until } = await this.startDate(db, orgId, userId, settings, timeZone, localDate(clock.now(), timeZone));
     const span = employedSpan(from, to, start, until);
-    const [targets, allAttended, schedules] = await Promise.all([
+    const [targets, allAttended, model] = await Promise.all([
       span ? this.workTime.targets(db, orgId, userId, span.from, span.toExclusive) : Promise.resolve([]),
       // From the week's Monday: Überzeit counts the whole calendar week.
       this.workTime.attendanceByDay(db, orgId, userId, weekStart(from), to, timeZone, false),
-      this.workTime.schedules(db, orgId, userId),
+      this.workTime.model(db, orgId, userId, from, to, settings),
     ]);
-    const attended = recordedAttendance(allAttended, schedules, defaultSchedule(settings.fullTimeWeeklyMinutes));
+    const attended = recordedAttendance(allAttended, model.schedules, model.fallback);
     const s = summarizeDays(targets, attended, settings.fullTimeWeeklyMinutes);
-    const legal = settings.legalMaxWeeklyMinutes === null ? 0 : legalOvertimeBetween(attended, from, to, settings.legalMaxWeeklyMinutes);
+    const legal = settings.legalMaxWeeklyMinutes === null ? 0 : legalOvertimeBetween(attended, from, to, weekMaximum(settings.legalMaxWeeklyMinutes, weekPlanOf(model), attended));
     const values = {
       organization_id: orgId,
       user_id: userId,

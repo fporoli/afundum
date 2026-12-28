@@ -8,6 +8,7 @@ import {
   datesBetween,
   CANTONS,
   legalOvertimeByDay,
+  weekMaximum,
   weekStart,
   HOLIDAY_KEYS,
   HOLIDAY_NAMES,
@@ -106,6 +107,47 @@ test('cantonHolidays: canton-specific days', () => {
   for (const k of HOLIDAY_KEYS) for (const l of ['en', 'de', 'fr', 'it']) assert.ok(HOLIDAY_NAMES[k]?.[l], `${k}.${l}`);
 });
 
+test('cantonHolidays: days that apply in some years or from noon only', () => {
+  const day = (c, y, key) => cantonHolidays(y, c).find((h) => h.key === key);
+  // 26 December in both Appenzell: not after a Christmas on a Friday (2026) or Monday (2028), but on a Wednesday (2029).
+  for (const c of ['AR', 'AI']) assert.deepEqual([2026, 2028, 2029].map((y) => !!day(c, y, 'stStephen')), [false, false, true], c);
+  assert.ok(day('UR', 2026, 'stStephen'), 'Uri keeps it in every year (LSG art. 9)');
+  // Neuchatel (RSN 941.02 art. 3): 2 January and 26 December only on a Monday; no Easter or Whit Monday.
+  assert.deepEqual([!!day('NE', 2026, 'berchtold'), !!day('NE', 2034, 'berchtold'), !!day('NE', 2033, 'stStephen'), !!day('NE', 2026, 'stStephen')], [false, true, true, false]);
+  assert.ok(!day('NE', 2027, 'easterMonday') && !day('NE', 2027, 'whitMonday') && day('NE', 2027, 'goodFriday'));
+  assert.deepEqual(day('SO', 2027, 'labourDay'), { date: '2027-05-01', key: 'labourDay', fraction: 0.5, sundayFromHour: 12 });
+});
+
+test('cantonHolidays: the days set equal to Sundays, at most eight a canton could choose at once beside 1 August', () => {
+  const equal = (c) => cantonHolidays(2027, c).filter((h) => h.sundayFromHour !== undefined).map((h) => h.key);
+  assert.deepEqual(equal('ZH'), ['newYear', 'goodFriday', 'easterMonday', 'labourDay', 'ascension', 'whitMonday', 'nationalDay', 'christmas', 'stStephen']);
+  assert.deepEqual(equal('UR'), ['newYear', 'goodFriday', 'ascension', 'corpusChristi', 'nationalDay', 'assumption', 'allSaints', 'immaculateConception', 'christmas']);
+  // Aargau and Fribourg choose by district, so their lists together are longer.
+  for (const c of CANTONS) if (c !== 'AG' && c !== 'FR') assert.ok(equal(c).length <= 9, `${c}: ${equal(c)}`);
+  // An organization's own fraction keeps the day the law's; a name of its own makes it the organization's day.
+  const row = { date: '2027-05-06', name: null, fraction: 1, observed: true };
+  assert.equal(holidaysBetween('2027-05-01', '2027-06-01', 'ZH', [row]).get('2027-05-06').sundayFromHour, 0);
+  assert.equal(holidaysBetween('2027-05-01', '2027-06-01', 'ZH', [{ ...row, name: 'Bridge' }]).get('2027-05-06').sundayFromHour, undefined);
+});
+
+test('weekMaximum: a holiday equal to a Sunday lowers its week by its share (ArGV 1 art. 23)', () => {
+  // SECO's example: Monday to Thursday 8.5 hours, Friday 7.5; Ascension Day (Thursday) off: 35.8 of 45 hours.
+  const minutes = [510, 510, 510, 510, 450, 0, 0];
+  const plan = (holidays) => ({ holidays: new Map(holidays), scheduledMinutes: (d) => minutes[(new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7] });
+  const of = (holidays, att = {}) => weekMaximum(2700, plan(holidays), new Map(Object.entries(att)))('2027-05-03');
+  assert.equal(of([['2027-05-06', { sundayFromHour: 0 }]]), 2147);
+  assert.equal(of([['2027-05-06', {}]]), 2700, 'a holiday not set equal to a Sunday');
+  assert.equal(of([['2027-05-08', { sundayFromHour: 0 }]]), 2700, 'on a day off');
+  assert.equal(of([['2027-05-06', { sundayFromHour: 12 }]]), 2423, 'from noon: half the day');
+  // More than five hours of work on it: the substitute day of rest's week is lowered instead.
+  assert.equal(of([['2027-05-06', { sundayFromHour: 0 }]], { '2027-05-06': 300 }), 2147);
+  assert.equal(of([['2027-05-06', { sundayFromHour: 0 }]], { '2027-05-06': 301 }), 2700);
+  assert.equal(weekMaximum(2700, undefined, new Map()), 2700);
+  // The excess counts from the lowered maximum on.
+  const att = new Map([['2027-05-03', 570], ['2027-05-04', 570], ['2027-05-05', 570], ['2027-05-07', 570]]);
+  assert.deepEqual([...legalOvertimeByDay(att, '2027-05-03', '2027-05-17', weekMaximum(2700, plan([['2027-05-06', { sundayFromHour: 0 }]]), att))], [['2027-05-07', 133]]);
+});
+
 test('holidaysBetween applies organization rows on top of the canton', () => {
   const rows = [
     { date: '2026-12-24', name: 'Christmas Eve', fraction: 0.5, observed: true },
@@ -115,8 +157,8 @@ test('holidaysBetween applies organization rows on top of the canton', () => {
   const h = holidaysBetween('2026-01-01', '2027-01-01', 'ZH', rows);
   assert.equal(h.has('2026-01-02'), false);
   assert.deepEqual(h.get('2026-12-24'), { date: '2026-12-24', name: 'Christmas Eve', fraction: 0.5, source: 'organization' });
-  assert.deepEqual(h.get('2026-05-01'), { date: '2026-05-01', key: 'labourDay', country: 'CH', fraction: 0.5, source: 'organization' });
-  assert.deepEqual(h.get('2026-12-25'), { date: '2026-12-25', key: 'christmas', country: 'CH', fraction: 1, source: 'region' });
+  assert.deepEqual(h.get('2026-05-01'), { date: '2026-05-01', key: 'labourDay', country: 'CH', fraction: 0.5, sundayFromHour: 0, source: 'organization' });
+  assert.deepEqual(h.get('2026-12-25'), { date: '2026-12-25', key: 'christmas', country: 'CH', fraction: 1, sundayFromHour: 0, source: 'region' });
   assert.equal(holidayName(h.get('2026-05-01'), 'de'), 'Tag der Arbeit');
   // No canton: only the organization's days.
   assert.deepEqual([...holidaysBetween('2026-01-01', '2027-01-01', null, rows).keys()].sort(), ['2026-05-01', '2026-12-24']);

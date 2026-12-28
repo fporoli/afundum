@@ -11,6 +11,7 @@ import { DEFAULT_COUNTRY, countryPack, packText } from './country/index.ts';
 
 export { addDays, datesBetween, isIsoDate, weekdayIndex };
 // Switzerland's holidays under their old names (the website, older callers); new code goes through country/.
+import type { WeekPlan } from './extraTime.ts';
 export { CANTONS, HOLIDAY_KEYS, HOLIDAY_NAMES, cantonHolidays, isCanton, type Canton } from './country/ch.ts';
 export { easterSunday } from './country/calendar.ts';
 
@@ -114,6 +115,8 @@ export interface Holiday {
   name?: string;
   /** Share of the day off: 1 = full day, 0.5 = half day. */
   fraction: number;
+  /** The working-time law sets the day equal to a Sunday from this hour on (`BuiltInHoliday.sundayFromHour`); absent = no. */
+  sundayFromHour?: number;
   /** `region` = the country pack's for the region; `organization` = the organization's own row. */
   source: 'region' | 'organization';
 }
@@ -129,8 +132,8 @@ export interface OrgHolidayRow {
 
 /**
  * Holidays in `[from, toExclusive)`: the region's built-in ones from the country's pack (none without a region
- * or a pack) with the organization's rows applied on top. An observed row replaces the built-in day on that date;
- * a non-observed row removes it.
+ * or a pack) with the organization's rows applied on top. An observed row replaces the built-in day on that date
+ * (without a name of its own it stays the law's day, equal to a Sunday where it was); a non-observed row removes it.
  */
 export function holidaysBetween(
   from: string,
@@ -158,7 +161,7 @@ export function holidaysBetween(
     const builtIn = byDate.get(row.date);
     byDate.set(row.date, {
       date: row.date,
-      ...(builtIn?.key && !row.name ? { key: builtIn.key, ...(builtIn.country ? { country: builtIn.country } : {}) } : {}),
+      ...(builtIn?.key && !row.name ? { key: builtIn.key, ...(builtIn.country ? { country: builtIn.country } : {}), ...(builtIn.sundayFromHour !== undefined ? { sundayFromHour: builtIn.sundayFromHour } : {}) } : {}),
       ...(row.name ? { name: row.name } : {}),
       fraction: row.fraction,
       source: 'organization',
@@ -328,6 +331,11 @@ export function holidayEveMinutes(from: string, toExclusive: string, model: Pick
   return out;
 }
 
+/** The holidays and planned minutes a week's statutory maximum depends on (`weekMaximum`), from a person's model. */
+export function weekPlanOf(model: Pick<WorkTimeModel, 'schedules' | 'fallback' | 'holidays'>): WeekPlan {
+  return { holidays: model.holidays, scheduledMinutes: (day) => scheduleOn(day, model.schedules, model.fallback).dayMinutes[weekdayIndex(day)] ?? 0 };
+}
+
 /** Day targets for `[from, toExclusive)`. */
 export function dayTargets(from: string, toExclusive: string, model: WorkTimeModel): DayTarget[] {
   const eves = holidayEveMinutes(from, toExclusive, model);
@@ -488,4 +496,4 @@ export function vacationEntitlement(
 // (Monday to Sunday); a day's share is what it adds beyond the maximum. Where the country has none, none is counted.
 
 // weekStart, legalOvertimeByDay and legalOvertimeBetween live in extraTime.ts (the country packs' checks use them too).
-export { legalOvertimeBetween, legalOvertimeByDay, weekStart } from './extraTime.ts';
+export { legalOvertimeBetween, legalOvertimeByDay, weekMaximum, weekStart, type WeekPlan, type WeeklyMaximum } from './extraTime.ts';

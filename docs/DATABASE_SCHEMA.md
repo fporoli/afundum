@@ -376,7 +376,7 @@ account against `settings.legalOvertimeYearLimitMinutes` (170 h / 140 h), and
 the yearly entitlement follows the rules in `settings.vacation` (095: dated
 base days, management days for `employee_assignments.is_management`, age steps;
 without rules `settings.vacationDaysPerYear`, default 25, less a twelfth per
-full 30 days of absence types marked `unpaid`, 096) prorated
+full 21.75 working days of absence types marked `unpaid`, 096) prorated
 by the schedule's workload and the counting start, unless `vacation_entitlements`
 sets that year's days for the person; days taken come from approved
 `vacation` absences; the rest carries over to the next year. Balances count

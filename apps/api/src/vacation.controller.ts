@@ -67,7 +67,7 @@ function vacationLawOf(country: string) {
     minimumBaseDays: minimumBaseDays(country),
     minimumStepAge: minimumStepAge(country),
     probation: probationLimits(country),
-    unpaidLeaveCut: !!law?.unpaidLeaveMonthDays,
+    unpaidLeaveCut: !!law?.unpaidLeaveMonthWorkdays,
     summary: law?.summary ?? null,
   };
 }

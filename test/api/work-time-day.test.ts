@@ -84,9 +84,9 @@ test('a check-out past a month end is cut at local midnight', () => {
 test('night work of a shift past midnight counts in full on the day it starts', () => {
   const findings = dayFindings([], { checkIn: at('2026-11-17', '22:00'), checkOut: at('2026-11-18', '03:00') }, '2026-11-17', opts);
   assert.deepEqual(findings.filter((f) => f.check === 'night').map((f) => f.minutes), [4 * 60]);
-  // Saturday 22:00 to Sunday 02:00: the two Sunday hours show on Saturday's entry.
+  // Saturday 22:00 to Sunday 02:00: the three hours from 23:00 on are Sunday work and show on Saturday's entry.
   const weekend = dayFindings([], { checkIn: at('2026-11-21', '22:00'), checkOut: at('2026-11-22', '02:00') }, '2026-11-21', opts);
-  assert.deepEqual(weekend.find((f) => f.check === 'sunday')?.minutes, 120);
+  assert.deepEqual(weekend.find((f) => f.check === 'sunday')?.minutes, 180);
 });
 
 test('seconds from check-in and check-out are no overlap; a shared minute is', () => {

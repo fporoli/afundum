@@ -1,7 +1,7 @@
 // Switzerland's country pack: the public holidays of the 26 cantons. Erasable TypeScript; relative imports
 // name the `.ts` file.
 
-import { addDays } from '../dates.ts';
+import { addDays, weekdayIndex } from '../dates.ts';
 import { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 import { CH_WORKING_TIME_CHECKS } from './ch-working-time-act.ts';
 import { CH_INCAPACITY } from './ch-incapacity.ts';
@@ -17,23 +17,38 @@ export function isCanton(value: unknown): value is Canton {
   return typeof value === 'string' && (CANTONS as readonly string[]).includes(value);
 }
 
-type HolidayRule = { key: string; date: (year: number) => string; cantons: readonly Canton[] | 'all'; except?: readonly Canton[] };
+type HolidayRule = {
+  key: string;
+  date: (year: number) => string;
+  cantons: readonly Canton[] | 'all';
+  except?: readonly Canton[];
+  /** Where it is a day set equal to Sundays (ArG art. 20a para. 1), by SECO's list. */
+  equal?: readonly Canton[] | 'all';
+  /** Cantons where the day is a holiday in some years only. */
+  onlyIf?: Partial<Record<Canton, (date: string) => boolean>>;
+  /** Cantons where the holiday begins at this hour: half a day. */
+  fromHour?: Partial<Record<Canton, number>>;
+};
 
 const ALL: 'all' = 'all';
+const isMonday = (date: string) => weekdayIndex(date) === 0;
+/** 26 December, unless Christmas on a Monday or Friday would make three days of rest in a row. */
+const noThirdDay = (date: string) => ![0, 4].includes(weekdayIndex(addDays(date, -1)));
 
 /**
- * Cantonal public holidays (full days). Compiled from the cantons' published lists; where a
- * holiday applies only in some municipalities of a canton it is left out. Organizations correct
- * or extend it with their own holiday rows, so this is a starting point, not legal advice.
+ * Cantonal public holidays, from the cantons' laws and published lists; where a holiday applies only in some
+ * municipalities of a canton it is left out (Aargau and Fribourg set theirs by district: the days of a larger part of
+ * the canton are in). `equal`: SECO, "Feiertage Schweiz", as of 12 December 2024, a day in any part of the canton.
+ * Organizations correct or extend it with their own holiday rows, so this is a starting point, not legal advice.
  */
 const RULES: readonly HolidayRule[] = [
-  { key: 'newYear', date: (y) => fixedDate(y, 1, 1), cantons: ALL },
-  { key: 'berchtold', date: (y) => fixedDate(y, 1, 2), cantons: ['AG', 'BE', 'FR', 'GL', 'JU', 'LU', 'NE', 'OW', 'SH', 'SO', 'TG', 'VD', 'ZG', 'ZH'] },
-  { key: 'epiphany', date: (y) => fixedDate(y, 1, 6), cantons: ['SZ', 'TI', 'UR'] },
-  { key: 'neRepublic', date: (y) => fixedDate(y, 3, 1), cantons: ['NE'] },
-  { key: 'stJoseph', date: (y) => fixedDate(y, 3, 19), cantons: ['NW', 'SZ', 'TI', 'UR', 'VS'] },
-  { key: 'goodFriday', date: (y) => addDays(easterSunday(y), -2), cantons: ALL, except: ['TI', 'VS'] },
-  { key: 'easterMonday', date: (y) => addDays(easterSunday(y), 1), cantons: ALL, except: ['VS'] },
+  { key: 'newYear', date: (y) => fixedDate(y, 1, 1), cantons: ALL, equal: ALL },
+  { key: 'berchtold', date: (y) => fixedDate(y, 1, 2), cantons: ['AG', 'BE', 'FR', 'GL', 'JU', 'LU', 'NE', 'OW', 'SH', 'SO', 'TG', 'VD', 'ZG', 'ZH'], equal: ['AG', 'BE', 'FR', 'NE', 'TG', 'VD'], onlyIf: { NE: isMonday } },
+  { key: 'epiphany', date: (y) => fixedDate(y, 1, 6), cantons: ['SZ', 'TI', 'UR'], equal: ['TI'] },
+  { key: 'neRepublic', date: (y) => fixedDate(y, 3, 1), cantons: ['NE'], equal: ['NE'] },
+  { key: 'stJoseph', date: (y) => fixedDate(y, 3, 19), cantons: ['NW', 'SZ', 'TI', 'UR', 'VS'], equal: ['SZ', 'VS'] },
+  { key: 'goodFriday', date: (y) => addDays(easterSunday(y), -2), cantons: ALL, except: ['TI', 'VS'], equal: ALL },
+  { key: 'easterMonday', date: (y) => addDays(easterSunday(y), 1), cantons: ALL, except: ['NE', 'VS'], equal: ['AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GE', 'GL', 'GR', 'JU', 'SG', 'SH', 'TG', 'TI', 'VD', 'ZH'] },
   {
     key: 'naefelserFahrt',
     // First Thursday of April, a week later when that is Maundy Thursday.
@@ -42,25 +57,26 @@ const RULES: readonly HolidayRule[] = [
       return d === addDays(easterSunday(y), -3) ? addDays(d, 7) : d;
     },
     cantons: ['GL'],
+    equal: ['GL'],
   },
-  { key: 'labourDay', date: (y) => fixedDate(y, 5, 1), cantons: ['BL', 'BS', 'JU', 'NE', 'SH', 'TG', 'TI', 'ZH'] },
-  { key: 'ascension', date: (y) => addDays(easterSunday(y), 39), cantons: ALL },
-  { key: 'whitMonday', date: (y) => addDays(easterSunday(y), 50), cantons: ALL, except: ['VS'] },
-  { key: 'corpusChristi', date: (y) => addDays(easterSunday(y), 60), cantons: ['AG', 'AI', 'FR', 'JU', 'LU', 'NW', 'OW', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'] },
+  { key: 'labourDay', date: (y) => fixedDate(y, 5, 1), cantons: ['BL', 'BS', 'JU', 'NE', 'SH', 'SO', 'TG', 'TI', 'ZH'], equal: ['BL', 'BS', 'JU', 'NE', 'SH', 'SO', 'ZH'], fromHour: { SO: 12 } },
+  { key: 'ascension', date: (y) => addDays(easterSunday(y), 39), cantons: ALL, equal: ALL },
+  { key: 'whitMonday', date: (y) => addDays(easterSunday(y), 50), cantons: ALL, except: ['NE', 'VS'], equal: ['AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GE', 'GR', 'JU', 'SG', 'SH', 'TG', 'VD', 'ZH'] },
+  { key: 'corpusChristi', date: (y) => addDays(easterSunday(y), 60), cantons: ['AG', 'AI', 'FR', 'JU', 'LU', 'NW', 'OW', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'], equal: ['AG', 'AI', 'FR', 'JU', 'LU', 'NW', 'OW', 'SO', 'SZ', 'UR', 'VS', 'ZG'] },
   { key: 'juIndependence', date: (y) => fixedDate(y, 6, 23), cantons: ['JU'] },
   { key: 'peterPaul', date: (y) => fixedDate(y, 6, 29), cantons: ['TI'] },
-  { key: 'nationalDay', date: (y) => fixedDate(y, 8, 1), cantons: ALL },
-  { key: 'assumption', date: (y) => fixedDate(y, 8, 15), cantons: ['AG', 'AI', 'FR', 'JU', 'LU', 'NW', 'OW', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'] },
+  { key: 'nationalDay', date: (y) => fixedDate(y, 8, 1), cantons: ALL, equal: ALL },
+  { key: 'assumption', date: (y) => fixedDate(y, 8, 15), cantons: ['AG', 'AI', 'FR', 'JU', 'LU', 'NW', 'OW', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'], equal: ['AG', 'FR', 'LU', 'NW', 'OW', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'] },
   // Thursday after the first Sunday of September.
-  { key: 'genevaFast', date: (y) => addDays(nthWeekday(y, 9, 6, 1), 4), cantons: ['GE'] },
+  { key: 'genevaFast', date: (y) => addDays(nthWeekday(y, 9, 6, 1), 4), cantons: ['GE'], equal: ['GE'] },
   // Monday after the third Sunday of September.
-  { key: 'federalFastMonday', date: (y) => addDays(nthWeekday(y, 9, 6, 3), 1), cantons: ['VD'] },
+  { key: 'federalFastMonday', date: (y) => addDays(nthWeekday(y, 9, 6, 3), 1), cantons: ['VD'], equal: ['VD'] },
   { key: 'bruderKlaus', date: (y) => fixedDate(y, 9, 25), cantons: ['OW'] },
-  { key: 'allSaints', date: (y) => fixedDate(y, 11, 1), cantons: ['AG', 'AI', 'FR', 'GL', 'JU', 'LU', 'NW', 'OW', 'SG', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'] },
-  { key: 'immaculateConception', date: (y) => fixedDate(y, 12, 8), cantons: ['AI', 'FR', 'LU', 'NW', 'OW', 'SZ', 'TI', 'UR', 'VS', 'ZG'] },
-  { key: 'christmas', date: (y) => fixedDate(y, 12, 25), cantons: ALL },
-  { key: 'stStephen', date: (y) => fixedDate(y, 12, 26), cantons: ALL, except: ['GE', 'JU', 'NE', 'VD', 'VS'] },
-  { key: 'genevaRestoration', date: (y) => fixedDate(y, 12, 31), cantons: ['GE'] },
+  { key: 'allSaints', date: (y) => fixedDate(y, 11, 1), cantons: ['AG', 'AI', 'FR', 'GL', 'JU', 'LU', 'NW', 'OW', 'SG', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'], equal: ['AG', 'FR', 'GL', 'LU', 'NW', 'OW', 'SG', 'SO', 'SZ', 'TI', 'UR', 'VS', 'ZG'] },
+  { key: 'immaculateConception', date: (y) => fixedDate(y, 12, 8), cantons: ['AI', 'FR', 'LU', 'NW', 'OW', 'SZ', 'TI', 'UR', 'VS', 'ZG'], equal: ['FR', 'NW', 'OW', 'UR', 'VS', 'ZG'] },
+  { key: 'christmas', date: (y) => fixedDate(y, 12, 25), cantons: ALL, equal: ALL },
+  { key: 'stStephen', date: (y) => fixedDate(y, 12, 26), cantons: ALL, except: ['GE', 'JU', 'VD', 'VS'], onlyIf: { AI: noThirdDay, AR: noThirdDay, NE: isMonday }, equal: ['AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GL', 'GR', 'LU', 'NE', 'SG', 'SH', 'TG', 'TI', 'ZH'] },
+  { key: 'genevaRestoration', date: (y) => fixedDate(y, 12, 31), cantons: ['GE'], equal: ['GE'] },
 ];
 
 /** Holiday names in the app's languages. */
@@ -98,7 +114,11 @@ export function cantonHolidays(year: number, canton: Canton): BuiltInHoliday[] {
   const out: BuiltInHoliday[] = [];
   for (const rule of RULES) {
     const applies = rule.cantons === 'all' ? !(rule.except ?? []).includes(canton) : rule.cantons.includes(canton);
-    if (applies) out.push({ date: rule.date(year), key: rule.key, fraction: 1 });
+    const date = rule.date(year);
+    if (!applies || rule.onlyIf?.[canton]?.(date) === false) continue;
+    const fromHour = rule.fromHour?.[canton] ?? 0;
+    const equal = rule.equal === 'all' || rule.equal?.includes(canton);
+    out.push({ date, key: rule.key, fraction: fromHour ? 0.5 : 1, ...(equal ? { sundayFromHour: fromHour } : {}) });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -150,13 +170,14 @@ export const CH_LABOR_LAW: LaborLaw = {
       yearlyLimitHelp: { en: 'By law 170 h at 45 h, 140 h at 50 h a week', de: 'Gesetzlich 170 Std bei 45 Std, 140 Std bei 50 Std pro Woche', fr: 'Selon la loi 170 h à 45 h, 140 h à 50 h par semaine', it: 'Per legge 170 h a 45 h, 140 h a 50 h settimanali' },
     },
   },
-  // CO art. 329a: four weeks a year, five until the 20th birthday; art. 329b para. 1: a full month of unpaid absence
-  // (30 days) cuts a twelfth; art. 335b: probation one month unless agreed otherwise, at most three.
+  // CO art. 329a: four weeks a year, five until the 20th birthday; art. 329b para. 1: a full month of unpaid absence cuts
+  // a twelfth, a month being 21.75 working days (365 ÷ 12 × 5 ÷ 7; Basel-Stadt's leaflet "Ferien", no. 7), so a shorter
+  // absence never cuts; art. 335b: probation one month unless agreed otherwise, at most three.
   vacation: {
     minimumDays: (age) => (age !== null && age < 20 ? 25 : 20),
     adultFrom: 20,
     probation: { defaultMonths: 1, maxMonths: 3 },
-    unpaidLeaveMonthDays: 30,
+    unpaidLeaveMonthWorkdays: 21.75,
     summary: {
       en: '20 days, 25 until the 20th birthday (Code of Obligations art. 329a)',
       de: '20 Tage, 25 bis zum 20. Geburtstag (OR Art. 329a)',

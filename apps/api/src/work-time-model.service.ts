@@ -15,11 +15,14 @@ import {
   defaultSchedule,
   holidaysBetween,
   projectTimeWithinAttendance,
+  weekPlanOf,
+  weekStart,
   type AbsenceSpan,
   type DayTarget,
   type Holiday,
   type OrgHolidayRow,
   type ExemptionReason,
+  type WeekPlan,
   type WorkSchedule,
   type WorkTimeModel,
 } from '@apensum/shared/worktime';
@@ -226,17 +229,29 @@ export class WorkTimeModelService {
     const settings = knownSettings ?? await this.settings(db, orgId);
     // With minutes given before holidays, the holidays a little past the range too: an eve at its end needs its holiday.
     const eveReach = settings.holidayEveMinutes > 0 ? addDays(toExclusive, 16) : toExclusive;
+    // The holidays of the first and last week in full: they lower the week's statutory maximum (`weekMaximum`).
+    const weeksFrom = weekStart(from);
+    const weeksTo = addDays(weekStart(addDays(toExclusive, -1)), 7);
     const [schedules, reachedHolidays, spans, planned] = await Promise.all([
       this.schedules(db, orgId, userId),
-      holidaysFor(db, orgId, from, eveReach, { userId }, settings),
+      holidaysFor(db, orgId, weeksFrom, eveReach > weeksTo ? eveReach : weeksTo, { userId }, settings),
       this.approvedAbsences(db, orgId, userId, from, toExclusive),
       plannedMinutesOf(db, { orgId, userId, from, toExclusive }),
     ]);
-    const holidays = eveReach === toExclusive ? reachedHolidays : new Map([...reachedHolidays].filter(([date]) => date < toExclusive));
+    const holidays = new Map([...reachedHolidays].filter(([date]) => date < weeksTo));
     const model: WorkTimeModel = { schedules, fallback: defaultSchedule(settings.fullTimeWeeklyMinutes), holidays, absences: spans };
     if (settings.holidayEveMinutes > 0) model.holidayEves = { minutes: settings.holidayEveMinutes, excluded: settings.holidayEveExcluded, holidays: reachedHolidays };
     if (planned.size > 0) model.planned = planned;
     return model;
+  }
+
+  /** The person's holidays and planned minutes over the weeks of [from, toExclusive), for the country's working-time checks. */
+  async weekPlan(db: Db, orgId: string, userId: string, from: string, toExclusive: string, settings: WorkTimeSettings): Promise<WeekPlan> {
+    const [schedules, holidays] = await Promise.all([
+      this.schedules(db, orgId, userId),
+      holidaysFor(db, orgId, weekStart(from), addDays(weekStart(addDays(toExclusive, -1)), 7), { userId }, settings),
+    ]);
+    return weekPlanOf({ schedules, fallback: defaultSchedule(settings.fullTimeWeeklyMinutes), holidays });
   }
 
   async targets(db: Db, orgId: string, userId: string, from: string, toExclusive: string): Promise<DayTarget[]> {
