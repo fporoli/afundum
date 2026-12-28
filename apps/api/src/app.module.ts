@@ -61,6 +61,7 @@ import { DirectoryController } from './directory.controller';
 import { ReportsController } from './reports.controller';
 import { RulebooksController } from './rulebooks.controller';
 import { RulebooksService } from './rulebooks.service';
+import { RulebookMonthsService } from './rulebook-months.service';
 import { SetupController } from './setup.controller';
 import { SavedReportsController } from './saved-reports.controller';
 import { ReportsService } from './reports.service';
@@ -296,6 +297,7 @@ const plugins = loadApiPlugins();
     CoreEventsService,
     ReportsService,
     RulebooksService,
+    RulebookMonthsService,
     ReportSchedulesService,
     MailOutboxService,
     TestMailboxService,

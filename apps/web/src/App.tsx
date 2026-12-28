@@ -582,6 +582,11 @@ export default function App() {
     }
     const pluginSection = PLUGIN_NOTIFICATION_SECTIONS[n.source_table];
     if (pluginSection) navigate(pluginSection);
+    // A month whose recorded times need a look (rulebook-months.service.ts): the working-time law report with the person.
+    else if (n.source_table === 'rulebook_circumstances') {
+      if (n.organization_id !== currentOrgId && session?.memberships.some((m) => m.organizationId === n.organization_id)) setCurrentOrgId(n.organization_id);
+      navigate('reports', `rulebook=${String(n.data?.rulebook ?? '')}&month=${String(n.data?.month ?? '')}&person=${n.source_table_uuid}`);
+    }
     else if (n.source_table === 'timesheet_periods') navigate('timesheet');
     else if (n.source_table === 'absences') navigate('absences');
     // One's own year closed or reopened (balances.controller.ts) opens Work time, which shows one's balances.

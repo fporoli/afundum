@@ -216,14 +216,32 @@ export function parseCircumstances(answer: string | null | undefined, book: Rule
     throw new Error('rulebook-unreadable');
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('rulebook-unreadable');
+  return quoted(parsed, book, context, daysOf);
+}
+
+/** Circumstances as `parseCircumstances` gives them, coming back from a person who confirmed them or from the database: checked the same way. */
+export function confirmedCircumstances(known: unknown, book: Rulebook, context: string): KnownCircumstances {
+  if (!known || typeof known !== 'object' || Array.isArray(known)) return {};
+  return quoted(known as Record<string, unknown>, book, context, (value) => {
+    const v = value as Partial<RulebookDays> | null;
+    if (!v || typeof v !== 'object') return null;
+    if (v.all === true) return { all: true, weekdays: [], dates: [] };
+    const weekdays = Array.isArray(v.weekdays) ? [...new Set(v.weekdays)].filter((i) => Number.isInteger(i) && i >= 0 && i <= 6).sort() : [];
+    const dates = Array.isArray(v.dates) ? [...new Set(v.dates)].filter(isIsoDate).sort() : [];
+    return { all: false, weekdays, dates };
+  });
+}
+
+/** The rulebook's circumstances with a value it knows and words that are in the text. */
+function quoted(told: Record<string, unknown>, book: Rulebook, context: string, days: (value: unknown) => RulebookDays | null): KnownCircumstances {
   const said = plain(context);
   const out: Record<string, KnownCircumstance> = {};
   for (const c of book.circumstances) {
-    const found = parsed[c.key] as { value?: unknown; quote?: unknown } | null | undefined;
+    const found = told[c.key] as { value?: unknown; quote?: unknown } | null | undefined;
     if (!found || typeof found !== 'object' || typeof found.quote !== 'string') continue;
     const quote = found.quote.trim().slice(0, 300);
     if (!plain(quote) || !said.includes(plain(quote))) continue;
-    const value = c.kind === 'days' ? daysOf(found.value) : c.options?.find((x) => x.key === found.value)?.key;
+    const value = c.kind === 'days' ? days(found.value) : c.options?.find((x) => x.key === found.value)?.key;
     if (value) out[c.key] = { value, quote };
   }
   return out;

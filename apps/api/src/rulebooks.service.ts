@@ -1,22 +1,29 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { DbService } from './db.service';
 import { AiBudgetService, azureOpenAiAvailable, chatParams, targetChf, targetClient, targetEstimateChf } from './ai-budget.service';
 import { chatErrorCode, retryStaleConnection } from './ai-client';
 import { canEditBeyondOwn } from './access';
 import { ReportsService } from './reports.service';
 import { WorkTimeModelService } from './work-time-model.service';
-import { users, work_times } from './db/schema';
+import { organization_memberships, rulebook_circumstances, users, work_times } from './db/schema';
+import { sqlNow, sqlToday } from './clock';
+import { readValue, sealValue } from './sealed';
 import type { Rulebook } from '@apensum/shared/country';
-import { RULEBOOK_MAX_TOKENS, circumstanceMessages, parseCircumstances, rulebookApplies, rulebookFacts, rulebookRange, rulebookVerdicts, type KnownCircumstances } from '@apensum/shared/rulebook';
+import { RULEBOOK_MAX_TOKENS, circumstanceMessages, confirmedCircumstances, parseCircumstances, rulebookApplies, rulebookFacts, rulebookRange, rulebookVerdicts, type KnownCircumstances } from '@apensum/shared/rulebook';
 
 type Db = NonNullable<ReturnType<DbService['getDb']>>;
 export interface RulebookPerson { id: string; name: string; birthDate: string }
+/** What HR wrote about a person and confirmed was understood right. */
+export interface SavedCircumstances { context: string; known: KnownCircumstances; confirmedOn: string | null }
+
+const TABLE = 'rulebook_circumstances';
 
 /**
  * The rulebooks of the organization's country (packages/shared/src/rulebook.ts, docs/dev/AI.md "Rulebooks"): whom one is
  * for and what a person's recorded times of a month make of it. The AI only reads the circumstances out of the text the
- * caller writes; without an answer the times are judged with nothing known. Nothing is stored.
+ * caller writes; without an answer the times are judged with nothing known. What HR confirmed is stored sealed, one row
+ * per person and rulebook, and judged by from then on without the AI, by the monthly pass too (rulebook-months.service.ts).
  */
 @Injectable()
 export class RulebooksService {
@@ -35,26 +42,129 @@ export class RulebooksService {
   async people(db: Db, orgId: string, callerId: string | null, book: Rulebook, from: string): Promise<{ error: string } | { callerId: string; people: RulebookPerson[] }> {
     const scope = await this.reports.scope(db, orgId, callerId, 'workingTimeAct');
     if ('error' in scope) return scope;
-    if (scope.people.length === 0) return { callerId: scope.callerId, people: [] };
-    const rows = await db
-      .select({
-        id: users.id,
-        birthDate: sql<string | null>`CASE WHEN COALESCE(${users.basicdata} -> 'orgs' -> ${orgId}::text, '{}'::jsonb) ? 'birthDate'
-          THEN ${users.basicdata} -> 'orgs' -> ${orgId}::text ->> 'birthDate' ELSE ${users.basicdata} ->> 'birthDate' END`,
-      })
-      .from(users)
-      .where(inArray(users.id, scope.people.map((p) => p.id)));
-    const birthDates = new Map(rows.map((r) => [r.id, r.birthDate]));
     const people: RulebookPerson[] = [];
-    for (const p of scope.people) {
-      const birthDate = birthDates.get(p.id) || null;
-      if (birthDate && rulebookApplies(book, birthDate, from) && (await canEditBeyondOwn(db, orgId, scope.callerId, 'nav.balances', p.id))) people.push({ ...p, birthDate });
+    for (const p of await this.concerned(db, orgId, book, from, scope.people.map((x) => x.id))) {
+      if (await canEditBeyondOwn(db, orgId, scope.callerId, 'nav.balances', p.id)) people.push(p);
     }
     return { callerId: scope.callerId, people };
   }
 
-  /** A month of a person of `people` against the rulebook. */
-  async check(db: Db, orgId: string, callerId: string, book: Rulebook, person: RulebookPerson, from: string, toExclusive: string, context: string) {
+  /** Whom of the organization's people (of `among`) a rulebook is for in the month, whoever asks: check who may know it. */
+  async concerned(db: Db, orgId: string, book: Rulebook, from: string, among?: string[]): Promise<RulebookPerson[]> {
+    if (among?.length === 0) return [];
+    const rows = await db
+      .select({
+        id: users.id,
+        name: sql<string>`coalesce(nullif(${users.display_name}, ''), ${users.email})`,
+        birthDate: sql<string | null>`CASE WHEN COALESCE(${users.basicdata} -> 'orgs' -> ${orgId}::text, '{}'::jsonb) ? 'birthDate'
+          THEN ${users.basicdata} -> 'orgs' -> ${orgId}::text ->> 'birthDate' ELSE ${users.basicdata} ->> 'birthDate' END`,
+      })
+      .from(organization_memberships)
+      .innerJoin(users, eq(users.id, organization_memberships.user_id))
+      .where(and(eq(organization_memberships.organization_id, orgId), among ? inArray(users.id, among) : undefined))
+      .orderBy(users.display_name);
+    return rows.flatMap((r) => (r.birthDate && rulebookApplies(book, r.birthDate, from) ? [{ id: r.id, name: r.name, birthDate: r.birthDate }] : []));
+  }
+
+  private row(orgId: string, userId: string, book: Rulebook) {
+    return and(eq(rulebook_circumstances.organization_id, orgId), eq(rulebook_circumstances.user_id, userId), eq(rulebook_circumstances.rulebook_key, book.key));
+  }
+
+  /** What is saved about a person of `people`, or null. */
+  async saved(db: Db, orgId: string, book: Rulebook, userId: string): Promise<SavedCircumstances | null> {
+    const [row] = await db
+      .select({ id: rulebook_circumstances.id, payload: rulebook_circumstances.payload, confirmedOn: rulebook_circumstances.confirmed_on })
+      .from(rulebook_circumstances).where(this.row(orgId, userId, book));
+    if (!row?.payload) return null;
+    const value = await readValue<{ context?: unknown; known?: unknown }>(orgId, { table: TABLE, id: row.id }, row.payload);
+    const context = typeof value?.context === 'string' ? value.context : '';
+    // Checked again: the rulebook may have changed since.
+    return { context, known: confirmedCircumstances(value?.known, book, context), confirmedOn: row.confirmedOn };
+  }
+
+  /** Saves what `callerId` confirmed about a person of `people`; the row's id. */
+  async save(db: Db, orgId: string, callerId: string, book: Rulebook, userId: string, context: string, known: KnownCircumstances): Promise<string> {
+    await db.insert(rulebook_circumstances).values({ organization_id: orgId, user_id: userId, rulebook_key: book.key }).onConflictDoNothing();
+    const [row] = await db.select({ id: rulebook_circumstances.id }).from(rulebook_circumstances).where(this.row(orgId, userId, book));
+    const value = { context, known };
+    await db.update(rulebook_circumstances)
+      .set({ payload: (await sealValue(orgId, { table: TABLE, id: row.id }, value)) ?? value, confirmed_by: callerId, confirmed_on: sqlToday(orgId) as never })
+      .where(eq(rulebook_circumstances.id, row.id));
+    return row.id;
+  }
+
+  /** Forgets what is saved about a person; the row stays as the mark of the months checked. Its id, or null when nothing was saved. */
+  async forget(db: Db, orgId: string, book: Rulebook, userId: string): Promise<string | null> {
+    const [row] = await db.update(rulebook_circumstances)
+      .set({ payload: null, confirmed_by: null, confirmed_on: null })
+      .where(and(this.row(orgId, userId, book), sql`${rulebook_circumstances.payload} IS NOT NULL`))
+      .returning({ id: rulebook_circumstances.id });
+    return row?.id ?? null;
+  }
+
+  /** The concerned people of today whose month the monthly pass has not checked yet. */
+  async unchecked(db: Db, orgId: string, book: Rulebook, from: string): Promise<RulebookPerson[]> {
+    const rows = await db
+      .select({ id: organization_memberships.user_id })
+      .from(organization_memberships)
+      .leftJoin(rulebook_circumstances, this.row(orgId, sql`${organization_memberships.user_id}` as never, book))
+      .where(and(
+        eq(organization_memberships.organization_id, orgId),
+        eq(organization_memberships.status, 'active'),
+        // Still there in the month: who left during it is checked too.
+        or(isNull(organization_memberships.exit_at), sql`${organization_memberships.exit_at} >= ${from}::date`),
+        or(isNull(rulebook_circumstances.checked_month), lt(rulebook_circumstances.checked_month, from)),
+      ));
+    return this.concerned(db, orgId, book, from, rows.map((r) => r.id));
+  }
+
+  /** Marks a person's month as checked. */
+  async markChecked(db: Db, orgId: string, book: Rulebook, userId: string, from: string): Promise<void> {
+    await db.insert(rulebook_circumstances)
+      .values({ organization_id: orgId, user_id: userId, rulebook_key: book.key, checked_month: from })
+      .onConflictDoUpdate({ target: [rulebook_circumstances.organization_id, rulebook_circumstances.user_id, rulebook_circumstances.rulebook_key], set: { checked_month: from } });
+  }
+
+  /** Deletes the rows of people a rulebook is no longer for in the month (grown up, gone): nothing asks for them any more. */
+  async dropOutgrown(db: Db, orgId: string, book: Rulebook, from: string): Promise<number> {
+    const rows = await db
+      .select({ id: rulebook_circumstances.id, userId: rulebook_circumstances.user_id })
+      .from(rulebook_circumstances)
+      .where(and(eq(rulebook_circumstances.organization_id, orgId), eq(rulebook_circumstances.rulebook_key, book.key)));
+    if (!rows.length) return 0;
+    const present = await db
+      .select({ id: organization_memberships.user_id }).from(organization_memberships)
+      .where(and(
+        eq(organization_memberships.organization_id, orgId),
+        inArray(organization_memberships.user_id, rows.map((r) => r.userId)),
+        or(isNull(organization_memberships.exit_at), sql`${organization_memberships.exit_at} >= ${from}::date`),
+      ));
+    const still = new Set((await this.concerned(db, orgId, book, from, present.map((r) => r.id))).map((p) => p.id));
+    const gone = rows.filter((r) => !still.has(r.userId)).map((r) => r.id);
+    if (gone.length) await db.delete(rulebook_circumstances).where(inArray(rulebook_circumstances.id, gone));
+    return gone.length;
+  }
+
+  /** Whoever may see a person in the list and act on it, for the monthly pass. */
+  async readers(db: Db, orgId: string, book: Rulebook, from: string): Promise<Map<string, Set<string>>> {
+    const rows = (await db.execute(sql`
+      SELECT DISTINCT m.user_id FROM organization_memberships m
+      JOIN membership_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
+      WHERE m.organization_id = ${orgId}::uuid AND m.status = 'active' AND (m.exit_at IS NULL OR m.exit_at > ${sqlNow()})
+        AND rp.permission_id LIKE 'nav.balances:edit:%' AND rp.permission_id <> 'nav.balances:edit:own'`)).rows as { user_id: string }[];
+    const out = new Map<string, Set<string>>();
+    for (const { user_id } of rows) {
+      const found = await this.people(db, orgId, user_id, book, from);
+      if (!('error' in found) && found.people.length) out.set(user_id, new Set(found.people.map((p) => p.id)));
+    }
+    return out;
+  }
+
+  /**
+   * A month of a person of `people` against the rulebook. A text that is the saved one is known already: no AI; another
+   * is read. `callerId` null: the monthly pass, which never asks the AI.
+   */
+  async check(db: Db, orgId: string, callerId: string | null, book: Rulebook, person: RulebookPerson, from: string, toExclusive: string, context: string, saved: SavedCircumstances | null = null) {
     const settings = await this.workTime.settings(db, orgId);
     const timeZone = await this.workTime.timeZone(db, person.id);
     const range = rulebookRange(from, toExclusive);
@@ -73,10 +183,11 @@ export class RulebooksService {
       birthDate: person.birthDate, timeZone, from, toExclusive, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes,
       week: await this.workTime.weekPlan(db, orgId, person.id, range.from, range.toExclusive, settings),
     });
-    let known: KnownCircumstances = {};
+    const fromSaved = !!saved && saved.context === context;
+    let known: KnownCircumstances = fromSaved ? saved.known : {};
     let aiError: string | null = null;
-    // Nothing written or no day to judge: nothing to read.
-    if (context && facts.days.length) {
+    // Read without a day to judge too: it can be saved for the months to come.
+    if (!fromSaved && callerId && context) {
       try {
         known = await this.read(orgId, callerId, book, context, from.slice(0, 7));
       } catch (error) {
@@ -87,7 +198,7 @@ export class RulebooksService {
     const verdicts = rulebookVerdicts(book, facts, known);
     const named = new Set(verdicts.flatMap((v) => v.days));
     return {
-      known, aiError, verdicts, checkedDays: facts.days.length,
+      known, aiError, saved: fromSaved, verdicts, checkedDays: facts.days.length,
       days: facts.days.filter((d) => named.has(d.date)).map((d) => ({ date: d.date, sessions: d.sessions, worked: d.worked })),
     };
   }

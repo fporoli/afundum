@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Chip, CircularProgress, Link, MenuItem, Paper, TextField, Typography } from '@mui/material';
 import { packText, rulebooks, type Rulebook } from '@apensum/shared/country';
 import { MAX_RULEBOOK_CONTEXT, type KnownCircumstance, type RulebookDays, type RulebookVerdict } from '@apensum/shared/rulebook';
@@ -6,6 +6,7 @@ import { addDays } from '@apensum/shared/worktime';
 import { ApiErrorAlert } from './ApiErrorAlert';
 import { apiRequest } from './apiRequest';
 import { Button } from './Button';
+import { ConfirmDialog } from './components';
 import { errorText } from './errorText';
 import { useI18n } from './i18n';
 import { AutoAwesomeIcon } from './icons';
@@ -18,8 +19,21 @@ interface Result {
   verdicts: RulebookVerdict[];
   known: Record<string, KnownCircumstance>;
   aiError: string | null;
+  /** The text is the one saved about the person. */
+  saved: boolean;
   checkedDays: number;
   days: { date: string; sessions: { start: string; end: string }[]; worked: number }[];
+}
+
+interface Saved { context: string; known: Record<string, KnownCircumstance>; confirmedOn: string | null }
+
+export interface RulebookFocus { key: string; month: string; person: string }
+
+/** The check a link to the Reports page opens, or null. */
+export function rulebookFocusOf(): RulebookFocus | null {
+  const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+  const month = q.get('month') ?? '';
+  return q.get('rulebook') && /^\d{4}-\d{2}$/.test(month) ? { key: q.get('rulebook') as string, month, person: q.get('person') ?? '' } : null;
 }
 
 const COLORS = { against: 'error', unclear: 'warning', excepted: 'success' } as const;
@@ -30,18 +44,19 @@ const clock = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).
 /**
  * The country's rulebooks (docs/dev/AI.md "Rulebooks") under the working-time law report: a month of a person's recorded
  * times against rare rules, for young workers. What the times do not show the caller writes in their own words; the AI
- * reads it, the page shows how it was understood. Hints only; nothing where nobody is concerned or the caller may not know.
+ * reads it, the page shows how it was understood, and what the caller confirms is kept for the months to come, which the
+ * API then checks on its own. Hints only; nothing where nobody is concerned or the caller may not know.
  */
-export default function RulebookPanel({ orgId, country, authHeaders }: { orgId: string; country: string | null | undefined; authHeaders: () => Promise<Record<string, string>> }) {
+export default function RulebookPanel({ orgId, country, authHeaders, focus }: { orgId: string; country: string | null | undefined; authHeaders: () => Promise<Record<string, string>>; focus?: RulebookFocus | null }) {
   const { t } = useI18n();
-  const [month, setMonth] = useState(() => addDays(`${todayInZone(orgTimeZone()).slice(0, 7)}-01`, -1).slice(0, 7));
+  const [month, setMonth] = useState(() => focus?.month ?? addDays(`${todayInZone(orgTimeZone()).slice(0, 7)}-01`, -1).slice(0, 7));
   const list = useApi<{ rulebooks: { key: string; people: { id: string; name: string }[] }[] }>(month ? `${API}/organizations/${orgId}/rulebooks?month=${month}` : null, authHeaders);
   const books = rulebooks(country).flatMap((book) => {
     const people = list.data?.rulebooks?.find((r) => r.key === book.key)?.people ?? [];
     return people.length ? [{ book, people }] : [];
   });
   // Nobody this month: no panel, unless another month was picked here.
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(!!focus);
   if (!books.length && !touched) return null;
   return (
     <Paper sx={{ p: 2, display: 'grid', gap: 2 }}>
@@ -51,19 +66,46 @@ export default function RulebookPanel({ orgId, country, authHeaders }: { orgId: 
       </Box>
       <ApiErrorAlert error={list.error} errorRef={list.errorRef} onRetry={list.reload} />
       {!list.loading && !list.error && books.length === 0 && <Typography variant="body2" color="text.secondary">{t('rulebook.nobody')}</Typography>}
-      {books.map(({ book, people }) => <RulebookCheck key={`${book.key} ${month}`} orgId={orgId} month={month} book={book} people={people} authHeaders={authHeaders} />)}
+      {books.map(({ book, people }) => <RulebookCheck key={`${book.key} ${month}`} orgId={orgId} month={month} book={book} people={people} authHeaders={authHeaders} person={focus?.key === book.key && focus.month === month ? focus.person : ''} />)}
     </Paper>
   );
 }
 
-function RulebookCheck({ orgId, month, book, people, authHeaders }: { orgId: string; month: string; book: Rulebook; people: { id: string; name: string }[]; authHeaders: () => Promise<Record<string, string>> }) {
+function RulebookCheck({ orgId, month, book, people, authHeaders, person }: { orgId: string; month: string; book: Rulebook; people: { id: string; name: string }[]; authHeaders: () => Promise<Record<string, string>>; person: string }) {
   const { t, locale } = useI18n();
-  const [userId, setUserId] = useState(people.length === 1 ? people[0].id : '');
+  const [userId, setUserId] = useState(people.length === 1 ? people[0].id : people.some((p) => p.id === person) ? person : '');
   const [context, setContext] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ error: string; ref?: string } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [showLaw, setShowLaw] = useState<string | null>(null);
+  const [confirmForget, setConfirmForget] = useState(false);
+  /** The text the result was read from: only that one can be saved with it. */
+  const [checkedText, setCheckedText] = useState('');
+  const url = `${API}/organizations/${orgId}/rulebooks/${book.key}/people/${userId}`;
+  const stored = useApi<{ saved: Saved | null }>(userId ? `${url}?month=${month}` : null, authHeaders);
+  const saved = stored.data?.saved ?? null;
+  // The saved text goes into the field once per person, never over what is being typed.
+  const filled = useRef('');
+  useEffect(() => {
+    if (!userId || stored.loading || !stored.data || filled.current === userId) return;
+    filled.current = userId;
+    if (saved) setContext((typed) => typed || saved.context);
+  }, [userId, stored.loading, stored.data, saved]);
+
+  async function keep(method: 'PUT' | 'DELETE') {
+    setBusy(true);
+    setError(null);
+    const answer = await apiRequest(method === 'PUT' ? url : `${url}?month=${month}`, { method, headers: await authHeaders(), ...(method === 'PUT' ? { body: { month, context: checkedText, known: result?.known } } : {}) });
+    setBusy(false);
+    if (!answer.ok) {
+      setError(answer);
+      return;
+    }
+    if (method === 'DELETE') setContext('');
+    setResult((r) => (method === 'PUT' && r ? { ...r, saved: true } : null));
+    await stored.reload();
+  }
 
   async function check() {
     setBusy(true);
@@ -71,7 +113,10 @@ function RulebookCheck({ orgId, month, book, people, authHeaders }: { orgId: str
     setResult(null);
     const answer = await apiRequest<Result>(`${API}/organizations/${orgId}/rulebooks/${book.key}/check`, { method: 'POST', headers: await authHeaders(), body: { userId, month, context } });
     setBusy(false);
-    if (answer.ok) setResult(answer.data);
+    if (answer.ok) {
+      setCheckedText(context.trim());
+      setResult(answer.data);
+    }
     else setError(answer);
   }
 
@@ -110,8 +155,19 @@ function RulebookCheck({ orgId, month, book, people, authHeaders }: { orgId: str
         placeholder={packText(book.contextHint, locale)} helperText={t('rulebook.contextHelp')}
         slotProps={{ htmlInput: { maxLength: MAX_RULEBOOK_CONTEXT }, inputLabel: { shrink: true } }}
       />
+      <ApiErrorAlert error={stored.error} errorRef={stored.errorRef} onRetry={stored.reload} />
+      {saved && (
+        <Alert severity="info" action={<Button size="small" color="inherit" disabled={busy} onClick={() => setConfirmForget(true)}>{t('common.delete')}</Button>}>
+          {t('rulebook.saved', { date: saved.confirmedOn ? formatLocaleDate(saved.confirmedOn, locale) : '–' })}
+        </Alert>
+      )}
+      <ConfirmDialog
+        open={confirmForget} title={t('rulebook.forgetTitle')} message={t('rulebook.forgetText')}
+        confirmLabel={t('common.delete')} cancelLabel={t('common.cancel')}
+        onClose={() => setConfirmForget(false)} onConfirm={() => { setConfirmForget(false); void keep('DELETE'); }}
+      />
       <Box>
-        <Button variant="contained" startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeIcon />} disabled={busy || !userId} onClick={() => void check()}>{t('rulebook.check')}</Button>
+        <Button variant="contained" startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeIcon />} disabled={busy || !userId || stored.loading} onClick={() => void check()}>{t('rulebook.check')}</Button>
       </Box>
       <ApiErrorAlert error={error?.error} errorRef={error?.ref} onClose={() => setError(null)} />
       {result && (
@@ -124,6 +180,12 @@ function RulebookCheck({ orgId, month, book, people, authHeaders }: { orgId: str
                 <Typography key={key} variant="body2">{label(key)}: <strong>{value(key, k.value)}</strong> <Box component="span" sx={{ color: 'text.secondary' }}>«{k.quote}»</Box></Typography>
               ))}
               <Typography variant="caption" color="text.secondary">{t('rulebook.understoodHelp')}</Typography>
+              {!result.saved && context.trim() === checkedText && (
+                <Box sx={{ mt: 1 }}>
+                  <Button variant="outlined" disabled={busy} onClick={() => void keep('PUT')}>{t('rulebook.save')}</Button>
+                  <Typography variant="caption" color="text.secondary" component="p">{t('rulebook.saveHelp')}</Typography>
+                </Box>
+              )}
             </Box>
           )}
           {result.checkedDays === 0 && <Alert severity="info">{t('rulebook.noDays')}</Alert>}

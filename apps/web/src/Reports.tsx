@@ -39,7 +39,7 @@ import { DeleteIcon, DownloadIcon, SaveIcon, ScheduleIcon, BarChartIcon, BeachAc
 import { formatLocaleDate, formatLocaleDateTime, regionalLocale, orgTimeZone, todayInZone } from './localeFormat';
 import { roleLabel, type OrgRole } from './roleLabel';
 import { useOrgKind } from './orgKind';
-import RulebookPanel from './RulebookPanel';
+import RulebookPanel, { rulebookFocusOf } from './RulebookPanel';
 import { PRODUCT } from '@apensum/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -85,7 +85,19 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const orgKind = useOrgKind();
   const theme = useTheme();
-  const [reportId, setReportId] = useState<ReportId>('projectHours');
+  // `#/reports?rulebook=…&month=…&person=…` (a notification): the working-time law report with that check open.
+  const [rulebookFocus, setRulebookFocus] = useState(rulebookFocusOf);
+  const [reportId, setReportId] = useState<ReportId>(rulebookFocus ? 'workingTimeAct' : 'projectHours');
+  useEffect(() => {
+    const onHash = () => {
+      const focus = rulebookFocusOf();
+      if (!focus) return;
+      setRulebookFocus(focus);
+      setReportId('workingTimeAct');
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   // The organization's country: a report that needs a rule of its pack (`requires`) is offered only with it.
   const [country, setCountry] = useState<string | null | undefined>(undefined);
   useEffect(() => {
@@ -684,7 +696,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
         {t(`reports.note.${reportId}`)}
         {mixedCurrencies && ` ${t('reports.note.currencies')}`}
       </Typography>
-      {reportId === 'workingTimeAct' && <RulebookPanel orgId={orgId} country={country} authHeaders={authHeaders} />}
+      {reportId === 'workingTimeAct' && <RulebookPanel key={rulebookFocus ? `${rulebookFocus.key} ${rulebookFocus.month} ${rulebookFocus.person}` : ''} orgId={orgId} country={country} authHeaders={authHeaders} focus={rulebookFocus} />}
 
       <Dialog open={!!saveDialog} onClose={() => setSaveDialog(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{saveDialog?.mode === 'update' ? t('reports.saved.update') : t('reports.saved.save')}</DialogTitle>
