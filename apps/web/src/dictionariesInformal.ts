@@ -11,6 +11,11 @@ import type { Locale } from './dictionaries';
 // prettier-ignore
 export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
   de: {
+    'rulebook.understood': "So wurde dein Text verstanden",
+    'rulebook.understoodHelp': "Stimmt etwas nicht oder fehlt etwas, schreib es deutlicher und prüfe nochmals. Bewilligung, Anlass oder höhere Gewalt gelten als nicht vorhanden, wenn sie nicht erwähnt sind.",
+    'rulebook.hint': "Das sind Hinweise, keine rechtliche Beurteilung. Geprüft werden nur die erfassten Zeiten und deine Angaben.",
+    'errors.ai-org-limit-reached': "das monatliche KI-Limit deiner Organisation ist erreicht",
+    'errors.ai-user-busy': "deine vorherige Frage an die KI läuft noch",
     "website.import.hint": "Gib die Adresse eurer bisherigen Website an: Deren Seiten (höchstens 40) und Bilder werden gelesen und zu Entwürfen, mit dem Menü. Eure Website bleibt, wie sie ist, bis du die Entwürfe veröffentlichst.",
     "website.import.ai": "Die KI räumt die Seiten auf (Überbleibsel weg, Überschriften und Listen in Ordnung); das zählt zum KI-Limit eurer Organisation.",
     "website.import.noAi": "Ohne KI auf dieser Installation kommen die Seiten so, wie sie gelesen wurden: Prüfe sie vor dem Veröffentlichen.",

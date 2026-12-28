@@ -216,6 +216,125 @@ export interface IncapacityLaw {
   summary: Texts;
 }
 
+/** The ages (completed years) something is for: from `from`, below `under`; absent = no limit. */
+export interface RulebookAges { from?: number; under?: number }
+
+/**
+ * When a day goes against a rule by its numbers: every condition given holds. Durations in minutes, times of day in
+ * minutes since the day's midnight (1500 = 01:00 on the next day).
+ */
+export interface RulebookTest {
+  workedOver?: number;
+  /** From the first start to the last end, breaks included. */
+  spanOver?: number;
+  /** The longest break is shorter. */
+  breakUnder?: number;
+  /** Rest since the last working day, where one is known. */
+  restUnder?: number;
+  startBefore?: number;
+  endAfter?: number;
+  /** Work in the rulebook's night. */
+  night?: true;
+  /** Work on a Sunday or a holiday equal to one, or running into it. */
+  sunday?: true;
+  /** The day's week. */
+  weekWorkedOver?: number;
+  /** The day's week has statutory extra time. */
+  weekOvertime?: true;
+}
+
+/**
+ * Something the rules depend on that recorded times do not show: the training, school days, a permit. The AI reads it
+ * out of what the person asking writes (`../rulebook.ts`); nothing else is left to it.
+ */
+export interface RulebookCircumstance {
+  key: string;
+  label: Texts;
+  /** `choice`: one of `options`; `days`: all days, weekdays or dates, or none. */
+  kind: 'choice' | 'days';
+  /** For the AI: what to look for (the rulebook's own language). */
+  ask: string;
+  /** A choice's values: `ask` for the AI, `label` for people. */
+  options?: readonly { key: string; ask: string; label: Texts }[];
+  /** Where nothing is said it counts as none (a permit, an event); absent = it stays unknown and what depends on it unclear. */
+  otherwiseNone?: true;
+}
+
+/** What has to be the case, every one: a choice's value among these (or none of `not`); a day among the days, or the day after it. */
+export type RulebookCondition = Readonly<Record<string, readonly string[] | { not: readonly string[] } | 'day' | 'nextDay'>>;
+
+/** How far an exception goes; every limit given has to be kept. Times as in `RulebookTest`; counts include the day itself. */
+export interface RulebookLimits {
+  ages?: RulebookAges;
+  earliestStart?: number;
+  /** On the day before a Sunday or a holiday equal to one, and on it, in place of `earliestStart`. */
+  earliestStartAtSunday?: number;
+  latestEnd?: number;
+  /** Beyond `latestEnd` up to `until`, on so many days a year. */
+  later?: { until: number; perYear: number };
+  nightsPerWeek?: number;
+  /** In the 61 days up to the day. */
+  nightsPerTwoMonths?: number;
+  nightsPerYear?: number;
+  /** Sundays and holidays equal to them. */
+  sundaysPerMonth?: number;
+  sundaysPerYear?: number;
+  /** Not the Sunday after a Sunday with work. */
+  everySecondSunday?: true;
+  /** Holidays not falling on a Sunday. */
+  holidaysPerYear?: number;
+}
+
+/** What a rule and an exception have in common: how people find and read it. */
+export interface RulebookText {
+  /** Short and stable. */
+  id: string;
+  /** The article as people cite it. */
+  article: string;
+  /** The official text or the authority's commentary on it. */
+  url: string;
+  /** The law's own words (its official language), shortened to what recorded times can show. */
+  text: string;
+}
+
+export interface RulebookRule extends RulebookText {
+  ages?: RulebookAges;
+  /** The days whose numbers speak against it: those any of these hold for. */
+  when: readonly RulebookTest[];
+  /** The rule is only for people and days this is the case for. */
+  only?: RulebookCondition;
+}
+
+export interface RulebookException extends RulebookText {
+  if: RulebookCondition;
+  /** The rules it lifts, by id, with its limits: those of the first entry for the person's age; no entry = not for them. */
+  lifts: Readonly<Record<string, readonly RulebookLimits[]>>;
+  /** It has conditions beyond these limits (its text): a person checks them. */
+  more?: true;
+}
+
+/**
+ * Rare rules of the law kept as data (`../rulebook.ts`), checked against a person's recorded times as hints a person
+ * decides on. For rules that nothing is computed from: extra time, pay, balances and vacation stay code.
+ */
+export interface Rulebook {
+  key: string;
+  title: Texts;
+  /** The law in a few words. */
+  source: Texts;
+  /** The day the texts were last compared with the law. */
+  asOf: string;
+  /** What to write about the person, as examples. */
+  contextHint: Texts;
+  /** Whom it is for: people below this age (completed years). */
+  underAge: number;
+  /** The hours that count as night in its rules. */
+  night: { fromHour: number; toHour: number };
+  circumstances: readonly RulebookCircumstance[];
+  rules: readonly RulebookRule[];
+  exceptions: readonly RulebookException[];
+}
+
 /** A country's working-time law, as far as the core applies it. */
 export interface LaborLaw {
   recordKeeping?: RecordKeeping;
@@ -227,6 +346,8 @@ export interface LaborLaw {
    * `at-working-time.ts`, `li-working-time.ts`).
    */
   workingTimeChecks?: WorkingTimeChecks;
+  /** Rare rules kept as data, checked against recorded times as hints (docs/dev/AI.md "Rulebooks"). */
+  rulebooks?: readonly Rulebook[];
   /** Salary continuation in sickness and protection against dismissal during incapacity. */
   incapacity?: IncapacityLaw;
 }

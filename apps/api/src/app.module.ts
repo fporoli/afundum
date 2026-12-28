@@ -59,6 +59,8 @@ import { PublicNewsController } from './public-news.controller';
 import { DocumentsController, PersonDocumentsController } from './documents.controller';
 import { DirectoryController } from './directory.controller';
 import { ReportsController } from './reports.controller';
+import { RulebooksController } from './rulebooks.controller';
+import { RulebooksService } from './rulebooks.service';
 import { SetupController } from './setup.controller';
 import { SavedReportsController } from './saved-reports.controller';
 import { ReportsService } from './reports.service';
@@ -212,6 +214,7 @@ const plugins = loadApiPlugins();
     PersonDocumentsController,
     DirectoryController,
     ReportsController,
+    RulebooksController,
     SetupController,
     SavedReportsController,
     PersonnelDocumentsController,
@@ -292,6 +295,7 @@ const plugins = loadApiPlugins();
     TriggersService,
     CoreEventsService,
     ReportsService,
+    RulebooksService,
     ReportSchedulesService,
     MailOutboxService,
     TestMailboxService,

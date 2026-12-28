@@ -39,6 +39,7 @@ import { DeleteIcon, DownloadIcon, SaveIcon, ScheduleIcon, BarChartIcon, BeachAc
 import { formatLocaleDate, formatLocaleDateTime, regionalLocale, orgTimeZone, todayInZone } from './localeFormat';
 import { roleLabel, type OrgRole } from './roleLabel';
 import { useOrgKind } from './orgKind';
+import RulebookPanel from './RulebookPanel';
 import { PRODUCT } from '@apensum/shared/product';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
@@ -683,6 +684,7 @@ export default function Reports({ orgId, authHeaders }: { orgId: string; authHea
         {t(`reports.note.${reportId}`)}
         {mixedCurrencies && ` ${t('reports.note.currencies')}`}
       </Typography>
+      {reportId === 'workingTimeAct' && <RulebookPanel orgId={orgId} country={country} authHeaders={authHeaders} />}
 
       <Dialog open={!!saveDialog} onClose={() => setSaveDialog(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{saveDialog?.mode === 'update' ? t('reports.saved.update') : t('reports.saved.save')}</DialogTitle>

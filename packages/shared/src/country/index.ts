@@ -6,12 +6,12 @@ import { CH } from './ch.ts';
 import { DE } from './de.ts';
 import { LI } from './li.ts';
 import { COUNTRY_CODES } from './codes.ts';
-import type { CountryPack, ExtraTimeRules, IncapacityLaw, Lang, PersonalNumber, RecordKeeping, Texts, VacationLaw, WorkingTimeChecks } from './types.ts';
+import type { CountryPack, ExtraTimeRules, IncapacityLaw, Lang, PersonalNumber, RecordKeeping, Rulebook, Texts, VacationLaw, WorkingTimeChecks } from './types.ts';
 import { addDays } from '../dates.ts';
 
 export type {
   BuiltInHoliday, CountryPack, ExtraTimeRules, IncapacityCase, IncapacityLaw, IncapacityRow, IncapacitySettings, IncapacityStatus, InsuranceStatus,
-  LaborLaw, Lang, PersonalData, PersonalNumber, RecordKeeping, SicknessInsurance, Texts, TimeRecordingExemption,
+  LaborLaw, Lang, PersonalData, PersonalNumber, RecordKeeping, Rulebook, RulebookAges, RulebookCircumstance, RulebookCondition, RulebookException, RulebookLimits, RulebookRule, RulebookTest, SicknessInsurance, Texts, TimeRecordingExemption,
   VacationLaw, VatKind, VatRates, WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding,
 } from './types.ts';
 export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
@@ -131,6 +131,11 @@ export function incapacityLaw(country: unknown): IncapacityLaw | null {
 
 export function workingTimeChecks(country: unknown): WorkingTimeChecks | null {
   return countryPack(country)?.laborLaw?.workingTimeChecks ?? null;
+}
+
+/** The country's rulebooks (rare rules as data, `../rulebook.ts`), none without a pack. */
+export function rulebooks(country: unknown): readonly Rulebook[] {
+  return countryPack(country)?.laborLaw?.rulebooks ?? [];
 }
 
 /** Whether the country's pack checks attendance against its working-time law (the report `workingTimeAct`). */
