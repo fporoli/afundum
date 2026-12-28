@@ -40,20 +40,23 @@ export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'su
  * (`in-*`) or on investments and other operating costs (`inv-*`), each at a kind's rate; and the tax the organization
  * owes as the recipient and deducts again at once (entered net): on a service from abroad or another case of reverse
  * charge (`rc-*`, Germany's § 13b UStG, Switzerland's acquisition tax; `rc-construction` Austria's Bauleistungen) and on goods acquired from another member state
- * (`acq-*`, the innergemeinschaftlicher Erwerb).
+ * (`acq-*`, the innergemeinschaftlicher Erwerb). Switzerland's acquisition tax is deducted as input tax on material and
+ * services (`rc-*`), on investments and other operating costs (`rcinv-*`), or not at all (`rcnone-*`: a cost).
  */
 export type VatCode =
   | 'out-standard' | 'out-reduced' | 'out-accommodation' | 'out-exempt' | 'out-export' | 'out-eu' | 'out-eu-service'
   | 'in-standard' | 'in-reduced' | 'in-accommodation' | 'inv-standard' | 'inv-reduced' | 'inv-accommodation'
   | 'rc-standard' | 'rc-reduced' | 'acq-standard' | 'acq-reduced'
   | 'out-reduced2' | 'out-superReduced' | 'out-rc' | 'in-reduced2' | 'in-superReduced' | 'inv-reduced2' | 'inv-superReduced'
-  | 'rc-reduced2' | 'rc-construction' | 'acq-reduced2' | 'acq-superReduced' | 'out-abroad';
+  | 'rc-reduced2' | 'rc-construction' | 'acq-reduced2' | 'acq-superReduced' | 'out-abroad'
+  | 'rcinv-standard' | 'rcinv-reduced' | 'rcnone-standard' | 'rcnone-reduced';
 export const VAT_CODES: readonly VatCode[] = [
   'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export', 'out-eu', 'out-eu-service',
   'in-standard', 'in-reduced', 'in-accommodation', 'inv-standard', 'inv-reduced', 'inv-accommodation',
   'rc-standard', 'rc-reduced', 'acq-standard', 'acq-reduced',
   'out-reduced2', 'out-superReduced', 'out-rc', 'in-reduced2', 'in-superReduced', 'inv-reduced2', 'inv-superReduced',
   'rc-reduced2', 'rc-construction', 'acq-reduced2', 'acq-superReduced', 'out-abroad',
+  'rcinv-standard', 'rcinv-reduced', 'rcnone-standard', 'rcnone-reduced',
 ];
 
 /** The codes of a sale to a business in another member state, whose line names the customer's VAT number (the recapitulative statement). */
@@ -196,12 +199,12 @@ export function vatPeriods(year: number, period: VatSettings['period']): { from:
 }
 
 /** The income of the days `from` to `to` (both included) per VAT class; opening balances left out. */
-export function vatTurnover(accounts: readonly Pick<LedgerAccount, 'id' | 'type' | 'vat'>[], lines: readonly DatedLine[], from: string, to: string): VatTurnover {
+export function vatTurnover(accounts: readonly Pick<LedgerAccount, 'id' | 'type' | 'vat'>[], lines: readonly DatedLine[], from: string, to: string, skip: ReadonlySet<string> = new Set()): VatTurnover {
   const sums: VatTurnover = { rate1: 0, rate2: 0, exempt: 0, subsidy: 0, donation: 0, unmarked: 0 };
   const byId = new Map(accounts.map((a) => [a.id, a]));
   for (const l of lines) {
     const a = byId.get(l.accountId);
-    if (!a || a.type !== 'income' || l.opening || l.bookedOn < from || l.bookedOn > to) continue;
+    if (!a || a.type !== 'income' || l.opening || l.bookedOn < from || l.bookedOn > to || skip.has(l.entryId)) continue;
     sums[a.vat ?? 'unmarked'] += l.credit - l.debit;
   }
   for (const k of Object.keys(sums) as (keyof VatTurnover)[]) sums[k] = cents(sums[k]) || 0;
@@ -283,12 +286,30 @@ export function numberOf(v: unknown): string | null | undefined {
   return /^\d{1,12}$/.test(s) ? s : undefined;
 }
 
-/** The group an account sits in: the one whose number is the longest start of the account's. */
+/** The main groups of a Swiss balance sheet (Art. 959a OR, the SME chart) that reach over several two-digit numbers: 10 the current assets to 13, 14 the fixed assets to 19, 20 the short-term liabilities to 23, 24 the long-term ones to 27, 28 the equity to 29. */
+const SWISS_REACH: Record<string, string> = { '10': '13', '14': '19', '20': '23', '24': '27', '28': '29' };
+
+/**
+ * The groups of a chart that hold a number (an account's, or a deeper group's): those whose number it starts with. In a
+ * Swiss chart (it has the groups 10, 20 and 28) a main group of the balance sheet also holds the numbers it reaches to
+ * (1100 and 1200 in 10 Umlaufvermögen, 2200 in 20), unless the chart splits that reach with a group of its own (11).
+ */
+export function groupsHolding<G extends { number: string }>(number: string, groups: readonly G[]): G[] {
+  const has = (n: string) => groups.some((g) => g.number === n);
+  const swiss = has('10') && has('20') && has('28');
+  const reaches = (g: G) => {
+    const to = swiss ? SWISS_REACH[g.number] : undefined;
+    const main = number.slice(0, 2);
+    return to !== undefined && number.length > 2 && main > g.number && main <= to
+      && !groups.some((x) => x.number.length === 2 && x.number > g.number && x.number <= to);
+  };
+  return groups.filter((g) => number !== g.number && (number.startsWith(g.number) || reaches(g)));
+}
+
+/** The group an account sits in: the innermost of those that hold its number. */
 export function groupOf<G extends { number: string }>(number: string | null, groups: readonly G[]): G | null {
   if (!number) return null;
-  let best: G | null = null;
-  for (const g of groups) if (number.startsWith(g.number) && number !== g.number && (!best || g.number.length > best.number.length)) best = g;
-  return best;
+  return groupsHolding(number, groups).reduce<G | null>((best, g) => (!best || g.number.length > best.number.length ? g : best), null);
 }
 
 /** An account as the lists show it: its number before its name when it has one and numbers are shown. */

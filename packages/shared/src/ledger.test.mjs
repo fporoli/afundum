@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { balanced, keepCostCentres, openingLines, vatPeriods, vatTax, vatTurnover } from './ledger.ts';
+import { balanced, groupOf, groupsHolding, keepCostCentres, openingLines, vatPeriods, vatTax, vatTurnover } from './ledger.ts';
 
 test('an entry balances with two lines at least, each one side, debits equal to credits', () => {
   assert.equal(balanced([{ accountId: 'a', debit: 10.1, credit: 0 }, { accountId: 'b', debit: 0, credit: 10.1 }]), true);
@@ -45,6 +45,27 @@ test('VAT turnover per class in a period: income only, credits less debits, open
     line('fees', '2026-02-01', 0, 3000), line('gift', '2026-05-05', 0, 200), line('other', '2026-01-10', 0, 50), line('bank', '2026-03-01', 1000, 0),
   ];
   assert.deepEqual(vatTurnover(accounts, lines, '2026-01-01', '2026-06-30'), { rate1: 1000, rate2: 0, exempt: 3000, subsidy: 0, donation: 200, unmarked: 50 });
+  // The entries to skip (the returns' own).
+  assert.equal(vatTurnover(accounts, [...lines, { ...line('other', '2026-06-30', 62, 0), entryId: 'return' }], '2026-01-01', '2026-06-30', new Set(['return'])).unmarked, 50);
   assert.equal(vatTax(1000, 6.2), 62);
   assert.equal(vatTax(1234.55, 5.1), 62.96);
+});
+
+test("the groups that hold an account: by its number's start; in a Swiss chart the balance sheet's main groups reach over several numbers", () => {
+  const chart = (...numbers) => numbers.map((number) => ({ number }));
+  const held = (n, groups) => groupsHolding(n, groups).map((g) => g.number);
+  const kmu = chart('1', '10', '14', '2', '20', '24', '28', '3', '34');
+  assert.deepEqual(['1020', '1100', '1300', '1400', '1500', '1999'].map((n) => groupOf(n, kmu).number), ['10', '10', '10', '14', '14', '14']);
+  assert.deepEqual(['2000', '2200', '2300', '2400', '2600', '2800', '2900'].map((n) => groupOf(n, kmu).number), ['20', '20', '20', '24', '24', '28', '28']);
+  assert.deepEqual(held('1100', kmu), ['1', '10']);
+  // Not in the income statement, and a group is in none of the same level.
+  assert.equal(groupOf('3600', kmu).number, '3');
+  assert.deepEqual(held('14', kmu), ['1']);
+  // The club's chart has 15 for its fixed assets.
+  const club = chart('1', '10', '15', '2', '20', '28');
+  assert.deepEqual(['1100', '1300', '1500', '2300'].map((n) => groupOf(n, club).number), ['10', '10', '15', '20']);
+  // A chart that splits the reach itself, and one that is not Swiss, by the numbers alone.
+  assert.equal(groupOf('1300', chart('1', '10', '11', '20', '28')).number, '1');
+  assert.equal(groupOf('1500', chart('1', '10', '14')).number, '1');
+  assert.equal(groupOf(null, kmu), null);
 });
