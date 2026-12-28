@@ -39,7 +39,8 @@ export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'su
  * `out-rc`: a sale at home whose tax the recipient owes), input tax on material and services
  * (`in-*`) or on investments and other operating costs (`inv-*`), each at a kind's rate; and the tax the organization
  * owes as the recipient and deducts again at once (entered net): on a service from abroad or another case of reverse
- * charge (`rc-*`, Germany's § 13b UStG, Switzerland's acquisition tax; `rc-construction` Austria's Bauleistungen) and on goods acquired from another member state
+ * charge (`rc-*`, Switzerland's acquisition tax, in Germany § 13b Abs. 1 UStG: a service of a business in another member state; `rcother-*` Germany's
+ * other cases of § 13b, a business outside the EU or Bauleistungen; `rc-construction` Austria's Bauleistungen) and on goods acquired from another member state
  * (`acq-*`, the innergemeinschaftlicher Erwerb). Switzerland's acquisition tax is deducted as input tax on material and
  * services (`rc-*`), on investments and other operating costs (`rcinv-*`), or not at all (`rcnone-*`: a cost).
  */
@@ -49,14 +50,14 @@ export type VatCode =
   | 'rc-standard' | 'rc-reduced' | 'acq-standard' | 'acq-reduced'
   | 'out-reduced2' | 'out-superReduced' | 'out-rc' | 'in-reduced2' | 'in-superReduced' | 'inv-reduced2' | 'inv-superReduced'
   | 'rc-reduced2' | 'rc-construction' | 'acq-reduced2' | 'acq-superReduced' | 'out-abroad'
-  | 'rcinv-standard' | 'rcinv-reduced' | 'rcnone-standard' | 'rcnone-reduced';
+  | 'rcinv-standard' | 'rcinv-reduced' | 'rcnone-standard' | 'rcnone-reduced' | 'rcother-standard' | 'rcother-reduced';
 export const VAT_CODES: readonly VatCode[] = [
   'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export', 'out-eu', 'out-eu-service',
   'in-standard', 'in-reduced', 'in-accommodation', 'inv-standard', 'inv-reduced', 'inv-accommodation',
   'rc-standard', 'rc-reduced', 'acq-standard', 'acq-reduced',
   'out-reduced2', 'out-superReduced', 'out-rc', 'in-reduced2', 'in-superReduced', 'inv-reduced2', 'inv-superReduced',
   'rc-reduced2', 'rc-construction', 'acq-reduced2', 'acq-superReduced', 'out-abroad',
-  'rcinv-standard', 'rcinv-reduced', 'rcnone-standard', 'rcnone-reduced',
+  'rcinv-standard', 'rcinv-reduced', 'rcnone-standard', 'rcnone-reduced', 'rcother-standard', 'rcother-reduced',
 ];
 
 /** The codes of a sale to a business in another member state, whose line names the customer's VAT number (the recapitulative statement). */
