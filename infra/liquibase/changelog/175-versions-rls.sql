@@ -1,9 +1,8 @@
 --liquibase formatted sql
 
--- NOT YET IN db.changelog-master.xml: step 2 of 174, for the release after the one that brought 174. A deploy
--- migrates while the API before it still runs (docs/dev/ENVIRONMENTS.md); that one wrote history without its
--- organization (inside an organization's request, as `app_tenant`), this one writes it with it, so only once it runs
--- everywhere may the policy refuse a row without one.
+-- Step 2 of 174, applied after 221: a deploy migrates while the API before it still runs (docs/dev/ENVIRONMENTS.md),
+-- and the one before 174 wrote history without its organization; every API since writes it, so the policy may now
+-- refuse a row without one.
 -- Fills in what was written in between, then Row-Level Security on `versions` (docs/dev/ACCESS.md): an organization's
 -- request sees and writes its own rows' history, and a person's own (`users`, `basicdata`: no organization's) while
 -- the person is one of its members.

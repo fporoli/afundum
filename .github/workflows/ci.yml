@@ -45,6 +45,8 @@ jobs:
         with: { node-version: 24 }
       - run: npm install --workspaces || npm install
       - run: npm run build --workspaces
+      # Known vulnerabilities in the dependencies, high or critical (scripts/audit-deps.mjs).
+      - run: npm run audit:deps
       # The workspaces' tests, then each plugin's (scripts/plugins.mjs test).
       - run: npm test
       # Fails the build if a changelog doesn't apply cleanly to a fresh database.

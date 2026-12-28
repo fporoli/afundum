@@ -1076,7 +1076,7 @@ Generic per-record version history: one row per tracked
 number plus a full history of past actions.
 `organization_id` (174) is the recorded row's organization (`version_org(table, id)` reads it from that row,
 VersionsService writes it with every entry); none for a person's own rows (`users`, `basicdata`).
-Row-Level Security on it comes with 175, in the release after 174 (docs/dev/ACCESS.md).
+Row-Level Security on it is 175 (after 221 in the changelog; docs/dev/ACCESS.md).
 
 ```mermaid
 erDiagram

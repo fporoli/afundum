@@ -14,6 +14,7 @@ npm run dev:up             # Docker: pg + migrate + mailpit (+ dex with COMPOSE_
 npm run dev:seed           # demo data (infra/postgres/seeds/seed.sql)
 npm run build              # all workspaces
 npm test                   # all workspaces
+npm run audit:deps         # known vulnerabilities in the dependencies (CI fails from high; scripts/audit-deps.mjs)
 npm run dev:api            # build + start the API
 npm run dev:web            # Vite
 npm run dev:migrate        # apply Liquibase changelogs (Docker required)

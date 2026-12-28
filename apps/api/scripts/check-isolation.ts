@@ -22,7 +22,7 @@ const ROLE = 'app_tenant';
  * Tables with an organization_id that get RLS only in a later release (a deploy migrates while the API before it still
  * runs, docs/dev/ENVIRONMENTS.md), and the changeset that brings it. Remove the entry with that changeset.
  */
-const PENDING = new Map<string, string>([['public.versions', '175-versions-rls.sql, the release after 174']]);
+const PENDING = new Map<string, string>();
 /**
  * Tables whose rows without an organization are a person's (175: the history of the account and its "My data"): seen by
  * the organizations the person belongs to, and nowhere else. The condition picks those rows; `person` is the person.

@@ -28,7 +28,7 @@
 # An organization's backup holds only its rows: pg_dump runs as the role app_tenant with app.org_id set, so
 # Row-Level Security (docs/dev/ACCESS.md) shows it nothing else, and a new table is in it by itself (CI fails a
 # table with organization_id without RLS). Tables without RLS: Liquibase's and permissions whole (reference
-# data), organizations and those with organization_id (the history until 175) only the organization's rows,
+# data), organizations and those with organization_id only the organization's rows,
 # copied apart; the others not at all. The end-to-end encrypted data comes along as ciphertext with its wrapped
 # keys (docs/dev/BACKUP.md "The line"). Its parts, each encrypted on its own, so nothing plain touches the disk:
 #   manifest.age            format, organization, changesets, PostgreSQL version

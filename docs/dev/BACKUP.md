@@ -20,7 +20,7 @@ The instance's backups stay as they are, for the loss of a server.
 
 ## The line
 
-- In an organization's backup: its rows of every table with Row-Level Security, as `app_tenant` with its `app.org_id` sees them (docs/dev/ACCESS.md), so every module's tables come along without code of the module; its row of `organizations` and its history (`versions`, until 175 gives it RLS); its documents, encrypted at rest as they are; the sealed values sealed as they are (they open only on this installation, with its Key Vault).
+- In an organization's backup: its rows of every table with Row-Level Security, as `app_tenant` with its `app.org_id` sees them (docs/dev/ACCESS.md), so every module's tables come along without code of the module; its row of `organizations`; its history (`versions`, under RLS since 175); its documents, encrypted at rest as they are; the sealed values sealed as they are (they open only on this installation, with its Key Vault).
 - In it as ciphertext: whatever is encrypted end to end, the modules' vault objects (a case's file, transcript and assessment, a note somebody encrypted) and the confidential documents, with their wrapped keys and the groups' sealed keys.\
   The operator cannot read them; they open again only for those who hold the keys then (every read checks again, docs/VAULT.md).
 - Never taken back from it: logins, passwords, two-step secrets, sessions, tokens, personal links and roles (accounts are today's), issued invoices, and what had to be deleted (tombstones, below).

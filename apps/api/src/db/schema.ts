@@ -352,6 +352,11 @@ export const versions = pgTable("versions", {
 			foreignColumns: [organizations.id],
 			name: "versions_organization_id_fkey"
 		}).onDelete("cascade"),
+	pgPolicy("versions_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`((organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid) OR ((organization_id IS NULL) AND (source_table = ANY (ARRAY['users'::text, 'basicdata'::text])) AND (EXISTS ( SELECT 1
+   FROM organization_memberships m
+  WHERE (m.user_id = versions.source_table_uuid)))))`, withCheck: sql`((organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid) OR ((organization_id IS NULL) AND (source_table = ANY (ARRAY['users'::text, 'basicdata'::text])) AND (EXISTS ( SELECT 1
+   FROM organization_memberships m
+  WHERE (m.user_id = versions.source_table_uuid)))))`  }),
 	check("chk_versions_version_nr_positive", sql`version_nr >= 1`),
 ]);
 
