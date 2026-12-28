@@ -1,15 +1,18 @@
 // How reliably does the AI read the circumstances of a rulebook (docs/dev/AI.md "Rulebooks")? Asks the configured Azure
 // OpenAI deployment with the made-up cases of test/rulebooks/*.mjs, exactly the messages the app sends, and says which
 // verdicts come out wrong because of it, what it read differently from a person, and what it cost. No database, no real data. Costs a few centimes, so it is run by hand:
-//   node scripts/with-env.mjs dev node --conditions=source scripts/rulebook-eval.mjs [--runs 3] [--held-out] [--case text] [--json file]
+//   node scripts/with-env.mjs dev node --conditions=source scripts/rulebook-eval.mjs [--book maternity] [--runs 3] [--held-out] [--case text] [--json file]
 import { writeFileSync } from 'node:fs';
 import OpenAI from 'openai';
 import { azureOpenAiConfig } from '../apps/api/src/ai-client.ts';
-import { CH_YOUNG_WORKERS as book } from '../packages/shared/src/country/ch-rulebooks.ts';
+import { CH_MATERNITY, CH_YOUNG_WORKERS } from '../packages/shared/src/country/ch-rulebooks.ts';
 import { RULEBOOK_MAX_TOKENS, circumstanceMessages, parseCircumstances, rulebookFacts, rulebookVerdicts } from '../packages/shared/src/rulebook.ts';
-import { CASES, HELD_OUT, MONTH, mistakes, sessionsOf } from '../test/rulebooks/young-workers.mjs';
+import * as young from '../test/rulebooks/young-workers.mjs';
+import * as maternity from '../test/rulebooks/maternity.mjs';
 
 const arg = (name, fallback) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : fallback);
+const [book, { CASES, HELD_OUT, MONTH }] = arg('book', 'young') === 'maternity' ? [CH_MATERNITY, maternity] : [CH_YOUNG_WORKERS, young];
+const { mistakes, sessionsOf } = young;
 const config = azureOpenAiConfig();
 if (!config) throw new Error('AZURE_OPENAI_ENDPOINT, _KEY and _DEPLOYMENT are not set');
 const price = { input: Number(process.env.AZURE_OPENAI_CHF_PER_1M_INPUT) || 0, output: Number(process.env.AZURE_OPENAI_CHF_PER_1M_OUTPUT) || 0 };
@@ -39,7 +42,7 @@ async function worker() {
         messages: circumstanceMessages(book, c.context, MONTH.from.slice(0, 7)), response_format: { type: 'json_object' },
       });
       chf += ((done.usage?.prompt_tokens ?? 0) * price.input + (done.usage?.completion_tokens ?? 0) * price.output) / 1e6;
-      const known = parseCircumstances(done.choices[0]?.message?.content, book, c.context);
+      const known = parseCircumstances(done.choices[0]?.message?.content, book, c.context, MONTH.from.slice(0, 7));
       wrong = mistakes(c, rulebookVerdicts(book, facts, known));
       if (!c.known) other = [Object.entries(known).map(([key, k]) => `${key}=${JSON.stringify(k.value)}`).join(' ')];
       else other = book.circumstances.filter(({ key }) => JSON.stringify(known[key]?.value) !== JSON.stringify(c.known[key]))

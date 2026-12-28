@@ -5,7 +5,7 @@ import { addDays, weekdayIndex } from '../dates.ts';
 import { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 import { CH_WORKING_TIME_CHECKS } from './ch-working-time-act.ts';
 import { CH_INCAPACITY } from './ch-incapacity.ts';
-import { CH_YOUNG_WORKERS } from './ch-rulebooks.ts';
+import { CH_MATERNITY, CH_YOUNG_WORKERS } from './ch-rulebooks.ts';
 import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
 export const CANTONS = [
@@ -187,7 +187,7 @@ export const CH_LABOR_LAW: LaborLaw = {
     },
   },
   workingTimeChecks: CH_WORKING_TIME_CHECKS,
-  rulebooks: [CH_YOUNG_WORKERS],
+  rulebooks: [CH_YOUNG_WORKERS, CH_MATERNITY],
   // CO art. 324a (salary continuation in sickness) and art. 336c (protection against dismissal during incapacity).
   incapacity: CH_INCAPACITY,
 };

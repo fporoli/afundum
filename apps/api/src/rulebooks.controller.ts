@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { isIsoDate } from '@apensum/shared/worktime';
-import { rulebooks } from '@apensum/shared/country';
+import { rulebooks, type Rulebook } from '@apensum/shared/country';
 import { MAX_RULEBOOK_CONTEXT, confirmedCircumstances } from '@apensum/shared/rulebook';
 import { callerUserId } from './access';
 import { AuditService } from './audit.service';
@@ -41,6 +41,12 @@ export class RulebooksController {
     return { ok: true as const, book, range, callerId: found.callerId, person };
   }
 
+  /** The audit log says what was done, of whom only where the rulebook is for everyone of an age: else the entry would tell of a pregnancy. */
+  private log(orgId: string, a: { book: Rulebook; callerId: string; person: { id: string } }, action: string) {
+    const [type, id] = a.book.told ? ['organization', orgId] : ['user', a.person.id];
+    void this.audit.record(orgId, a.callerId, action, type, id).catch(() => {});
+  }
+
   /** The country's rulebooks with the people each is for in the month, of those the caller may know it of. */
   @Get()
   async list(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest, @Query('month') month?: string) {
@@ -49,11 +55,12 @@ export class RulebooksController {
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     const range = monthRange(month);
     if (!range) return { ok: false, error: 'invalid-month', rulebooks: [] };
-    const out: { key: string; people: { id: string; name: string }[] }[] = [];
+    const out: { key: string; people: { id: string; name: string; saved: boolean }[] }[] = [];
     for (const book of rulebooks(await orgCountry(db, orgId))) {
       const found = await this.service.people(db, orgId, callerId, book, range.from);
       if ('error' in found) return { ok: false, error: found.error, rulebooks: [] };
-      out.push({ key: book.key, people: found.people.map((p) => ({ id: p.id, name: p.name })) });
+      const saved = found.people.length ? await this.service.savedIds(db, orgId, book) : new Set<string>();
+      out.push({ key: book.key, people: found.people.map((p) => ({ id: p.id, name: p.name, saved: saved.has(p.id) })) });
     }
     return { ok: true, rulebooks: out };
   }
@@ -68,7 +75,7 @@ export class RulebooksController {
     const context = typeof body?.context === 'string' ? body.context.trim().slice(0, MAX_RULEBOOK_CONTEXT) : '';
     const result = await this.service.check(db, orgId, a.callerId, a.book, a.person, a.range.from, a.range.toExclusive, context, await this.service.saved(db, orgId, a.book, a.person.id));
     // That a check ran, never what it found or what was written.
-    void this.audit.record(orgId, a.callerId, 'rulebook.check', 'user', a.person.id).catch(() => {});
+    this.log(orgId, a, 'rulebook.check');
     return { ok: true, ...result };
   }
 
@@ -92,10 +99,11 @@ export class RulebooksController {
     const context = typeof body?.context === 'string' ? body.context.trim().slice(0, MAX_RULEBOOK_CONTEXT) : '';
     const known = confirmedCircumstances(body?.known, a.book, context);
     if (!Object.keys(known).length) return { ok: false, error: 'invalid-circumstances' };
+    if (a.book.told && !a.book.told.dates.some((key) => known[key])) return { ok: false, error: 'rulebook-date-missing' };
     const id = await this.service.save(db, orgId, a.callerId, a.book, a.person.id, context, known);
     // That something was saved, never what.
     void this.versions.record('rulebook_circumstances', id, 'update_delta', a.callerId, { organization_id: orgId, payload: 'changed' }).catch(() => {});
-    void this.audit.record(orgId, a.callerId, 'rulebook.save', 'user', a.person.id).catch(() => {});
+    this.log(orgId, a, 'rulebook.save');
     return { ok: true };
   }
 
@@ -108,7 +116,7 @@ export class RulebooksController {
     const id = await this.service.forget(db, orgId, a.book, a.person.id);
     if (id) {
       void this.versions.record('rulebook_circumstances', id, 'delete', a.callerId, { organization_id: orgId }).catch(() => {});
-      void this.audit.record(orgId, a.callerId, 'rulebook.delete', 'user', a.person.id).catch(() => {});
+      this.log(orgId, a, 'rulebook.delete');
     }
     return { ok: true };
   }

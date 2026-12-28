@@ -58,14 +58,14 @@ test('only people the caller may know the age of; the audit log says only that a
   const audits: unknown[][] = [];
   let checks = 0;
   const svc = {
-    people: async () => ({ callerId: 'me', people: [person] }),
+    people: async () => ({ callerId: 'me', people: [person] }), savedIds: async () => new Set(['u1']),
     saved: async () => null,
     check: async () => { checks++; return { known: { training: { value: 'none', quote: 'keine Lehre' } }, aiError: null, verdicts: [], checkedDays: 1, days: [] }; },
   };
   const country = { getDb: () => ({ select: () => ({ from: () => ({ where: async () => [{ country: 'CH' }] }) }), execute: async () => ({ rows: [{ country: 'CH' }] }) }) };
   const controller = new RulebooksController(country as never, svc as never, { record: async (...a: unknown[]) => { audits.push(a); } } as never, {} as never);
   const req = {} as never;
-  assert.deepEqual(await controller.list('org', req, '2026-03'), { ok: true, rulebooks: [{ key: 'youngWorkers', people: [{ id: 'u1', name: 'Lea' }] }] });
+  assert.deepEqual(await controller.list('org', req, '2026-03'), { ok: true, rulebooks: [{ key: 'youngWorkers', people: [{ id: 'u1', name: 'Lea', saved: true }] }, { key: 'maternity', people: [{ id: 'u1', name: 'Lea', saved: true }] }] });
   assert.equal((await controller.check('org', 'youngWorkers', req, { userId: 'u2', month: '2026-03' }) as { error?: string }).error, 'unknown-user');
   assert.equal((await controller.check('org', 'nope', req, { userId: 'u1', month: '2026-03' }) as { error?: string }).error, 'unknown-rulebook');
   assert.equal(checks, 0);
@@ -97,7 +97,7 @@ test('saving: only of people the caller may see, only what the text says, and no
   const kept: unknown[][] = [];
   const written: unknown[] = [];
   const svc = {
-    people: async () => ({ callerId: 'me', people: [person] }),
+    people: async () => ({ callerId: 'me', people: [person] }), savedIds: async () => new Set(['u1']),
     save: async (_db: unknown, ...a: unknown[]) => { kept.push(a); return 'row'; },
     forget: async () => null,
   };
@@ -129,7 +129,7 @@ test('the monthly pass tells only of a finding, only who may see the person, and
   const told: { recipientUserIds: string[]; sourceTableUuid: string }[] = [];
   const svc = {
     dropOutgrown: async () => 0,
-    unchecked: async () => people,
+    unchecked: async (_d: unknown, _o: unknown, b: { key: string }) => (b.key === 'youngWorkers' ? people : []),
     saved: async (_d: unknown, _o: unknown, _b: unknown, id: string) => { if (id === 'a') throw new Error('key lost'); return null; },
     check: async (_d: unknown, _o: unknown, callerId: unknown, _b: unknown, p: { id: string }) => {
       assert.equal(callerId, null);
@@ -150,4 +150,26 @@ test('the monthly pass tells only of a finding, only who may see the person, and
   assert.deepEqual(marked, ['b', 'c']);
   assert.deepEqual(told.map((n) => [n.sourceTableUuid, n.recipientUserIds]), [['c', ['hr']]]);
   assert.doesNotMatch(JSON.stringify(told), /unclear|sunday/);
+});
+
+test('a rulebook people are told in: the audit log names nobody, and without a date nothing is kept', async () => {
+  const audits: unknown[][] = [];
+  const kept: unknown[] = [];
+  const svc = {
+    people: async () => ({ callerId: 'me', people: [{ ...person, birthDate: null }] }), saved: async () => null, savedIds: async () => new Set(['u1']),
+    check: async () => ({ known: {}, verdicts: [] }), save: async (...a: unknown[]) => { kept.push(a); return 'row'; }, forget: async () => 'row',
+  };
+  const country = { getDb: () => ({ select: () => ({ from: () => ({ where: async () => [{ country: 'CH' }] }) }), execute: async () => ({ rows: [{ country: 'CH' }] }) }) };
+  const versions: unknown[] = [];
+  const controller = new RulebooksController(country as never, svc as never, { record: async (...a: unknown[]) => { audits.push(a); } } as never, { record: async (...a: unknown[]) => { versions.push(a); } } as never);
+  const req = {} as never;
+  const known = { nursing: { value: 'yes', quote: 'stillt' } };
+  assert.equal((await controller.save('org', 'maternity', 'u1', req, { month: '2026-03', context: 'steht den ganzen Tag', known: { standing: { value: 'mostly', quote: 'steht den ganzen Tag' } } }) as { error?: string }).error, 'rulebook-date-missing');
+  assert.equal(kept.length, 0);
+  const context = 'Geburt am 1. März 2026, stillt';
+  assert.equal((await controller.save('org', 'maternity', 'u1', req, { month: '2026-03', context, known: { ...known, birthDate: { value: '2026-03-01', quote: 'Geburt am 1. März 2026' } } })).ok, true);
+  await controller.check('org', 'maternity', req, { userId: 'u1', month: '2026-03', context });
+  await controller.forget('org', 'maternity', 'u1', req, '2026-03');
+  assert.deepEqual(audits.map((a) => a.slice(2)), [['rulebook.save', 'organization', 'org'], ['rulebook.check', 'organization', 'org'], ['rulebook.delete', 'organization', 'org']]);
+  assert.doesNotMatch(JSON.stringify([audits, versions]), /u1|maternity|stillt/);
 });

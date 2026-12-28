@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CH_YOUNG_WORKERS as book } from './country/ch-rulebooks.ts';
+import { CH_MATERNITY, CH_YOUNG_WORKERS as book } from './country/ch-rulebooks.ts';
 import { COUNTRY_PACKS, rulebooks } from './country/index.ts';
-import { circumstanceMessages, parseCircumstances, rulebookApplies, rulebookFacts, rulebookRange, rulebookVerdicts } from './rulebook.ts';
+import { circumstanceMessages, confirmedCircumstances, parseCircumstances, rulebookApplies, rulebookFacts, rulebookRange, rulebookStillFor, rulebookVerdicts } from './rulebook.ts';
 import { CASES, MONTH, knownOf, mistakes, sessionsOf } from '../../../test/rulebooks/young-workers.mjs';
+import * as maternity from '../../../test/rulebooks/maternity.mjs';
 
 const verdicts = (c) => rulebookVerdicts(book, rulebookFacts(book, sessionsOf(c), { ...MONTH, birthDate: c.birthDate, ...c.options }), knownOf(c));
 
@@ -23,6 +24,9 @@ test('a rulebook only names what it has, in the app\'s languages', () => {
         if (typeof wanted !== 'string') for (const o of wanted.not ?? wanted) assert.ok(c.options.some((x) => x.key === o), `${r.id}: ${key} ${o}`);
       }
     }
+    const dates = [...b.rules.flatMap((r) => (r.during ?? []).flatMap((s) => [s.from, s.until])).flatMap((x) => (x ? [x.date, x.orDate, x.expected] : [])), ...(b.told?.dates ?? [])];
+    for (const key of dates.filter(Boolean)) assert.equal(circumstances.get(key)?.kind, 'date', key);
+    assert.ok(b.told ? b.underAge === undefined : b.underAge > 0, b.key);
     for (const e of b.exceptions) for (const id of Object.keys(e.lifts)) assert.ok(b.rules.some((r) => r.id === id), `${e.id} lifts ${id}`);
     for (const t of [b.title, b.source, b.contextHint, ...b.circumstances.flatMap((c) => [c.label, ...(c.options ?? []).map((o) => o.label)])]) {
       assert.deepEqual(Object.keys(t).sort(), ['de', 'en', 'fr', 'it']);
@@ -65,15 +69,44 @@ test('parseCircumstances: only known keys and values, only with words that are i
     work: { quote: 'Kochlehre', value: 'cooking' },
     invented: { quote: 'Kochlehre', value: 'all' },
   });
-  assert.deepEqual(parseCircumstances(`\`\`\`json\n${answer}\n\`\`\``, book, text), {
+  assert.deepEqual(parseCircumstances(`\`\`\`json\n${answer}\n\`\`\``, book, text, '2026-03'), {
     training: { value: 'hospitality', quote: 'kochlehre efz' },
     schoolDays: { value: { all: false, weekdays: [1], dates: [] }, quote: 'Berufsschule am Dienstag' },
   });
-  assert.throws(() => parseCircumstances('sorry', book, text), /rulebook-unreadable/);
-  assert.throws(() => parseCircumstances('[]', book, text), /rulebook-unreadable/);
+  assert.throws(() => parseCircumstances('sorry', book, text, '2026-03'), /rulebook-unreadable/);
+  assert.throws(() => parseCircumstances('[]', book, text, '2026-03'), /rulebook-unreadable/);
 });
 
 test('the AI gets the text and the month, nothing of the person\'s record', () => {
   const [, user] = circumstanceMessages(book, 'x'.repeat(5000), '2026-03');
   assert.equal(user.content, `Monat: 2026-03 (Daten ohne Jahr sind in diesem Jahr)\nText:\n${'x'.repeat(1000)}`);
+});
+
+for (const c of maternity.CASES) test(`maternity: ${c.name}`, () => assert.deepEqual(
+  mistakes(c, rulebookVerdicts(CH_MATERNITY, rulebookFacts(CH_MATERNITY, sessionsOf(c), { ...maternity.MONTH, birthDate: null }), knownOf(c))), []));
+
+test('a date the text gives without a year is the nearest to the month, one with a year stays', () => {
+  const read = (text, date, month) => parseCircumstances(JSON.stringify({ dueDate: { value: date, quote: text } }), CH_MATERNITY, text, month).dueDate?.value;
+  assert.equal(read('Termin 14. März', '2026-03-14', '2026-11'), '2027-03-14');
+  assert.equal(read('Termin 14. März', '2026-03-14', '2026-02'), '2026-03-14');
+  assert.equal(read('Termin 28. Dezember', '2026-12-28', '2026-01'), '2025-12-28');
+  assert.equal(read('Termin 14. März 2026', '2026-03-14', '2026-11'), '2026-03-14');
+  assert.equal(read('Termin bald', 'bald', '2026-11'), undefined);
+  assert.equal(read('in der 24. Woche', '2026-07-24', '2026-03'), undefined);
+  assert.equal(read('due July 1st 2026', '2026-07-01', '2026-03'), '2026-07-01');
+  assert.equal(read('ET 02.04.26', '2026-04-02', '2026-03'), '2026-04-02');
+  const early = 'Termin 14. März 2027, stillt';
+  assert.deepEqual(Object.keys(parseCircumstances(JSON.stringify({ dueDate: { value: '2027-03-14', quote: 'Termin 14. März 2027' }, nursing: { value: 'yes', quote: 'stillt' } }), CH_MATERNITY, early, '2026-11')), ['dueDate']);
+});
+
+test('saved circumstances come back as they were, and a rulebook people are told in ends', () => {
+  const text = 'Termin 14. März 2027, steht den ganzen Tag';
+  const known = { dueDate: { value: '2027-03-14', quote: 'Termin 14. März 2027' }, standing: { value: 'mostly', quote: 'steht den ganzen Tag' } };
+  assert.deepEqual(confirmedCircumstances(JSON.parse(JSON.stringify(known)), CH_MATERNITY, text), known);
+  const days = { schoolDays: { value: { all: false, weekdays: [1], dates: ['2026-03-04'] }, quote: 'Dienstag' } };
+  assert.deepEqual(confirmedCircumstances(days, book, 'Schule am Dienstag'), days);
+  assert.deepEqual(confirmedCircumstances({ dueDate: { value: 'x', quote: 'Termin' } }, CH_MATERNITY, text), {});
+  assert.equal(rulebookStillFor(CH_MATERNITY, known, '2028-03-01'), true);
+  assert.equal(rulebookStillFor(CH_MATERNITY, known, '2028-04-01'), false);
+  assert.equal(rulebookStillFor(CH_MATERNITY, {}, '2026-01-01'), false);
 });

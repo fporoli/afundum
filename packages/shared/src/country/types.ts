@@ -241,6 +241,12 @@ export interface RulebookTest {
   weekWorkedOver?: number;
   /** The day's week has statutory extra time. */
   weekOvertime?: true;
+  /** Longer than the working day agreed (the schedule's; on a day off its week's longest) by more than this. */
+  agreedOver?: number;
+  /** At most this; to leave the days beyond to another rule. */
+  workedUpTo?: number;
+  /** The other conditions hold on more than so many days one after the other, the day the last of them. */
+  inRowOver?: number;
 }
 
 /**
@@ -250,18 +256,37 @@ export interface RulebookTest {
 export interface RulebookCircumstance {
   key: string;
   label: Texts;
-  /** `choice`: one of `options`; `days`: all days, weekdays or dates, or none. */
-  kind: 'choice' | 'days';
+  /** `choice`: one of `options`; `days`: all days, weekdays or dates, or none; `date`: one day. */
+  kind: 'choice' | 'days' | 'date';
   /** For the AI: what to look for (the rulebook's own language). */
   ask: string;
   /** A choice's values: `ask` for the AI, `label` for people. */
   options?: readonly { key: string; ask: string; label: Texts }[];
   /** Where nothing is said it counts as none (a permit, an event); absent = it stays unknown and what depends on it unclear. */
   otherwiseNone?: true;
+  /** Means something only once this date is told: without it, it is not taken from a text. */
+  after?: string;
 }
 
 /** What has to be the case, every one: a choice's value among these (or none of `not`); a day among the days, or the day after it. */
 export type RulebookCondition = Readonly<Record<string, readonly string[] | { not: readonly string[] } | 'day' | 'nextDay'>>;
+
+/** A day counted from one a person told (a circumstance of kind `date`). */
+export interface RulebookBound {
+  date: string;
+  days: number;
+  /** Where `date` is not told: this one stands in for it. */
+  orDate?: string;
+  /** Where `date` is not told: it has not come yet, unless this one has; then it is unclear. Without `expected` it is always unclear. */
+  expected?: string;
+}
+
+/** A stretch of days: from `from`, before `until` (a date not told has not come yet), while `only` holds. */
+export interface RulebookSpan {
+  from: RulebookBound;
+  until?: RulebookBound;
+  only?: RulebookCondition;
+}
 
 /** How far an exception goes; every limit given has to be kept. Times as in `RulebookTest`; counts include the day itself. */
 export interface RulebookLimits {
@@ -303,6 +328,8 @@ export interface RulebookRule extends RulebookText {
   when: readonly RulebookTest[];
   /** The rule is only for people and days this is the case for. */
   only?: RulebookCondition;
+  /** Only on the days of any of these. */
+  during?: readonly RulebookSpan[];
 }
 
 export interface RulebookException extends RulebookText {
@@ -326,8 +353,16 @@ export interface Rulebook {
   asOf: string;
   /** What to write about the person, as examples. */
   contextHint: Texts;
-  /** Whom it is for: people below this age (completed years). */
-  underAge: number;
+  /** Said beside the field, where something about writing it down matters. */
+  note?: Texts;
+  /** More for the AI on how to read a text, where the circumstances need it (the rulebook's own language). */
+  reading?: string;
+  /**
+   * Whom it is for: people below this age (completed years), or, where nothing recorded shows it (a pregnancy), those
+   * somebody saved one of these dates of, until so many days after the first one told.
+   */
+  underAge?: number;
+  told?: { dates: readonly string[]; days: number };
   /** The hours that count as night in its rules. */
   night: { fromHour: number; toHour: number };
   circumstances: readonly RulebookCircumstance[];

@@ -6,9 +6,14 @@
  * Young workers: ArG art. 29-31 and the ordinance on their protection (ArGV 5, SR 822.115, as of 1 April 2024), with the
  * trainings exempt from the permit for night and Sunday work (SR 822.115.4, as of 1 August 2022). The texts follow the
  * law's German wording, shortened to what recorded times can show; `url` is SECO's commentary on the article.
+ *
+ * Pregnant women and nursing mothers: ArG art. 35a and 35b (as of 1 September 2023), ArGV 1 art. 60 and 61 (as of
+ * 1 September 2024) and the maternity protection ordinance art. 14 (SR 822.111.52). Weeks and months are counted back
+ * from the due date (day 280); the law does not say how a month of pregnancy is counted, so it is one of four weeks,
+ * the earlier and more protective reading: the fourth begins 28 weeks before the due date, the sixth 20.
  */
 
-import type { Rulebook } from './types.ts';
+import type { Rulebook, RulebookBound, RulebookSpan } from './types.ts';
 
 const SECO = 'https://www.seco.admin.ch/dam/de/sd-web';
 const ART_7 = `${SECO}/fAo6LZ-lKql5/ArGV5-Artikel-07-SECO-AB-2010-DE.pdf`;
@@ -43,6 +48,7 @@ export const CH_YOUNG_WORKERS: Rulebook = {
     it: 'Per esempio: apprendistato di cuoco AFC, scuola professionale il martedì. Oppure: va ancora a scuola, lavoro estivo. Oppure: esiste un permesso per il lavoro domenicale.',
   },
   underAge: 18,
+  reading: 'Wer noch zur obligatorischen Schule geht oder nur einen Ferienjob oder eine Aushilfe hat, macht keine Lehre.',
   night: { fromHour: 22, toHour: 6 },
   circumstances: [
     {
@@ -392,4 +398,150 @@ export const CH_YOUNG_WORKERS: Rulebook = {
       more: true,
     },
   ],
+};
+
+const ARG_35A = `${SECO}/fsyBdtVcIG4w/ArG-Artikel-35a-SECO-AB-2025-DE.pdf`;
+const ARG_35B = `${SECO}/tSsT7owJMVBK/ArG-Artikel-35b-SECO-AB-2012-DE.pdf`;
+const ARGV1_60 = `${SECO}/QLaU4QNaOBUs/ArGV1-Art60-SECO-AB-2025-DE.pdf`;
+const ARGV1_61 = `${SECO}/r2zeffPCB-PL/ArGV1_art61_de.pdf`;
+const MUSCHV = `${SECO}/CndweErJ1OJF/ArGV2-Anhang2-MuSchuV-SECO-AB-2015-DE.pdf`;
+
+/** So many days from the due date; where only the birth is known, from that. */
+const due = (days: number): RulebookBound => ({ date: 'dueDate', orDate: 'birthDate', days });
+/** So many days from the birth; once the due date is past and no birth is told, that is unclear. */
+const birth = (days: number): RulebookBound => ({ date: 'birthDate', expected: 'dueDate', days });
+const PREGNANT: RulebookSpan = { from: due(-280), until: birth(0) };
+const NURSING: RulebookSpan = { from: birth(0), only: { nursing: ['yes'] } };
+const WEEK = 7;
+
+export const CH_MATERNITY: Rulebook = {
+  key: 'maternity',
+  title: { en: 'Pregnant women and nursing mothers', de: 'Schwangere und Stillende', fr: 'Femmes enceintes et mères qui allaitent', it: 'Donne incinte e madri che allattano' },
+  source: {
+    en: 'Labour Act art. 35a and 35b, ordinance 1 (ArGV 1) art. 60 and 61, maternity protection ordinance art. 14',
+    de: 'ArG Art. 35a und 35b, ArGV 1 Art. 60 und 61, Mutterschutzverordnung Art. 14',
+    fr: 'LTr art. 35a et 35b, OLT 1 art. 60 et 61, ordonnance sur la protection de la maternité art. 14',
+    it: "LL art. 35a e 35b, OLL 1 art. 60 e 61, ordinanza sulla protezione della maternità art. 14",
+  },
+  asOf: '2024-09-01',
+  contextHint: {
+    en: 'For example: due on 14 March 2027, sales, mostly on her feet. Or: gave birth on 3 November 2026, nursing, agrees to work.',
+    de: 'Zum Beispiel: Geburtstermin 14. März 2027, Verkauf, arbeitet meist im Stehen. Oder: Geburt am 3. November 2026, stillt, mit der Arbeit einverstanden.',
+    fr: 'Par exemple : terme prévu le 14 mars 2027, vente, travaille surtout debout. Ou : accouchement le 3 novembre 2026, allaite, d’accord de travailler.',
+    it: 'Per esempio: parto previsto il 14 marzo 2027, vendita, lavora soprattutto in piedi. Oppure: parto il 3 novembre 2026, allatta, consenziente a lavorare.',
+  },
+  note: {
+    en: 'Only write what the woman has told herself. What is saved is deleted automatically one year after the birth or due date.',
+    de: 'Nur eintragen, was die Frau selbst mitgeteilt hat. Gespeichertes wird ein Jahr nach der Geburt oder dem Geburtstermin automatisch gelöscht.',
+    fr: 'N’indiquer que ce que la femme a communiqué elle-même. Les données enregistrées sont supprimées automatiquement un an après l’accouchement ou le terme prévu.',
+    it: 'Indicare solo ciò che la donna ha comunicato personalmente. I dati salvati vengono eliminati automaticamente un anno dopo il parto o la data prevista.',
+  },
+  told: { dates: ['birthDate', 'dueDate'], days: 365 },
+  night: { fromHour: 20, toHour: 6 },
+  circumstances: [
+    {
+      key: 'dueDate', kind: 'date', label: { en: 'Due date', de: 'Geburtstermin', fr: 'Terme prévu', it: 'Data prevista del parto' },
+      ask: 'Der errechnete Termin der Geburt (Geburtstermin, ET, erwartet das Kind am ...). Nicht der Tag, an dem das Kind schon geboren ist, und nicht der Beginn des Urlaubs.',
+    },
+    {
+      key: 'birthDate', kind: 'date', otherwiseNone: true, label: { en: 'Birth', de: 'Geburt', fr: 'Accouchement', it: 'Parto' },
+      ask: 'Der Tag, an dem das Kind geboren wurde. Nur wenn die Geburt schon war.',
+    },
+    {
+      key: 'nursing', kind: 'choice', label: { en: 'Nursing', de: 'Stillen', fr: 'Allaitement', it: 'Allattamento' },
+      ask: 'Bekommt das geborene Kind Muttermilch (stillen, abpumpen, abgestillt)? Steht davon nichts im Text, lass die Angabe weg.', after: 'birthDate',
+      options: [
+        { key: 'yes', ask: 'sie stillt oder pumpt ab', label: { en: 'Yes', de: 'Ja', fr: 'Oui', it: 'Sì' } },
+        { key: 'no', ask: 'sie stillt nicht oder nicht mehr', label: { en: 'No', de: 'Nein', fr: 'Non', it: 'No' } },
+      ],
+    },
+    {
+      key: 'standing', kind: 'choice', label: { en: 'Work on her feet', de: 'Arbeit im Stehen', fr: 'Travail debout', it: 'Lavoro in piedi' },
+      ask: 'Arbeitet die Frau im Stehen? Nur wenn der Text etwas zum Stehen oder Sitzen sagt oder die Arbeit klar im Büro ist; aus dem Beruf allein schliesst du nicht auf Stehen.',
+      options: [
+        { key: 'mostly', ask: 'hauptsächlich oder den ganzen Tag im Stehen', label: { en: 'Mostly', de: 'Hauptsächlich', fr: 'Surtout', it: 'Soprattutto' } },
+        { key: 'limited', ask: 'im Stehen, aber höchstens vier Stunden am Tag', label: { en: 'At most 4 h a day', de: 'Höchstens 4 Std am Tag', fr: 'Au plus 4 h par jour', it: 'Al massimo 4 h al giorno' } },
+        { key: 'no', ask: 'sitzend, im Büro oder nur selten im Stehen', label: { en: 'No', de: 'Nein', fr: 'Non', it: 'No' } },
+      ],
+    },
+    {
+      key: 'consent', kind: 'choice', label: { en: 'Agrees to work before the 17th week after the birth', de: 'Einverstanden mit Arbeit vor der 17. Woche nach der Geburt', fr: 'D’accord de travailler avant la 17e semaine après l’accouchement', it: 'Consenso a lavorare prima della 17a settimana dopo il parto' },
+      ask: 'Ist die Frau einverstanden, nach der Geburt wieder zu arbeiten (früher zurückzukommen)? Ist das Kind noch nicht geboren, lass die Angabe weg.', after: 'birthDate',
+      options: [
+        { key: 'yes', ask: 'sie ist einverstanden oder hat es selbst gewünscht', label: { en: 'Yes', de: 'Ja', fr: 'Oui', it: 'Sì' } },
+        { key: 'no', ask: 'sie ist nicht einverstanden', label: { en: 'No', de: 'Nein', fr: 'Non', it: 'No' } },
+      ],
+    },
+    {
+      key: 'dayWork', kind: 'choice', label: { en: 'Equivalent work between 6:00 and 20:00', de: 'Gleichwertige Arbeit zwischen 6 und 20 Uhr', fr: 'Travail équivalent entre 6 h et 20 h', it: 'Lavoro equivalente tra le 6 e le 20' },
+      ask: 'Hat der Arbeitgeber der Frau statt der Arbeit am Abend oder in der Nacht eine gleichwertige Arbeit am Tag angeboten?',
+      options: [
+        { key: 'offered', ask: 'angeboten (auch wenn sie lieber am Abend oder in der Nacht arbeitet)', label: { en: 'Offered', de: 'Angeboten', fr: 'Proposé', it: 'Offerto' } },
+        { key: 'impossible', ask: 'es gibt keine solche Arbeit im Betrieb', label: { en: 'Not possible', de: 'Nicht möglich', fr: 'Pas possible', it: 'Non possibile' } },
+        { key: 'no', ask: 'nicht angeboten', label: { en: 'Not offered', de: 'Nicht angeboten', fr: 'Pas proposé', it: 'Non offerto' } },
+      ],
+    },
+  ],
+  rules: [
+    {
+      id: 'arg35a-3-ban', article: 'ArG Art. 35a Abs. 3', url: ARG_35A,
+      text: 'Wöchnerinnen dürfen während acht Wochen nach der Niederkunft nicht beschäftigt werden.',
+      when: [{ workedOver: 0 }],
+      during: [{ from: birth(1), until: birth(8 * WEEK + 1) }],
+    },
+    {
+      id: 'arg35a-3-consent', article: 'ArG Art. 35a Abs. 3', url: ARG_35A,
+      text: 'Wöchnerinnen dürfen nach den acht Wochen bis zur 16. Woche nach der Niederkunft nur mit ihrem Einverständnis beschäftigt werden.',
+      when: [{ workedOver: 0 }],
+      only: { consent: ['no'] },
+      during: [{ from: birth(8 * WEEK + 1), until: birth(16 * WEEK + 1) }],
+    },
+    {
+      id: 'arg35a-4', article: 'ArG Art. 35a Abs. 4', url: ARG_35A,
+      text: 'Schwangere Frauen dürfen ab der 8. Woche vor der Niederkunft zwischen 20 Uhr und 6 Uhr nicht beschäftigt werden.',
+      when: [{ night: true }],
+      during: [{ from: due(-8 * WEEK), until: birth(0) }],
+    },
+    {
+      id: 'arg35b-1', article: 'ArG Art. 35b Abs. 1', url: ARG_35B,
+      text: 'Der Arbeitgeber hat schwangeren Frauen, die zwischen 20 Uhr und 6 Uhr beschäftigt werden, nach Möglichkeit eine gleichwertige Arbeit zwischen 6 Uhr und 20 Uhr anzubieten. Diese Verpflichtung gilt auch für die Zeit zwischen der 8. und der 16. Woche nach der Niederkunft.',
+      when: [{ night: true }],
+      only: { dayWork: ['no'] },
+      during: [{ from: due(-280), until: due(-8 * WEEK) }, { from: birth(8 * WEEK + 1), until: birth(16 * WEEK + 1) }],
+    },
+    {
+      id: 'argv1-60-1-max', article: 'ArGV 1 Art. 60 Abs. 1', url: ARGV1_60,
+      text: 'Schwangere Frauen und stillende Mütter dürfen keinesfalls über 9 Stunden hinaus beschäftigt werden.',
+      when: [{ workedOver: 9 * H }],
+      during: [PREGNANT, NURSING],
+    },
+    {
+      id: 'argv1-60-1-agreed', article: 'ArGV 1 Art. 60 Abs. 1', url: ARGV1_60,
+      text: 'Schwangere Frauen und stillende Mütter dürfen nicht über die vereinbarte ordentliche Dauer der täglichen Arbeit hinaus beschäftigt werden.',
+      when: [{ agreedOver: 15, workedUpTo: 9 * H }],
+      during: [PREGNANT, NURSING],
+    },
+    {
+      id: 'argv1-61-1', article: 'ArGV 1 Art. 61 Abs. 1', url: ARGV1_61,
+      text: 'Bei hauptsächlich stehend zu verrichtender Tätigkeit ist schwangeren Frauen ab dem vierten Schwangerschaftsmonat eine tägliche Ruhezeit von 12 Stunden zu gewähren.',
+      when: [{ restUnder: 12 * H }],
+      only: { standing: ['mostly'] },
+      during: [{ from: due(-28 * WEEK), until: birth(0) }],
+    },
+    {
+      id: 'argv1-61-2', article: 'ArGV 1 Art. 61 Abs. 2', url: ARGV1_61,
+      text: 'Ab dem sechsten Schwangerschaftsmonat sind stehende Tätigkeiten auf insgesamt 4 Stunden pro Tag zu beschränken.',
+      when: [{ workedOver: 4 * H }],
+      only: { standing: ['mostly'] },
+      during: [{ from: due(-20 * WEEK), until: birth(0) }],
+    },
+    {
+      id: 'muschv-14', article: 'Mutterschutzverordnung Art. 14', url: MUSCHV,
+      text: 'Frauen dürfen während der gesamten Schwangerschaft und danach während der Stillzeit nicht Nacht- und Schichtarbeit leisten, wenn ein besonders gesundheitsbelastendes Schichtsystem vorliegt: eines mit mehr als drei hintereinander liegenden Nachtschichten.',
+      // A night shift: work past one o'clock.
+      when: [{ endAfter: 25 * H, inRowOver: 3 }],
+      during: [PREGNANT, NURSING],
+    },
+  ],
+  exceptions: [],
 };

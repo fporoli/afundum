@@ -12,7 +12,7 @@ import type { Locale } from './dictionaries';
 export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
   de: {
     'rulebook.understood': "So wurde dein Text verstanden",
-    'rulebook.understoodHelp': "Stimmt etwas nicht oder fehlt etwas, schreib es deutlicher und prüfe nochmals. Bewilligung, Anlass oder höhere Gewalt gelten als nicht vorhanden, wenn sie nicht erwähnt sind.",
+    'rulebook.understoodHelp': "Stimmt etwas nicht oder fehlt etwas, schreib es deutlicher und prüfe nochmals.",
     'rulebook.hint': "Das sind Hinweise, keine rechtliche Beurteilung. Geprüft werden nur die erfassten Zeiten und deine Angaben.",
     'errors.ai-org-limit-reached': "das monatliche KI-Limit deiner Organisation ist erreicht",
     'errors.ai-user-busy': "deine vorherige Frage an die KI läuft noch",

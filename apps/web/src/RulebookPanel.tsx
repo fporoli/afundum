@@ -25,6 +25,8 @@ interface Result {
   days: { date: string; sessions: { start: string; end: string }[]; worked: number }[];
 }
 
+interface Listed { id: string; name: string; saved: boolean }
+
 interface Saved { context: string; known: Record<string, KnownCircumstance>; confirmedOn: string | null }
 
 export interface RulebookFocus { key: string; month: string; person: string }
@@ -50,7 +52,7 @@ const clock = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).
 export default function RulebookPanel({ orgId, country, authHeaders, focus }: { orgId: string; country: string | null | undefined; authHeaders: () => Promise<Record<string, string>>; focus?: RulebookFocus | null }) {
   const { t } = useI18n();
   const [month, setMonth] = useState(() => focus?.month ?? addDays(`${todayInZone(orgTimeZone()).slice(0, 7)}-01`, -1).slice(0, 7));
-  const list = useApi<{ rulebooks: { key: string; people: { id: string; name: string }[] }[] }>(month ? `${API}/organizations/${orgId}/rulebooks?month=${month}` : null, authHeaders);
+  const list = useApi<{ rulebooks: { key: string; people: Listed[] }[] }>(month ? `${API}/organizations/${orgId}/rulebooks?month=${month}` : null, authHeaders);
   const books = rulebooks(country).flatMap((book) => {
     const people = list.data?.rulebooks?.find((r) => r.key === book.key)?.people ?? [];
     return people.length ? [{ book, people }] : [];
@@ -66,12 +68,12 @@ export default function RulebookPanel({ orgId, country, authHeaders, focus }: { 
       </Box>
       <ApiErrorAlert error={list.error} errorRef={list.errorRef} onRetry={list.reload} />
       {!list.loading && !list.error && books.length === 0 && <Typography variant="body2" color="text.secondary">{t('rulebook.nobody')}</Typography>}
-      {books.map(({ book, people }) => <RulebookCheck key={`${book.key} ${month}`} orgId={orgId} month={month} book={book} people={people} authHeaders={authHeaders} person={focus?.key === book.key && focus.month === month ? focus.person : ''} />)}
+      {books.map(({ book, people }) => <RulebookCheck key={`${book.key} ${month}`} orgId={orgId} month={month} book={book} people={people} authHeaders={authHeaders} person={focus?.key === book.key && focus.month === month ? focus.person : ''} changed={list.reload} />)}
     </Paper>
   );
 }
 
-function RulebookCheck({ orgId, month, book, people, authHeaders, person }: { orgId: string; month: string; book: Rulebook; people: { id: string; name: string }[]; authHeaders: () => Promise<Record<string, string>>; person: string }) {
+function RulebookCheck({ orgId, month, book, people, authHeaders, person, changed }: { orgId: string; month: string; book: Rulebook; people: Listed[]; authHeaders: () => Promise<Record<string, string>>; person: string; changed: () => Promise<unknown> }) {
   const { t, locale } = useI18n();
   const [userId, setUserId] = useState(people.length === 1 ? people[0].id : people.some((p) => p.id === person) ? person : '');
   const [context, setContext] = useState('');
@@ -104,7 +106,7 @@ function RulebookCheck({ orgId, month, book, people, authHeaders, person }: { or
     }
     if (method === 'DELETE') setContext('');
     setResult((r) => (method === 'PUT' && r ? { ...r, saved: true } : null));
-    await stored.reload();
+    await Promise.all([stored.reload(), changed()]);
   }
 
   async function check() {
@@ -126,6 +128,7 @@ function RulebookCheck({ orgId, month, book, people, authHeaders, person }: { or
   const label = (key: string) => packText(book.circumstances.find((c) => c.key === key)?.label ?? { en: key, de: key, fr: key, it: key }, locale);
   const value = (key: string, v: string | RulebookDays) => {
     if (typeof v === 'string') {
+      if (book.circumstances.find((c) => c.key === key)?.kind === 'date') return formatLocaleDate(v, locale);
       const option = book.circumstances.find((c) => c.key === key)?.options?.find((o) => o.key === v);
       return option ? packText(option.label, locale) : v;
     }
@@ -139,6 +142,8 @@ function RulebookCheck({ orgId, month, book, people, authHeaders, person }: { or
     if (v.limit) return t('rulebook.beyond', { article: exception.article, limit: t(`rulebook.limit.${v.limit.key}`, { value: TIMES.has(v.limit.key) ? clock(v.limit.allowed) : String(v.limit.allowed) }) });
     return `${t('rulebook.covered', { article: exception.article })}${exception.more ? ` ${t('rulebook.more')}` : ''}`;
   };
+  // What counts as none because the text does not say it.
+  const notSaid = result && book.circumstances.filter((c) => c.otherwiseNone && !result.known[c.key]).map((c) => packText(c.label, locale)).join(', ');
   const times = new Map(result?.days.map((d) => [d.date, d.sessions.map((s) => `${s.start}–${s.end}`).join(', ')]));
 
   return (
@@ -148,13 +153,14 @@ function RulebookCheck({ orgId, month, book, people, authHeaders, person }: { or
         <Typography variant="body2" color="text.secondary">{t('rulebook.source', { source: packText(book.source, locale), date: formatLocaleDate(book.asOf, locale) })}</Typography>
       </Box>
       <TextField select size="small" label={t('reports.person')} value={userId} onChange={(e) => { setUserId(e.target.value); setContext(''); setResult(null); }} sx={{ maxWidth: 320 }}>
-        {people.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
+        {[...people].sort((a, b) => Number(b.saved) - Number(a.saved)).map((p) => <MenuItem key={p.id} value={p.id}>{p.saved ? t('rulebook.personSaved', { name: p.name }) : p.name}</MenuItem>)}
       </TextField>
       <TextField
         multiline minRows={2} size="small" label={t('rulebook.context')} value={context} onChange={(e) => setContext(e.target.value)}
         placeholder={packText(book.contextHint, locale)} helperText={t('rulebook.contextHelp')}
         slotProps={{ htmlInput: { maxLength: MAX_RULEBOOK_CONTEXT }, inputLabel: { shrink: true } }}
       />
+      {book.note && <Typography variant="body2" color="text.secondary">{packText(book.note, locale)}</Typography>}
       <ApiErrorAlert error={stored.error} errorRef={stored.errorRef} onRetry={stored.reload} />
       {saved && (
         <Alert severity="info" action={<Button size="small" color="inherit" disabled={busy} onClick={() => setConfirmForget(true)}>{t('common.delete')}</Button>}>
@@ -179,7 +185,7 @@ function RulebookCheck({ orgId, month, book, people, authHeaders, person }: { or
               {Object.entries(result.known).map(([key, k]) => (
                 <Typography key={key} variant="body2">{label(key)}: <strong>{value(key, k.value)}</strong> <Box component="span" sx={{ color: 'text.secondary' }}>«{k.quote}»</Box></Typography>
               ))}
-              <Typography variant="caption" color="text.secondary">{t('rulebook.understoodHelp')}</Typography>
+              <Typography variant="caption" color="text.secondary">{t('rulebook.understoodHelp')}{notSaid && ` ${t('rulebook.notSaid', { what: notSaid })}`}</Typography>
               {!result.saved && context.trim() === checkedText && (
                 <Box sx={{ mt: 1 }}>
                   <Button variant="outlined" disabled={busy} onClick={() => void keep('PUT')}>{t('rulebook.save')}</Button>

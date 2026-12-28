@@ -11,7 +11,7 @@ import { addDays } from '../dates.ts';
 
 export type {
   BuiltInHoliday, CountryPack, ExtraTimeRules, IncapacityCase, IncapacityLaw, IncapacityRow, IncapacitySettings, IncapacityStatus, InsuranceStatus,
-  LaborLaw, Lang, PersonalData, PersonalNumber, RecordKeeping, Rulebook, RulebookAges, RulebookCircumstance, RulebookCondition, RulebookException, RulebookLimits, RulebookRule, RulebookTest, SicknessInsurance, Texts, TimeRecordingExemption,
+  LaborLaw, Lang, PersonalData, PersonalNumber, RecordKeeping, Rulebook, RulebookAges, RulebookBound, RulebookCircumstance, RulebookCondition, RulebookException, RulebookLimits, RulebookRule, RulebookSpan, RulebookTest, SicknessInsurance, Texts, TimeRecordingExemption,
   VacationLaw, VatKind, VatRates, WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding,
 } from './types.ts';
 export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
