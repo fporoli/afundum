@@ -11,40 +11,24 @@
  * - work on a Sunday (`sundayWork`) and on a public holiday (`holiday`), which the ARG allows only by exception.
  *
  * Not looked at: the normal working time and overtime by the contract or collective agreement, the Saturday afternoon
- * (§ 3 ARG), night workers' rights (§§ 12a ff. AZG), and the special rules of single trades and of the young.
+ * (§ 3 ARG), night workers' rights (§§ 12a ff. AZG), and the special rules of single trades.
+ * The young, pregnant women and nursing mothers have rulebooks of their own (at-rulebooks.ts).
  * Pure. Erasable TypeScript; relative imports name the `.ts` file.
  */
 
-import { addDays } from '../dates.ts';
-import { zonedTime, type TimeSpan } from '../zones.ts';
+import type { TimeSpan } from '../zones.ts';
 import type { WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding } from './types.ts';
-import { attendanceOf, averageFindings, breakFindings, dayFindingsOver, isSunday, minutesOn, restFindings, sortFindings, weekFindings, weeksOf, type Attendance } from './working-time.ts';
+import { attendanceOf, averageFindings, breakFindings, dayFindingsOver, isSunday, longestWeeklyRest, minutesOn, restFindings, sortFindings, weekFindings, weeksOf, type Attendance } from './working-time.ts';
 
 export const AT_CHECKS = ['dailyRest', 'breaks', 'dailyMaximum', 'weeklyLimit', 'weeklyAverage', 'weeklyRest', 'sundayWork', 'holiday'] as const;
 
-const HOUR = 3_600_000;
-const WEEKLY_REST_HOURS = 36;
+const WEEKLY_REST = 36 * 60;
 
-/**
- * The weeks without 36 hours of rest at a stretch, with the minutes missing. A rest that runs into the next week (Saturday
- * evening to Monday) counts in full for the week that has a day of it at least; one that has not ended is long enough.
- */
+/** The weeks without 36 hours of rest at a stretch, with the minutes missing. */
 function weeklyRestFindings(a: Attendance): WorkingTimeFinding[] {
-  const rests: [number, number][] = [];
-  let reach = -Infinity;
-  for (const s of a.closed) {
-    if (s.start > reach) rests.push([reach, s.start]);
-    reach = Math.max(reach, s.end);
-  }
-  rests.push([reach, Infinity]);
   return weeksOf(a).flatMap(({ monday, date }) => {
-    const from = zonedTime(monday, 0, a.o.timeZone).getTime();
-    const to = zonedTime(addDays(monday, 7), 0, a.o.timeZone).getTime();
-    const longest = Math.max(0, ...rests.map(([x, y]) => {
-      const inWeek = Math.min(y, to) - Math.max(x, from);
-      return inWeek >= 24 * HOUR ? y - x : inWeek;
-    }));
-    return longest < WEEKLY_REST_HOURS * HOUR ? [{ check: 'weeklyRest', date, minutes: Math.round((WEEKLY_REST_HOURS * HOUR - longest) / 60000) }] : [];
+    const longest = longestWeeklyRest(a, monday);
+    return longest < WEEKLY_REST ? [{ check: 'weeklyRest', date, minutes: Math.round(WEEKLY_REST - longest) }] : [];
   });
 }
 

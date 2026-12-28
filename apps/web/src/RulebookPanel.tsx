@@ -39,8 +39,9 @@ export function rulebookFocusOf(): RulebookFocus | null {
 }
 
 const COLORS = { against: 'error', unclear: 'warning', excepted: 'success' } as const;
-/** Limits that are a time of day; the others are a number. */
+/** Limits that are a time of day, and those that are a length in minutes, shown in hours; the others are a number. */
 const TIMES = new Set(['earliestStart', 'latestEnd']);
+const LENGTHS = new Set(['dayWorked', 'weekWorked', 'restAfter']);
 const clock = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 /**
@@ -135,11 +136,13 @@ function RulebookCheck({ orgId, month, book, people, authHeaders, person, change
     if (v.all) return t('rulebook.days.all');
     return [...v.weekdays.map(weekday), ...v.dates.map(day)].join(', ') || t('rulebook.days.none');
   };
+  const limitValue = ({ key, allowed }: NonNullable<RulebookVerdict['limit']>) => (
+    TIMES.has(key) ? clock(allowed) : LENGTHS.has(key) ? (allowed / 60).toLocaleString(regionalLocale(locale)) : String(allowed));
   const reason = (v: RulebookVerdict) => {
     if (v.status === 'unclear') return t('rulebook.missing', { what: v.missing.map(label).join(', ') });
     const exception = book.exceptions.find((e) => e.id === v.exception);
     if (!exception) return '';
-    if (v.limit) return t('rulebook.beyond', { article: exception.article, limit: t(`rulebook.limit.${v.limit.key}`, { value: TIMES.has(v.limit.key) ? clock(v.limit.allowed) : String(v.limit.allowed) }) });
+    if (v.limit) return t('rulebook.beyond', { article: exception.article, limit: t(`rulebook.limit.${v.limit.key}`, { value: limitValue(v.limit) }) });
     return `${t('rulebook.covered', { article: exception.article })}${exception.more ? ` ${t('rulebook.more')}` : ''}`;
   };
   // What counts as none because the text does not say it.

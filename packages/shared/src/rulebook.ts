@@ -12,7 +12,7 @@
  */
 
 import type { Rulebook, RulebookAges, RulebookBound, RulebookCondition, RulebookException, RulebookLimits, RulebookSpan, RulebookTest } from './country/types.ts';
-import { attendanceOf } from './country/working-time.ts';
+import { attendanceOf, longestWeeklyRest } from './country/working-time.ts';
 import { addDays, datesBetween, isIsoDate, weekdayIndex } from './dates.ts';
 import { legalOvertimeByDay, weekMaximum, weekStart, type WeekPlan } from './extraTime.ts';
 import { ageOn } from './vacation.ts';
@@ -40,6 +40,10 @@ export interface RulebookDay {
   longestBreak: number;
   /** Since the end of the last working day before; null = none known. */
   restBefore: number | null;
+  /** Until the next working day the sessions show; null = none known. */
+  restAfter: number | null;
+  /** Each break: its length, and the work done before it. */
+  breaks: { minutes: number; after: number }[];
   /** Work in the rulebook's night. */
   night: number;
   /** The Sundays, and holidays the law sets equal to them, its work falls on. */
@@ -54,6 +58,10 @@ export interface RulebookWeek {
   monday: string;
   worked: number;
   overtime: number;
+  /** The longest rest at a stretch, Infinity where none ends. */
+  rest: number;
+  /** The most calendar days without work one after the other, those of the weeks beside it included. */
+  freeDays: number;
 }
 
 export interface RulebookFacts {
@@ -112,7 +120,7 @@ export function rulebookFacts(book: Rulebook, sessions: readonly TimeSpan[], o: 
   const range = rulebookRange(o.from, o.toExclusive);
   const a = attendanceOf(sessions, { timeZone, from: range.from, toExclusive: range.toExclusive, maxWeeklyMinutes: o.maxWeeklyMinutes, yearLimitMinutes: 0, week: o.week });
   /** The hour a Sunday or a holiday equal to one begins at, else undefined. */
-  const sundayFrom = (day: string) => (weekdayIndex(day) === 6 ? 0 : o.week?.holidays.get(day)?.sundayFromHour);
+  const sundayFrom = (day: string) => (weekdayIndex(day) === 6 || book.isHoliday?.(day) ? 0 : o.week?.holidays.get(day)?.sundayFromHour);
 
   const agreedOn = (day: string): number | null => {
     if (!o.week) return null;
@@ -127,9 +135,13 @@ export function rulebookFacts(book: Rulebook, sessions: readonly TimeSpan[], o: 
     let longestBreak = 0;
     let reach = start;
     let night = 0;
+    let done = 0;
+    const breaks: RulebookDay['breaks'] = [];
     const sundays = new Set<string>();
     for (const s of day.sessions) {
       longestBreak = Math.max(longestBreak, (s.start - reach) / 60000);
+      if (s.start > reach) breaks.push({ minutes: Math.round((s.start - reach) / 60000), after: Math.round(done) });
+      done += (s.end - s.start) / 60000;
       reach = Math.max(reach, s.end);
       // The nights that begin the evening before, on the day, and on those a long session runs into.
       for (let evening = addDays(day.date, -1); evening <= zonedDate(new Date(s.end), timeZone); evening = addDays(evening, 1)) {
@@ -142,6 +154,7 @@ export function rulebookFacts(book: Rulebook, sessions: readonly TimeSpan[], o: 
         if (minutes >= 1 && fromHour !== undefined && s.end > zonedTime(d, fromHour, timeZone).getTime()) sundays.add(d);
       }
     }
+    const next = a.days[i + 1];
     const before = i > 0 ? Math.max(...a.days[i - 1].sessions.map((s) => s.end)) : null;
     return {
       date: day.date,
@@ -153,6 +166,8 @@ export function rulebookFacts(book: Rulebook, sessions: readonly TimeSpan[], o: 
       span: Math.round((end - start) / 60000),
       longestBreak: Math.round(longestBreak),
       restBefore: before === null ? null : Math.round((start - before) / 60000),
+      restAfter: next ? Math.round((next.sessions[0].start - end) / 60000) : null,
+      breaks,
       night: Math.round(night),
       sundays: [...sundays].sort(),
       beforeSunday: sundayFrom(addDays(day.date, 1)) !== undefined,
@@ -161,6 +176,18 @@ export function rulebookFacts(book: Rulebook, sessions: readonly TimeSpan[], o: 
   });
 
   const maximum = o.maxWeeklyMinutes === null ? null : weekMaximum(o.maxWeeklyMinutes, o.week, a.minutes);
+  const free = (day: string) => !(a.minutes.get(day) ?? 0);
+  /** The longest run of free days that has a day in the week; what is not recorded yet is free. */
+  const freeDays = (monday: string) => {
+    let longest = 0;
+    for (const day of datesBetween(monday, addDays(monday, 7)).filter(free)) {
+      let n = 1;
+      for (let d = addDays(day, -1); n < 7 && free(d); d = addDays(d, -1)) n++;
+      for (let d = addDays(day, 1); n < 7 && free(d); d = addDays(d, 1)) n++;
+      longest = Math.max(longest, n);
+    }
+    return longest;
+  };
   const weeks: RulebookWeek[] = [];
   for (let monday = weekStart(o.from); monday < o.toExclusive; monday = addDays(monday, 7)) {
     const next = addDays(monday, 7);
@@ -168,6 +195,8 @@ export function rulebookFacts(book: Rulebook, sessions: readonly TimeSpan[], o: 
       monday,
       worked: Math.round(datesBetween(monday, next).reduce((sum, d) => sum + (a.minutes.get(d) ?? 0), 0)),
       overtime: maximum === null ? 0 : Math.round([...legalOvertimeByDay(a.minutes, monday, next, maximum).values()].reduce((x, y) => x + y, 0)),
+      rest: longestWeeklyRest(a, monday),
+      freeDays: freeDays(monday),
     });
   }
   return { days: history.filter((d) => d.date >= o.from && rulebookApplies(book, o.birthDate, d.date)), history, weeks };
@@ -297,6 +326,23 @@ function inRow(t: RulebookTest, d: RulebookDay, history: readonly RulebookDay[])
   }
 }
 
+/** Whether there was work on each of these weekdays of the week before; a Saturday's shift into Sunday is work on both. */
+function workedWeekBefore(before: NonNullable<RulebookTest['weekBefore']>, d: RulebookDay, history: readonly RulebookDay[]): boolean {
+  const monday = addDays(weekStart(d.date), -7);
+  return before.days.every((i) => {
+    const date = addDays(monday, i);
+    const day = history.find((x) => x.date === date);
+    return before.endAfter === undefined ? !!day || history.some((x) => x.sundays.includes(date)) : !!day && day.end > before.endAfter;
+  });
+}
+
+function breakIsLate({ minutes, after }: NonNullable<RulebookTest['breakLate']>, d: RulebookDay): boolean {
+  const first = d.breaks.find((b) => b.minutes >= minutes);
+  return first !== undefined && first.after > after;
+}
+
+const inPartOfYear = (part: NonNullable<RulebookTest['outside']>, date: string) => date.slice(5) >= part.from && date.slice(5) <= part.until;
+
 function numbersAgainst(t: RulebookTest, d: RulebookDay, week: RulebookWeek | undefined, history: readonly RulebookDay[]): boolean {
   return (t.workedOver === undefined || d.worked > t.workedOver)
     && (t.spanOver === undefined || d.span > t.spanOver)
@@ -310,6 +356,12 @@ function numbersAgainst(t: RulebookTest, d: RulebookDay, week: RulebookWeek | un
     && (!t.weekOvertime || (week?.overtime ?? 0) > 0)
     && (t.agreedOver === undefined || (d.agreed !== null && d.worked > d.agreed + t.agreedOver))
     && (t.workedUpTo === undefined || d.worked <= t.workedUpTo)
+    && (!t.breakLate || breakIsLate(t.breakLate, d))
+    && (!t.weekdays || t.weekdays.includes(weekdayIndex(d.date)))
+    && (!t.weekBefore || workedWeekBefore(t.weekBefore, d, history))
+    && (t.weekRestUnder === undefined || (week !== undefined && week.rest < t.weekRestUnder))
+    && (t.weekFreeDaysUnder === undefined || (week !== undefined && week.freeDays < t.weekFreeDaysUnder))
+    && (!t.outside || !inPartOfYear(t.outside, d.date))
     && (t.inRowOver === undefined || inRow(t, d, history) > t.inRowOver);
 }
 
@@ -356,7 +408,12 @@ function reached(b: RulebookBound, known: KnownCircumstances, date: string): boo
 
 /** Whether a day is in a stretch, or what is missing to say. */
 function within(book: Rulebook, span: RulebookSpan, known: KnownCircumstances, date: string): boolean | string[] {
-  return all(reached(span.from, known, date), !(span.until && reached(span.until, known, date) === true), met(book, span.only, known, date));
+  const until = !span.until ? [] : 'date' in span.until ? [span.until] : span.until;
+  const ends = until.map((b) => {
+    const over = reached(b, known, date);
+    return Array.isArray(over) && b.expected === undefined ? over : over !== true;
+  });
+  return all(reached(span.from, known, date), ...ends, met(book, span.only, known, date));
 }
 
 function during(book: Rulebook, spans: readonly RulebookSpan[] | undefined, known: KnownCircumstances, date: string): boolean | string[] {
@@ -370,7 +427,9 @@ function during(book: Rulebook, spans: readonly RulebookSpan[] | undefined, know
 export type RulebookLimit = Exclude<keyof RulebookLimits, 'ages'>;
 
 /** The first limit of an exception a day goes beyond, or null. */
-function beyond(l: RulebookLimits, d: RulebookDay, history: readonly RulebookDay[]): RulebookLimit | null {
+function beyond(l: RulebookLimits, d: RulebookDay, week: RulebookWeek | undefined, history: readonly RulebookDay[]): RulebookLimit | null {
+  if (l.dayWorked !== undefined && d.worked > l.dayWorked) return 'dayWorked';
+  if (l.weekWorked !== undefined && (week?.worked ?? 0) > l.weekWorked) return 'weekWorked';
   const year = d.date.slice(0, 4);
   const until = history.filter((x) => x.date <= d.date);
   const nights = until.filter((x) => x.night > 0);
@@ -382,7 +441,10 @@ function beyond(l: RulebookLimits, d: RulebookDay, history: readonly RulebookDay
     if (!l.later || d.end > l.later.until) return 'latestEnd';
     if (inYear.filter((x) => x.end > (l.latestEnd as number)).length > l.later.perYear) return 'later';
   }
+  if (l.restAfter !== undefined && d.restAfter !== null && d.restAfter < l.restAfter) return 'restAfter';
   if (d.night > 0) {
+    if (l.noNightsInRow && nights.some((x) => x.date === addDays(d.date, -1))) return 'noNightsInRow';
+    if (l.nightsPerMonth !== undefined && nights.filter((x) => x.date.slice(0, 7) === d.date.slice(0, 7)).length > l.nightsPerMonth) return 'nightsPerMonth';
     if (l.nightsPerWeek !== undefined && nights.filter((x) => weekStart(x.date) === weekStart(d.date)).length > l.nightsPerWeek) return 'nightsPerWeek';
     if (l.nightsPerTwoMonths !== undefined && nights.filter((x) => x.date > addDays(d.date, -TWO_MONTHS)).length > l.nightsPerTwoMonths) return 'nightsPerTwoMonths';
     if (l.nightsPerYear !== undefined && inYear.length > l.nightsPerYear) return 'nightsPerYear';
@@ -391,6 +453,7 @@ function beyond(l: RulebookLimits, d: RulebookDay, history: readonly RulebookDay
     if (l.sundaysPerMonth !== undefined && sundays.filter((x) => x.slice(0, 7) === s.slice(0, 7)).length > l.sundaysPerMonth) return 'sundaysPerMonth';
     if (l.sundaysPerYear !== undefined && sundays.filter((x) => x.slice(0, 4) === year).length > l.sundaysPerYear) return 'sundaysPerYear';
     if (weekdayIndex(s) === 6) {
+      if (l.sundaysOnlyPerYear !== undefined && sundays.filter((x) => x.slice(0, 4) === year && weekdayIndex(x) === 6).length > l.sundaysOnlyPerYear) return 'sundaysOnlyPerYear';
       if (l.everySecondSunday && sundays.includes(addDays(s, -7))) return 'everySecondSunday';
     } else if (l.holidaysPerYear !== undefined && sundays.filter((x) => x.slice(0, 4) === year && weekdayIndex(x) !== 6).length > l.holidaysPerYear) return 'holidaysPerYear';
   }
@@ -434,7 +497,7 @@ export function rulebookVerdicts(book: Rulebook, facts: RulebookFacts, known: Kn
         const limits = e.lifts[rule.id]?.find((l) => inAges(l.ages, d.age));
         const holds = limits ? met(book, e.if, known, d.date) : false;
         if (!limits || holds === false) continue;
-        const key = beyond(limits, d, facts.history);
+        const key = beyond(limits, d, weeks.get(weekStart(d.date)), facts.history);
         if (holds === true && key) over = { exception: e.id, key, allowed: allowedBy(limits, key) };
         else if (holds === true) covered = e;
         else if (!key) for (const m of holds) missing.add(m);

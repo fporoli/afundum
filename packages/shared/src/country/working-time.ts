@@ -167,3 +167,23 @@ export const isSunday = (day: string): boolean => weekdayIndex(day) === 6;
 export function sortFindings<T extends WorkingTimeFinding>(findings: T[], checks: readonly string[]): T[] {
   return findings.sort((a, b) => (a.date === b.date ? checks.indexOf(a.check) - checks.indexOf(b.check) : a.date < b.date ? -1 : 1));
 }
+
+/**
+ * The longest rest at a stretch of the week that begins on a Monday, in minutes. One that runs into the next week
+ * (Saturday evening to Monday) counts in full for the week that has a day of it at least; one that has not ended is
+ * long enough.
+ */
+export function longestWeeklyRest(a: Attendance, monday: string): number {
+  const from = zonedTime(monday, 0, a.o.timeZone).getTime();
+  const to = zonedTime(addDays(monday, 7), 0, a.o.timeZone).getTime();
+  let longest = 0;
+  let reach = -Infinity;
+  for (const s of [...a.closed, { start: Infinity, end: Infinity }]) {
+    if (s.start > reach) {
+      const inWeek = Math.min(s.start, to) - Math.max(reach, from);
+      longest = Math.max(longest, inWeek >= 24 * 3_600_000 ? s.start - reach : inWeek);
+    }
+    reach = Math.max(reach, s.end);
+  }
+  return longest / 60000;
+}

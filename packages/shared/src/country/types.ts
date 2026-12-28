@@ -247,6 +247,18 @@ export interface RulebookTest {
   workedUpTo?: number;
   /** The other conditions hold on more than so many days one after the other, the day the last of them. */
   inRowOver?: number;
+  /** The first break of so many minutes at least comes only after more than `after` minutes of work. */
+  breakLate?: { minutes: number; after: number };
+  /** The day is one of these weekdays (0 = Monday). */
+  weekdays?: readonly number[];
+  /** There was work on each of these weekdays of the week before, on each past `endAfter` where that is given. */
+  weekBefore?: { days: readonly number[]; endAfter?: number };
+  /** The day's week has no rest at a stretch as long as this (`longestWeeklyRest`). */
+  weekRestUnder?: number;
+  /** The day's week has fewer calendar days without work one after the other; a run into the next week counts in full. */
+  weekFreeDaysUnder?: number;
+  /** Not in this part of the year, both days ('MM-DD') included. */
+  outside?: { from: string; until: string };
 }
 
 /**
@@ -264,7 +276,7 @@ export interface RulebookCircumstance {
   options?: readonly { key: string; ask: string; label: Texts }[];
   /** Where nothing is said it counts as none (a permit, an event); absent = it stays unknown and what depends on it unclear. */
   otherwiseNone?: true;
-  /** Means something only once this date is told: without it, it is not taken from a text. */
+  /** Means something only once this other one is told: without it, it is not taken from a text. */
   after?: string;
 }
 
@@ -284,7 +296,8 @@ export interface RulebookBound {
 /** A stretch of days: from `from`, before `until` (a date not told has not come yet), while `only` holds. */
 export interface RulebookSpan {
   from: RulebookBound;
-  until?: RulebookBound;
+  /** Several: the first reached ends it. One that needs a date nobody told (no `expected`) leaves the days unclear. */
+  until?: RulebookBound | readonly RulebookBound[];
   only?: RulebookCondition;
 }
 
@@ -297,13 +310,23 @@ export interface RulebookLimits {
   latestEnd?: number;
   /** Beyond `latestEnd` up to `until`, on so many days a year. */
   later?: { until: number; perYear: number };
+  /** Work on the day, and in its week. */
+  dayWorked?: number;
+  weekWorked?: number;
+  /** Rest after the day, at least; counted only where the next working day is known. */
+  restAfter?: number;
   nightsPerWeek?: number;
+  nightsPerMonth?: number;
+  /** No night right after another. */
+  noNightsInRow?: true;
   /** In the 61 days up to the day. */
   nightsPerTwoMonths?: number;
   nightsPerYear?: number;
   /** Sundays and holidays equal to them. */
   sundaysPerMonth?: number;
   sundaysPerYear?: number;
+  /** Sundays alone, holidays not counted. */
+  sundaysOnlyPerYear?: number;
   /** Not the Sunday after a Sunday with work. */
   everySecondSunday?: true;
   /** Holidays not falling on a Sunday. */
@@ -365,6 +388,8 @@ export interface Rulebook {
   told?: { dates: readonly string[]; days: number };
   /** The hours that count as night in its rules. */
   night: { fromHour: number; toHour: number };
+  /** The public holidays its rules treat like Sundays, where the law does so only here; absent = those the pack marks (`sundayFromHour`). */
+  isHoliday?: (day: string) => boolean;
   circumstances: readonly RulebookCircumstance[];
   rules: readonly RulebookRule[];
   exceptions: readonly RulebookException[];

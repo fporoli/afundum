@@ -1,18 +1,25 @@
 // How reliably does the AI read the circumstances of a rulebook (docs/dev/AI.md "Rulebooks")? Asks the configured Azure
 // OpenAI deployment with the made-up cases of test/rulebooks/*.mjs, exactly the messages the app sends, and says which
 // verdicts come out wrong because of it, what it read differently from a person, and what it cost. No database, no real data. Costs a few centimes, so it is run by hand:
-//   node scripts/with-env.mjs dev node --conditions=source scripts/rulebook-eval.mjs [--book maternity] [--runs 3] [--held-out] [--case text] [--json file]
+//   node scripts/with-env.mjs dev node --conditions=source scripts/rulebook-eval.mjs [--country AT] [--book maternity] [--runs 3] [--held-out] [--case text] [--json file]
 import { writeFileSync } from 'node:fs';
 import OpenAI from 'openai';
 import { azureOpenAiConfig } from '../apps/api/src/ai-client.ts';
-import { CH_MATERNITY, CH_YOUNG_WORKERS } from '../packages/shared/src/country/ch-rulebooks.ts';
+import { rulebooks } from '../packages/shared/src/country/index.ts';
 import { RULEBOOK_MAX_TOKENS, circumstanceMessages, parseCircumstances, rulebookFacts, rulebookVerdicts } from '../packages/shared/src/rulebook.ts';
 import * as young from '../test/rulebooks/young-workers.mjs';
 import * as maternity from '../test/rulebooks/maternity.mjs';
+import * as youngAt from '../test/rulebooks/young-workers-at.mjs';
+import * as maternityAt from '../test/rulebooks/maternity-at.mjs';
 
 const arg = (name, fallback) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : fallback);
-const [book, { CASES, HELD_OUT, MONTH }] = arg('book', 'young') === 'maternity' ? [CH_MATERNITY, maternity] : [CH_YOUNG_WORKERS, young];
+const country = arg('country', 'CH');
+const wantedBook = arg('book', 'young') === 'maternity' ? 'maternity' : 'youngWorkers';
+const cases = { CH: { youngWorkers: young, maternity }, AT: { youngWorkers: youngAt, maternity: maternityAt } }[country][wantedBook];
+const book = rulebooks(country).find((b) => b.key === wantedBook);
+const { CASES, HELD_OUT, MONTH } = cases;
 const { mistakes, sessionsOf } = young;
+const monthOf = (c) => (c.month?.from ?? MONTH.from).slice(0, 7);
 const config = azureOpenAiConfig();
 if (!config) throw new Error('AZURE_OPENAI_ENDPOINT, _KEY and _DEPLOYMENT are not set');
 const price = { input: Number(process.env.AZURE_OPENAI_CHF_PER_1M_INPUT) || 0, output: Number(process.env.AZURE_OPENAI_CHF_PER_1M_OUTPUT) || 0 };
@@ -27,7 +34,7 @@ let chf = 0;
 async function worker() {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
     const { c, run } = job;
-    const facts = rulebookFacts(book, sessionsOf(c), { ...MONTH, birthDate: c.birthDate });
+    const facts = rulebookFacts(book, sessionsOf(c), { ...MONTH, ...c.month, birthDate: c.birthDate ?? null });
     if (!c.context) {
       // Nothing written, nothing to read: the app asks no AI either.
       results.push({ name: c.name, run, wrong: mistakes(c, rulebookVerdicts(book, facts, {})), other: [], seconds: 0, asked: false });
@@ -39,10 +46,10 @@ async function worker() {
     try {
       const done = await client.chat.completions.create({
         model: config.deployment, max_completion_tokens: RULEBOOK_MAX_TOKENS * (reasoning ? 3 : 1), ...(reasoning ? { reasoning_effort: reasoning } : {}),
-        messages: circumstanceMessages(book, c.context, MONTH.from.slice(0, 7)), response_format: { type: 'json_object' },
+        messages: circumstanceMessages(book, c.context, monthOf(c)), response_format: { type: 'json_object' },
       });
       chf += ((done.usage?.prompt_tokens ?? 0) * price.input + (done.usage?.completion_tokens ?? 0) * price.output) / 1e6;
-      const known = parseCircumstances(done.choices[0]?.message?.content, book, c.context, MONTH.from.slice(0, 7));
+      const known = parseCircumstances(done.choices[0]?.message?.content, book, c.context, monthOf(c));
       wrong = mistakes(c, rulebookVerdicts(book, facts, known));
       if (!c.known) other = [Object.entries(known).map(([key, k]) => `${key}=${JSON.stringify(k.value)}`).join(' ')];
       else other = book.circumstances.filter(({ key }) => JSON.stringify(known[key]?.value) !== JSON.stringify(c.known[key]))

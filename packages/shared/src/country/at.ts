@@ -4,6 +4,7 @@
 
 import { addDays } from '../dates.ts';
 import { AT_INCAPACITY } from './at-incapacity.ts';
+import { atRulebooks } from './at-rulebooks.ts';
 import { atWorkingTimeChecks } from './at-working-time.ts';
 import { easterSunday, fixedDate } from './calendar.ts';
 import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
@@ -71,15 +72,19 @@ export function austrianHolidays(year: number): BuiltInHoliday[] {
   return RULES.map((r) => ({ date: r.date(year), key: r.key, fraction: 1 })).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+const isAustrianHoliday = (day: string) => austrianHolidays(Number(day.slice(0, 4))).some((h) => h.date === day);
+
 const RECORD_SOURCE = '§ 26 AZG, OGH 9 ObA 103/18i';
 
 /**
  * Recording working time: § 26 AZG; the records are kept at least a year (OGH 9 ObA 103/18i), no deadline for an entry.
  * Outside the Act: senior executives and others with autonomous decisions whose working time is not measured (§ 1
- * Abs. 2 Z 8 AZG). The checks of working and rest time: at-working-time.ts; sick pay (EFZG, AngG): at-incapacity.ts.
+ * Abs. 2 Z 8 AZG). The checks of working and rest time: at-working-time.ts; sick pay (EFZG, AngG): at-incapacity.ts;
+ * the young, pregnant women and nursing mothers: at-rulebooks.ts.
  */
 export const AT_LABOR_LAW: LaborLaw = {
-  workingTimeChecks: atWorkingTimeChecks((day) => austrianHolidays(Number(day.slice(0, 4))).some((h) => h.date === day)),
+  workingTimeChecks: atWorkingTimeChecks(isAustrianHoliday),
+  rulebooks: atRulebooks(isAustrianHoliday),
   incapacity: AT_INCAPACITY,
   recordKeeping: {
     retentionYears: 1,

@@ -5,6 +5,10 @@ import { COUNTRY_PACKS, rulebooks } from './country/index.ts';
 import { circumstanceMessages, confirmedCircumstances, parseCircumstances, rulebookApplies, rulebookFacts, rulebookRange, rulebookStillFor, rulebookVerdicts } from './rulebook.ts';
 import { CASES, MONTH, knownOf, mistakes, sessionsOf } from '../../../test/rulebooks/young-workers.mjs';
 import * as maternity from '../../../test/rulebooks/maternity.mjs';
+import * as youngAt from '../../../test/rulebooks/young-workers-at.mjs';
+import * as maternityAt from '../../../test/rulebooks/maternity-at.mjs';
+
+const [AT_YOUNG_WORKERS, AT_MATERNITY] = rulebooks('AT');
 
 const verdicts = (c) => rulebookVerdicts(book, rulebookFacts(book, sessionsOf(c), { ...MONTH, birthDate: c.birthDate, ...c.options }), knownOf(c));
 
@@ -24,7 +28,7 @@ test('a rulebook only names what it has, in the app\'s languages', () => {
         if (typeof wanted !== 'string') for (const o of wanted.not ?? wanted) assert.ok(c.options.some((x) => x.key === o), `${r.id}: ${key} ${o}`);
       }
     }
-    const dates = [...b.rules.flatMap((r) => (r.during ?? []).flatMap((s) => [s.from, s.until])).flatMap((x) => (x ? [x.date, x.orDate, x.expected] : [])), ...(b.told?.dates ?? [])];
+    const dates = [...b.rules.flatMap((r) => (r.during ?? []).flatMap((s) => [s.from, s.until].flat())).flatMap((x) => (x ? [x.date, x.orDate, x.expected] : [])), ...(b.told?.dates ?? [])];
     for (const key of dates.filter(Boolean)) assert.equal(circumstances.get(key)?.kind, 'date', key);
     assert.ok(b.told ? b.underAge === undefined : b.underAge > 0, b.key);
     for (const e of b.exceptions) for (const id of Object.keys(e.lifts)) assert.ok(b.rules.some((r) => r.id === id), `${e.id} lifts ${id}`);
@@ -85,6 +89,11 @@ test('the AI gets the text and the month, nothing of the person\'s record', () =
 for (const c of maternity.CASES) test(`maternity: ${c.name}`, () => assert.deepEqual(
   mistakes(c, rulebookVerdicts(CH_MATERNITY, rulebookFacts(CH_MATERNITY, sessionsOf(c), { ...maternity.MONTH, birthDate: null }), knownOf(c))), []));
 
+for (const [title, b, { CASES: cases, MONTH: month }] of [['young workers, Austria', AT_YOUNG_WORKERS, youngAt], ['maternity, Austria', AT_MATERNITY, maternityAt]]) {
+  for (const c of cases) test(`${title}: ${c.name}`, () => assert.deepEqual(
+    mistakes(c, rulebookVerdicts(b, rulebookFacts(b, sessionsOf(c), { ...month, ...c.month, birthDate: c.birthDate ?? null }), knownOf(c))), []));
+}
+
 test('a date the text gives without a year is the nearest to the month, one with a year stays', () => {
   const read = (text, date, month) => parseCircumstances(JSON.stringify({ dueDate: { value: date, quote: text } }), CH_MATERNITY, text, month).dueDate?.value;
   assert.equal(read('Termin 14. März', '2026-03-14', '2026-11'), '2027-03-14');
@@ -109,4 +118,11 @@ test('saved circumstances come back as they were, and a rulebook people are told
   assert.equal(rulebookStillFor(CH_MATERNITY, known, '2028-03-01'), true);
   assert.equal(rulebookStillFor(CH_MATERNITY, known, '2028-04-01'), false);
   assert.equal(rulebookStillFor(CH_MATERNITY, {}, '2026-01-01'), false);
+});
+
+test('limits of an exception: ten hours at most, and what the message says was allowed', () => {
+  const c = { birthDate: '2009-01-01', days: { '2026-03-10': ['07:00-12:00', '12:30-18:00'] }, known: { training: 'apprentice', sector: 'other', distribution: 'none', travel: { all: true, weekdays: [], dates: [] } } };
+  const facts = rulebookFacts(AT_YOUNG_WORKERS, sessionsOf(c), { ...youngAt.MONTH, birthDate: c.birthDate });
+  const [day] = rulebookVerdicts(AT_YOUNG_WORKERS, facts, knownOf(c)).filter((v) => v.rule === 'kjbg11-1-day');
+  assert.deepEqual([day.status, day.exception, day.limit], ['against', 'kjbg11-3a', { key: 'dayWorked', allowed: 600 }]);
 });
