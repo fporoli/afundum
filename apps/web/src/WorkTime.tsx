@@ -29,6 +29,7 @@ import {
 import { Button } from './Button';
 import BalanceOverview from './BalanceOverview';
 import { useI18n } from './i18n';
+import { packText, type Texts } from '@apensum/shared/country';
 import { formatDurationMinutes, formatLocaleDate, formatLocaleDateTime, formatSignedMinutes, formatWeekdayDate, regionalLocale } from './localeFormat';
 import { CollapsibleCard, ConfirmDialog, PageHeader, PersonPicker, TableEmptyRow } from './components';
 import { LateReasonDialog } from './LateReasonDialog';
@@ -72,6 +73,8 @@ interface DayContext {
   holiday: Holiday | null;
   overlaps: string[];
   findings: { check: string; minutes: number; after?: boolean }[];
+  /** The law the findings come from, in each language. */
+  law?: Texts | null;
 }
 
 function formatTime(iso: string | null, locale: string): string {
@@ -502,7 +505,7 @@ export default function WorkTime({ orgId, userId, authHeaders, onWorkTimeChanged
       try {
         const res = await fetch(`${API}/organizations/${orgId}/users/${personId}/work-time/day?${q}`, { headers: await authHeaders() });
         const data = await res.json();
-        if (!cancelled && data?.ok) setDayContext({ entries: data.entries ?? [], absences: data.absences ?? [], holiday: data.holiday ?? null, overlaps: data.overlaps ?? [], findings: data.findings ?? [] });
+        if (!cancelled && data?.ok) setDayContext({ entries: data.entries ?? [], absences: data.absences ?? [], holiday: data.holiday ?? null, overlaps: data.overlaps ?? [], findings: data.findings ?? [], law: data.law ?? null });
       } catch { /* offline: nothing under the dialog */ }
     }, 250);
     return () => {
@@ -1015,7 +1018,7 @@ function DayPanel({ context, date, homeOfficeEnabled, absenceLabel }: {
           }
         >
           <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: '30px' }}>
-            {t('workTime.actHintsCount', { count: String(context.findings.length) })}
+            {t('workTime.actHintsCount', { law: context.law ? packText(context.law, locale) : t('reports.report.workingTimeAct'), count: String(context.findings.length) })}
           </Typography>
           <Collapse in={hintsOpen} unmountOnExit>
             <Box component="ul" sx={{ m: 0, mb: 0.5, pl: 2.5 }}>

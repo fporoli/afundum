@@ -84,7 +84,7 @@ export interface VacationLaw {
 
 /** A check of recorded attendance against the country's working-time law, on a local day. */
 export interface WorkingTimeFinding {
-  /** Which rule (`dailyRest`, `breaks`, …): the web names it by `reports.act.<check>`. */
+  /** Which rule (`dailyRest`, `breaks`, …): the web names it by `reports.check.<check>` and `workTime.act.<check>`. */
   check: string;
   /** The local day concerned ('YYYY-MM-DD'): the working day, the week's Monday, the day a limit was passed. */
   date: string;
@@ -97,13 +97,15 @@ export interface WorkingTimeCheckOptions {
   /** Days reported: [from, toExclusive). Sessions from before `from` are used as context. */
   from: string;
   toExclusive: string;
-  /** The organization's statutory weekly maximum and yearly limit for extra time (`extraTime`). */
-  maxWeeklyMinutes: number;
+  /** The organization's statutory weekly maximum and yearly limit for extra time (`extraTime`); null, and the limit then not read, where the country has none. */
+  maxWeeklyMinutes: number | null;
   yearLimitMinutes: number;
 }
 
 /** The country's checks: closed sessions (`start`/`end` instants) in, findings out, sorted by date. */
 export interface WorkingTimeChecks {
+  /** The law they follow, as the day editor's hints name it. */
+  law: Texts;
   /** Every check it can find, in the order findings of one day are listed. */
   checks: readonly string[];
   /** Checks the day editor leaves to the whole day's sessions (night and Sunday work: a shift brings its hours along). */
@@ -175,6 +177,10 @@ export interface IncapacityStatus {
   exhaustedOn: string | null;
   /** Accident days in the service year. */
   accidentDays: number;
+  /** Where the law pays accidents (at work) from days of their own: those of the service year; absent = none. */
+  accidentEntitledDays?: number;
+  /** Where the law adds days at half pay after the full ones (`entitledDays`): how many, how many are left, and the day they ran out. */
+  halfPay?: { entitledDays: number; remainingDays: number; exhaustedOn: string | null };
   /** Cases of the last 12 months, newest first. */
   cases: IncapacityCase[];
   /** The protection period in force on the day. */
@@ -183,14 +189,16 @@ export interface IncapacityStatus {
 
 /**
  * Salary continuation in sickness and protection against dismissal during incapacity (Switzerland: CO art. 324a and
- * 336c, `country/ch-incapacity.ts`). Worked out from the start date, the last day of probation and the approved
+ * 336c, `country/ch-incapacity.ts`; `at-incapacity.ts`, `li-incapacity.ts`). Worked out from the start date, the last day of probation and the approved
  * sickness and accident absences; nothing is stored.
  */
 export interface IncapacityLaw {
   /** The scales an organization chooses from, the first the default (Switzerland: the Bern, Zurich and Basel scales). */
   scales: readonly { key: string; label: Texts }[];
-  /** An insurance that replaces the scale: its defaults, its limits and the window its days are counted in. */
-  insurance: { defaults: SicknessInsurance; minPercent: number; maxWaitingDays: number; windowDays: number; label: Texts; hint: Texts } | null;
+  /** An insurance that replaces the scale: its defaults, its limits and the window its days are counted in; `compulsory`: the law asks for it, so there is no going without. */
+  insurance: { defaults: SicknessInsurance; minPercent: number; maxWaitingDays: number; windowDays: number; compulsory?: true; label: Texts; hint: Texts } | null;
+  /** false: the country knows no protection against dismissal in sickness (its status then never has one). */
+  protection?: false;
   status(start: string, rows: readonly IncapacityRow[], settings: IncapacitySettings, date: string, probationUntil: string | null): IncapacityStatus;
   /** The rules in a few words with their law, for the settings' note. */
   summary: Texts;
@@ -203,8 +211,8 @@ export interface LaborLaw {
   vacation?: VacationLaw;
   /**
    * The country's checks of recorded attendance against its working-time law (rest, breaks, day span, night and
-   * Sunday work), offered as the report `workingTimeAct` and as the day editor's hints (Switzerland's:
-   * `country/ch-working-time-act.ts`).
+   * Sunday work), offered as the report `workingTimeAct` and as the day editor's hints (`country/ch-working-time-act.ts`,
+   * `at-working-time.ts`, `li-working-time.ts`).
    */
   workingTimeChecks?: WorkingTimeChecks;
   /** Salary continuation in sickness and protection against dismissal during incapacity. */

@@ -1,6 +1,7 @@
 import { Body, Controller, Param, Post, Req } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
-import { MODULES } from '@apensum/shared/modules';
+import { MODULES, offeredIn } from '@apensum/shared/modules';
+import { orgCountry } from './country';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import { callerUserId, can, type Executor } from './access';
 import { AuditService } from './audit.service';
@@ -51,6 +52,12 @@ export class ModuleLicensesController {
     return id;
   }
 
+  /** Whether the module is made for the organization's country (modules.ts `countries`). */
+  private async offered(db: Db, orgId: string, moduleId: string): Promise<boolean> {
+    const def = MODULES.find((m) => m.id === moduleId);
+    return !def?.countries || offeredIn(def, await orgCountry(db, orgId));
+  }
+
   @Post(':moduleId/trial')
   async trial(@Param('orgId') orgId: string, @Param('moduleId') moduleId: string, @Req() req: AuthenticatedRequest) {
     const db = this.dbService.getDb();
@@ -58,6 +65,7 @@ export class ModuleLicensesController {
     const me = await this.manager(db, orgId, req);
     if (!me) return { ok: false, error: 'forbidden' };
     if (!licensedModule(moduleId)) return { ok: false, error: 'unknown-module' };
+    if (!(await this.offered(db, orgId, moduleId))) return { ok: false, error: 'module-not-in-country' };
     if (moduleId in (await validLicenses(db, orgId))) return { ok: false, error: 'already-licensed' };
     // A module with a free plan (modules.ts freePlan) needs no trial: switching it on gives that plan.
     if (MODULES.some((m) => m.id === moduleId && m.freePlan)) return { ok: false, error: 'free-plan' };
@@ -98,6 +106,7 @@ export class ModuleLicensesController {
     const me = await this.manager(db, orgId, req);
     if (!me) return { ok: false, error: 'forbidden' };
     if (!licensedModule(moduleId)) return { ok: false, error: 'unknown-module' };
+    if (!(await this.offered(db, orgId, moduleId))) return { ok: false, error: 'module-not-in-country' };
     const note = typeof body?.note === 'string' ? body.note.trim().slice(0, MAX_ORDER_NOTE) : '';
     if ((await this.support.startedLastHour(me)) >= SUPPORT_CONVERSATIONS_PER_HOUR) return { ok: false, error: 'rate-limited' };
     const [user] = await db.select({ name: users.display_name, email: users.email, locale: users.locale }).from(users).where(eq(users.id, me)).limit(1);

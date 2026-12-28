@@ -100,3 +100,42 @@ test('settings: by the country\'s rules, defaults where unset or invalid, none w
   assert.deepEqual(validateIncapacitySettings({ scale: 'geneva' }, 'CH'), { ok: false, error: 'invalid-scale' });
   assert.deepEqual(validateIncapacitySettings({ scale: 'bern' }, 'DE'), { ok: false, error: 'unsupported-country' });
 });
+
+// Austria (§ 2 EFZG, § 8 AngG) and Liechtenstein (KVG Art. 14, § 1173a Art. 49 ABGB).
+const at = (start, rows, date) => incapacityLaw('AT').status(start, rows, resolveIncapacitySettings(null, 'AT'), date, null);
+
+test('AT: 6, 8, 10 and 12 weeks of full pay by the year of employment, then 4 at half pay; from the first day', () => {
+  const start = '2000-01-01';
+  assert.deepEqual(['2000-06-01', '2001-01-01', '2014-12-31', '2015-01-01', '2024-12-31', '2025-01-01'].map((d) => at(start, [], d).entitledDays), [42, 56, 56, 70, 70, 84]);
+  const s = at('2026-01-01', [sick('2026-01-05', '2026-03-31')], '2026-03-31');
+  assert.equal(s.sicknessDays, 86);
+  assert.equal(s.exhaustedOn, '2026-02-16', 'the 43rd day');
+  assert.deepEqual(s.halfPay, { entitledDays: 28, remainingDays: 0, exhaustedOn: '2026-03-16' });
+  assert.deepEqual(at('2026-01-01', [sick('2026-01-05', '2026-02-20')], '2026-02-20').halfPay, { entitledDays: 28, remainingDays: 23, exhaustedOn: null });
+});
+
+test('AT: a new year of employment gives new days, accidents at work count apart, no protection against dismissal', () => {
+  const rows = [sick('2025-12-01', '2026-01-10'), { kind: 'accident', from: '2026-02-01', to: '2026-02-10', halfDay: false }];
+  const s = at('2025-01-01', rows, '2026-02-10');
+  assert.deepEqual([s.sicknessDays, s.remainingDays, s.accidentDays, s.accidentEntitledDays], [10, 46, 10, 56]);
+  assert.equal(s.protectedUntil, null);
+  assert.ok(s.cases.length === 2 && s.cases.every((c) => c.protection === null));
+});
+
+test('AT has nothing to choose; LI\'s insurance is compulsory: always there, at least 80 %, put off by 360 days at most', () => {
+  assert.deepEqual(resolveIncapacitySettings({ scale: 'bern', insurance: { waitingDays: 30, percent: 80, maxDays: 720 } }, 'AT'), { scale: 'statutory', insurance: null });
+  const legal = { waitingDays: 2, percent: 80, maxDays: 720 };
+  assert.deepEqual(resolveIncapacitySettings(null, 'LI'), { scale: 'statutory', insurance: legal });
+  assert.equal(validateIncapacitySettings({ scale: 'statutory', insurance: null }, 'LI').error, 'invalid-insurance');
+  assert.equal(validateIncapacitySettings({ scale: 'statutory', insurance: { ...legal, percent: 70 } }, 'LI').error, 'invalid-insurance');
+  assert.equal(validateIncapacitySettings({ scale: 'statutory', insurance: { ...legal, waitingDays: 361 } }, 'LI').error, 'invalid-insurance');
+  assert.ok(validateIncapacitySettings({ scale: 'statutory', insurance: { ...legal, waitingDays: 360 } }, 'LI').ok);
+});
+
+test('LI: the allowance from the second day after falling ill; protection 30, 90 and 180 days', () => {
+  const li = (start, from, date) => incapacityLaw('LI').status(start, [sick(from, '2026-12-31')], resolveIncapacitySettings(null, 'LI'), date, probationEnd(start, 1));
+  assert.equal(li('2026-01-01', '2026-06-01', '2026-06-10').insurance.latestCase.insurerFrom, '2026-06-03');
+  assert.equal(li('2026-01-01', '2026-06-01', '2026-06-10').protectedUntil, '2026-06-30');
+  assert.equal(li('2025-01-01', '2026-06-01', '2026-06-10').protectedUntil, '2026-08-29');
+  assert.equal(li('2021-01-01', '2026-06-01', '2026-06-10').protectedUntil, '2026-11-27');
+});

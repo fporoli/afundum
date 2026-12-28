@@ -57,8 +57,14 @@ export function IncapacityStatusPanel({ orgId, userId, authHeaders, always = fal
       {notYet && (
         <Typography variant="body2" color="text.secondary">{t('incapacity.status.from', { date: date(s.continuationFrom) })}</Typography>
       )}
-      {s.accidentDays > 0 && <Typography variant="body2" color="text.secondary">{t('incapacity.status.accident', { days: num(s.accidentDays) })}</Typography>}
-      {exhaustedOn && <Alert severity="error" sx={{ py: 0 }}>{t('incapacity.status.exhausted', { date: date(exhaustedOn) })}</Alert>}
+      {s.halfPay && <Typography variant="body2" color="text.secondary">{t('incapacity.status.halfPay', { total: num(s.halfPay.entitledDays), remaining: num(s.halfPay.remainingDays) })}</Typography>}
+      {s.accidentDays > 0 && (
+        <Typography variant="body2" color="text.secondary">
+          {s.accidentEntitledDays ? t('incapacity.status.accidentPaid', { used: num(s.accidentDays), total: num(s.accidentEntitledDays) }) : t('incapacity.status.accident', { days: num(s.accidentDays) })}
+        </Typography>
+      )}
+      {exhaustedOn && s.halfPay && !s.halfPay.exhaustedOn && <Alert severity="warning" sx={{ py: 0 }}>{t('incapacity.status.fullExhausted', { date: date(exhaustedOn) })}</Alert>}
+      {exhaustedOn && !(s.halfPay && !s.halfPay.exhaustedOn) && <Alert severity="error" sx={{ py: 0 }}>{t('incapacity.status.exhausted', { date: date(s.halfPay?.exhaustedOn ?? exhaustedOn) })}</Alert>}
       {s.protectedUntil && <Alert severity="info" sx={{ py: 0 }}>{t('incapacity.status.protected', { date: date(s.protectedUntil) })}</Alert>}
     </Box>
   );

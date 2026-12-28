@@ -40,6 +40,17 @@ export interface ModuleDefinition {
    * granting), `freePlan` among them; their captions are `<caption>.plan.<id>`. A license without a plan has no limit.
    */
   plans?: readonly string[];
+  /**
+   * The countries (ISO codes) the module is made for; absent = every one. Elsewhere it is not offered (Organization
+   * settings -> Modules, a trial, an order) and cannot be switched on; one that is on already, or whose organization
+   * moved, stays until it is switched off, so what it holds can still be read.
+   */
+  countries?: readonly string[];
+}
+
+/** Whether a module is offered to an organization in `country` (`ModuleDefinition.countries`). */
+export function offeredIn(m: Pick<ModuleDefinition, 'countries'>, country: string): boolean {
+  return !m.countries || m.countries.includes(country);
 }
 
 /** The core's modules, then the plugins' (registerModule). */
@@ -90,12 +101,14 @@ export function registerModule(def: ModuleDefinition): void {
   if (def.plans !== undefined && (!Array.isArray(def.plans) || !def.licensed || !def.plans.length
     || def.plans.some((p) => typeof p !== 'string' || !PLAN_ID.test(p)) || new Set(def.plans).size !== def.plans.length)) throw new Error(`only a licensed module has plans, each a distinct id: ${def.id}`);
   if (def.freePlan !== undefined && (typeof def.freePlan !== 'string' || !def.plans?.includes(def.freePlan))) throw new Error(`a module's free plan is one of its plans: ${def.id}`);
+  if (def.countries !== undefined && (!Array.isArray(def.countries) || !def.countries.length || def.countries.some((c) => typeof c !== 'string' || !/^[A-Z]{2}$/.test(c)))) throw new Error(`a module's countries are ISO codes: ${def.id}`);
   const at = MODULES.findIndex((m) => m.id === def.id);
   const copy: ModuleDefinition = { id: def.id, caption: def.caption, defaultEnabled: def.defaultEnabled, objects: [...def.objects] };
   if (def.licensed) copy.licensed = true;
   if (def.seats) copy.seats = true;
   if (def.plans) copy.plans = [...def.plans];
   if (def.freePlan) copy.freePlan = def.freePlan;
+  if (def.countries) copy.countries = [...def.countries];
   if (at >= 0) MODULES[at] = copy;
   else MODULES.push(copy);
 }

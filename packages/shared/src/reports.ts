@@ -111,7 +111,7 @@ export const REPORTS: ReportDefinition[] = [
     chart: ['headcount', 'fte'],
   },
   {
-    // Recorded attendance checked against the Working Hours Act (apps/api/src/working-time-act.ts):
+    // Recorded attendance checked against the country's working-time law (country/, e.g. ch-working-time-act.ts):
     // one raw row per finding, `check` naming the rule, `date` the day concerned.
     id: 'workingTimeAct',
     object: 'nav.workTime',

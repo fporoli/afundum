@@ -13,7 +13,7 @@ const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 interface Answer {
   law: {
     scales: { key: string; label: string }[];
-    insurance: { defaults: SicknessInsurance; minPercent: number; maxWaitingDays: number; windowDays: number; label: string; hint: string } | null;
+    insurance: { defaults: SicknessInsurance; minPercent: number; maxWaitingDays: number; windowDays: number; compulsory?: boolean; label: string; hint: string } | null;
     summary: string;
   } | null;
   settings: Settings | null;
@@ -79,7 +79,13 @@ export default function IncapacitySettings({ orgId, authHeaders }: { orgId: stri
       <Typography variant="body2" color="text.secondary">{law.summary}</Typography>
       <ApiErrorAlert error={saveError} onClose={() => setSaveError(null)} />
       {saved && <Alert severity="success" onClose={() => setSaved(false)}>{t('incapacity.saved')}</Alert>}
-      {insurance && (
+      {insurance?.compulsory && (
+        <Box>
+          <Typography variant="body2">{insurance.label}</Typography>
+          <Typography variant="caption" color="text.secondary">{insurance.hint}</Typography>
+        </Box>
+      )}
+      {insurance && !insurance.compulsory && (
         <FormControlLabel
           control={<Switch checked={draft.insurance !== null} disabled={!canEdit} onChange={(e) => setDraft({ ...draft, insurance: e.target.checked ? (stored?.insurance ?? insurance.defaults) : null })} />}
           label={
@@ -96,12 +102,13 @@ export default function IncapacitySettings({ orgId, authHeaders }: { orgId: stri
           {field('percent', t('incapacity.percent'), insurance.minPercent, 100)}
           {field('maxDays', t('incapacity.maxDays', { days: insurance.windowDays }), 1, insurance.windowDays)}
         </Stack>
-      ) : (
+      ) : law.scales.length > 1 && (
         <TextField select size="small" label={t('incapacity.scale')} value={draft.scale} disabled={!canEdit} onChange={(e) => setDraft({ ...draft, scale: e.target.value })}>
           {law.scales.map((s) => <MenuItem key={s.key} value={s.key}>{s.label}</MenuItem>)}
         </TextField>
       )}
-      {canEdit && (
+      {/* Nothing to choose where the law leaves nothing open (Austria). */}
+      {canEdit && (insurance || law.scales.length > 1) && (
         <Box>
           <Button variant="contained" size="small" disabled={!changed || busy} onClick={() => void save()}>{t('common.save')}</Button>
         </Box>

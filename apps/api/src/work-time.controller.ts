@@ -481,12 +481,12 @@ export class WorkTimeController {
       const open = await this.findOpenSession(tx, targetUserId);
       const candidates = open && open.organization_id === orgId && !sessions.some((x) => x.id === open.id) ? [...sessions, open] : sessions;
       const overlaps = draft ? overlappingSessions(candidates, draft.checkIn, draft.checkOut, draft.id).map((x) => x.id) : [];
-      // The country's working-time checks (Switzerland's ArG), none where its pack has none.
+      // The country's working-time checks (Switzerland's, Liechtenstein's and Austria's), none where its pack has none.
       const checks = workingTimeChecks(settings.country);
-      const findings = checks && settings.legalMaxWeeklyMinutes !== null
+      const findings = checks
         ? dayFindings(sessions, draft, date, { checks, timeZone, maxWeeklyMinutes: settings.legalMaxWeeklyMinutes, yearLimitMinutes: settings.legalOvertimeYearLimitMinutes })
         : [];
-      return { ok: true, timeZone, entries, absences: dayAbsences, holiday: holidays.get(date) ?? null, overlaps, findings };
+      return { ok: true, timeZone, entries, absences: dayAbsences, holiday: holidays.get(date) ?? null, overlaps, findings, law: checks?.law ?? null };
     })) ?? { ok: true, offline: true, ...empty };
   }
 

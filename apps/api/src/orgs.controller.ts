@@ -20,7 +20,7 @@ import { parseBranding, validateBranding, type OrgBranding } from '@apensum/shar
 import { normalizeHomeLayout, validateHomeLayout } from '@apensum/shared/homeLayout';
 import { normalizeNavLayout, validateNavLayout } from '@apensum/shared/navLayout';
 import { parseAddressForm } from '@apensum/shared/addressForm';
-import { MODULES, licensedIn, modulesForKind, parseKind, readOnlyModules, resolveModules, switchKind, validateModules, type ModuleSettings } from '@apensum/shared/modules';
+import { MODULES, licensedIn, modulesForKind, offeredIn, parseKind, readOnlyModules, resolveModules, switchKind, validateModules, type ModuleSettings } from '@apensum/shared/modules';
 import { OPERATOR_ORG_ID } from '@apensum/shared/operator';
 import {
   organizations,
@@ -223,7 +223,7 @@ export class OrgsController {
   /**
    * Which optional modules (packages/shared/src/modules.ts) the organization uses, for every member
    * (the web app hides switched-off ones); `catalogue` lists every module with its default and
-   * whether it is licensed (and its free plan); `licenses` = the organization's valid licenses (module id -> last day,
+   * whether it is licensed (and its free plan), and `offered: false` for one not made for the organization's country (`countries`); `licenses` = the organization's valid licenses (module id -> last day,
    * null = open), `plans` their plans (module id -> plan, null = none).
    */
   @Get(':id/modules')
@@ -233,8 +233,10 @@ export class OrgsController {
     if (!db) return { ok: true, offline: true, modules: resolveModules(undefined), catalogue, licenses: {}, trials: {}, readOnly: [], canManage: false };
     const callerId = req.user ? await callerUserId(db, req.user) : null;
     if (!callerId || !(await isOrgMember(db, id, callerId))) return { ok: true, modules: resolveModules(undefined), catalogue, licenses: {}, trials: {}, readOnly: [], canManage: false };
-    const [org] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, id));
+    const [org] = await db.select({ settings: organizations.settings, country: organizations.country }).from(organizations).where(eq(organizations.id, id));
     const settings = (org?.settings ?? {}) as Record<string, unknown>;
+    const country = countryOf(org?.country);
+    const elsewhere = new Set(MODULES.filter((m) => !offeredIn(m, country)).map((m) => m.id));
     const licenses = await validLicenses(db, id);
     // The plan of each valid license (214; null: none, no limit), e.g. a club's `free`.
     const plans = await licensePlans(db, id);
@@ -251,7 +253,8 @@ export class OrgsController {
       until: licenses[CORE_LICENSE] ?? seatLicenseIds().map((m) => licenses[m]).find((u) => u !== undefined) ?? null, trialUntil: trials[CORE_LICENSE] ?? null,
     };
     return {
-      ok: true, modules: resolveModules(settings.modules, Object.keys(licenses), lapsed), catalogue, licenses, plans, trials,
+      ok: true, modules: resolveModules(settings.modules, Object.keys(licenses), lapsed), licenses, plans,
+      catalogue: catalogue.map((m) => (elsewhere.has(m.id) ? { ...m, offered: false } : m)), trials,
       readOnly: readOnlyModules(settings.modules, Object.keys(licenses), lapsed), canManage, seats, kind: parseKind(settings.kind), addressForm: parseAddressForm(settings),
     };
   }
@@ -322,7 +325,8 @@ export class OrgsController {
   /**
    * Switches modules on or off: `{ "<module id>": true|false, ... }`, merged into the stored choice.
    * A licensed module (`licensed` in its definition) goes on only with a license, which the operator's CLI gives
-   * (cli/operator.ts), or, for one with a free plan (`freePlan`), switching it on; it can always go off.
+   * (cli/operator.ts), or, for one with a free plan (`freePlan`), switching it on; it can always go off. One not made for the organization's country (`countries`) goes on only
+   * where it is on already.
    */
   @Put(':id/modules')
   async setModules(@Param('id') id: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
@@ -333,14 +337,17 @@ export class OrgsController {
     if (!(await can(db, id, callerId, 'nav.orgSettings', 'edit'))) return { ok: false, error: 'forbidden' };
     const result = validateModules(body);
     if (!result.ok) return result;
+    const [org] = await db.select({ settings: organizations.settings, country: organizations.country }).from(organizations).where(eq(organizations.id, id));
+    if (!org) return { ok: false, error: 'not-found' };
+    const chosen = ((org.settings ?? {}) as Record<string, unknown>).modules;
+    const stored = chosen && typeof chosen === 'object' ? (chosen as Record<string, boolean>) : {};
+    const country = countryOf(org.country);
+    if (MODULES.some((m) => result.modules[m.id] && !stored[m.id] && !offeredIn(m, country))) return { ok: false, error: 'module-not-in-country' };
     // A licensed module with a free plan (modules.ts freePlan) gets its license on that plan when it goes on.
     await grantFreePlans(db, id, Object.keys(result.modules).filter((m) => result.modules[m]));
     const licenses = Object.keys(await validLicenses(db, id));
     if (licensedIn(result.modules).some((m) => result.modules[m] && !licenses.includes(m))) return { ok: false, error: 'module-licensed' };
-    const [org] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, id));
-    if (!org) return { ok: false, error: 'not-found' };
-    const stored = ((org.settings ?? {}) as Record<string, unknown>).modules;
-    const modules = { ...(stored && typeof stored === 'object' ? (stored as Record<string, boolean>) : {}), ...result.modules };
+    const modules = { ...stored, ...result.modules };
     await db
       .update(organizations)
       .set({ settings: sql`${organizations.settings} || ${JSON.stringify({ modules })}::jsonb` })

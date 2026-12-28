@@ -23,7 +23,8 @@ export function resolveIncapacitySettings(stored: unknown, country: unknown): In
   if (!law) return null;
   const s = stored && typeof stored === 'object' && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
   const scale = law.scales.some((x) => x.key === s.scale) ? (s.scale as string) : law.scales[0].key;
-  return { scale, insurance: insuranceOf(s.insurance, law) ?? null };
+  // One the law asks for always applies: its defaults where none is set.
+  return { scale, insurance: insuranceOf(s.insurance, law) ?? (law.insurance?.compulsory ? law.insurance.defaults : null) };
 }
 
 /** A sent settings object, checked against the country's rules. */
@@ -34,6 +35,6 @@ export function validateIncapacitySettings(body: unknown, country: unknown): { o
   const b = body as Record<string, unknown>;
   if (!law.scales.some((x) => x.key === b.scale)) return { ok: false, error: 'invalid-scale' };
   const insurance = insuranceOf(b.insurance, law);
-  if (insurance === undefined) return { ok: false, error: 'invalid-insurance' };
+  if (insurance === undefined || (insurance === null && law.insurance?.compulsory)) return { ok: false, error: 'invalid-insurance' };
   return { ok: true, value: { scale: b.scale as string, insurance } };
 }

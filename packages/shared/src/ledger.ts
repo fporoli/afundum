@@ -165,11 +165,13 @@ export function openingLines(accountId: string, equityId: string, balance: numbe
  *   other operating costs on `investAccountId`.
  * In Germany and Austria also: `smallBusiness`, a Kleinunternehmer (§ 19 UStG; § 6 Abs. 1 Z 27 UStG 1994) who charges no VAT and files no advance return;
  * `cashBasis`, the tax owed on payment received (Ist-Versteuerung) rather than on the supply (Soll).
+ * In Austria also, for the authorities' files: `taxNumber` (the Steuernummer, nine digits; `number` is the UID) and `exemptRef`,
+ * the number of § 6 Abs. 1 UStG 1994 its tax-free sales without input tax fall under.
  */
 export interface VatSettings {
   active: boolean; number: string | null; period: 'half' | 'quarter' | 'month'; rate1: number; rate2: number | null; taxAccountId: string | null; debtAccountId: string | null;
   method: 'flat' | 'effective'; effectiveFrom: string | null; inputAccountId: string | null; investAccountId: string | null;
-  smallBusiness?: boolean; cashBasis?: boolean;
+  smallBusiness?: boolean; cashBasis?: boolean; taxNumber?: string | null; exemptRef?: string | null;
 }
 
 /** A period's VAT booked: its days, the tax, and the entry (cause `accounting.vat`, none for no tax). */

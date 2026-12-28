@@ -6,6 +6,7 @@
  */
 
 import { addDays, weekStart } from '@apensum/shared/worktime';
+import { AVERAGE_WEEKS } from '@apensum/shared/country';
 import type { WorkingTimeChecks, WorkingTimeFinding } from '@apensum/shared/country';
 import { zonedDate, zonedTime } from './report-schedule';
 
@@ -39,9 +40,19 @@ export function overlappingSessions<T extends StoredSession>(sessions: readonly 
   return sessions.filter((x) => x.id !== excludeId && sessionsOverlap(start, end, x));
 }
 
-/** The first day to load sessions from for `dayFindings` on `date`: the year's first week (yearly Überzeit), a day earlier. */
+/** The Monday the country's checks need sessions from for findings on `date` or later. */
+export function checksContextFrom(date: string): string {
+  const year = weekStart(`${date.slice(0, 4)}-01-01`);
+  const average = addDays(weekStart(date), -7 * (AVERAGE_WEEKS - 1));
+  return average < year ? average : year;
+}
+
+/**
+ * The first day to load sessions from for `dayFindings` on `date`: the year's first week (yearly Überzeit) or, where that
+ * is earlier, the weeks an average looks back on, a day earlier.
+ */
 export function dayContextFrom(date: string): string {
-  return addDays(weekStart(`${date.slice(0, 4)}-01-01`), -1);
+  return addDays(checksContextFrom(date), -1);
 }
 
 /** The day after the last one `dayFindings` on `date` needs (the end of its week, and the next day's rest). */
@@ -52,7 +63,7 @@ export function dayContextTo(date: string): string {
 }
 
 /**
- * The country's working-time findings (its pack's `workingTimeChecks`; Switzerland's Working Hours Act)
+ * The country's working-time findings (its pack's `workingTimeChecks`, e.g. Switzerland's Working Hours Act)
  * that concern `date`, with the draft in place of the stored session it edits: that day's breaks, span,
  * night and Sunday work, the rest before it and after it (shown on `date`), the week's maximum and the
  * year's Überzeit. Sessions are the person's, from `dayContextFrom`
@@ -62,7 +73,7 @@ export function dayFindings(
   sessions: readonly StoredSession[],
   draft: { id?: string | null; checkIn: string; checkOut: string | null } | null,
   date: string,
-  o: { checks: WorkingTimeChecks; timeZone: string; maxWeeklyMinutes: number; yearLimitMinutes: number },
+  o: { checks: WorkingTimeChecks; timeZone: string; maxWeeklyMinutes: number | null; yearLimitMinutes: number },
 ): DayFinding[] {
   const spans = sessions
     .filter((s) => s.check_out && s.id !== draft?.id)

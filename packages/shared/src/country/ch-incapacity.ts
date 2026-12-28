@@ -116,6 +116,21 @@ function rowDaysWithin(r: IncapacityRow, from: string, to: string): number {
   return r.halfDay && n > 0 ? n - 0.5 : n;
 }
 
+/**
+ * The days of one kind of absence from `from` to `date`, and the day they went beyond `entitled` (none: 0 entitles to
+ * nothing that could run out).
+ */
+export function countDays(rows: readonly IncapacityRow[], kind: IncapacityRow['kind'], from: string, date: string, entitled: number): { days: number; exhaustedOn: string | null } {
+  let days = 0;
+  let exhaustedOn: string | null = null;
+  for (const r of rows.filter((x) => x.kind === kind && x.to >= from && x.from <= date).sort((a, b) => a.from.localeCompare(b.from))) {
+    const n = rowDaysWithin(r, from, date);
+    if (exhaustedOn === null && entitled > 0 && days + n > entitled) exhaustedOn = addDays(r.from > from ? r.from : from, Math.ceil(entitled - days));
+    days += n;
+  }
+  return { days, exhaustedOn };
+}
+
 export function chIncapacityStatus(start: string, rows: readonly IncapacityRow[], settings: IncapacitySettings, date: string, probationUntil: string | null): IncapacityStatus {
   const year = serviceYear(start, date);
   const range = serviceYearRange(start, year);
@@ -124,23 +139,9 @@ export function chIncapacityStatus(start: string, rows: readonly IncapacityRow[]
   const continuationFrom = addMonths(start, 3);
   const entitledDays = !settings.insurance && date >= continuationFrom ? spanDays(scaleEntitlement(settings.scale, year)) : 0;
 
-  // Sickness days of the service year up to the day, in order, to find when the entitlement ran out.
-  const counted = rows
-    .filter((r) => r.kind === 'sickness' && r.to >= range.from && r.from <= date)
-    .sort((a, b) => a.from.localeCompare(b.from));
-  let sicknessDays = 0;
-  let exhaustedOn: string | null = null;
-  for (const r of counted) {
-    const days = rowDaysWithin(r, range.from, date);
-    if (exhaustedOn === null && entitledDays > 0 && sicknessDays + days > entitledDays) {
-      const from = r.from > range.from ? r.from : range.from;
-      exhaustedOn = addDays(from, Math.ceil(entitledDays - sicknessDays));
-    }
-    sicknessDays += days;
-  }
-  const accidentDays = rows
-    .filter((r) => r.kind === 'accident' && r.to >= range.from && r.from <= date)
-    .reduce((sum, r) => sum + rowDaysWithin(r, range.from, date), 0);
+  // Sickness days of the service year up to the day, and when the entitlement ran out.
+  const { days: sicknessDays, exhaustedOn } = countDays(rows, 'sickness', range.from, date, entitledDays);
+  const accidentDays = countDays(rows, 'accident', range.from, date, 0).days;
 
   const yearAgo = addMonths(date, -12);
   const cases: IncapacityCase[] = incapacityCases(rows)

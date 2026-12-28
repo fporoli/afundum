@@ -25,6 +25,8 @@ interface ModuleEntry {
   licensed?: boolean;
   /** A paid module's free plan: switching it on gives a license on that plan (the module sets its limits). */
   freePlan?: string;
+  /** false: not made for the organization's country; shown only while it is on (to switch it off). */
+  offered?: boolean;
 }
 
 /**
@@ -75,7 +77,7 @@ export default function ModuleSettings({
       try {
         const res = await fetch(`${API}/organizations/${orgId}/modules`, { headers: await authHeaders() });
         const data = await res.json();
-        setCatalogue(Array.isArray(data?.catalogue) ? data.catalogue : []);
+        setCatalogue(Array.isArray(data?.catalogue) ? (data.catalogue as ModuleEntry[]).filter((m) => m.offered !== false || data?.modules?.[m.id] === true) : []);
         setModules(data?.modules ?? {});
         setLicenses(data?.licenses ?? {});
         setPlans(data?.plans ?? {});

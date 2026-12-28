@@ -4,7 +4,7 @@ import type { DbService } from './db.service';
 import { BalancesService, type MonthBalance } from './balances.service';
 import { WorkTimeModelService } from './work-time-model.service';
 import { workingTimeChecks } from '@apensum/shared/country';
-import { weekStart } from '@apensum/shared/worktime';
+import { checksContextFrom } from './work-time-day';
 import { can, isOrgMember, listableUserIds } from './access';
 import { employee_assignments, organization_memberships, project_times, projects, users, work_times } from './db/schema';
 import { reportSource } from './report-sources';
@@ -213,20 +213,20 @@ export class ReportsService {
   }
 
   /**
-   * Working Hours Act findings (working-time-act.ts), one row per finding: each person's closed
-   * sessions in their own time zone, read from the Monday of the first year's first week so the
-   * yearly Überzeit and the first day's rest have their context.
+   * The findings of the country's working-time checks (`workingTimeChecks`), one row per finding: each person's closed
+   * sessions in their own time zone, read from the Monday of the first year's first week, or from the weeks an average
+   * looks back on, so the yearly Überzeit, the average and the first day's rest have their context.
    */
   private async workingTimeActRows(db: Db, orgId: string, people: Array<{ id: string; name: string }>, first: string, last: string): Promise<ReportRow[]> {
     const settings = await this.workTime.settings(db, orgId);
     // Only where the country's pack has these checks (the report requires `workingTimeChecks`).
     const maxWeeklyMinutes = settings.legalMaxWeeklyMinutes;
     const checks = workingTimeChecks(settings.country);
-    if (!checks || maxWeeklyMinutes === null) return [];
+    if (!checks) return [];
     const from = `${first}-01`;
     const [ly, lm] = last.split('-').map(Number);
     const toExclusive = lm === 12 ? `${ly + 1}-01-01` : `${ly}-${String(lm + 1).padStart(2, '0')}-01`;
-    const contextFrom = weekStart(`${first.slice(0, 4)}-01-01`);
+    const contextFrom = checksContextFrom(from);
     const out: ReportRow[] = [];
     for (const p of people) {
       const timeZone = await this.workTime.timeZone(db, p.id);

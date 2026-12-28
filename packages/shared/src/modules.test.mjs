@@ -58,3 +58,14 @@ test('a licensed module whose license ended stays on, read only: its edit grants
   const ids = withReadOnlyModules(new Set(['nav.lapsedtest:edit:all', 'nav.lapsedtest:see:own', 'nav.time:edit:own']), ['lapsedtest']);
   assert.deepEqual([...ids].sort(), ['nav.lapsedtest:see:all', 'nav.lapsedtest:see:own', 'nav.time:edit:own']);
 });
+
+test("a module's countries: offered there alone, everywhere without any; ISO codes only", async () => {
+  const { offeredIn } = await import('./modules.ts');
+  registerModule({ id: 'swissonly', caption: 'modules.swissonly', defaultEnabled: false, objects: [], licensed: true, countries: ['CH', 'DE'] });
+  const m = MODULES.find((x) => x.id === 'swissonly');
+  assert.deepEqual(['CH', 'DE', 'AT', 'LI'].map((c) => offeredIn(m, c)), [true, true, false, false]);
+  assert.ok(offeredIn({}, 'AT'));
+  // One that is on stays on (what it holds can still be read) until it is switched off.
+  assert.equal(resolveModules({ swissonly: true }, ['swissonly']).swissonly, true);
+  assert.throws(() => registerModule({ id: 'bad', caption: 'modules.bad', defaultEnabled: false, objects: [], countries: ['Schweiz'] }), /ISO codes/);
+});

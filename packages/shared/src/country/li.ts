@@ -5,6 +5,8 @@
 import { addDays } from '../dates.ts';
 import { easterSunday, fixedDate } from './calendar.ts';
 import { CH, HOLIDAY_NAMES } from './ch.ts';
+import { LI_INCAPACITY } from './li-incapacity.ts';
+import { liWorkingTimeChecks } from './li-working-time.ts';
 import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
 /** The holidays are the same everywhere, so the country is its only region. */
@@ -44,12 +46,14 @@ export function liechtensteinHolidays(year: number): BuiltInHoliday[] {
 }
 
 /**
- * Records kept five years (ArGV I Art. 59 Abs. 3), no deadline for an entry, no exemption offered. Left out because the law
- * differs from Switzerland's: the extra time (45 or 48 hours a week, not 50, and at most 48 on average over four months
- * instead of a yearly limit, ArG Art. 9 and 12, which `ExtraTimeRules` cannot say), with it the working-time checks,
- * and sick pay (daily allowance insurance is compulsory).
+ * Records kept five years (ArGV I Art. 59 Abs. 3), no deadline for an entry, no exemption offered. The checks of working
+ * and rest time: li-working-time.ts; sick pay and protection against dismissal: li-incapacity.ts. Left out because the
+ * law differs from Switzerland's: the extra time as a share of the balances (45 or 48 hours a week, not 50, and at most 48
+ * on average over four months instead of a yearly limit, ArG Art. 9 and 12, which `ExtraTimeRules` cannot say).
  */
 export const LI_LABOR_LAW: LaborLaw = {
+  workingTimeChecks: liWorkingTimeChecks((day) => liechtensteinHolidays(Number(day.slice(0, 4))).some((h) => h.date === day)),
+  incapacity: LI_INCAPACITY,
   recordKeeping: {
     retentionYears: 5,
     exemptions: [],

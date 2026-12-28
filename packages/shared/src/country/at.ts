@@ -3,6 +3,8 @@
 // sense: the Arbeitszeitgesetz limits the day and the week. Erasable TypeScript; relative imports name the `.ts` file.
 
 import { addDays } from '../dates.ts';
+import { AT_INCAPACITY } from './at-incapacity.ts';
+import { atWorkingTimeChecks } from './at-working-time.ts';
 import { easterSunday, fixedDate } from './calendar.ts';
 import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
@@ -74,9 +76,11 @@ const RECORD_SOURCE = '§ 26 AZG, OGH 9 ObA 103/18i';
 /**
  * Recording working time: § 26 AZG; the records are kept at least a year (OGH 9 ObA 103/18i), no deadline for an entry.
  * Outside the Act: senior executives and others with autonomous decisions whose working time is not measured (§ 1
- * Abs. 2 Z 8 AZG). No working-time checks and no rules for sick pay (EFZG, AngG) yet.
+ * Abs. 2 Z 8 AZG). The checks of working and rest time: at-working-time.ts; sick pay (EFZG, AngG): at-incapacity.ts.
  */
 export const AT_LABOR_LAW: LaborLaw = {
+  workingTimeChecks: atWorkingTimeChecks((day) => austrianHolidays(Number(day.slice(0, 4))).some((h) => h.date === day)),
+  incapacity: AT_INCAPACITY,
   recordKeeping: {
     retentionYears: 1,
     exemptions: [
