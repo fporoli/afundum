@@ -36,7 +36,7 @@ export const VAT_CLASSES: readonly VatClass[] = ['rate1', 'rate2', 'exempt', 'su
  * `out-superReduced`), a sale without tax (`out-exempt`: exempt,
  * `out-export`: exports and services abroad; in the EU `out-eu`: a supply of goods to a business in another member
  * state, `out-eu-service`: a service to one, its tax owed by the recipient; `out-abroad`: another one taxed abroad, not at home;
- * `out-rc`: a sale at home whose tax the recipient owes), input tax on material and services
+ * `out-rc`: a sale at home whose tax the recipient owes; `out-triangular`: the middle business's supply in a triangular deal in the EU), input tax on material and services
  * (`in-*`) or on investments and other operating costs (`inv-*`), each at a kind's rate; and the tax the organization
  * owes as the recipient and deducts again at once (entered net): on a service from abroad or another case of reverse
  * charge (`rc-*`, Switzerland's acquisition tax, in Germany § 13b Abs. 1 UStG: a service of a business in another member state; `rcother-*` Germany's
@@ -50,7 +50,8 @@ export type VatCode =
   | 'rc-standard' | 'rc-reduced' | 'acq-standard' | 'acq-reduced'
   | 'out-reduced2' | 'out-superReduced' | 'out-rc' | 'in-reduced2' | 'in-superReduced' | 'inv-reduced2' | 'inv-superReduced'
   | 'rc-reduced2' | 'rc-construction' | 'acq-reduced2' | 'acq-superReduced' | 'out-abroad'
-  | 'rcinv-standard' | 'rcinv-reduced' | 'rcnone-standard' | 'rcnone-reduced' | 'rcother-standard' | 'rcother-reduced';
+  | 'rcinv-standard' | 'rcinv-reduced' | 'rcnone-standard' | 'rcnone-reduced' | 'rcother-standard' | 'rcother-reduced'
+  | 'out-triangular';
 export const VAT_CODES: readonly VatCode[] = [
   'out-standard', 'out-reduced', 'out-accommodation', 'out-exempt', 'out-export', 'out-eu', 'out-eu-service',
   'in-standard', 'in-reduced', 'in-accommodation', 'inv-standard', 'inv-reduced', 'inv-accommodation',
@@ -58,10 +59,11 @@ export const VAT_CODES: readonly VatCode[] = [
   'out-reduced2', 'out-superReduced', 'out-rc', 'in-reduced2', 'in-superReduced', 'inv-reduced2', 'inv-superReduced',
   'rc-reduced2', 'rc-construction', 'acq-reduced2', 'acq-superReduced', 'out-abroad',
   'rcinv-standard', 'rcinv-reduced', 'rcnone-standard', 'rcnone-reduced', 'rcother-standard', 'rcother-reduced',
+  'out-triangular',
 ];
 
 /** The codes of a sale to a business in another member state, whose line names the customer's VAT number (the recapitulative statement). */
-export const EU_SALE_CODES: ReadonlySet<VatCode> = new Set<VatCode>(['out-eu', 'out-eu-service']);
+export const EU_SALE_CODES: ReadonlySet<VatCode> = new Set<VatCode>(['out-eu', 'out-eu-service', 'out-triangular']);
 
 /**
  * The VAT of a line booked net: its code, the rate in percent on the entry's day, the tax (on its own line, `vatTax`);
