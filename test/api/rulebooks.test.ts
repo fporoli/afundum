@@ -138,7 +138,7 @@ test('the monthly pass tells only of a finding, only who may see the person, and
     readers: async () => new Map([['hr', new Set(['c'])], ['other', new Set(['b'])]]),
     markChecked: async (_d: unknown, _o: unknown, _b: unknown, id: string) => { marked.push(id); },
   };
-  const orgs = { getDb: () => ({ select: () => ({ from: async () => [{ id: 'org', country: 'CH', timeZone: 'Europe/Zurich' }, { id: 'de', country: 'DE', timeZone: 'Europe/Berlin' }] }) }) };
+  const orgs = { getDb: () => ({ select: () => ({ from: async () => [{ id: 'org', country: 'CH', timeZone: 'Europe/Zurich' }, { id: 'us', country: 'US', timeZone: 'America/New_York' }] }) }) };
   const pass = new RulebookMonthsService(orgs as never, svc as never, { notifyMany: async (n: never) => { told.push(n); } } as never);
   const now = clock.now;
   clock.now = () => new Date('2026-03-10T10:00:00Z');

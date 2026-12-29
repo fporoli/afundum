@@ -42,7 +42,7 @@ export const LI_HOLIDAY_NAMES: Record<string, Texts> = Object.fromEntries(RULES.
 
 /** The holidays in a year, by date. */
 export function liechtensteinHolidays(year: number): BuiltInHoliday[] {
-  return RULES.map((r) => ({ date: r.date(year), key: r.key, fraction: 1 })).sort((a, b) => a.date.localeCompare(b.date));
+  return RULES.map((r) => ({ date: r.date(year), key: r.key, fraction: 1, sundayFromHour: 0 })).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /**

@@ -85,6 +85,11 @@ export interface VacationLaw {
    * (Switzerland: 21.75, CO art. 329b); absent = no cut.
    */
   unpaidLeaveMonthWorkdays?: number;
+  /**
+   * The share of the year's days (0 to 1) someone has in the calendar year they join in and stay to the end of, by their
+   * first day; absent = by the days employed, as in the year they leave.
+   */
+  entryYearShare?(start: string): number;
   /** The minimum in a few words with its law, for the settings' note ("20 days, 25 until the 20th birthday (…)"). */
   summary: Texts;
 }
@@ -193,6 +198,12 @@ export interface IncapacityStatus {
   accidentEntitledDays?: number;
   /** Where the law adds days at half pay after the full ones (`entitledDays`): how many, how many are left, and the day they ran out. */
   halfPay?: { entitledDays: number; remainingDays: number; exhaustedOn: string | null };
+  /**
+   * Where the law counts the days per case, not per service year (Germany; `entitledDays`, `remainingDays` and
+   * `exhaustedOn` are then the case's): the case the day belongs to (`from` null: none, a new illness would get all the
+   * days) and its days, and those if the earlier cases had been the same illness (null: that changes nothing).
+   */
+  perCase?: { from: string | null; usedDays: number; sameIllness: { from: string; usedDays: number; remainingDays: number; exhaustedOn: string | null } | null };
   /** Cases of the last 12 months, newest first. */
   cases: IncapacityCase[];
   /** The protection period in force on the day. */
@@ -259,6 +270,16 @@ export interface RulebookTest {
   weekFreeDaysUnder?: number;
   /** Not in this part of the year, both days ('MM-DD') included. */
   outside?: { from: string; until: string };
+  /** The breaks of at least `part` minutes together are shorter than `minutes`. */
+  breaksUnder?: { minutes: number; part: number };
+  /** More than `minutes` of work one after the other without a break of at least `part` minutes. */
+  stretchOver?: { minutes: number; part: number };
+  /** Work begins on more days of the week than this. */
+  weekDaysOver?: number;
+  /** The day's week and the one before it together. */
+  twoWeeksWorkedOver?: number;
+  /** The day is one of these dates of the year ('MM-DD', or `easter` for Easter Sunday). */
+  dates?: readonly string[];
 }
 
 /**
@@ -310,6 +331,10 @@ export interface RulebookLimits {
   latestEnd?: number;
   /** Beyond `latestEnd` up to `until`, on so many days a year. */
   later?: { until: number; perYear: number };
+  /** From the day's first start to its last end, breaks included. */
+  daySpan?: number;
+  /** Breaks of a quarter of an hour or more together, at least. */
+  dayBreaks?: number;
   /** Work on the day, and in its week. */
   dayWorked?: number;
   weekWorked?: number;
@@ -327,6 +352,10 @@ export interface RulebookLimits {
   sundaysPerYear?: number;
   /** Sundays alone, holidays not counted. */
   sundaysOnlyPerYear?: number;
+  /** Sundays alone, in the month. */
+  sundaysOnlyPerMonth?: number;
+  /** So many of the month's Sundays stay without work, at least. */
+  freeSundaysPerMonth?: number;
   /** Not the Sunday after a Sunday with work. */
   everySecondSunday?: true;
   /** Holidays not falling on a Sunday. */

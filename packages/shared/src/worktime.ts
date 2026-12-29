@@ -332,8 +332,18 @@ export function holidayEveMinutes(from: string, toExclusive: string, model: Pick
 }
 
 /** The holidays and planned minutes a week's statutory maximum depends on (`weekMaximum`), from a person's model. */
-export function weekPlanOf(model: Pick<WorkTimeModel, 'schedules' | 'fallback' | 'holidays'>): WeekPlan {
-  return { holidays: model.holidays, scheduledMinutes: (day) => scheduleOn(day, model.schedules, model.fallback).dayMinutes[weekdayIndex(day)] ?? 0 };
+export function weekPlanOf(model: Pick<WorkTimeModel, 'schedules' | 'fallback' | 'holidays'> & { absences?: readonly AbsenceSpan[] }): WeekPlan {
+  const absences = model.absences ?? [];
+  return {
+    holidays: model.holidays,
+    scheduledMinutes: (day) => scheduleOn(day, model.schedules, model.fallback).dayMinutes[weekdayIndex(day)] ?? 0,
+    absentMinutes: (day) => {
+      const off = absences.filter((a) => a.dateStart <= day && day <= a.dateEnd);
+      if (!off.length) return 0;
+      const d = dayTarget(day, scheduleOn(day, model.schedules, model.fallback), model.holidays.get(day), off);
+      return d.fromOvertime ? 0 : d.absence;
+    },
+  };
 }
 
 /** Day targets for `[from, toExclusive)`. */

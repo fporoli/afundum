@@ -443,3 +443,14 @@ test('balances report: month format checked, people limited to what the caller m
   const hr = setup(['nav.balances:see:all']);
   assert.equal((await hr.controller.report('org-1', hr.req, '2026-10')).rows as unknown, 'all');
 });
+
+test('balances: Austria gives the year of joining in full after six months, else a twelfth per month begun (§ 2 Abs. 4 UrlG)', () => {
+  const at = (start: string, over: Partial<BalanceInputs> = {}) => computeYearBalances(inputs({
+    start, entry: start, today: '2026-12-15', settings: { fullTimeWeeklyMinutes: 2310, vacationDaysPerYear: 25, legalMaxWeeklyMinutes: null, legalOvertimeYearLimitMinutes: 0, country: 'AT' }, ...over,
+  })).vacation.entitlement;
+  assert.deepEqual(['2026-01-01', '2026-06-01', '2026-07-01', '2026-07-02', '2026-10-15', '2026-12-31'].map((d) => at(d)), [25, 25, 25, 12.5, 6.25, 2.08]);
+  assert.equal(at('2026-06-01', { until: '2026-11-01' }), 10.48, 'who leaves in the year: the days employed (§ 10)');
+  assert.equal(at('2026-06-01', { entry: null }), 14.66, 'only the first day counted, not the first employed');
+  assert.equal(at('2025-06-01'), 25);
+  assert.equal(at('2026-06-01', { settings: { fullTimeWeeklyMinutes: 2400, vacationDaysPerYear: 25, legalMaxWeeklyMinutes: 2700, legalOvertimeYearLimitMinutes: 10200, country: 'CH' } }), 14.66);
+});

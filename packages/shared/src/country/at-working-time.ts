@@ -7,28 +7,32 @@
  * - at most 12 hours of work a day (`dailyMaximum`) and 60 a week (`weeklyLimit`, § 9 Abs. 1 AZG);
  * - at most 48 hours a week on average over 17 weeks (`weeklyAverage`, § 9 Abs. 4 AZG; a collective agreement may
  *   set a longer period), looked at from each week's end;
- * - 36 hours of rest without a break in every calendar week (`weeklyRest`, §§ 2 to 4 ARG);
- * - work on a Sunday (`sundayWork`) and on a public holiday (`holiday`), which the ARG allows only by exception.
+ * - 36 hours of rest without a break in every calendar week, with a whole calendar day in it (`weeklyRest`, §§ 2 to 4 ARG);
+ * - work on a Sunday (`sundayWork`) and on a public holiday (`holiday`), which the ARG allows only by exception. A
+ *   night shift may run into the holiday: 24 hours of rest that begin by 6 o'clock are enough (§ 7 Abs. 1 ARG).
  *
  * Not looked at: the normal working time and overtime by the contract or collective agreement, the Saturday afternoon
- * (§ 3 ARG), night workers' rights (§§ 12a ff. AZG), and the special rules of single trades.
+ * (§ 3 ARG), a shift plan's shorter weekly rest (§ 5 ARG), night workers' rights (§§ 12a ff. AZG), and the special rules of single trades.
  * The young, pregnant women and nursing mothers have rulebooks of their own (at-rulebooks.ts).
  * Pure. Erasable TypeScript; relative imports name the `.ts` file.
  */
 
 import type { TimeSpan } from '../zones.ts';
 import type { WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding } from './types.ts';
-import { attendanceOf, averageFindings, breakFindings, dayFindingsOver, isSunday, longestWeeklyRest, minutesOn, restFindings, sortFindings, weekFindings, weeksOf, type Attendance } from './working-time.ts';
+import { attendanceOf, averageFindings, breakFindings, dayFindingsOver, dayOfRestFrom, isSunday, minutesOn, missingRestWithDay, restFindings, sortFindings, weekFindings, weeksOf, type Attendance } from './working-time.ts';
 
 export const AT_CHECKS = ['dailyRest', 'breaks', 'dailyMaximum', 'weeklyLimit', 'weeklyAverage', 'weeklyRest', 'sundayWork', 'holiday'] as const;
 
 const WEEKLY_REST = 36 * 60;
 
-/** The weeks without 36 hours of rest at a stretch, with the minutes missing. */
+/** The latest hour the rest on a public holiday may begin at. */
+const HOLIDAY_REST_BY_HOUR = 6;
+
+/** The weeks without 36 hours of rest at a stretch that have a whole calendar day in them, with the minutes missing. */
 function weeklyRestFindings(a: Attendance): WorkingTimeFinding[] {
   return weeksOf(a).flatMap(({ monday, date }) => {
-    const longest = longestWeeklyRest(a, monday);
-    return longest < WEEKLY_REST ? [{ check: 'weeklyRest', date, minutes: Math.round(WEEKLY_REST - longest) }] : [];
+    const missing = Math.round(missingRestWithDay(a, monday, WEEKLY_REST));
+    return missing > 0 ? [{ check: 'weeklyRest', date, minutes: missing }] : [];
   });
 }
 
@@ -48,7 +52,7 @@ export function atWorkingTimeChecks(isHoliday: (day: string) => boolean): Workin
         ...averageFindings(a, 48 * 60),
         ...weeklyRestFindings(a),
         ...minutesOn(a, 'sundayWork', isSunday),
-        ...minutesOn(a, 'holiday', (d) => !isSunday(d) && isHoliday(d)),
+        ...minutesOn(a, 'holiday', (d) => !isSunday(d) && isHoliday(d) && !dayOfRestFrom(a, d, HOLIDAY_REST_BY_HOUR)),
       ], AT_CHECKS);
     },
   };

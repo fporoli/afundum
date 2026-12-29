@@ -1,9 +1,12 @@
 // Germany's country pack: the public holidays of the 16 Länder (their Feiertagsgesetze) and how working time is
 // recorded. No statutory extra time in the Swiss sense: the Arbeitszeitgesetz limits the day (8 h, up to 10 h when it
-// averages out). Erasable TypeScript; relative imports name the `.ts` file.
+// averages out, checked in de-working-time.ts). Erasable TypeScript; relative imports name the `.ts` file.
 
 import { addDays, weekdayIndex } from '../dates.ts';
 import { easterSunday, fixedDate } from './calendar.ts';
+import { DE_INCAPACITY } from './de-incapacity.ts';
+import { DE_RULEBOOKS } from './de-rulebooks.ts';
+import { DE_WORKING_TIME_CHECKS } from './de-working-time.ts';
 import type { BuiltInHoliday, CountryPack, LaborLaw, Texts } from './types.ts';
 
 /** The Länder by their ISO 3166-2 code after DE. */
@@ -95,12 +98,12 @@ export const DE_HOLIDAY_NAMES: Record<string, Texts> = {
   stStephen: { en: "St Stephen's Day", de: '2. Weihnachtstag', fr: 'Saint-Étienne', it: 'Santo Stefano' },
 };
 
-/** The Land's built-in public holidays in a year, by date. */
+/** The Land's built-in public holidays in a year, by date; the law bars work on them as on a Sunday (§ 9 Abs. 1 ArbZG). */
 export function landHolidays(year: number, land: Land): BuiltInHoliday[] {
   const out: BuiltInHoliday[] = [];
   for (const rule of RULES) {
     if (rule.from !== undefined && year < rule.from) continue;
-    if (rule.laender === 'all' || rule.laender.includes(land)) out.push({ date: rule.date(year), key: rule.key, fraction: 1 });
+    if (rule.laender === 'all' || rule.laender.includes(land)) out.push({ date: rule.date(year), key: rule.key, fraction: 1, sundayFromHour: 0 });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -108,9 +111,14 @@ export function landHolidays(year: number, land: Land): BuiltInHoliday[] {
 /**
  * Recording working time: required for everyone since BAG 1 ABR 22/21 (2022; EuGH C-55/18); only senior executives are
  * outside the Arbeitszeitgesetz (§18 Abs. 1 Nr. 1 ArbZG). Entries within seven days and kept two years (§17 MiLoG, §16
- * Abs. 2 ArbZG). No statutory extra time in the Swiss sense, no working-time checks yet. Vacation: below.
+ * Abs. 2 ArbZG). No statutory extra time in the Swiss sense. The checks of working and rest
+ * time: de-working-time.ts; the rules for the young, pregnant women and nursing mothers: de-rulebooks.ts; pay in
+ * sickness: de-incapacity.ts. Vacation: below.
  */
 export const DE_LABOR_LAW: LaborLaw = {
+  workingTimeChecks: DE_WORKING_TIME_CHECKS,
+  rulebooks: DE_RULEBOOKS,
+  incapacity: DE_INCAPACITY,
   recordKeeping: {
     retentionYears: 2,
     lateAfterDays: 7,

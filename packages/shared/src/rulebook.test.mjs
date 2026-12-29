@@ -7,8 +7,11 @@ import { CASES, MONTH, knownOf, mistakes, sessionsOf } from '../../../test/ruleb
 import * as maternity from '../../../test/rulebooks/maternity.mjs';
 import * as youngAt from '../../../test/rulebooks/young-workers-at.mjs';
 import * as maternityAt from '../../../test/rulebooks/maternity-at.mjs';
+import * as youngDe from '../../../test/rulebooks/young-workers-de.mjs';
+import * as maternityDe from '../../../test/rulebooks/maternity-de.mjs';
 
 const [AT_YOUNG_WORKERS, AT_MATERNITY] = rulebooks('AT');
+const [DE_YOUNG_WORKERS, DE_MATERNITY] = rulebooks('DE');
 
 const verdicts = (c) => rulebookVerdicts(book, rulebookFacts(book, sessionsOf(c), { ...MONTH, birthDate: c.birthDate, ...c.options }), knownOf(c));
 
@@ -89,7 +92,7 @@ test('the AI gets the text and the month, nothing of the person\'s record', () =
 for (const c of maternity.CASES) test(`maternity: ${c.name}`, () => assert.deepEqual(
   mistakes(c, rulebookVerdicts(CH_MATERNITY, rulebookFacts(CH_MATERNITY, sessionsOf(c), { ...maternity.MONTH, birthDate: null }), knownOf(c))), []));
 
-for (const [title, b, { CASES: cases, MONTH: month }] of [['young workers, Austria', AT_YOUNG_WORKERS, youngAt], ['maternity, Austria', AT_MATERNITY, maternityAt]]) {
+for (const [title, b, { CASES: cases, MONTH: month }] of [['young workers, Austria', AT_YOUNG_WORKERS, youngAt], ['maternity, Austria', AT_MATERNITY, maternityAt], ['young workers, Germany', DE_YOUNG_WORKERS, youngDe], ['maternity, Germany', DE_MATERNITY, maternityDe]]) {
   for (const c of cases) test(`${title}: ${c.name}`, () => assert.deepEqual(
     mistakes(c, rulebookVerdicts(b, rulebookFacts(b, sessionsOf(c), { ...month, ...c.month, birthDate: c.birthDate ?? null }), knownOf(c))), []));
 }

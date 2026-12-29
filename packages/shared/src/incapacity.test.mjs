@@ -98,7 +98,7 @@ test('settings: by the country\'s rules, defaults where unset or invalid, none w
   assert.deepEqual(validateIncapacitySettings({ scale: 'bern', insurance: { ...insurance, percent: 40 } }, 'CH'), { ok: false, error: 'invalid-insurance' });
   assert.deepEqual(validateIncapacitySettings({ scale: 'bern', insurance: { ...insurance, maxDays: 901 } }, 'CH'), { ok: false, error: 'invalid-insurance' });
   assert.deepEqual(validateIncapacitySettings({ scale: 'geneva' }, 'CH'), { ok: false, error: 'invalid-scale' });
-  assert.deepEqual(validateIncapacitySettings({ scale: 'bern' }, 'DE'), { ok: false, error: 'unsupported-country' });
+  assert.deepEqual(validateIncapacitySettings({ scale: 'bern' }, 'US'), { ok: false, error: 'unsupported-country' });
 });
 
 // Austria (§ 2 EFZG, § 8 AngG) and Liechtenstein (KVG Art. 14, § 1173a Art. 49 ABGB).
@@ -138,4 +138,40 @@ test('LI: the allowance from the second day after falling ill; protection 30, 90
   assert.equal(li('2026-01-01', '2026-06-01', '2026-06-10').protectedUntil, '2026-06-30');
   assert.equal(li('2025-01-01', '2026-06-01', '2026-06-10').protectedUntil, '2026-08-29');
   assert.equal(li('2021-01-01', '2026-06-01', '2026-06-10').protectedUntil, '2026-11-27');
+});
+
+// Germany (§ 3 EntgFG).
+const de = (start, rows, date) => incapacityLaw('DE').status(start, rows, resolveIncapacitySettings(null, 'DE'), date, null);
+
+test('DE: 42 days per case, none in the first four weeks, whose days do not count', () => {
+  const s = de('2020-01-01', [sick('2027-01-04', '2027-03-31')], '2027-03-31');
+  assert.deepEqual([s.entitledDays, s.perCase.usedDays, s.remainingDays, s.exhaustedOn], [42, 87, 0, '2027-02-15'], 'paid to 14 February');
+  assert.equal(de('2020-01-01', [sick('2027-01-04', '2027-02-14')], '2027-02-14').exhaustedOn, null);
+  const fresh = [sick('2027-01-20', '2027-03-31')];
+  assert.deepEqual([de('2027-01-04', fresh, '2027-01-31').entitledDays, de('2027-01-04', fresh, '2027-02-01').entitledDays], [0, 42]);
+  assert.equal(de('2027-01-04', fresh, '2027-03-31').exhaustedOn, '2027-03-15', '1 February + 42 days');
+  assert.equal(s.protectedUntil, null);
+});
+
+test('DE: a new illness gives new days; the same one only after six months without it or twelve since it began', () => {
+  const first = sick('2026-01-05', '2026-02-01'); // 28 days
+  const s = de('2020-01-01', [first, sick('2026-04-01', '2026-04-10')], '2026-04-10');
+  assert.deepEqual([s.perCase.from, s.perCase.usedDays, s.remainingDays], ['2026-04-01', 10, 32]);
+  assert.deepEqual(s.perCase.sameIllness, { from: '2026-01-05', usedDays: 38, remainingDays: 4, exhaustedOn: null });
+  assert.equal(de('2020-01-01', [first, sick('2026-04-01', '2026-04-30')], '2026-04-30').perCase.sameIllness.exhaustedOn, '2026-04-15');
+  // Free of it for six months: from 2 February to 1 August.
+  assert.ok(de('2020-01-01', [first, sick('2026-08-01', '2026-08-05')], '2026-08-05').perCase.sameIllness);
+  assert.equal(de('2020-01-01', [first, sick('2026-08-02', '2026-08-05')], '2026-08-05').perCase.sameIllness, null);
+  // Never six months free, but twelve months since the first case.
+  const chain = [first, sick('2026-06-01', '2026-06-05'), sick('2026-10-01', '2026-10-05')];
+  assert.equal(de('2020-01-01', [...chain, sick('2027-01-04', '2027-01-08')], '2027-01-08').perCase.sameIllness.usedDays, 43);
+  assert.equal(de('2020-01-01', [...chain, sick('2027-01-05', '2027-01-08')], '2027-01-08').perCase.sameIllness, null);
+});
+
+test('DE: a well person has all days for a new illness; accidents count, and a weekend does not end a case', () => {
+  const well = de('2020-01-01', [sick('2027-01-04', '2027-03-31')], '2027-05-01');
+  assert.deepEqual([well.perCase.from, well.remainingDays, well.exhaustedOn, well.perCase.sameIllness.remainingDays], [null, 42, null, 0]);
+  const s = de('2020-01-01', [sick('2027-01-04', '2027-01-08'), { kind: 'accident', from: '2027-01-11', to: '2027-01-15', halfDay: false }], '2027-01-15');
+  assert.deepEqual([s.perCase.from, s.perCase.usedDays, s.accidentDays, s.perCase.sameIllness], ['2027-01-04', 10, 5, null]);
+  assert.deepEqual(de('2020-01-01', [], '2027-01-15').perCase, { from: null, usedDays: 0, sameIllness: null });
 });

@@ -16,7 +16,7 @@ export type {
 } from './types.ts';
 export { easterSunday, fixedDate, nthWeekday } from './calendar.ts';
 export { COUNTRY_CODES, countryCodeOf } from './codes.ts';
-export { AVERAGE_WEEKS } from './working-time.ts';
+export { LONGEST_AVERAGE_WEEKS } from './working-time.ts';
 
 /** Every country with a pack, by code. */
 export const COUNTRY_PACKS: Readonly<Record<string, CountryPack>> = { CH, DE, AT, LI };

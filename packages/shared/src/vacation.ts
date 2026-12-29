@@ -196,6 +196,19 @@ export function unpaidLeaveCut(entitlement: number, days: number, country?: unkn
   return Math.round(((entitlement * months) / 12) * 100) / 100;
 }
 
+/**
+ * What the days of the year someone joins in are multiplied by where the country's law does not go by the days employed
+ * (`entryYearShare`): 1 without such a law, in any other year, and for who leaves before the next one (`until`: the first
+ * day after the employment).
+ */
+export function entryYearFactor(year: number, entry: string | null | undefined, until: string | null | undefined, country?: unknown): number {
+  const share = vacationLaw(country)?.entryYearShare;
+  if (!share || !entry || Number(entry.slice(0, 4)) !== year || (until && until <= `${year}-12-31`)) return 1;
+  const day = 86_400_000;
+  const end = Date.UTC(year + 1, 0, 1);
+  return (share(entry) * (end - Date.UTC(year, 0, 1))) / day / ((end - Date.parse(`${entry}T00:00:00Z`)) / day);
+}
+
 /** The last day of probation: the date HR set, else `months` from the start; null without probation. */
 export function probationEnd(start: string | null, months: number, until?: string | null): string | null {
   if (!start) return null;

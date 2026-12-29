@@ -13,6 +13,11 @@ export function weekStart(date: string): string {
 export interface WeekPlan {
   holidays: ReadonlyMap<string, { sundayFromHour?: number }>;
   scheduledMinutes(day: string): number;
+  /**
+   * The minutes the person would have worked on a day of approved absence (vacation, sickness; not a day off taken from
+   * overtime): the averages leave such times out by counting them as worked. Unset = none known.
+   */
+  absentMinutes?(day: string): number;
 }
 
 /** A weekly maximum: the same every week, or by the week's Monday (`weekMaximum`). */

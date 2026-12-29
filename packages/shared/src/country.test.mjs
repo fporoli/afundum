@@ -81,9 +81,9 @@ test("Germany: the Länder's holidays (2026), the newer ones from their year, Bu
   assert.ok(!keys('MV', 2022).includes('womensDay') && keys('MV', 2023).includes('womensDay'));
   assert.ok(!keys('NI', 2017).includes('reformationDay') && keys('NI', 2018).includes('reformationDay'));
   assert.ok(!keys('TH', 2018).includes('childrensDay') && keys('TH', 2019).includes('childrensDay'));
-  // No statutory extra time, no Swiss checks; names for every Land.
+  // No statutory extra time, its own checks (ArbZG); names for every Land.
   assert.equal(extraTimeRules('DE'), null);
-  assert.equal(hasWorkingTimeChecks('DE'), false);
+  assert.equal(hasWorkingTimeChecks('DE'), true);
   for (const land of DE.regions) assert.ok(DE.regionNames[land].de, land);
   assert.equal(isRegionOf('DE', 'BY'), true);
   assert.equal(isRegionOf('DE', 'ZH'), false);

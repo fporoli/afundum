@@ -21,7 +21,7 @@
  *   Sunday 23:00 (ArG art. 18); 1 August and the cantonal days set equal to Sundays count the same (art. 20a).
  *
  * A working day is the sessions that start on that local date (a night shift belongs to the day it
- * starts); breaks are the gaps between them. Only closed sessions count. The checks see what was
+ * starts, with what follows a break after midnight); breaks are the gaps between them. Only closed sessions count. The checks see what was
  * recorded: a break taken without checking out is not visible.
  *
  * Erasable TypeScript; relative imports name the `.ts` file.
@@ -29,9 +29,9 @@
 
 import { addDays } from '../dates.ts';
 import { legalOvertimeByDay, weekMaximum } from '../extraTime.ts';
-import { zonedDate, zonedTime, type TimeSpan } from '../zones.ts';
+import type { TimeSpan } from '../zones.ts';
 import type { WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding } from './types.ts';
-import { attendanceOf, dayFindingsOver, isSunday, nightFindings, requiredBreak, restFindings, sortFindings, weekFindings, type Attendance, type BreakRule, type Span } from './working-time.ts';
+import { attendanceOf, dayFindingsOver, isSunday, nightFindings, requiredBreak, restFindings, shiftedDayFindings, sortFindings, weekFindings, type BreakRule, type Span } from './working-time.ts';
 
 export type ActCheck = 'dailyRest' | 'breaks' | 'span' | 'weeklyMaximum' | 'yearlyOvertime' | 'night' | 'sunday';
 export const ACT_CHECKS: readonly ActCheck[] = ['dailyRest', 'breaks', 'span', 'weeklyMaximum', 'yearlyOvertime', 'night', 'sunday'];
@@ -98,26 +98,6 @@ export function missingBreakMinutes(sessions: readonly Span[]): number {
 }
 
 /**
- * Work on Sundays and on holidays set equal to them, on the Sunday or holiday it belongs to: from 23:00 the evening
- * before (or the hour the holiday begins at) to 23:00.
- */
-function sundayFindings(a: Attendance): WorkingTimeFinding[] {
-  const { timeZone, week } = a.o;
-  const minutes = new Map<string, number>();
-  for (const s of a.closed) {
-    const last = addDays(zonedDate(new Date(s.end), timeZone), 1);
-    for (let day = zonedDate(new Date(s.start), timeZone); day <= last; day = addDays(day, 1)) {
-      const fromHour = isSunday(day) ? 0 : week?.holidays.get(day)?.sundayFromHour;
-      if (fromHour === undefined || !a.inRange(day)) continue;
-      const from = fromHour === 0 ? zonedTime(addDays(day, -1), NIGHT_START_HOUR, timeZone) : zonedTime(day, fromHour, timeZone);
-      const overlap = Math.min(zonedTime(day, NIGHT_START_HOUR, timeZone).getTime(), s.end) - Math.max(from.getTime(), s.start);
-      if (overlap > 0) minutes.set(day, (minutes.get(day) ?? 0) + overlap / 60000);
-    }
-  }
-  return [...minutes].filter(([, m]) => m >= 1).map(([date, m]) => ({ check: 'sunday', date, minutes: Math.round(m) }));
-}
-
-/**
  * Findings for one person's sessions. Pass the sessions from the Monday of the year's first week
  * (for the yearly Überzeit) or at least from the day before `from` (for the daily rest) up to
  * `toExclusive`.
@@ -132,7 +112,7 @@ export function checkWorkingTimeAct(sessions: readonly TimeSpan[], o: ActOptions
     }),
     ...dayFindingsOver(a, 'span', 'span', MAX_DAY_SPAN_MINUTES),
     ...nightFindings(a, NIGHT_START_HOUR, NIGHT_END_HOUR),
-    ...sundayFindings(a),
+    ...shiftedDayFindings(a, 'sunday', (day) => (isSunday(day) ? 0 : o.week?.holidays.get(day)?.sundayFromHour)),
   ];
   const { maxWeeklyMinutes, yearLimitMinutes } = o;
   if (maxWeeklyMinutes === null) return sortFindings(out as ActFinding[], ACT_CHECKS);

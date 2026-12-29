@@ -6,7 +6,7 @@
  */
 
 import { addDays, weekStart } from '@apensum/shared/worktime';
-import { AVERAGE_WEEKS } from '@apensum/shared/country';
+import { LONGEST_AVERAGE_WEEKS } from '@apensum/shared/country';
 import type { WorkingTimeCheckOptions, WorkingTimeChecks, WorkingTimeFinding } from '@apensum/shared/country';
 import { zonedDate, zonedTime } from './report-schedule';
 
@@ -43,7 +43,7 @@ export function overlappingSessions<T extends StoredSession>(sessions: readonly 
 /** The Monday the country's checks need sessions from for findings on `date` or later. */
 export function checksContextFrom(date: string): string {
   const year = weekStart(`${date.slice(0, 4)}-01-01`);
-  const average = addDays(weekStart(date), -7 * (AVERAGE_WEEKS - 1));
+  const average = addDays(weekStart(date), -7 * (LONGEST_AVERAGE_WEEKS - 1));
   return average < year ? average : year;
 }
 

@@ -30,8 +30,8 @@ export function IncapacityStatusPanel({ orgId, userId, authHeaders, always = fal
   const date = (d: string) => formatLocaleDate(d, locale);
   const num = (n: number) => formatLocaleNumber(n, locale);
   const insurance = answer.data?.settings?.insurance ?? null;
-  // With an insurance its days count (s.entitledDays is 0); else the scale's days of the service year.
-  const used = s.insurance ? s.insurance.insuredDays : s.sicknessDays;
+  // With an insurance its days count (s.entitledDays is 0); else the scale's days of the service year, or of the case (Germany).
+  const used = s.insurance ? s.insurance.insuredDays : s.perCase ? s.perCase.usedDays : s.sicknessDays;
   const total = s.insurance ? (insurance?.maxDays ?? used + s.insurance.remainingDays) : s.entitledDays;
   const remaining = s.insurance ? s.insurance.remainingDays : s.remainingDays;
   const exhaustedOn = s.insurance ? s.insurance.exhaustedOn : s.exhaustedOn;
@@ -43,7 +43,8 @@ export function IncapacityStatusPanel({ orgId, userId, authHeaders, always = fal
     <Box sx={{ display: 'grid', gap: 0.75, maxWidth: 560 }}>
       <Typography variant="subtitle2">{t(s.insurance ? 'incapacity.status.insured' : 'incapacity.status.continuation')}</Typography>
       <Typography variant="body2" color="text.secondary">
-        {t('incapacity.status.serviceYear', { year: num(s.serviceYear), from: date(s.serviceYearFrom), to: date(s.serviceYearTo) })}
+        {!s.perCase ? t('incapacity.status.serviceYear', { year: num(s.serviceYear), from: date(s.serviceYearFrom), to: date(s.serviceYearTo) })
+          : s.perCase.from ? t('incapacity.status.case', { date: date(s.perCase.from) }) : t('incapacity.status.newCase')}
       </Typography>
       {total > 0 && (
         <>
@@ -58,9 +59,16 @@ export function IncapacityStatusPanel({ orgId, userId, authHeaders, always = fal
         <Typography variant="body2" color="text.secondary">{t('incapacity.status.from', { date: date(s.continuationFrom) })}</Typography>
       )}
       {s.halfPay && <Typography variant="body2" color="text.secondary">{t('incapacity.status.halfPay', { total: num(s.halfPay.entitledDays), remaining: num(s.halfPay.remainingDays) })}</Typography>}
+      {s.perCase?.sameIllness && (
+        <Typography variant="body2" color="text.secondary">
+          {s.perCase.sameIllness.exhaustedOn
+            ? t('incapacity.status.sameIllnessExhausted', { from: date(s.perCase.sameIllness.from), date: date(s.perCase.sameIllness.exhaustedOn) })
+            : t('incapacity.status.sameIllness', { from: date(s.perCase.sameIllness.from), remaining: num(s.perCase.sameIllness.remainingDays) })}
+        </Typography>
+      )}
       {s.accidentDays > 0 && (
         <Typography variant="body2" color="text.secondary">
-          {s.accidentEntitledDays ? t('incapacity.status.accidentPaid', { used: num(s.accidentDays), total: num(s.accidentEntitledDays) }) : t('incapacity.status.accident', { days: num(s.accidentDays) })}
+          {s.accidentEntitledDays ? t('incapacity.status.accidentPaid', { used: num(s.accidentDays), total: num(s.accidentEntitledDays) }) : t(s.perCase ? 'incapacity.status.accidentCounted' : 'incapacity.status.accident', { days: num(s.accidentDays) })}
         </Typography>
       )}
       {exhaustedOn && s.halfPay && !s.halfPay.exhaustedOn && <Alert severity="warning" sx={{ py: 0 }}>{t('incapacity.status.fullExhausted', { date: date(exhaustedOn) })}</Alert>}

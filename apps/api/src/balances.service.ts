@@ -5,7 +5,7 @@ import { balance_adjustments, balance_years, organization_memberships, timesheet
 import { WorkTimeModelService, localDate, type WorkTimeSettings } from './work-time-model.service';
 import { VersionsService } from './versions.service';
 import { vacationProfile, type VacationProfile } from './vacation';
-import { unpaidLeaveCut, unpaidLeaveDays, vacationDaysOn, type VacationDays } from '@apensum/shared/vacation';
+import { entryYearFactor, unpaidLeaveCut, unpaidLeaveDays, vacationDaysOn, type VacationDays } from '@apensum/shared/vacation';
 import { vacationLaw } from '@apensum/shared/country';
 import { resolveAbsenceTypes, unpaidAbsenceTypes } from './absence-types';
 import {
@@ -144,6 +144,8 @@ export interface BalanceInputs {
   start: string;
   /** Exclusive end of the membership, when it ends. */
   until: string | null;
+  /** The employment's first day, when `start` is it: some laws give more than the days employed in that year. */
+  entry?: string | null;
   settings: Pick<WorkTimeSettings, 'fullTimeWeeklyMinutes' | 'vacationDaysPerYear' | 'legalMaxWeeklyMinutes' | 'legalOvertimeYearLimitMinutes'> & { country?: string };
   /** Covers [min(start, 1 Jan of year), balanceRangeEnd(year, today)). */
   model: WorkTimeModel;
@@ -385,9 +387,12 @@ export function computeYearBalances(input: BalanceInputs): YearBalances {
     const ys = `${y}-01-01`;
     const ye = `${y + 1}-01-01`;
     const override = input.entitlementOverrides.get(y);
+    const entryFactor = entryYearFactor(y, input.entry, input.until, settings.country);
     // An override replaces the calculated days; the year asked for still says what they would be.
     const prorated =
-      y < startYear || (override !== undefined && y < year) ? 0 : vacationEntitlement(y, daysOn, model.schedules, model.fallback, start, input.until);
+      y < startYear || (override !== undefined && y < year)
+        ? 0
+        : vacationEntitlement(y, (d) => (typeof daysOn === 'number' ? daysOn : daysOn(d)) * entryFactor, model.schedules, model.fallback, start, input.until);
     const unpaidDays = unpaidSpans.length && cutsForUnpaidLeave ? unpaidLeaveDays(y, unpaidSpans) : 0;
     const unpaidCut = unpaidLeaveCut(prorated, unpaidDays, settings.country);
     const calculated = roundDays(prorated - unpaidCut);
@@ -610,9 +615,9 @@ export class BalancesService {
   /**
    * First day balances count: the organization's start date if set, else the person's first
    * recorded activity (attendance, approved absence or closed month), else today; never before
-   * they joined.
+   * they joined. `entry`: that day where it is the employment's first (HR's start date), not only the first one counted.
    */
-  async startDate(db: Db, orgId: string, userId: string, settings: WorkTimeSettings, timeZone: string, today: string): Promise<{ start: string; until: string | null }> {
+  async startDate(db: Db, orgId: string, userId: string, settings: WorkTimeSettings, timeZone: string, today: string): Promise<{ start: string; until: string | null; entry: string | null }> {
     const [membership] = await db
       .select({ start_date: organization_memberships.start_date, joined_at: organization_memberships.joined_at, exit_at: organization_memberships.exit_at })
       .from(organization_memberships)
@@ -631,7 +636,7 @@ export class BalancesService {
       start = (result.rows[0] as { first_day: string | null } | undefined)?.first_day ?? today;
     }
     if (joined && joined > start) start = joined;
-    return { start, until };
+    return { start, until, entry: membership?.start_date === start ? start : null };
   }
 
   async adjustments(db: Db, orgId: string, userId: string): Promise<Adjustment[]> {
@@ -704,7 +709,7 @@ export class BalancesService {
       db.select().from(work_time_months).where(and(eq(work_time_months.organization_id, orgId), eq(work_time_months.user_id, userId))),
     ]);
     const today = localDate(now, timeZone);
-    const { start, until } = await this.startDate(db, orgId, userId, settings, timeZone, today);
+    const { start, until, entry } = await this.startDate(db, orgId, userId, settings, timeZone, today);
     const opening = closings.filter((c) => c.year < year).at(-1) ?? null;
     const countedFrom = opening ? `${opening.year + 1}-01-01` : null;
     const from = countedFrom && countedFrom > start ? countedFrom : start;
@@ -727,6 +732,7 @@ export class BalancesService {
       today,
       start,
       until,
+      entry,
       settings,
       model,
       attendance,

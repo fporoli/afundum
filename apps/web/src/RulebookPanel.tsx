@@ -41,7 +41,7 @@ export function rulebookFocusOf(): RulebookFocus | null {
 const COLORS = { against: 'error', unclear: 'warning', excepted: 'success' } as const;
 /** Limits that are a time of day, and those that are a length in minutes, shown in hours; the others are a number. */
 const TIMES = new Set(['earliestStart', 'latestEnd']);
-const LENGTHS = new Set(['dayWorked', 'weekWorked', 'restAfter']);
+const LENGTHS = new Set(['daySpan', 'dayBreaks', 'dayWorked', 'weekWorked', 'restAfter']);
 const clock = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 /**

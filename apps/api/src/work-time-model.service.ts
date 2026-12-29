@@ -245,13 +245,15 @@ export class WorkTimeModelService {
     return model;
   }
 
-  /** The person's holidays and planned minutes over the weeks of [from, toExclusive), for the country's working-time checks. */
+  /** The person's holidays, planned minutes and approved absences over the weeks of [from, toExclusive), for the country's working-time checks. */
   async weekPlan(db: Db, orgId: string, userId: string, from: string, toExclusive: string, settings: WorkTimeSettings): Promise<WeekPlan> {
-    const [schedules, holidays] = await Promise.all([
+    const weeksTo = addDays(weekStart(addDays(toExclusive, -1)), 7);
+    const [schedules, holidays, spans] = await Promise.all([
       this.schedules(db, orgId, userId),
-      holidaysFor(db, orgId, weekStart(from), addDays(weekStart(addDays(toExclusive, -1)), 7), { userId }, settings),
+      holidaysFor(db, orgId, weekStart(from), weeksTo, { userId }, settings),
+      this.approvedAbsences(db, orgId, userId, weekStart(from), weeksTo),
     ]);
-    return weekPlanOf({ schedules, fallback: defaultSchedule(settings.fullTimeWeeklyMinutes), holidays });
+    return weekPlanOf({ schedules, fallback: defaultSchedule(settings.fullTimeWeeklyMinutes), holidays, absences: spans });
   }
 
   async targets(db: Db, orgId: string, userId: string, from: string, toExclusive: string): Promise<DayTarget[]> {

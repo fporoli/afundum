@@ -12,6 +12,7 @@
  */
 
 import type { Rulebook, RulebookAges, RulebookBound, RulebookCondition, RulebookException, RulebookLimits, RulebookSpan, RulebookTest } from './country/types.ts';
+import { easterSunday } from './country/calendar.ts';
 import { attendanceOf, longestWeeklyRest } from './country/working-time.ts';
 import { addDays, datesBetween, isIsoDate, weekdayIndex } from './dates.ts';
 import { legalOvertimeByDay, weekMaximum, weekStart, type WeekPlan } from './extraTime.ts';
@@ -62,6 +63,10 @@ export interface RulebookWeek {
   rest: number;
   /** The most calendar days without work one after the other, those of the weeks beside it included. */
   freeDays: number;
+  /** The days work begins on. */
+  workDays: number;
+  /** Work in the week before. */
+  workedBefore: number;
 }
 
 export interface RulebookFacts {
@@ -188,15 +193,18 @@ export function rulebookFacts(book: Rulebook, sessions: readonly TimeSpan[], o: 
     }
     return longest;
   };
+  const workedIn = (monday: string) => Math.round(datesBetween(monday, addDays(monday, 7)).reduce((sum, d) => sum + (a.minutes.get(d) ?? 0), 0));
   const weeks: RulebookWeek[] = [];
   for (let monday = weekStart(o.from); monday < o.toExclusive; monday = addDays(monday, 7)) {
     const next = addDays(monday, 7);
     weeks.push({
       monday,
-      worked: Math.round(datesBetween(monday, next).reduce((sum, d) => sum + (a.minutes.get(d) ?? 0), 0)),
+      worked: workedIn(monday),
       overtime: maximum === null ? 0 : Math.round([...legalOvertimeByDay(a.minutes, monday, next, maximum).values()].reduce((x, y) => x + y, 0)),
       rest: longestWeeklyRest(a, monday),
       freeDays: freeDays(monday),
+      workDays: a.days.filter((d) => weekStart(d.date) === monday).length,
+      workedBefore: workedIn(addDays(monday, -7)),
     });
   }
   return { days: history.filter((d) => d.date >= o.from && rulebookApplies(book, o.birthDate, d.date)), history, weeks };
@@ -341,6 +349,21 @@ function breakIsLate({ minutes, after }: NonNullable<RulebookTest['breakLate']>,
   return first !== undefined && first.after > after;
 }
 
+const breaksTogether = (d: RulebookDay, part: number) => d.breaks.reduce((sum, b) => sum + (b.minutes >= part ? b.minutes : 0), 0);
+
+/** The most work one after the other; a break shorter than `part` does not interrupt it. */
+function longestStretch(d: RulebookDay, part: number): number {
+  let from = 0;
+  let longest = 0;
+  for (const b of [...d.breaks.filter((x) => x.minutes >= part), { minutes: part, after: d.worked }]) {
+    longest = Math.max(longest, b.after - from);
+    from = b.after;
+  }
+  return longest;
+}
+
+const isDate = (dates: readonly string[], date: string) => dates.includes(date.slice(5)) || (dates.includes('easter') && date === easterSunday(Number(date.slice(0, 4))));
+
 const inPartOfYear = (part: NonNullable<RulebookTest['outside']>, date: string) => date.slice(5) >= part.from && date.slice(5) <= part.until;
 
 function numbersAgainst(t: RulebookTest, d: RulebookDay, week: RulebookWeek | undefined, history: readonly RulebookDay[]): boolean {
@@ -362,6 +385,11 @@ function numbersAgainst(t: RulebookTest, d: RulebookDay, week: RulebookWeek | un
     && (t.weekRestUnder === undefined || (week !== undefined && week.rest < t.weekRestUnder))
     && (t.weekFreeDaysUnder === undefined || (week !== undefined && week.freeDays < t.weekFreeDaysUnder))
     && (!t.outside || !inPartOfYear(t.outside, d.date))
+    && (!t.breaksUnder || breaksTogether(d, t.breaksUnder.part) < t.breaksUnder.minutes)
+    && (!t.stretchOver || longestStretch(d, t.stretchOver.part) > t.stretchOver.minutes)
+    && (t.weekDaysOver === undefined || (week?.workDays ?? 0) > t.weekDaysOver)
+    && (t.twoWeeksWorkedOver === undefined || (week !== undefined && week.worked + week.workedBefore > t.twoWeeksWorkedOver))
+    && (!t.dates || isDate(t.dates, d.date))
     && (t.inRowOver === undefined || inRow(t, d, history) > t.inRowOver);
 }
 
@@ -426,10 +454,18 @@ function during(book: Rulebook, spans: readonly RulebookSpan[] | undefined, know
 
 export type RulebookLimit = Exclude<keyof RulebookLimits, 'ages'>;
 
+/** How many Sundays the month of a day has. */
+function sundaysOfMonth(day: string): number {
+  const first = `${day.slice(0, 7)}-01`;
+  return datesBetween(first, `${addDays(first, 31).slice(0, 7)}-01`).filter((d) => weekdayIndex(d) === 6).length;
+}
+
 /** The first limit of an exception a day goes beyond, or null. */
 function beyond(l: RulebookLimits, d: RulebookDay, week: RulebookWeek | undefined, history: readonly RulebookDay[]): RulebookLimit | null {
   if (l.dayWorked !== undefined && d.worked > l.dayWorked) return 'dayWorked';
   if (l.weekWorked !== undefined && (week?.worked ?? 0) > l.weekWorked) return 'weekWorked';
+  if (l.daySpan !== undefined && d.span > l.daySpan) return 'daySpan';
+  if (l.dayBreaks !== undefined && breaksTogether(d, 15) < l.dayBreaks) return 'dayBreaks';
   const year = d.date.slice(0, 4);
   const until = history.filter((x) => x.date <= d.date);
   const nights = until.filter((x) => x.night > 0);
@@ -453,6 +489,9 @@ function beyond(l: RulebookLimits, d: RulebookDay, week: RulebookWeek | undefine
     if (l.sundaysPerMonth !== undefined && sundays.filter((x) => x.slice(0, 7) === s.slice(0, 7)).length > l.sundaysPerMonth) return 'sundaysPerMonth';
     if (l.sundaysPerYear !== undefined && sundays.filter((x) => x.slice(0, 4) === year).length > l.sundaysPerYear) return 'sundaysPerYear';
     if (weekdayIndex(s) === 6) {
+      const inMonth = sundays.filter((x) => x.slice(0, 7) === s.slice(0, 7) && weekdayIndex(x) === 6).length;
+      if (l.sundaysOnlyPerMonth !== undefined && inMonth > l.sundaysOnlyPerMonth) return 'sundaysOnlyPerMonth';
+      if (l.freeSundaysPerMonth !== undefined && sundaysOfMonth(s) - inMonth < l.freeSundaysPerMonth) return 'freeSundaysPerMonth';
       if (l.sundaysOnlyPerYear !== undefined && sundays.filter((x) => x.slice(0, 4) === year && weekdayIndex(x) === 6).length > l.sundaysOnlyPerYear) return 'sundaysOnlyPerYear';
       if (l.everySecondSunday && sundays.includes(addDays(s, -7))) return 'everySecondSunday';
     } else if (l.holidaysPerYear !== undefined && sundays.filter((x) => x.slice(0, 4) === year && weekdayIndex(x) !== 6).length > l.holidaysPerYear) return 'holidaysPerYear';

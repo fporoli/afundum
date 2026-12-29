@@ -110,11 +110,14 @@ export const AT_LABOR_LAW: LaborLaw = {
     minimumDays: () => 25,
     adultFrom: 18,
     probation: { defaultMonths: 1, maxMonths: 1 },
+    // § 2 Abs. 4 Z 1 UrlG, for a vacation year that is the calendar year: all of it once six months are reached by the
+    // new year, else a twelfth per month begun. Who leaves in the year has the days employed (§ 10 Abs. 1).
+    entryYearShare: (start) => { const month = Number(start.slice(5, 7)); return month < 7 || start.slice(5) === '07-01' ? 1 : (13 - month) / 12; },
     summary: {
-      en: '25 days on a five-day week (§ 2 UrlG). After 25 years of service it is 30: add those days to the person’s balance as an adjustment',
-      de: '25 Tage bei einer Fünftagewoche (§ 2 UrlG). Nach 25 Dienstjahren sind es 30: diese Tage bei der Person als Buchung in den Zeitsalden erfassen',
-      fr: '25 jours sur une semaine de cinq jours (§ 2 UrlG). Après 25 ans de service, 30 : ajoutez ces jours au solde de la personne par une écriture',
-      it: '25 giorni su una settimana di cinque giorni (§ 2 UrlG). Dopo 25 anni di servizio sono 30: aggiungete questi giorni al saldo della persona con una registrazione',
+      en: '25 days on a five-day week, in the year of joining all of them after six months, else a twelfth per month begun (§ 2 UrlG). After 25 years of service it is 30: add those days to the person’s balance as an adjustment',
+      de: '25 Tage bei einer Fünftagewoche, im Eintrittsjahr nach sechs Monaten alle, sonst ein Zwölftel pro begonnenen Monat (§ 2 UrlG). Nach 25 Dienstjahren sind es 30: diese Tage bei der Person als Buchung in den Zeitsalden erfassen',
+      fr: '25 jours sur une semaine de cinq jours, l’année de l’entrée en totalité après six mois, sinon un douzième par mois commencé (§ 2 UrlG). Après 25 ans de service, 30 : ajoutez ces jours au solde de la personne par une écriture',
+      it: '25 giorni su una settimana di cinque giorni, nell’anno di entrata tutti dopo sei mesi, altrimenti un dodicesimo per mese iniziato (§ 2 UrlG). Dopo 25 anni di servizio sono 30: aggiungete questi giorni al saldo della persona con una registrazione',
     },
   },
 };

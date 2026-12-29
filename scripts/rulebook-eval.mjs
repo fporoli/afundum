@@ -11,11 +11,13 @@ import * as young from '../test/rulebooks/young-workers.mjs';
 import * as maternity from '../test/rulebooks/maternity.mjs';
 import * as youngAt from '../test/rulebooks/young-workers-at.mjs';
 import * as maternityAt from '../test/rulebooks/maternity-at.mjs';
+import * as youngDe from '../test/rulebooks/young-workers-de.mjs';
+import * as maternityDe from '../test/rulebooks/maternity-de.mjs';
 
 const arg = (name, fallback) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : fallback);
 const country = arg('country', 'CH');
 const wantedBook = arg('book', 'young') === 'maternity' ? 'maternity' : 'youngWorkers';
-const cases = { CH: { youngWorkers: young, maternity }, AT: { youngWorkers: youngAt, maternity: maternityAt } }[country][wantedBook];
+const cases = { CH: { youngWorkers: young, maternity }, AT: { youngWorkers: youngAt, maternity: maternityAt }, DE: { youngWorkers: youngDe, maternity: maternityDe } }[country][wantedBook];
 const book = rulebooks(country).find((b) => b.key === wantedBook);
 const { CASES, HELD_OUT, MONTH } = cases;
 const { mistakes, sessionsOf } = young;
