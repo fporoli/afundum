@@ -3,13 +3,12 @@
  * and the VAT a booking line carries (`@apensum/shared/bookings`): what a module that bills or pays hands to the books.
  * Pure, used by the API, the web and the plugins. Keep it erasable TypeScript.
  */
+import { cents } from './money.ts';
 import { countryPack } from './country/index.ts';
 import type { VatKind } from './country/types.ts';
 
 export type { VatKind } from './country/types.ts';
 export const VAT_KINDS: readonly VatKind[] = ['standard', 'reduced', 'accommodation', 'reduced2', 'superReduced'];
-
-const cents = (n: number) => Math.round(n * 100) / 100;
 
 /** The country's rate in percent of a kind on a day (YYYY-MM-DD); null when its pack knows no VAT rates or no such kind then. */
 export function vatRateOn(country: unknown, kind: VatKind, day: string): number | null {

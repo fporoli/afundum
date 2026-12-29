@@ -128,6 +128,11 @@
       "types": "./dist/pain001.d.ts",
       "default": "./dist/pain001.js"
     },
+    "./money": {
+      "source": "./src/money.ts",
+      "types": "./dist/money.d.ts",
+      "default": "./dist/money.js"
+    },
     "./einvoice": {
       "source": "./src/einvoice.ts",
       "types": "./dist/einvoice.d.ts",

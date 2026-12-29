@@ -5,6 +5,7 @@
  * a module names it as its cause (`cause`, e.g. `club.payment`, on the row `causeTable`/`causeId`); one about a person
  * names them as its party. Pure, so the API, the web and the tests share it. Keep it erasable TypeScript.
  */
+import { cents } from './money.ts';
 import { euVatId } from './vat.ts';
 
 export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense';
@@ -118,7 +119,7 @@ export interface ChartAccount { number: string; type: AccountType; role?: Ledger
 /** A chart of accounts as a template: groups by number and accounts, named in the four languages. */
 export interface Chart { groups: ChartGroup[]; accounts: ChartAccount[] }
 
-export const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+export { cents };
 
 /** Whether a line on an account of this type may name a cost centre: income and expenses only. */
 export const takesCostCentre = (type: AccountType) => type === 'income' || type === 'expense';
@@ -214,8 +215,8 @@ export function vatTurnover(accounts: readonly Pick<LedgerAccount, 'id' | 'type'
   return sums;
 }
 
-/** The tax on a turnover at a rate in percent, to the cent. */
-export const vatTax = (turnover: number, rate: number) => cents((turnover * rate) / 100) || 0;
+/** The tax on a turnover at a rate in percent, to the cent (`round`: as a booked return was rounded, `asSettled`). */
+export const vatTax = (turnover: number, rate: number, round: (n: number) => number = cents) => round((turnover * rate) / 100) || 0;
 
 // ------------------------------------------------------------------ entries, accounts and numbers from requests and templates
 

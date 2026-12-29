@@ -5,6 +5,7 @@
  * XRechnung's two syntaxes) into what a supplier invoice needs. Pure and without an XML library, so the API, the
  * pages and the tests share it.
  */
+import { cents } from './money.ts';
 
 /** The VAT category of EN 16931 (UNCL 5305): standard, zero, exempt, reverse charge, intra-EU, export, not subject. */
 export type VatCategory = 'S' | 'Z' | 'E' | 'AE' | 'K' | 'G' | 'O';
@@ -88,11 +89,7 @@ export function isValidLeitwegId(id: string): boolean {
   return rest === 1;
 }
 
-function r2(n: number): number {
-  // Half a cent goes up, also where the binary number lies just below it (0.35 × 95.50 = 33.425), and down for a deduction.
-  return Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-6) / 100 + 0;
-}
-const amt = (n: number) => r2(n).toFixed(2);
+const amt = (n: number) => cents(n).toFixed(2);
 const qty = (n: number) => String(Math.round(n * 10000) / 10000);
 const day102 = (d: string) => d.replace(/-/g, '');
 
@@ -112,15 +109,15 @@ export function eInvoiceTotals(inv: Pick<EInvoice, 'lines' | 'payable'>): { line
     const rate = l.category === 'S' ? l.rate : 0;
     const k = `${l.category}|${rate}`;
     const g = groups.get(k) ?? { category: l.category, rate, basis: 0, tax: 0 };
-    g.basis = r2(g.basis + l.netAmount);
+    g.basis = cents(g.basis + l.netAmount);
     groups.set(k, g);
   }
-  const vat = [...groups.values()].map((g) => ({ ...g, tax: r2(g.basis * g.rate / 100) }));
-  const lineTotal = r2(inv.lines.reduce((s, l) => s + l.netAmount, 0));
-  const taxTotal = r2(vat.reduce((s, g) => s + g.tax, 0));
-  const grandTotal = r2(lineTotal + taxTotal);
-  const due = inv.payable != null ? r2(inv.payable) : grandTotal;
-  return { lineTotal, vat, taxTotal, grandTotal, rounding: r2(due - grandTotal), due };
+  const vat = [...groups.values()].map((g) => ({ ...g, tax: cents(g.basis * g.rate / 100) }));
+  const lineTotal = cents(inv.lines.reduce((s, l) => s + l.netAmount, 0));
+  const taxTotal = cents(vat.reduce((s, g) => s + g.tax, 0));
+  const grandTotal = cents(lineTotal + taxTotal);
+  const due = inv.payable != null ? cents(inv.payable) : grandTotal;
+  return { lineTotal, vat, taxTotal, grandTotal, rounding: cents(due - grandTotal), due };
 }
 
 /**
@@ -320,7 +317,7 @@ function text(xml: string | null | undefined, ...path: string[]): string | null 
   const v = decode(cur.replace(/<[^>]+>/g, ''));
   return v || null;
 }
-const num = (s: string | null) => (s != null && s !== '' && Number.isFinite(Number(s)) ? r2(Number(s)) : null);
+const num = (s: string | null) => (s != null && s !== '' && Number.isFinite(Number(s)) ? cents(Number(s)) : null);
 /** A day as 2026-12-23 from CII's 102 (20261223) or UBL's own. */
 const isoOf = (s: string | null) => {
   if (!s) return null;

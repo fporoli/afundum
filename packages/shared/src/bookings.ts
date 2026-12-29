@@ -7,6 +7,7 @@
  * external software's.
  * Pure, used by the API and the web. Keep it erasable TypeScript.
  */
+import { cents } from './money.ts';
 import type { VatKind } from './country/types.ts';
 
 /**
@@ -74,8 +75,6 @@ export function bookingTotals(lines: readonly BookingLine[]): { currency: string
   }
   return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }
-
-const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export const BOOKINGS_CSV_HEADER = ['Date', 'Doc', 'Description', 'DebitAccount', 'CreditAccount', 'Amount', 'Currency', 'VatCode', 'VatAmount', 'CostCenter', 'Source'];
 
