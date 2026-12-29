@@ -89,3 +89,24 @@ test('a UBL invoice (XRechnung UBL) is read', () => {
   assert.deepEqual([r.issueDate, r.dueDate, r.net, r.tax, r.payable], ['2026-11-30', '2026-12-14', 100, 19, 119]);
   assert.deepEqual(r.lines, [{ description: 'Papier', quantity: 2, netAmount: 100 }]);
 });
+
+test('what the KoSIT validator asks for: a seller without a VAT id, what is not taxable here, a deposit', () => {
+  const seller = (xml) => /<ram:SellerTradeParty>.*<\/ram:SellerTradeParty>/.exec(xml)[0];
+  // BR-CO-26: the tax number identifies the seller, and stays the tax number (BT-32).
+  const taxOnly = seller(ciiXml({ ...inv, seller: { ...inv.seller, vatId: null, taxNumber: '143/123/45678' } }, 'xrechnung'));
+  assert.match(taxOnly, /^<ram:SellerTradeParty><ram:ID>143\/123\/45678<\/ram:ID><ram:Name>/);
+  assert.match(taxOnly, /schemeID="FC">143\/123\/45678</);
+  assert.doesNotMatch(seller(ciiXml(inv, 'xrechnung')), /<ram:SellerTradeParty><ram:ID>/);
+  // BR-O-02, BR-O-05: no VAT ids and no rate on the line; the number is the seller's id.
+  const abroad = { ...inv, buyer: { ...inv.buyer, country: 'CH', vatId: 'CHE123456788' }, lines: [{ ...inv.lines[0], category: 'O', rate: 0 }] };
+  assert.deepEqual(eInvoiceProblems(abroad, 'en16931'), []);
+  const xml = ciiXml(abroad, 'en16931');
+  assert.doesNotMatch(xml, /schemeID="VA"/);
+  assert.match(xml, /<ram:SellerTradeParty><ram:ID>DE123456789</);
+  assert.match(xml, /<ram:CategoryCode>O<\/ram:CategoryCode><\/ram:ApplicableTradeTax>/);
+  // BR-O-11, BR-O-12: nothing else beside it.
+  assert.deepEqual(eInvoiceProblems({ ...abroad, lines: [...abroad.lines, inv.lines[0]] }, 'en16931'), ['not-taxable-mixed']);
+  // BR-DE-17: XRechnung has no prepayment invoice.
+  assert.match(ciiXml({ ...inv, typeCode: '386' }, 'xrechnung'), /<ram:TypeCode>326</);
+  assert.match(ciiXml({ ...inv, typeCode: '386' }, 'en16931'), /<ram:TypeCode>386</);
+});

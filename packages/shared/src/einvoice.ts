@@ -88,7 +88,10 @@ export function isValidLeitwegId(id: string): boolean {
   return rest === 1;
 }
 
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+function r2(n: number): number {
+  // Half a cent goes up, also where the binary number lies just below it (0.35 × 95.50 = 33.425), and down for a deduction.
+  return Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-6) / 100 + 0;
+}
 const amt = (n: number) => r2(n).toFixed(2);
 const qty = (n: number) => String(Math.round(n * 10000) / 10000);
 const day102 = (d: string) => d.replace(/-/g, '');
@@ -125,7 +128,8 @@ export function eInvoiceTotals(inv: Pick<EInvoice, 'lines' | 'payable'>): { line
  * `seller-tax-id` (no VAT id or tax number), `seller-vat-id` (reverse charge or intra-EU with the tax number alone), `buyer-vat-id` (reverse charge or intra-EU without the buyer's VAT id),
  * `no-lines`, `buyer-reference` (XRechnung: a Leitweg-ID or reference), `invalid-leitweg-id`, `seller-contact`
  * (XRechnung: name, phone and e-mail of the seller's contact), `seller-email` and `buyer-email` (XRechnung's electronic
- * addresses), `payment` (an amount due without a due day or terms).
+ * addresses), `payment` (an amount due without a due day or terms), `not-taxable-mixed` (lines not taxable here beside
+ * others: EN 16931 wants an invoice of their own for them, BR-O-11 and BR-O-12).
  */
 export function eInvoiceProblems(inv: EInvoice, profile: EInvoiceProfile): string[] {
   const p: string[] = [];
@@ -137,6 +141,7 @@ export function eInvoiceProblems(inv: EInvoice, profile: EInvoiceProfile): strin
     if (!inv.seller.vatId && inv.seller.taxNumber) p.push('seller-vat-id');
     if (!inv.buyer.vatId) p.push('buyer-vat-id');
   }
+  if (inv.lines.some((l) => l.category === 'O') && inv.lines.some((l) => l.category !== 'O')) p.push('not-taxable-mixed');
   if (!inv.lines.length) p.push('no-lines');
   if (eInvoiceTotals(inv).due > 0 && !inv.dueDate && !inv.payment.terms) p.push('payment');
   if (profile === 'xrechnung') {
@@ -153,24 +158,31 @@ export function eInvoiceProblems(inv: EInvoice, profile: EInvoiceProfile): strin
 export function ciiXml(inv: EInvoice, profile: EInvoiceProfile): string {
   const x = escapeXml;
   const t = eInvoiceTotals(inv);
+  // XRechnung's list of types has the partial invoice for a deposit, not the prepayment invoice (BR-DE-17).
+  const typeCode = profile === 'xrechnung' && inv.typeCode === '386' ? '326' : inv.typeCode;
   const ccy = x(inv.currency);
   const reason = (c: VatCategory) => (c === 'S' || c === 'Z' ? null : inv.exemptionReasons?.[c] ?? EXEMPTION_REASONS[c]);
   const date = (tag: string, d: string) => `<ram:${tag}><udt:DateTimeString format="102">${day102(d)}</udt:DateTimeString></ram:${tag}>`;
   const address = (a: EInvoiceParty) => `<ram:PostalTradeAddress><ram:PostcodeCode>${x(a.zip)}</ram:PostcodeCode>${a.street ? `<ram:LineOne>${x(a.street)}</ram:LineOne>` : ''}`
     + `<ram:CityName>${x(a.city)}</ram:CityName><ram:CountryID>${x(a.country)}</ram:CountryID></ram:PostalTradeAddress>`;
+  // An invoice not taxable here names no VAT id as such and no rate on its lines (BR-O-02, BR-O-05).
+  const notTaxable = inv.lines.some((l) => l.category === 'O');
   const party = (tag: string, a: EInvoiceParty, seller: boolean) => {
+    const vatId = notTaxable ? null : a.vatId;
+    // A seller needs an identifier (BR-CO-26): without a VAT id there, its number is the seller's id (BT-29).
+    const id = seller && !vatId ? a.vatId || a.taxNumber : null;
     const contact = seller && (a.contact || a.phone || a.email)
       ? `<ram:DefinedTradeContact>${a.contact ? `<ram:PersonName>${x(a.contact)}</ram:PersonName>` : ''}`
         + `${a.phone ? `<ram:TelephoneUniversalCommunication><ram:CompleteNumber>${x(a.phone)}</ram:CompleteNumber></ram:TelephoneUniversalCommunication>` : ''}`
         + `${a.email ? `<ram:EmailURIUniversalCommunication><ram:URIID>${x(a.email)}</ram:URIID></ram:EmailURIUniversalCommunication>` : ''}</ram:DefinedTradeContact>`
       : '';
     const uri = a.email ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${x(a.email)}</ram:URIID></ram:URIUniversalCommunication>` : '';
-    const tax = `${a.vatId ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${x(a.vatId)}</ram:ID></ram:SpecifiedTaxRegistration>` : ''}`
+    const tax = `${vatId ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${x(vatId)}</ram:ID></ram:SpecifiedTaxRegistration>` : ''}`
       + `${seller && a.taxNumber ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">${x(a.taxNumber)}</ram:ID></ram:SpecifiedTaxRegistration>` : ''}`;
-    return `<ram:${tag}><ram:Name>${x(a.name)}</ram:Name>${contact}${address(a)}${uri}${tax}</ram:${tag}>`;
+    return `<ram:${tag}>${id ? `<ram:ID>${x(id)}</ram:ID>` : ''}<ram:Name>${x(a.name)}</ram:Name>${contact}${address(a)}${uri}${tax}</ram:${tag}>`;
   };
   const lineTax = (c: VatCategory, rate: number) => `<ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode><ram:CategoryCode>${c}</ram:CategoryCode>`
-    + `<ram:RateApplicablePercent>${c === 'S' ? qty(rate) : '0'}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`;
+    + `${c === 'O' ? '' : `<ram:RateApplicablePercent>${c === 'S' ? qty(rate) : '0'}</ram:RateApplicablePercent>`}</ram:ApplicableTradeTax>`;
 
   const lines = inv.lines.map((l, i) => {
     // The price is never negative (BR-27): a deduction is a negative quantity at a positive price.
@@ -210,7 +222,7 @@ export function ciiXml(inv: EInvoice, profile: EInvoiceProfile): string {
     + `<rsm:ExchangedDocumentContext>`
     + `${profile === 'xrechnung' ? '<ram:BusinessProcessSpecifiedDocumentContextParameter><ram:ID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</ram:ID></ram:BusinessProcessSpecifiedDocumentContextParameter>' : ''}`
     + `<ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>${GUIDELINE[profile]}</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>`
-    + `<rsm:ExchangedDocument><ram:ID>${x(inv.number)}</ram:ID><ram:TypeCode>${inv.typeCode}</ram:TypeCode>${date('IssueDateTime', inv.issueDate)}`
+    + `<rsm:ExchangedDocument><ram:ID>${x(inv.number)}</ram:ID><ram:TypeCode>${typeCode}</ram:TypeCode>${date('IssueDateTime', inv.issueDate)}`
     + `${inv.note ? `<ram:IncludedNote><ram:Content>${x(inv.note)}</ram:Content></ram:IncludedNote>` : ''}</rsm:ExchangedDocument>`
     + `<rsm:SupplyChainTradeTransaction>${lines}`
     + `<ram:ApplicableHeaderTradeAgreement>${inv.buyerReference ? `<ram:BuyerReference>${x(inv.buyerReference)}</ram:BuyerReference>` : ''}`
