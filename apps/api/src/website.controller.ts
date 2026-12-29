@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MAX_PAGES, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord, orgSiteFont } from '@apensum/shared/website';
+import { siteNameOfHost, siteLanguageOf, sitePath, type SiteLanguage, cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord, orgSiteFont } from '@apensum/shared/website';
 import { parseBranding } from '@apensum/shared/branding';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
@@ -21,12 +21,22 @@ import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainAllowed, ow
 import { azureOpenAiAvailable } from './ai-budget.service';
 import { fetchableUrl } from './safe-fetch';
 import { WebsiteImportService } from './website-import.service';
+import { maxWebsitePages } from './website-limits';
 import { viewsRange } from './website-views';
 import { WebsiteViewsService } from './website-views.service';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, seo_title, seo_description, draft, imported_from`;
+const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, seo_title, seo_description, draft, imported_from, language, translation_of`;
 const MAX_PAGE_IMAGES = 30;
+
+/**
+ * Where a website's address leads in development, where no proxy maps it (`http://<name>.localhost:8001/kontakt`): the
+ * API's own path of the site; null for the API's addresses and wherever the sites have a domain of their own.
+ */
+export function devSiteAddress(host: string | undefined, url: string, domain: string | null = sitesDomain()): string | null {
+  if (domain !== 'localhost' || !siteNameOfHost(host, domain) || /^\/(api|ws|\.well-known)(\/|$|\?)/.test(url)) return null;
+  return `/api/v1/public/site${url === '/' ? '/' : url.startsWith('/') ? url : `/${url}`}`;
+}
 
 /** The domain the websites live under (`SITES_DOMAIN`, e.g. apensum.ch); in development `localhost` (`<name>.localhost`). */
 export function sitesDomain(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -56,9 +66,9 @@ export function ownHostLabels(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
-interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null; seo_title: string; seo_description: string; draft: boolean; imported_from: string | null }
+interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null; seo_title: string; seo_description: string; draft: boolean; imported_from: string | null; language: SiteLanguage | null; translation_of: string | null }
 
-export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string }
+export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string; language: SiteLanguage | null; translationOf: string | null }
 
 /** A page from the editor, checked. */
 export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: false; error: string } {
@@ -81,7 +91,10 @@ export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: 
   const seoTitle = line(r.seoTitle);
   const seoDescription = line(r.seoDescription);
   if (seoTitle.length > MAX_SEO_TITLE || seoDescription.length > MAX_SEO_DESCRIPTION) return { ok: false, error: 'website-text-too-long' };
-  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText, parentId, seoTitle, seoDescription } };
+  // Its language (none: the site's main one) and the page of the main language it translates.
+  const language = siteLanguageOf(r.language);
+  const translationOf = language && typeof r.translationOf === 'string' && UUID.test(r.translationOf) ? r.translationOf.toLowerCase() : null;
+  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText, parentId, seoTitle, seoDescription, language, translationOf } };
 }
 
 /** An album from the editor, checked: a title, a day, maybe a date (event) of the organization's. */
@@ -154,10 +167,28 @@ export class WebsiteController {
     return (await db.execute(sql`SELECT 1 FROM documents WHERE organization_id = ${orgId}::uuid AND source_table = 'website_pages' AND source_table_id = ${pageId} AND id = ${documentId}::uuid`)).rows.length > 0;
   }
 
-  /** The organization's live pages, or its drafts, with where each stands (for `parentProblem`). */
-  private async tree(db: Db, orgId: string, drafts = false): Promise<{ id: string; path: string; parentId: string | null }[]> {
-    return ((await db.execute(sql`SELECT id, path, parent_id FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts}`)).rows as { id: string; path: string; parent_id: string | null }[])
+  /** The organization's live pages of a language, or its drafts, with where each stands (for `parentProblem`). */
+  private async tree(db: Db, orgId: string, language: SiteLanguage | null, drafts = false): Promise<{ id: string; path: string; parentId: string | null }[]> {
+    return ((await db.execute(sql`SELECT id, path, parent_id FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts} AND language IS NOT DISTINCT FROM ${language}`)).rows as { id: string; path: string; parent_id: string | null }[])
       .map((p) => ({ id: p.id, path: p.path, parentId: p.parent_id }));
+  }
+
+  /**
+   * What stands against a page's language, path and translation as sent (`draft`: among the drafts): its path taken in
+   * that language, a path that is another language's code, a translation of no page of the main language or of one that
+   * has another in this language. The language is the main one (null) when the site is in it.
+   */
+  private async placeProblem(db: Db, orgId: string, id: string | null, v: PageInput, draft: boolean, wasPath: string | null): Promise<string | null> {
+    const [site] = (await db.execute(sql`SELECT language FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { language: string }[];
+    if (v.language === cleanSiteLanguage(site?.language)) v.language = null;
+    if (!v.language) v.translationOf = null;
+    if (siteLanguageOf(v.path) === v.path && v.path !== wasPath) return 'website-path-reserved';
+    const others = (await db.execute(sql`SELECT id, path, language, translation_of FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${draft} AND id IS DISTINCT FROM ${id}::uuid
+      AND (path = ${v.path} OR id = ${v.translationOf}::uuid OR translation_of = ${v.translationOf}::uuid)`)).rows as { id: string; path: string; language: string | null; translation_of: string | null }[];
+    if (others.some((p) => p.path === v.path && p.language === v.language)) return 'website-path-taken';
+    if (!v.translationOf) return null;
+    if (!others.some((p) => p.id === v.translationOf && !p.language)) return 'website-translation-invalid';
+    return others.some((p) => p.translation_of === v.translationOf && p.language === v.language) ? 'website-translation-taken' : null;
   }
 
   private async page(db: Db, orgId: string, id: string): Promise<PageRow | null> {
@@ -208,7 +239,9 @@ export class WebsiteController {
           const branding = parseBranding(((await tx.execute(sql`SELECT settings -> 'branding' AS branding FROM organizations WHERE id = ${orgId}::uuid`)).rows[0] as { branding?: unknown } | undefined)?.branding);
           return { accent: branding.headerColor ?? '#1a7f6e', orgFont: orgSiteFont(branding.font) };
         })()),
-        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description, draft: p.draft, importedFrom: p.imported_from })),
+        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description, draft: p.draft, importedFrom: p.imported_from, language: p.language, translationOf: p.translation_of })),
+        // How many pages a language holds here (website-limits.ts).
+        maxPages: maxWebsitePages(),
         // Bringing the old site along: the last import, whether the AI tidies the pages.
         import: await this.importState(tx, orgId),
         importTidies: azureOpenAiAvailable(),
@@ -259,6 +292,8 @@ export class WebsiteController {
       const background = cleanSiteBackground(body?.background);
       const membersMenu = body?.membersMenu !== false;
       const membersTitle = typeof body?.membersTitle === 'string' ? body.membersTitle.replace(/\s+/g, ' ').trim().slice(0, MAX_MEMBERS_TITLE) : '';
+      // The main language's pages have none of their own: no other pages may be in it.
+      if ((await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND language = ${language} LIMIT 1`)).rows.length) return { ok: false as const, error: 'website-language-has-pages' };
       const [before] = (await tx.execute(sql`SELECT published, members_only, custom_css, custom_html FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { published: boolean; members_only: boolean; custom_css: string; custom_html: string }[];
       // Unique across the instance: the row of another organization is out of sight here (RLS), its unique index is not.
       try {
@@ -381,7 +416,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const { redirects, problems } = parseRedirects(typeof body?.text === 'string' ? body.text.slice(0, 200_000) : '');
+      const { redirects, problems } = parseRedirects(typeof body?.text === 'string' ? body.text.slice(0, 900_000) : '');
       if (problems.length) return { ok: false as const, error: problems[0].error, line: problems[0].line };
       const done = await tx.execute(sql`UPDATE websites SET redirects = ${JSON.stringify(redirects)}::jsonb WHERE organization_id = ${orgId}::uuid RETURNING 1`);
       if (!done.rows.length) return { ok: false as const, error: 'not-found' };
@@ -402,15 +437,15 @@ export class WebsiteController {
       if (!callerId) return { ok: false as const, error: 'forbidden' };
       const c = cleanPage(body);
       if (!c.ok) return c;
-      const [n] = (await tx.execute(sql`SELECT count(*) FILTER (WHERE NOT draft)::int AS n, COALESCE(max(sort_order) + 1, 0)::int AS next FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { n: number; next: number }[];
-      if (n.n >= MAX_PAGES) return { ok: false as const, error: 'website-too-many-pages' };
-      const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path} AND NOT draft`)).rows.length > 0;
-      if (taken) return { ok: false as const, error: 'website-path-taken' };
-      const parent = parentProblem({ id: null, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId));
+      const problem = await this.placeProblem(tx, orgId, null, c.value, false, null);
+      if (problem) return { ok: false as const, error: problem };
+      const [n] = (await tx.execute(sql`SELECT count(*) FILTER (WHERE NOT draft AND language IS NOT DISTINCT FROM ${c.value.language})::int AS n, COALESCE(max(sort_order) + 1, 0)::int AS next FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { n: number; next: number }[];
+      if (n.n >= maxWebsitePages()) return { ok: false as const, error: 'website-too-many-pages' };
+      const parent = parentProblem({ id: null, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId, c.value.language));
       if (parent) return { ok: false as const, error: parent };
       const [row] = (await tx.execute(sql`
-        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, parent_id, seo_title, seo_description)
-        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}, ${c.value.parentId}::uuid, ${c.value.seoTitle}, ${c.value.seoDescription}) RETURNING id`)).rows as { id: string }[];
+        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, parent_id, seo_title, seo_description, language, translation_of)
+        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}, ${c.value.parentId}::uuid, ${c.value.seoTitle}, ${c.value.seoDescription}, ${c.value.language}, ${c.value.translationOf}::uuid) RETURNING id`)).rows as { id: string }[];
       return { ok: true as const, id: row.id, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -430,14 +465,22 @@ export class WebsiteController {
       if (!row) return { ok: false as const, error: 'not-found' };
       const c = cleanPage(body);
       if (!c.ok) return c;
-      const taken = (await tx.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND path = ${c.value.path} AND id <> ${row.id}::uuid AND draft = ${row.draft}`)).rows.length > 0;
-      if (taken) return { ok: false as const, error: 'website-path-taken' };
+      // An editor opened before the languages came sends none: the page keeps its own.
+      if ((body as { language?: unknown } | null)?.language === undefined) {
+        c.value.language = siteLanguageOf(row.language);
+        c.value.translationOf = row.translation_of;
+      }
+      const problem = await this.placeProblem(tx, orgId, row.id, c.value, row.draft, row.path);
+      if (problem) return { ok: false as const, error: problem };
       if (c.value.heroDocumentId && !(await this.pagePicture(tx, orgId, row.id, c.value.heroDocumentId))) return { ok: false as const, error: 'not-found' };
-      const parent = parentProblem({ id: row.id, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId, row.draft));
+      const parent = parentProblem({ id: row.id, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId, c.value.language, row.draft));
       if (parent) return { ok: false as const, error: parent };
       await tx.execute(sql`UPDATE website_pages SET path = ${c.value.path}, title = ${c.value.title}, body = ${c.value.body}, in_menu = ${c.value.inMenu},
         hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText}, parent_id = ${c.value.parentId}::uuid,
-        seo_title = ${c.value.seoTitle}, seo_description = ${c.value.seoDescription} WHERE id = ${row.id}::uuid`);
+        seo_title = ${c.value.seoTitle}, seo_description = ${c.value.seoDescription},
+        language = ${c.value.language}, translation_of = ${c.value.translationOf}::uuid WHERE id = ${row.id}::uuid`);
+      // Only a page of the main language has translations.
+      if (c.value.language && !row.language) await tx.execute(sql`UPDATE website_pages SET translation_of = NULL WHERE organization_id = ${orgId}::uuid AND translation_of = ${row.id}::uuid`);
       return { ok: true as const, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -456,7 +499,8 @@ export class WebsiteController {
       const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === 'string' && UUID.test(x)) : [];
       const have = ((await tx.execute(sql`SELECT id FROM website_pages WHERE organization_id = ${orgId}::uuid`)).rows as { id: string }[]).map((r) => r.id);
       if (ids.length !== have.length || new Set(ids).size !== ids.length || ids.some((x) => !have.includes(x))) return { ok: false as const, error: 'invalid-order' };
-      for (const [i, pid] of ids.entries()) await tx.execute(sql`UPDATE website_pages SET sort_order = ${i} WHERE id = ${pid}::uuid`);
+      await tx.execute(sql`UPDATE website_pages p SET sort_order = o.at FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) WITH ORDINALITY AS o(id, at)
+        WHERE p.id = o.id::uuid AND p.organization_id = ${orgId}::uuid`);
       return { ok: true as const, callerId };
     });
     if (!result) return { ok: true, offline: true };
@@ -520,7 +564,7 @@ export class WebsiteController {
    * earlier ones; the live site stays as it is until they are published.
    */
   @Post('import')
-  async startImport(@Param('orgId') orgId: string, @Body() body: { address?: unknown }, @Req() req: AuthenticatedRequest) {
+  async startImport(@Param('orgId') orgId: string, @Body() body: { address?: unknown; languages?: unknown; tidy?: unknown }, @Req() req: AuthenticatedRequest) {
     const raw = typeof body?.address === 'string' ? body.address.trim().slice(0, 2000) : '';
     const url = raw ? fetchableUrl(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null;
     if (!url) return { ok: false, error: 'website-import-address' };
@@ -534,7 +578,7 @@ export class WebsiteController {
     if (!ready) return { ok: true, offline: true };
     if (!ready.ok) return ready;
     // Given without http(s): https first, http when the site has no https.
-    const started = await this.imports.start(orgId, ready.callerId, url, ready.language, !/^https?:\/\//i.test(raw));
+    const started = await this.imports.start(orgId, ready.callerId, url, { language: ready.language, fallbackHttp: !/^https?:\/\//i.test(raw), languages: body?.languages !== false, tidy: body?.tidy !== false });
     if (!started.ok) return started;
     this.log(orgId, ready.callerId, 'website.import', 'website', orgId);
     return { ok: true };
@@ -552,7 +596,7 @@ export class WebsiteController {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
       if (await this.imports.running(tx, orgId)) return { ok: false as const, error: 'website-import-running' };
-      const all = (await tx.execute(sql`SELECT id, path, title, draft, imported_from, sort_order FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as { id: string; path: string; title: string; draft: boolean; imported_from: string | null; sort_order: number }[];
+      const all = (await tx.execute(sql`SELECT id, path, title, draft, imported_from, sort_order, language FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as { id: string; path: string; title: string; draft: boolean; imported_from: string | null; sort_order: number; language: SiteLanguage | null }[];
       const drafts = all.filter((p) => p.draft);
       const live = all.filter((p) => !p.draft);
       if (!drafts.length) return { ok: false as const, error: 'website-import-no-drafts' };
@@ -565,21 +609,32 @@ export class WebsiteController {
         }
         await tx.execute(sql`DELETE FROM website_pages WHERE organization_id = ${orgId}::uuid AND NOT draft`);
       } else {
-        const taken = drafts.filter((d) => live.some((p) => p.path === d.path)).map((d) => d.path);
+        const taken = drafts.filter((d) => live.some((p) => p.path === d.path && p.language === d.language)).map((d) => sitePath(d.language, d.path));
         if (taken.length) return { ok: false as const, error: 'website-import-paths-taken', paths: taken };
-        if (live.length + drafts.length > MAX_PAGES) return { ok: false as const, error: 'website-too-many-pages' };
+        const full = [...new Set(drafts.map((d) => d.language))].some((l) => all.filter((p) => p.language === l).length > maxWebsitePages());
+        if (full) return { ok: false as const, error: 'website-too-many-pages' };
         const after = live.reduce((m, p) => Math.max(m, p.sort_order + 1), 0);
         await tx.execute(sql`UPDATE website_pages SET sort_order = sort_order + ${after} WHERE organization_id = ${orgId}::uuid AND draft`);
       }
       await tx.execute(sql`UPDATE website_pages SET draft = false WHERE organization_id = ${orgId}::uuid AND draft`);
       // The old addresses lead to the pages they became; a redirect already there (set by hand) stays.
-      const [site] = (await tx.execute(sql`SELECT redirects FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { redirects: unknown }[];
+      const [site] = (await tx.execute(sql`SELECT w.redirects, w.footer, i.footer AS old_footer FROM websites w LEFT JOIN website_imports i ON i.organization_id = w.organization_id
+        WHERE w.organization_id = ${orgId}::uuid`)).rows as { redirects: unknown; footer: unknown; old_footer: unknown }[];
       const redirects = readRedirects(site?.redirects);
+      const known = new Set(redirects.map((r) => r.from));
       for (const d of drafts) {
         const from = d.imported_from ? oldAddress(d.imported_from) : null;
-        const to = `/${d.path}`;
-        if (!from || from === to || redirects.some((r) => r.from === from) || redirects.length >= MAX_REDIRECTS) continue;
+        const to = `/${sitePath(d.language, d.path)}`;
+        if (!from || from === to || known.has(from) || redirects.length >= MAX_REDIRECTS) continue;
+        known.add(from);
         redirects.push({ from, to });
+      }
+      // The old footer's text, links and legal notice, where the site's own has none.
+      if (site?.old_footer) {
+        const mine = readFooter(site.footer);
+        const theirs = readFooter(site.old_footer);
+        const footer = { text: mine.text.trim() ? mine.text : theirs.text, links: { ...theirs.links, ...mine.links }, imprint: mine.imprint ?? theirs.imprint };
+        await tx.execute(sql`UPDATE websites SET footer = ${JSON.stringify(footer)}::jsonb WHERE organization_id = ${orgId}::uuid`);
       }
       await tx.execute(sql`UPDATE websites SET redirects = ${JSON.stringify(redirects)}::jsonb WHERE organization_id = ${orgId}::uuid`);
       await tx.execute(sql`DELETE FROM website_imports WHERE organization_id = ${orgId}::uuid`);
@@ -587,8 +642,11 @@ export class WebsiteController {
     });
     if (!result) return { ok: true, offline: true };
     if (!result.ok) return result;
-    for (const p of result.gone) void this.versions.record('website_pages', p.id, 'delete', result.callerId, { path: p.path, title: p.title }).catch(() => {});
-    for (const p of result.drafts) void this.versions.record('website_pages', p.id, 'insert', result.callerId, { path: p.path, title: p.title }).catch(() => {});
+    // One after the other: an import may be of hundreds of pages.
+    void (async () => {
+      for (const p of result.gone) await this.versions.record('website_pages', p.id, 'delete', result.callerId, { path: p.path, title: p.title });
+      for (const p of result.drafts) await this.versions.record('website_pages', p.id, 'insert', result.callerId, { path: p.path, title: p.title });
+    })().catch(() => {});
     this.log(orgId, result.callerId, 'website.import.publish', 'website', orgId);
     return { ok: true, pages: result.drafts.length, replaced: result.gone.length, redirects: result.redirects };
   }

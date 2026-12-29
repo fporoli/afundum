@@ -5,7 +5,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { orgSiteFont, siteFonts, cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, type MenuItem, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { SITE_LANGUAGES, sitePath, splitSitePath, cleanSitePath, orgSiteFont, siteFonts, cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, type MenuItem, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -136,7 +136,7 @@ export async function inlineFonts(css: string): Promise<string> {
   return out;
 }
 
-interface SitePageRow { id: string; parent_id: string | null; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string; seo_title: string; seo_description: string }
+interface SitePageRow { id: string; language: SiteLanguage | null; translation_of: string | null; parent_id: string | null; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string; seo_title: string; seo_description: string }
 
 /**
  * A page's subpages as tiles (`[[subpages]]`): those in the menu under it, each with its title picture (else its first
@@ -145,7 +145,7 @@ interface SitePageRow { id: string; parent_id: string | null; path: string; titl
 export function subpageTiles(page: { id: string }, pages: readonly SitePageRow[], base: string): Tile[] {
   return pages.filter((p) => p.parent_id === page.id && p.in_menu && p.path !== '').map((p) => ({
     title: p.title,
-    href: `${base}/${p.path}`,
+    href: `${base}/${sitePath(p.language, p.path)}`,
     picture: p.hero_document_id ?? firstPicture(p.body),
     text: pageDescription(p.body, p.hero_text, 140),
   }));
@@ -223,10 +223,39 @@ export class PublicSiteController {
     return `${req.protocol}://${this.host(req) ?? `${site.name}.localhost`}${this.base(req)}`;
   }
 
-  /** The site's pages in the menu's order; `drafts`: the drafts of an import instead (the site they will make). */
+  /**
+   * The site's pages in the menu's order, of every language; `drafts`: the drafts of an import instead (the site they
+   * will make). Their texts only where another page may show them (a subpage's tile): a page's own is `bodyOf`.
+   */
   private async pages(db: Db, orgId: string, drafts = false): Promise<SitePageRow[]> {
-    return (await db.execute(sql`SELECT id, parent_id, path, title, body, in_menu, hero_document_id, hero_text, seo_title, seo_description FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts} ORDER BY sort_order, title`))
+    return (await db.execute(sql`SELECT id, language, translation_of, parent_id, path, title, CASE WHEN parent_id IS NULL THEN '' ELSE body END AS body, in_menu, hero_document_id, hero_text, seo_title, seo_description FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts} ORDER BY sort_order, title`))
       .rows as unknown as SitePageRow[];
+  }
+
+  /** A page's own text. */
+  private async bodyOf(db: Db, id: string): Promise<string> {
+    return ((await db.execute(sql`SELECT body FROM website_pages WHERE id = ${id}::uuid`)).rows as { body: string }[])[0]?.body ?? '';
+  }
+
+  /** The language a path of the site is in and the page's own path there: another language only while it has pages. */
+  private placeOf(site: Site, pages: readonly SitePageRow[], path: string): { language: SiteLanguage | null; path: string; pages: SitePageRow[] } {
+    const at = splitSitePath(path);
+    const language = at && at.language !== site.language && pages.some((p) => p.language === at.language) ? at.language : null;
+    return { language, path: language ? at!.path : path, pages: pages.filter((p) => p.language === language) };
+  }
+
+  /** Where a page is in each of the site's languages: its translation, else that language's home; none for a site in one language. */
+  private languagesOf(site: Site, pages: readonly SitePageRow[], page: SitePageRow | null, language: SiteLanguage | null): { language: SiteLanguage; path: string; current: boolean; translated: boolean }[] {
+    const used = SITE_LANGUAGES.filter((l) => pages.some((p) => p.language === l && l !== site.language));
+    if (!used.length || !pages.some((p) => !p.language)) return [];
+    const main = page ? (page.language ? pages.find((p) => p.id === page.translation_of) : page) : undefined;
+    const homeOf = (l: SiteLanguage | null) => { const own = pages.filter((p) => p.language === l); return own.find((p) => p.path === '') ?? own[0]; };
+    return ([null, ...used] as (SiteLanguage | null)[]).map((l) => {
+      const other = page && l === language ? page
+        : l === null ? main : main && (pages.find((p) => p.language === l && p.translation_of === main.id) ?? (main === homeOf(null) ? homeOf(l) : undefined));
+      const shown = other ?? null;
+      return { language: l ?? site.language, path: sitePath(l, shown && shown !== homeOf(l) ? shown.path : ''), current: l === language, translated: !!shown };
+    });
   }
 
   private readonly usedTickets = new UsedTickets();
@@ -380,9 +409,10 @@ export class PublicSiteController {
       return;
     }
     const pages = await this.pages(db, site.orgId);
-    const home = pages.find((p) => p.path === '') ?? pages[0];
+    // Each language's home page is the one at '', else its first.
+    const homes = new Set([null, ...SITE_LANGUAGES].map((l) => pages.find((p) => p.language === l && p.path === '') ?? pages.find((p) => p.language === l)));
     res.set({ 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' })
-      .send(sitemapXml(this.origin(req, site), pages.map((p) => (p === home ? '' : p.path))));
+      .send(sitemapXml(this.origin(req, site), pages.map((p) => sitePath(p.language, homes.has(p) ? '' : p.path))));
   }
 
   /** Search engines may read the whole site; where its sitemap is. A site only for members: nothing. */
@@ -480,7 +510,7 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('Not found');
       return;
     }
-    const page = cleanPagePath(form?.page) ?? '';
+    const page = cleanSitePath(form?.page) ?? '';
     const index = Math.max(0, Math.min(50, Number.parseInt(String(form?.form ?? '0'), 10) || 0));
     const back = (state: string) => res.redirect(303, `${this.base(req)}/${page}?contact=${state}${index ? `&form=${index}` : ''}#${contactAnchor(index)}`);
     if (oneLine(form?.website, 200)) return back('sent');
@@ -488,8 +518,9 @@ export class PublicSiteController {
     if (age === null || age > SITE_CONTACT_MAX_MS) return back('expired');
     // The questions are the page's own: its contact block of that place (the home page at '', else the first).
     const pages = await this.pages(db, site.orgId);
-    const shown = page === '' ? pages.find((p) => p.path === '') ?? pages[0] : pages.find((p) => p.path === page);
-    const block = shown ? pageParts(shown.body).filter((x) => x.kind === 'block' && x.id === 'contact')[index] : undefined;
+    const place = this.placeOf(site, pages, page);
+    const shown = place.path === '' ? place.pages.find((p) => p.path === '') ?? place.pages[0] : place.pages.find((p) => p.path === place.path);
+    const block = shown ? pageParts(await this.bodyOf(db, shown.id)).filter((x) => x.kind === 'block' && x.id === 'contact')[index] : undefined;
     const spec = contactSpec(block?.kind === 'block' ? block.params : []);
     const texts = Object.entries(form ?? {}).filter(([k]) => /^f\d{1,2}$/.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string').join('\n');
     if (age < SITE_CONTACT_MIN_MS || spamReason({ name: oneLine(form?.name, 120), message: `${typeof form?.message === 'string' ? form.message : ''}\n${texts}` })) {
@@ -568,7 +599,7 @@ export class PublicSiteController {
   private async takeBlock(t: { db: Db; site: Site; block: WebsiteBlock }, viewer: SiteViewer | null, body: Record<string, unknown>, req: Request, res: Response, embed: boolean, look = ''): Promise<void> {
     const { db, site, block } = t;
     const id = block.id;
-    const page = embed ? '' : cleanPagePath(body?.page) ?? '';
+    const page = embed ? '' : cleanSitePath(body?.page) ?? '';
     const where = embed ? `${this.embedBase(req, look)}/block/${encodeURIComponent(id)}` : `${this.base(req)}/${page}`;
     const back = () => res.redirect(303, `${where}?${encodeURIComponent(id)}=sent#${encodeURIComponent(id)}`);
     const again = (state: string, form: Record<string, string>) => (embed ? this.sendEmbedBlock(t, req, res, { state, form }, look) : this.page(page, req, res, { id, state, form }));
@@ -588,11 +619,11 @@ export class PublicSiteController {
   }
 
   /** What a page's blocks are drawn with. */
-  private async blockContext(db: Db, site: Site, req: Request, path: string, viewer: SiteViewer | null = null, embed = false) {
+  private async blockContext(db: Db, site: Site, req: Request, path: string, viewer: SiteViewer | null = null, embed = false, lang: string = site.language) {
     const query = Object.fromEntries(Object.entries(req.query ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string').map(([k, v]) => [k, v.slice(0, 40)]));
     const timeZone = await orgTimeZone(db, site.orgId);
     return {
-      db, orgId: site.orgId, orgName: site.orgName, slug: site.slug, lang: site.language as string, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''),
+      db, orgId: site.orgId, orgName: site.orgName, slug: site.slug, lang, appUrl: (process.env.APP_BASE_URL ?? 'http://localhost:3001').replace(/\/+$/, ''),
       base: this.base(req), timeZone, today: todayIn(timeZone), path, query, form: null as Record<string, string> | null,
       formFields: blockFormFields(site.orgId, path, this.now()),
       viewer,
@@ -663,21 +694,28 @@ export class PublicSiteController {
   }
 
   /** What every page of the site is drawn in: its menu (of these pages), logo, design, frame and footer. */
-  private shellOf(site: Site, req: Request, pages: readonly SitePageRow[], viewer: SiteViewer | null, members = false) {
+  private shellOf(site: Site, req: Request, pages: readonly SitePageRow[], viewer: SiteViewer | null, members = false, language: SiteLanguage | null = null, page: SitePageRow | null = null) {
     const base = this.base(req);
+    const all = pages;
+    pages = all.filter((p) => p.language === language);
+    const lang = language ?? site.language;
     const home = pages.find((p) => p.path === '') ?? pages[0];
     const logo = (site.branding as { logo?: unknown } | null)?.logo;
     const icon = siteLogo(site.branding);
-    const menu: (MenuItem & { away?: boolean })[] = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null);
+    const menu: (MenuItem & { away?: boolean })[] = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null)
+      .map((m) => ({ ...m, path: sitePath(language, m.path), children: m.children.map((k) => ({ ...k, path: sitePath(language, k.path) })) }));
     // The members' page (members-page.ts) last, while a module on has one and the site shows its pages.
     // The site may leave it out of the menu (the page stays) or give it a title of its own.
-    if (members && pages.length && site.membersMenu) menu.push({ id: 'members', path: MEMBERS_PATHS[site.language], title: site.membersTitle || MEMBERS_TITLES[site.language], children: [], away: true });
+    if (members && pages.length && site.membersMenu) menu.push({ id: 'members', path: MEMBERS_PATHS[lang], title: (!language && site.membersTitle) || MEMBERS_TITLES[lang], children: [], away: true });
+    // The legal notice in the page's language, when it is translated.
+    const imprint = site.footer.imprint ? all.find((p) => !p.language && p.path === site.footer.imprint) : undefined;
+    const own = imprint && language ? pages.find((p) => p.translation_of === imprint.id) : undefined;
     return {
-      lang: site.language, siteTitle: site.title || site.orgName, base,
+      lang: lang as string, siteTitle: site.title || site.orgName, base, homePath: sitePath(language, ''), languages: this.languagesOf(site, all, page, language),
       menu,
       logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
-      template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: site.footer,
-      paths: pages.map((p) => (p === home ? '' : p.path)),
+      template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: own ? { ...site.footer, imprint: sitePath(language, own.path) } : site.footer,
+      paths: all.map((p) => sitePath(p.language, p.path)),
       icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null, viewer,
     };
   }
@@ -726,7 +764,7 @@ export class PublicSiteController {
       FROM documents d JOIN website_albums a ON a.id = d.source_table_id AND a.organization_id = d.organization_id
       WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND d.source_table = 'website_albums'`)).rows as { title: string; day: string; captions: Record<string, string> | null; pictures: string[] }[] : [];
     if (!db || !site || !album) return this.notFound(res);
-    const from = cleanPagePath(fromQ) ?? '';
+    const from = cleanSitePath(fromQ) ?? '';
     const viewer = await this.admitted(db, site, req, res, siteReturnPath(`_picture/${id}`));
     if (viewer === false) return;
     const index = album.pictures.indexOf(String(id).toLowerCase());
@@ -1041,18 +1079,20 @@ export class PublicSiteController {
     // A draft of an import is shown among the other drafts: the site they will make.
     const isDraft = id !== 'draft' && (await db.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid AND draft`)).rows.length > 0;
     const stored = await this.pages(db, orgId, isDraft);
-    const draft: SitePageRow = { id, parent_id: c.value.parentId, path: c.value.path, title: c.value.title, body: c.value.body, in_menu: c.value.inMenu,
+    const language = c.value.language === site.language ? null : c.value.language;
+    const draft: SitePageRow = { id, language, translation_of: language ? c.value.translationOf : null, parent_id: c.value.parentId, path: c.value.path, title: c.value.title, body: c.value.body, in_menu: c.value.inMenu,
       hero_document_id: c.value.heroDocumentId, hero_text: c.value.heroText, seo_title: c.value.seoTitle, seo_description: c.value.seoDescription };
     const pages = stored.some((p) => p.id === id) ? stored.map((p) => (p.id === id ? draft : p)) : [...stored, draft];
     // Drawn from the site's root ('' like behind the proxy), with whoever edits as the viewer of a site for members.
     const asSite = { headers: { 'x-site-root': '/' }, query: {}, protocol: 'https' } as unknown as Request;
     const [me] = (await db.execute(sql`SELECT coalesce(nullif(display_name, ''), email) AS name FROM users WHERE id = ${callerId}::uuid`)).rows as { name: string }[];
     const viewer = site.membersOnly ? { userId: callerId, name: me?.name ?? '' } : null;
-    const home = pages.find((p) => p.path === '') ?? pages[0];
-    const here = draft === home ? '' : draft.path;
-    const ctx = await this.blockContext(db, site, asSite, here, viewer);
+    const own = pages.filter((p) => p.language === language);
+    const home = own.find((p) => p.path === '') ?? own[0];
+    const here = sitePath(language, draft === home ? '' : draft.path);
+    const ctx = await this.blockContext(db, site, asSite, here, viewer, false, language ?? site.language);
     const bodyHtml = await pageBodyHtml(draft.body, ctx, websiteBlocksFor(await this.orgs.modules(db, orgId)), { subpages: subpageTiles(draft, pages, '') });
-    const shell = this.shellOf(site, asSite, pages, viewer, await this.hasMembersPage(db, site));
+    const shell = this.shellOf(site, asSite, pages, viewer, await this.hasMembersPage(db, site), language, draft);
     const html = siteHtml({ ...shell, pageTitle: draft.title, headTitle: draft.seo_title || undefined, path: here, bodyHtml,
       hero: draft.hero_document_id ? { src: `/images/${draft.hero_document_id}`, text: draft.hero_text } : null });
     return { ok: true, html, css: await inlineFonts(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site))) };
@@ -1095,15 +1135,23 @@ export class PublicSiteController {
     const viewer = await this.admitted(db, site, req, res, siteReturnPath(String(path ?? '').toLowerCase()));
     if (viewer === false) return;
     const pages = await this.pages(db, site.orgId);
-    const wanted = String(path ?? '').toLowerCase();
-    // The home page is the one at '', else the first.
-    const page = wanted === '' ? pages.find((p) => p.path === '') ?? pages[0] : pages.find((p) => p.path === wanted);
-    const lang = site.language;
+    const wanted = String(path ?? '').toLowerCase().replace(/\/+$/, '');
+    // The language the address names (`/fr/...`), and its page there; the home page is the one at '', else the first.
+    const place = this.placeOf(site, pages, wanted);
+    const { language } = place;
+    const home = place.pages.find((p) => p.path === '') ?? place.pages[0];
+    const page = place.path === '' ? home : place.pages.find((p) => p.path === place.path);
+    const lang = language ?? site.language;
     const base = this.base(req);
-    const home = pages.find((p) => p.path === '') ?? pages[0];
+    // A site with pages only in other languages opens in the first of them.
+    if (!page && wanted === '' && pages.length) {
+      res.set('Cache-Control', site.membersOnly ? 'private, no-store' : 'public, max-age=60').redirect(302, `${base}/${pages[0].language}`);
+      return;
+    }
+    if (page) page.body = await this.bodyOf(db, page.id);
     const icon = siteLogo(site.branding);
     const origin = this.origin(req, site);
-    const shell = this.shellOf(site, req, pages, viewer, await this.hasMembersPage(db, site));
+    const shell = this.shellOf(site, req, pages, viewer, await this.hasMembersPage(db, site), language, page ?? null);
     // A site only for members: nobody else keeps a copy, search engines take nothing.
     const cache = (seconds: number) => (site.membersOnly ? 'private, no-store' : `public, max-age=${seconds}`);
     if (site.membersOnly) res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -1116,25 +1164,26 @@ export class PublicSiteController {
         return;
       }
       // The site around it (menu, footer), a line and a way home; search engines take nothing of it.
-      const missing = notFoundPage(lang, base);
+      const missing = notFoundPage(lang, base, sitePath(language, ''));
       res.status(404).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': cache(60) })
         .send(siteHtml({ ...shell, pageTitle: missing.title, path: wanted, bodyHtml: missing.bodyHtml }));
       return;
     }
     const blocks = websiteBlocksFor(await this.orgs.modules(db, site.orgId));
-    const ctx = await this.blockContext(db, site, req, page === home ? '' : page.path, viewer);
+    const here = sitePath(language, page === home ? '' : page.path);
+    const ctx = await this.blockContext(db, site, req, here, viewer, false, lang);
     if (posted) {
       ctx.query = { [posted.id]: posted.state.slice(0, 40) };
       ctx.form = posted.form;
     }
     const bodyHtml = await pageBodyHtml(page.body, ctx, blocks, { subpages: subpageTiles(page, pages, base) });
-    const here = page === home ? '' : page.path;
     // A link preview's picture: the page's title picture, else its first own picture, else the logo (not an SVG: previews skip those).
     const picture = page.hero_document_id ?? firstPicture(page.body);
     const image = picture ? `${origin}/images/${picture}` : icon && icon.ext !== 'svg' ? `${origin}/logo.${icon.ext}?v=${icon.version}` : null;
     const meta = { description: page.seo_description.trim() || pageDescription(page.body, page.hero_text), url: `${origin}/${here}`, image, wide: !!picture };
     res.status(posted ? 422 : 200).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': posted ? 'no-store' : cache(60) })
       .send(siteHtml({ ...shell, pageTitle: page.title, headTitle: page.seo_title.trim() || undefined, path: here, bodyHtml, meta,
+        alternates: shell.languages.filter((l) => l.translated).map((l) => ({ language: l.language, url: `${origin}/${l.path}` })),
         hero: page.hero_document_id ? { src: `${base}/images/${page.hero_document_id}`, text: page.hero_text } : null }));
     // A visitor's view of the page (by its path; nothing of the visitor is kept), after it is sent.
     if (!posted && isVisit(req.method, req.headers)) void this.views.count(db, site.orgId, here).catch(() => {});

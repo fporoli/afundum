@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
+import { devSiteAddress, cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { contactAnswers, siteContactMail, siteLogo, subpageTiles } from '../../apps/api/src/public-site.controller';
-import { DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, orgSiteFont, siteFontFaces, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
-import { blockFormFields, blockFormValues, contactFormHtml, fontsCss, siteFontFile, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
+import { MAX_REDIRECTS, cleanSitePath, sitePath, splitSitePath, DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, orgSiteFont, siteFontFaces, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { tilesHtml, blockFormFields, blockFormValues, contactFormHtml, fontsCss, siteFontFile, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
+import { maxWebsitePages } from '../../apps/api/src/website-limits';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
 
@@ -21,7 +22,7 @@ test('the instance\'s own hosts stay free', () => {
 });
 
 test('a page is checked', () => {
-  assert.deepEqual(cleanPage({ title: ' Über uns ', path: 'ueber-uns', body: 'x' }), { ok: true, value: { title: 'Über uns', path: 'ueber-uns', body: 'x', inMenu: true, heroDocumentId: null, heroText: '', parentId: null, seoTitle: '', seoDescription: '' } });
+  assert.deepEqual(cleanPage({ title: ' Über uns ', path: 'ueber-uns', body: 'x' }), { ok: true, value: { title: 'Über uns', path: 'ueber-uns', body: 'x', inMenu: true, heroDocumentId: null, heroText: '', parentId: null, seoTitle: '', seoDescription: '', language: null, translationOf: null } });
   const under = cleanPage({ title: 'a', parentId: 'AAAAAAAA-2222-3333-4444-555555555555' });
   assert.ok(under.ok && under.value.parentId === 'aaaaaaaa-2222-3333-4444-555555555555');
   assert.deepEqual(cleanPage({ title: 'a', parentId: '../x' }), { ok: false, error: 'website-parent-invalid' });
@@ -497,7 +498,7 @@ test('redirects as written: a line each, apart by spaces or ->, comments and emp
   assert.deepEqual(redirects, [{ from: '/verein/vorstand.html', to: '/vorstand' }, { from: '/kontakt.php', to: '/' }]);
   assert.deepEqual(problems, [{ line: 5, error: 'website-redirect-from' }, { line: 6, error: 'website-redirect-twice' }, { line: 7, error: 'website-redirect-to' }]);
   assert.deepEqual(parseRedirects(redirectsText(redirects)).redirects, redirects);
-  assert.equal(parseRedirects(Array.from({ length: 501 }, (_, i) => `/a${i} /`).join('\n')).problems[0].error, 'website-redirect-too-many');
+  assert.equal(parseRedirects(Array.from({ length: MAX_REDIRECTS + 1 }, (_, i) => `/a${i} /`).join('\n')).problems[0].error, 'website-redirect-too-many');
   assert.deepEqual(readRedirects([{ from: '/a', to: '/b' }, { from: 'x' }, 'nonsense', { from: '/', to: '/b' }]), [{ from: '/a', to: '/b' }]);
   assert.deepEqual(readRedirects(null), []);
 });
@@ -528,4 +529,69 @@ test('a page\'s own title and description for search engines', async () => {
   const html = siteHtml({ lang: 'de', siteTitle: 'FC', pageTitle: 'Vorstand', headTitle: 'Unser Vorstand', path: 'vorstand', menu: [], base: '', logo: null, bodyHtml: '', meta: { description: 'D', url: 'https://fc.ch/vorstand', image: null } });
   assert.ok(html.includes('<title>Unser Vorstand</title>') && html.includes('<meta property="og:title" content="Unser Vorstand">'));
   assert.ok(siteHtml({ lang: 'de', siteTitle: 'FC', pageTitle: 'Vorstand', path: 'vorstand', menu: [], base: '', logo: null, bodyHtml: '' }).includes('<title>Vorstand – FC</title>'));
+});
+
+test('a page may be in another language and translate a page of the main one', () => {
+  const of = '11111111-2222-3333-4444-555555555555';
+  const fr = cleanPage({ title: 'Equipe', path: 'equipe', language: 'fr', translationOf: of });
+  assert.ok(fr.ok && fr.value.language === 'fr' && fr.value.translationOf === of);
+  // The main language's page translates nothing; a language the site cannot have is the main one.
+  const main = cleanPage({ title: 'Team', path: 'team', translationOf: of, language: 'pt' });
+  assert.ok(main.ok && main.value.language === null && main.value.translationOf === null);
+  assert.equal(sitePath(null, 'team'), 'team');
+  assert.equal(sitePath('fr', 'equipe'), 'fr/equipe');
+  assert.equal(sitePath('fr', ''), 'fr');
+  assert.deepEqual(splitSitePath('fr/equipe'), { language: 'fr', path: 'equipe' });
+  assert.deepEqual(splitSitePath('fr'), { language: 'fr', path: '' });
+  assert.equal(splitSitePath('frauen'), null);
+  assert.equal(cleanSitePath('/fr/equipe/'), 'fr/equipe');
+  assert.equal(cleanSitePath('fr/a/b'), null);
+  assert.deepEqual(parseRedirects('/fr/notre-equipe.html /fr/equipe').redirects, [{ from: '/fr/notre-equipe.html', to: '/fr/equipe' }]);
+});
+
+test('a site in several languages: links to each in the menu, hreflang, its own home', () => {
+  const shell = { lang: 'fr', siteTitle: 'Verein', pageTitle: 'Equipe', path: 'fr/equipe', homePath: 'fr', base: '', logo: null, bodyHtml: '<p>x</p>',
+    menu: [{ path: 'fr', title: 'Accueil' }, { path: 'fr/equipe', title: 'Equipe' }],
+    languages: [{ language: 'de', path: 'team', current: false }, { language: 'fr', path: 'fr/equipe', current: true }],
+    alternates: [{ language: 'de', url: 'https://x.ch/team' }, { language: 'fr', url: 'https://x.ch/fr/equipe' }],
+    meta: { description: '', url: 'https://x.ch/fr/equipe', image: null } };
+  const html = siteHtml(shell);
+  assert.match(html, /<html lang="fr">/);
+  assert.match(html, /<a href="\/team" lang="de" hreflang="de" title="Deutsch">DE<\/a>/);
+  assert.match(html, /<a href="\/fr\/equipe" lang="fr" hreflang="fr" title="Français" aria-current="true">FR<\/a>/);
+  assert.match(html, /<link rel="alternate" hreflang="de" href="https:\/\/x.ch\/team">/);
+  assert.match(html, /class="brand" href="\/fr"/);
+  // A site in one language has none of it.
+  assert.doesNotMatch(siteHtml({ ...shell, languages: [], alternates: [] }), /hreflang/);
+});
+
+test('links within the site start where the site stands; a teaser is no logo', () => {
+  const dev = '/api/v1/public/site';
+  assert.match(pageTextHtml('[Team](/team) [Weg](https://x.ch/)', dev), /href="\/api\/v1\/public\/site\/team".*href="https:\/\/x.ch\/"/);
+  assert.match(pageTextHtml('[Team](/team)', ''), /href="\/team"/);
+  const picture = '11111111-2222-3333-4444-555555555555';
+  assert.match(tilesHtml([{ title: 'Themen', href: '/themen', picture, text: '' }], dev, (id) => id), /class="tile linked"><img.*href="\/api\/v1\/public\/site\/themen"/);
+  assert.match(tilesHtml([{ title: 'Sponsor', href: 'https://sponsor.example', picture, text: '' }], dev, (id) => id), /class="tile linked logo"/);
+});
+
+test('a home page that opens with a band keeps its title for who does not see the page', () => {
+  const shell = { lang: 'de', siteTitle: 'Verein', pageTitle: 'Startseite', path: '', menu: [], base: '', logo: null };
+  assert.match(siteHtml({ ...shell, bodyHtml: '<section class="band band-dark">x</section>' }), /<h1 class="sr">Startseite<\/h1>/);
+  assert.match(siteHtml({ ...shell, bodyHtml: '<p>x</p>' }), /<h1>Startseite<\/h1>/);
+});
+
+test('in development a website is reached at its short address', () => {
+  assert.equal(devSiteAddress('verein.localhost:8001', '/', 'localhost'), '/api/v1/public/site/');
+  assert.equal(devSiteAddress('verein.localhost:8001', '/fr/equipe?x=1', 'localhost'), '/api/v1/public/site/fr/equipe?x=1');
+  assert.equal(devSiteAddress('verein.localhost:8001', '/api/v1/public/site/', 'localhost'), null);
+  assert.equal(devSiteAddress('localhost:8001', '/', 'localhost'), null);
+  assert.equal(devSiteAddress('verein.apensum.ch', '/', 'apensum.ch'), null);
+});
+
+test('how many pages a website holds is the installation\'s to say', () => {
+  assert.equal(maxWebsitePages(undefined), 40);
+  assert.equal(maxWebsitePages('1000'), 1000);
+  assert.equal(maxWebsitePages('0'), 40);
+  assert.equal(maxWebsitePages('viele'), 40);
+  assert.equal(maxWebsitePages('999999'), 5000);
 });

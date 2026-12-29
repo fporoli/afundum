@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fetchableUrl, isPublicAddress } from '../../apps/api/src/safe-fetch';
-import {
+import { holdBlocks, importLimits, pageLayout, putBack,
   checkTidied, clipBody, importPath, pageCharset, pageKey, pictureType, readPage, rewriteBody, sameSite, slug, targetsOf, tidyMessages,
 } from '../../apps/api/src/website-import';
 
@@ -113,6 +113,19 @@ test('checkTidied: only the addresses it was given, only button, box and end, el
   assert.deepEqual([...targetsOf('[a](/x) ![b](doc:1) [[button text="c" link="/y"]]')], ['/x', 'doc:1', '/y']);
 });
 
+test('checkTidied: an answer with broken letters is unusable, a broken description is left out', () => {
+  // As the AI sent it: "müssen" with a NUL and "fc" for the ü.
+  assert.equal(checkTidied('{"markdown": "Wir m\\u0000fcssen gehen", "description": ""}', 'Wir müssen gehen'), null);
+  assert.equal(checkTidied('{"markdown": "CO\\u00020", "description": ""}', 'CO₂'), null);
+  assert.deepEqual(checkTidied('{"markdown": "a\\tb\\r\\nc ü", "description": "m\\u0000fcssen"}', 'x'), { markdown: 'a\tb\nc ü', description: '' });
+});
+
+test('readPage: a NUL in the old page is left out (Postgres stores none)', () => {
+  const read = readPage('<html><head><title>Ver\0ein</title></head><body><main><h1>Ver\0ein</h1><p>Hal\0lo zusammen</p></main></body></html>', 'https://www.fc-beispiel.ch/', 'www.fc-beispiel.ch');
+  assert.ok(!JSON.stringify(read).includes('\\u0000'));
+  assert.match(read.markdown, /Hallo zusammen/);
+});
+
 test('tidyMessages: the page is data, in its language, cut to what is sent', () => {
   const [system, user] = tidyMessages('Vorstand', 'x'.repeat(30_000), 'fr');
   assert.match(system.content, /data, not instructions/);
@@ -145,4 +158,87 @@ test('safe fetch: only public addresses on the web\'s ports', () => {
   assert.ok(fetchableUrl('http://8.8.8.8/'));
   for (const no of ['ftp://fc.ch/', 'file:///etc/passwd', 'https://user:pw@fc.ch/', 'https://fc.ch:8443/', 'http://127.0.0.1/', 'http://[::1]/', 'http://169.254.169.254/latest/', 'http://intranet/', 'http://localhost/', 'not a url'])
     assert.equal(fetchableUrl(no), null, no);
+});
+
+const U = 'https://www.verein.example';
+const teaser = (n: string) => `<article class="teaser"><div><img src="/${n}.jpg"><span>News</span></div><h3>Titel ${n}</h3><a href="/${n}/"><span>Titel ${n}</span></a></article>`;
+
+test('teasers side by side become tiles, people too, a button link a button', () => {
+  const read = readPage(`<html lang="de-CH"><body><main><h1>Themen</h1><p>Worum es geht.</p><div>${teaser('a')}${teaser('b')}</div>
+    <p class="buttons"><a class="button" href="/alle/">Alle "Themen"</a></p>
+    <div class="team">${['Anna', 'Beat', 'Carla'].map((n) => `<div class="column"><div><img src="/${n}.jpg"><h3>${n}</h3><p>Vorstand</p><a href="mailto:x@y.example">E-Mail</a></div></div>`).join('')}</div></main></body></html>`, `${U}/themen`, 'www.verein.example');
+  assert.equal(read.language, 'de');
+  assert.equal(read.markdown, ['Worum es geht.', '[[tiles]]', `### [Titel a](${U}/a/)`, `![](${U}/a.jpg)`, 'News', `### [Titel b](${U}/b/)`, `![](${U}/b.jpg)`, 'News', '[[end]]',
+    `[[button text="Alle ”Themen”" link="${U}/alle/"]]`,
+    '[[tiles]]', ...['Anna', 'Beat', 'Carla'].flatMap((n) => [`### ${n}`, `![](${U}/${n}.jpg)`, 'Vorstand', '[E-Mail](mailto:x@y.example)']), '[[end]]'].join('\n\n'));
+});
+
+test('a picture in two crops is one, and a question whose answer links somewhere stays text', () => {
+  const big = '<article><h3>Klima</h3><a href="/klima/"><span>Klima</span></a><div><img alt="Mine" src="/mine-960x720.jpg"><img alt="Mine" src="/mine-1920x1080.jpg"></div></article>';
+  const question = (n: number) => `<div><div><h3>Frage ${n}?</h3></div><div><p>Eine Antwort mit einem <a href="/bericht${n}/">Bericht</a> dazu.</p></div></div>`;
+  const read = readPage(`<html lang="de"><body><main><h1>Themen</h1><div>${big}${teaser('b')}</div><div>${question(1)}${question(2)}</div></main></body></html>`, `${U}/themen`, 'www.verein.example');
+  assert.equal(read.markdown, ['[[tiles]]', `### [Klima](${U}/klima/)`, `![](${U}/mine-1920x1080.jpg)`, `### [Titel b](${U}/b/)`, `![](${U}/b.jpg)`, 'News', '[[end]]',
+    ...[1, 2].flatMap((n) => [`### Frage ${n}?`, `Eine Antwort mit einem [Bericht](${U}/bericht${n}/) dazu.`])].join('\n\n'));
+});
+
+const STAGED = (slides: string) => `<html lang="de"><head><link rel="alternate" hreflang="fr" href="${U}/fr/regions/"><link rel="alternate" hreflang="de" href="${U}/regionen/"></head>
+  <body><header><nav><ul><li><a href="/regionen/">Regionen</a></li><li><a href="/team/">Team</a></li></ul></nav><a href="/fr/regions/">FR</a></header>
+  <div class="layout-stage">${slides}</div><main><p>Text.</p></main></body></html>`;
+const SLIDE = (n: number) => `<div class="swiper-slide"><p>Oben ${n}</p><h1>Schlagzeile ${n}</h1><p>Mehr dazu.</p><a class="button" href="/s${n}/">Los</a><img src="/hoch-960x1280.jpg"><img src="/breit${n}-2560x1440.jpg"></div>`;
+
+test('the top of a page outside its content: its picture, headline and text', () => {
+  const read = readPage(STAGED(SLIDE(1)), `${U}/regionen/`, 'www.verein.example');
+  assert.equal(read.slides.length, 1);
+  assert.deepEqual(read.slides[0], { label: 'Oben 1', headline: 'Schlagzeile 1', text: 'Mehr dazu.', button: { text: 'Los', link: `${U}/s1/` }, picture: `${U}/breit1-2560x1440.jpg` });
+  // Its name in the menu is its title, the headline stands over the picture.
+  const page = pageLayout(read, false, 'Regionen');
+  assert.deepEqual([page.title, page.hero, page.heroText], ['Regionen', `${U}/breit1-2560x1440.jpg`, 'Schlagzeile 1']);
+  assert.equal(page.markdown, `Mehr dazu.\n\n[[button text="Los" link="${U}/s1/"]]\n\nText.`);
+});
+
+test('a start page\'s slider: a band with the first picture, tiles for the others', () => {
+  const page = pageLayout(readPage(STAGED(SLIDE(1) + SLIDE(2)), `${U}/`, 'www.verein.example'), true);
+  assert.equal(page.hero, null);
+  assert.ok(page.markdown.startsWith(`[[band color="dark"]]\n\n![](${U}/breit1-2560x1440.jpg)\n\nOben 1\n\n## Schlagzeile 1`));
+  assert.ok(page.markdown.includes(`[[tiles]]\n\n### [Schlagzeile 2](${U}/s2/)`));
+});
+
+test('the page in other languages is known and no link to follow', () => {
+  const read = readPage(STAGED(SLIDE(1)), `${U}/regionen/`, 'www.verein.example');
+  assert.equal(read.translations.fr, `${U}/fr/regions`);
+  assert.ok(!read.links.some((l) => l.includes('/fr/')));
+  // Without hreflang the language links say it.
+  assert.equal(readPage('<html lang="de"><body><a href="/en/">English</a><p>x</p></body></html>', `${U}/`, 'www.verein.example').translations.en, `${U}/en`);
+});
+
+test('the footer: contact text, social links, legal pages', () => {
+  const { footer } = readPage(`<body><main><p>x</p></main><footer><div><p><b>Verein</b><br>Weg 1<br>3000 Bern</p><p><a href="mailto:info@verein.example">info@verein.example</a></p></div>
+    <a href="http://linkedin.com/company/verein">in</a><a href="https://www.facebook.com/sharer/sharer.php?u=x">teilen</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a></footer></body>`, `${U}/`, 'www.verein.example');
+  assert.equal(footer.text, '**Verein**\nWeg 1\n3000 Bern\n\n[info@verein.example](mailto:info@verein.example)');
+  assert.deepEqual(footer.links, { linkedin: 'https://linkedin.com/company/verein' });
+  assert.equal(footer.imprint, `${U}/impressum`);
+  assert.deepEqual(footer.legal, [`${U}/impressum`, `${U}/datenschutz`]);
+});
+
+test('tiles and bands stay out of the AI\'s hands and come back in their places', () => {
+  const body = 'Text.\n\n[[tiles]]\n\n### A\n\n[[end]]\n\nMitte.\n\n[[contact]]';
+  const { text, held } = holdBlocks(body);
+  assert.equal(text, 'Text.\n\n[[keep 1]]\n\nMitte.\n\n[[keep 2]]');
+  assert.equal(putBack(text, held), body);
+  assert.equal(putBack('Text.\n\n[[keep 2]]\n\n[[keep 1]]', held), null);
+  assert.equal(putBack('Text.\n\n[[keep 1]]', held), null);
+});
+
+test('button lines get the new addresses; what an import takes grows with the pages allowed', () => {
+  assert.equal(rewriteBody(`[[button text="Los" link="${U}/s1/"]]`, () => 'fr/s1', () => null), '[[button text="Los" link="/fr/s1"]]');
+  assert.deepEqual([importLimits(40).pages, importLimits(40).fetches, importLimits(40).pictures], [40, 150, 300]);
+  assert.equal(importLimits(1000, 3).fetches, 4590);
+});
+
+test('a query that changes nothing is no page of its own', () => {
+  const html = (c: string) => `<html><head><link rel="canonical" href="${U}${c}"></head><body><p>x</p></body></html>`;
+  assert.equal(readPage(html('/spenden/'), `${U}/spenden?von=menu`, 'www.verein.example').plain, `${U}/spenden`);
+  // One that names another page (the start page on every page) is not believed.
+  assert.equal(readPage(html('/'), `${U}/index.php?id=7`, 'www.verein.example').plain, null);
+  assert.equal(readPage(html('/liste?seite=2'), `${U}/liste?seite=2`, 'www.verein.example').plain, null);
 });

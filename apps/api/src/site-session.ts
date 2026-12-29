@@ -96,5 +96,5 @@ export class UsedTickets {
 
 /** Where the app comes back to after the site's sign-in: one of the site's paths ('' = home), else home. */
 export function siteReturnPath(v: unknown): string {
-  return typeof v === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v) && v.length <= 60 ? v : '';
+  return typeof v === 'string' && /^(?:(?:de|fr|it|en)(?:\/|$))?(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/.test(v) && v.length <= 63 ? v : '';
 }

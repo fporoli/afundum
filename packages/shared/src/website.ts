@@ -106,17 +106,48 @@ export function pathFromTitle(title: string): string {
 /** The longest a page's text may be, and how many pages a website has at most. */
 export const MAX_PAGE_BODY = 20_000;
 export const MAX_PAGE_TITLE = 120;
+/** Per language; an installation may allow another number (`WEBSITE_MAX_PAGES`, the API's website-limits.ts). */
 export const MAX_PAGES = 40;
 /** The line over a page's title picture. */
 export const MAX_HERO_TEXT = 200;
 
-/** The languages a site may be in: one per site, the same for every visitor. */
+/**
+ * The languages a site may be in. Its main language is the site's (`websites.language`), its pages at the root; a page
+ * in another one (`website_pages.language`, 222) is under that language's code (`/fr`, `/fr/equipe`).
+ */
 export const SITE_LANGUAGES = ['de', 'fr', 'it', 'en'] as const;
 export type SiteLanguage = (typeof SITE_LANGUAGES)[number];
 
 /** A site's language, else German. */
 export function cleanSiteLanguage(v: unknown): SiteLanguage {
   return (SITE_LANGUAGES as readonly unknown[]).includes(v) ? (v as SiteLanguage) : 'de';
+}
+
+/** A language's code when a site may be in it, else null. */
+export function siteLanguageOf(v: unknown): SiteLanguage | null {
+  const s = typeof v === 'string' ? v.trim().toLowerCase().slice(0, 2) : '';
+  return (SITE_LANGUAGES as readonly string[]).includes(s) ? (s as SiteLanguage) : null;
+}
+
+/** A page's path from the site's root: its own in the main language (`language` null), else under the code (`fr/equipe`, `fr`). */
+export function sitePath(language: SiteLanguage | null | undefined, path: string): string {
+  return language ? (path ? `${language}/${path}` : language) : path;
+}
+
+/** A path from the site's root as the language its first part names and the page's own path (`fr/equipe`); null for a path of the main language. */
+export function splitSitePath(path: string): { language: SiteLanguage; path: string } | null {
+  const m = /^(de|fr|it|en)(?:\/(.*))?$/.exec(path);
+  return m ? { language: m[1] as SiteLanguage, path: (m[2] ?? '').replace(/\/+$/, '') } : null;
+}
+
+/** A path from the site's root (`equipe`, `fr/equipe`, `fr`, '' for home) in small letters; null when no page can have it. */
+export function cleanSitePath(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toLowerCase().replace(/^\/+|\/+$/g, '');
+  const own = cleanPagePath(s);
+  if (own !== null) return own;
+  const at = splitSitePath(s);
+  return at && cleanPagePath(at.path) !== null ? s : null;
 }
 
 /**
@@ -684,7 +715,7 @@ export const SEO_DESCRIPTION_SHOWN = 160;
  * Moving a site here: the old site's addresses (`/verein/vorstand.html`, `/index.php?id=12`) and where each leads now,
  * a page of the site (`/vorstand`) or another website (https); the site answers them with a 301.
  */
-export const MAX_REDIRECTS = 500;
+export const MAX_REDIRECTS = 3000;
 export const MAX_REDIRECT_LENGTH = 500;
 export interface SiteRedirect { from: string; to: string }
 
@@ -715,7 +746,7 @@ export function redirectTarget(raw: string): string | null {
   const v = raw.trim();
   if (/^https?:\/\/[^\s/?#]+[^\s]*$/i.test(v)) return v.length <= MAX_REDIRECT_LENGTH ? v : null;
   const path = v.replace(/^\/+/, '').replace(/\/+$/, '').toLowerCase();
-  return path === '' || cleanPagePath(path) !== null || membersPathLanguage(path) ? `/${path}` : null;
+  return path === '' || cleanSitePath(path) !== null || membersPathLanguage(path) ? `/${path}` : null;
 }
 
 export type RedirectProblem = 'website-redirect-from' | 'website-redirect-to' | 'website-redirect-twice' | 'website-redirect-too-many';

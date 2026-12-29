@@ -366,8 +366,13 @@ export function pageTextHtml(markdown: string, base: string): string {
       const id = newsImageId(unescapeHtml(src));
       return id ? `<img src="${escapeHtml(`${base}/images/${id}`)}" alt="${alt}" loading="lazy" decoding="async">` : alt;
     },
-    link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${href}" rel="noopener">${label}</a>` : label),
+    link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${fromRoot(href, base)}" rel="noopener">${label}</a>` : label),
   });
+}
+
+/** A link within the site (`/kontakt`) from where the site stands (`base`, '' behind the proxy); any other as it is. */
+function fromRoot(href: string, base: string): string {
+  return base && href.startsWith('/') && !href.startsWith('//') && !href.startsWith(`${base}/`) ? `${escapeHtml(base)}${href}` : href;
 }
 
 /**
@@ -378,9 +383,9 @@ export function tilesHtml(tiles: readonly Tile[], base: string, picture: (id: st
   if (!tiles.length) return '';
   return `<div class="${escapeHtml(kind)}">${tiles.map((t) => {
     const linked = !!t.href && safeHref(t.href);
-    const title = linked ? `<a href="${escapeHtml(t.href!)}">${escapeHtml(t.title)}</a>` : escapeHtml(t.title);
-    // A tile with a picture and no text is a logo: its picture shown whole.
-    const kind = `tile${linked ? ' linked' : ''}${t.picture && !t.text ? ' logo' : ''}`;
+    const title = linked ? `<a href="${fromRoot(escapeHtml(t.href!), base)}">${escapeHtml(t.title)}</a>` : escapeHtml(t.title);
+    // A tile with a picture and no text is a logo, its picture shown whole, unless it leads to a page of the site (a teaser).
+    const kind = `tile${linked ? ' linked' : ''}${t.picture && !t.text && !(linked && t.href!.startsWith('/')) ? ' logo' : ''}`;
     return `<article class="${kind}">${t.picture ? `<img src="${escapeHtml(picture(t.picture))}" alt="" loading="lazy" decoding="async">` : ''}`
       + `<div class="tile-body"><h3>${title}</h3>${t.text ? pageTextHtml(t.text, base) : ''}</div></article>`;
   }).join('')}</div>`;
@@ -440,6 +445,12 @@ export interface SiteShell {
   pageTitle: string;
   /** The page's path ('' = home). */
   path: string;
+  /** The page in the site's other languages and its own (a site in one language: none): the menu's last entries. */
+  languages?: readonly { language: string; path: string; current: boolean }[];
+  /** The page's translations and itself for search engines (`hreflang`), whole addresses. */
+  alternates?: readonly { language: string; url: string }[];
+  /** The path of the language's home page ('' in the main language, else its code). */
+  homePath?: string;
   /** The menu (`siteMenu`): its pages, each maybe with pages under it. */
   menu: (Pick<MenuItem, 'path' | 'title'> & { children?: Pick<MenuItem, 'path' | 'title'>[]; away?: boolean })[];
   base: string;
@@ -494,7 +505,7 @@ export function footerHtml(footer: SiteFooter | null | undefined, siteTitle: str
   if (footer?.text.trim()) {
     out.push(`<div class="footer-text">${renderMarkdown(footer.text, {
       image: (_src, alt) => alt,
-      link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${href}" rel="noopener">${label}</a>` : label),
+      link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${fromRoot(href, base)}" rel="noopener">${label}</a>` : label),
     })}</div>`);
   }
   const links = SOCIAL_NETWORKS.filter((n) => footer?.links[n]);
@@ -519,9 +530,9 @@ const NOT_FOUND: Record<string, { title: string; text: string; home: string }> =
 };
 
 /** The not-found page's title and text with a way back home. */
-export function notFoundPage(lang: string, base: string): { title: string; bodyHtml: string } {
+export function notFoundPage(lang: string, base: string, home = ''): { title: string; bodyHtml: string } {
   const w = NOT_FOUND[lang] ?? NOT_FOUND.en;
-  return { title: w.title, bodyHtml: `<p>${escapeHtml(w.text)}</p>\n<p><a class="button" href="${escapeHtml(`${base}/`)}">${escapeHtml(w.home)}</a></p>` };
+  return { title: w.title, bodyHtml: `<p>${escapeHtml(w.text)}</p>\n<p><a class="button" href="${escapeHtml(`${base}/${home}`)}">${escapeHtml(w.home)}</a></p>` };
 }
 
 /** The site's pages for search engines: every page at its address (the home page at the root). */
@@ -546,9 +557,10 @@ function headMeta(s: SiteShell): string {
     const attr = (v: string) => escapeHtml(v);
     if (m.description) lines.push(`<meta name="description" content="${attr(m.description)}">`);
     lines.push(`<link rel="canonical" href="${attr(m.url)}">`);
+    if ((s.alternates?.length ?? 0) > 1) for (const a of s.alternates!) lines.push(`<link rel="alternate" hreflang="${attr(a.language)}" href="${attr(a.url)}">`);
     lines.push('<meta property="og:type" content="website">');
     lines.push(`<meta property="og:site_name" content="${attr(s.siteTitle)}">`);
-    lines.push(`<meta property="og:title" content="${attr(s.headTitle || (s.path === '' ? s.siteTitle : s.pageTitle))}">`);
+    lines.push(`<meta property="og:title" content="${attr(s.headTitle || (s.path === (s.homePath ?? '') ? s.siteTitle : s.pageTitle))}">`);
     if (m.description) lines.push(`<meta property="og:description" content="${attr(m.description)}">`);
     lines.push(`<meta property="og:url" content="${attr(m.url)}">`);
     lines.push(`<meta property="og:locale" content="${OG_LOCALE[s.lang] ?? 'en_GB'}">`);
@@ -562,31 +574,37 @@ function headMeta(s: SiteShell): string {
 /** The arrow after a menu entry that leads out of the site (inline, no script; it takes the link's colour). */
 const AWAY_ARROW = '<svg class="away-arrow" aria-hidden="true" viewBox="0 0 16 16" width="0.9em" height="0.9em"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+/** The languages by their own names. */
+const LANGUAGE_NAMES: Record<string, string> = { de: 'Deutsch', fr: 'Français', it: 'Italiano', en: 'English' };
+
 /** The whole page: the site's head (its stylesheet, no script), then the frame (header, title picture, page, footer) filled in. */
 export function siteHtml(s: SiteShell): string {
   const href = (path: string) => escapeHtml(`${s.base}/${path}`);
-  const title = s.headTitle || (s.path === '' ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`);
+  const home = s.homePath ?? '';
+  const title = s.headTitle || (s.path === home ? s.siteTitle : `${s.pageTitle} – ${s.siteTitle}`);
   // A page with pages under it: a submenu (shown on hover or focus; on a narrow screen open in the page's own part).
   // `away`: a page outside the site (the members' page), an arrow after its title says so.
   const link = (m: { path: string; title: string; away?: boolean }) => `<a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}${m.away ? ' class="away"' : ''}>${escapeHtml(m.title)}${m.away ? AWAY_ARROW : ''}</a>`;
   const entry = (m: SiteShell['menu'][number]) => (m.children?.length
     ? `<li class="has-sub${m.path === s.path || m.children.some((c) => c.path === s.path) ? ' open' : ''}">${link(m)}<ul>${m.children.map((c) => `<li>${link(c)}</li>`).join('')}</ul></li>`
     : `<li>${link(m)}</li>`);
-  const menu = s.menu.length > 1 || s.menu.some((m) => m.children?.length)
-    ? `<nav><ul>${s.menu.map(entry).join('')}</ul></nav>`
+  const languages = (s.languages ?? []).map((l, i) => `<li class="lang${i ? '' : ' lang-first'}"><a href="${href(l.path)}" lang="${escapeHtml(l.language)}" hreflang="${escapeHtml(l.language)}" title="${escapeHtml(LANGUAGE_NAMES[l.language] ?? l.language)}"${l.current ? ' aria-current="true"' : ''}>${escapeHtml(l.language.toUpperCase())}</a></li>`).join('');
+  const menu = s.menu.length > 1 || s.menu.some((m) => m.children?.length) || languages
+    ? `<nav><ul>${s.menu.map(entry).join('')}${languages}</ul></nav>`
     : '';
   const hero = s.hero
     ? `<section class="hero"><img src="${escapeHtml(s.hero.src)}" alt=""><div class="hero-text"><div class="wrap"><h1>${escapeHtml(s.pageTitle)}</h1>${s.hero.text ? `<p>${escapeHtml(s.hero.text)}</p>` : ''}</div></div></section>\n`
     : '';
   const frame = s.frame && s.frame.trim() && frameProblem(s.frame) === null ? s.frame : DEFAULT_FRAME;
   const body = fillFrame(frame, {
-    home: href(''),
+    home: href(home),
     logo: s.logo ? `<img src="${escapeHtml(s.logo)}" alt="">` : '',
     siteTitle: escapeHtml(s.siteTitle),
     pageTitle: escapeHtml(s.pageTitle),
     menu,
     hero,
-    heading: s.hero ? '' : `<h1>${escapeHtml(s.pageTitle)}</h1>\n`,
+    // A home page that opens with a band has its own headline: its title is there for who does not see the page.
+    heading: s.hero ? '' : `<h1${s.path === home && /^\s*<section class="band/.test(s.bodyHtml) ? ' class="sr"' : ''}>${escapeHtml(s.pageTitle)}</h1>\n`,
     content: s.bodyHtml,
     footer: footerHtml(s.footer, s.siteTitle, s.base, s.lang, s.paths, s.viewer),
     product: escapeHtml(PRODUCT.name),
@@ -812,6 +830,7 @@ body.embed{background:transparent;margin:0}
 .tile.linked:focus-within{outline:2px solid ${accent};outline-offset:2px}
 .tile-body a{position:relative;z-index:1}
 nav li{position:relative}
+nav li.lang-first{margin-left:auto}nav li.lang a{padding-left:8px;padding-right:8px;font-size:.85em;letter-spacing:.04em}nav li.lang a[aria-current=true]{text-decoration:underline;text-underline-offset:4px}
 nav li>ul{display:none;position:absolute;top:100%;left:0;z-index:20;min-width:210px;flex-direction:column;flex-wrap:nowrap;gap:0;padding:6px;background:#fff;color:#1d232b;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);text-align:left}
 nav li:hover>ul,nav li:focus-within>ul{display:flex}
 nav li>ul a{color:#1d232b;margin:0;padding:8px 12px;border:none;border-radius:6px;transform:none;white-space:nowrap;text-transform:none;letter-spacing:normal;font-size:.95rem;font-style:normal;background:none;box-shadow:none}

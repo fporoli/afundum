@@ -4,6 +4,7 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
+  Autocomplete,
   Box,
   Chip,
   Dialog,
@@ -36,14 +37,14 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, embedLookSegment, type EmbedLook, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, MAX_PAGES, sitePath, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, embedLookSegment, type EmbedLook, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
 import { ContactQuestions, questionsIncomplete, questionsOf, typedAnswers } from './ContactQuestions';
 import { useI18n } from './i18n';
 import { PageHeader } from './components';
-import { AddIcon, ArticleIcon, BarChartIcon, CodeIcon, PaletteIcon, SettingsIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, DownloadIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
+import { TranslateIcon, AddIcon, ArticleIcon, BarChartIcon, CodeIcon, PaletteIcon, SettingsIcon, ContentCopyIcon, DeleteIcon, DesktopWindowsIcon, DownloadIcon, EditIcon, ExpandMoreIcon, FormatBoldIcon, FormatItalicIcon, FormatListBulletedIcon, FormatListNumberedIcon, FormatQuoteIcon, ImageIcon, LinkIcon, PublicIcon, SearchIcon, SmartphoneIcon, SwapHorizIcon, TitleIcon, WidgetsIcon } from './icons';
 import { insertBlock, insertLink, lineAt, toggleLines, toggleMark, type Edit } from './markdownEdit';
 import { useApi } from './useApi';
 import { WebsiteViews } from './WebsiteViews';
@@ -57,7 +58,7 @@ import { formatLocaleDate, orgTimeZone } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string; draft?: boolean; importedFrom?: string | null }
+interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string; draft?: boolean; importedFrom?: string | null; /** null: the site's main language. */ language?: SiteLanguage | null; /** The page of the main language it translates. */ translationOf?: string | null }
 interface BlockInfo { id: string; names: Record<string, string> }
 interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[]; /** A text per picture (by its id), optional. */ captions?: Record<string, string> }
 interface EventInfo { id: string; title: string; startsAt: string }
@@ -85,6 +86,8 @@ interface WebsiteData {
   /** Bringing the old site along: the last import; whether the AI tidies the pages. */
   import?: ImportState | null;
   importTidies?: boolean;
+  /** How many pages a language holds on this installation. */
+  maxPages?: number;
 }
 interface ImportState {
   address: string; status: 'running' | 'done' | 'failed'; step: 'read' | 'pictures' | 'tidy' | 'done';
@@ -231,22 +234,25 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
     }
   }
 
-  /** Moves a page before or after its neighbour of the same level (subpages stay under their page). */
+  /** Moves a page before or after its neighbour of the same level (subpages stay under their page), in its language. */
   async function move(page: SitePage, by: -1 | 1) {
-    const order = treeOrder(data?.pages ?? []);
+    // Each language's pages together (the drafts apart), as the site draws them; the order sent holds every page.
+    const groups = new Map<string, SitePage[]>();
+    for (const p of data?.pages ?? []) {
+      const key = `${p.draft ? 'draft' : 'live'}/${p.language ?? ''}`;
+      groups.set(key, [...(groups.get(key) ?? []), p]);
+    }
+    const ids = [...groups.values()].flatMap((g) => treeOrder(g).map((o) => o.page.id));
+    const order = treeOrder([...groups.values()].find((g) => g.some((p) => p.id === page.id)) ?? []);
     const siblings = order.filter((p) => p.level === levelOf(page, order) && (p.page.parentId ?? null) === (levelOf(page, order) ? page.parentId : null)).map((p) => p.page);
     const at = siblings.findIndex((p) => p.id === page.id);
     const other = siblings[at + by];
     if (!other) return;
     // Swap the two (each with its subpages) in the tree's order.
     const block = (p: SitePage) => order.filter((o) => o.page.id === p.id || o.page.parentId === p.id).map((o) => o.page.id);
-    const first = by < 0 ? other : page;
-    const second = by < 0 ? page : other;
-    const ids = order.map((o) => o.page.id);
-    const a = block(first);
-    const b = block(second);
-    const start = ids.indexOf(a[0]);
-    ids.splice(start, a.length + b.length, ...b, ...a);
+    const a = block(by < 0 ? other : page);
+    const b = block(by < 0 ? page : other);
+    ids.splice(ids.indexOf(a[0]), a.length + b.length, ...b, ...a);
     await send(`${base}/pages-order`, 'PUT', { ids });
   }
 
@@ -262,10 +268,25 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The site's pages; the drafts of an import are shown apart until they are published.
   const pages = useMemo(() => all.filter((p) => !p.draft), [all]);
   const drafts = useMemo(() => all.filter((p) => p.draft), [all]);
-  const titlesByPath = useMemo(() => new Map(pages.map((p) => [p.path, p.title])), [pages]);
-  const tree = treeOrder(pages);
+  const titlesByPath = useMemo(() => new Map(pages.map((p) => [sitePath(p.language, p.path), p.title])), [pages]);
+  const mainLanguage = data?.site?.language ?? 'de';
+  // The languages the site has pages in, its main one first; the list shows one of them.
+  const languages = useMemo(() => languagesOf(pages), [pages]);
+  const [shownLanguage, setShownLanguage] = useState<SiteLanguage | null>(null);
+  const language = languages.includes(shownLanguage) ? shownLanguage : null;
+  const [find, setFind] = useState('');
+  const [allRows, setAllRows] = useState(false);
+  const inLanguage = useMemo(() => pages.filter((p) => (p.language ?? null) === language), [pages, language]);
+  const tree = useMemo(() => treeOrder(inLanguage), [inLanguage]);
+  const wanted = find.trim().toLowerCase();
+  const matches = wanted ? tree.filter(({ page: p }) => p.title.toLowerCase().includes(wanted) || p.path.includes(wanted)) : tree;
+  const rows = allRows ? matches : matches.slice(0, ROWS_AT_FIRST);
   // Links of the pages that lead to no page and no redirect.
-  const dead = useMemo(() => deadLinks(pages, data?.site?.redirects ?? []), [pages, data?.site?.redirects]);
+  const dead = useMemo(() => {
+    const byPage = new Map<string, string[]>();
+    for (const d of deadLinks(pages.map((p) => ({ id: p.id, path: sitePath(p.language, p.path), body: p.body })), data?.site?.redirects ?? [])) byPage.set(d.pageId, [...(byPage.get(d.pageId) ?? []), d.link]);
+    return byPage;
+  }, [pages, data?.site?.redirects]);
 
   return (
     <Stack spacing={2}>
@@ -391,7 +412,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                   <TextField select label={t('website.footer.imprint')} value={settings.footer.imprint ?? ''}
                     onChange={(e) => setFooter({ imprint: e.target.value || null })} helperText={t('website.footer.imprintHint')}>
                     <MenuItem value="">{t('website.footer.imprintNone')}</MenuItem>
-                    {pages.filter((p) => p.path !== '').map((p) => <MenuItem key={p.id} value={p.path}>{p.title} (/{p.path})</MenuItem>)}
+                    {pages.filter((p) => p.path !== '' && !p.language).map((p) => <MenuItem key={p.id} value={p.path}>{p.title} (/{p.path})</MenuItem>)}
                   </TextField>
                 </Stack>
               </AccordionDetails>
@@ -438,11 +459,22 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
           <Stack direction="row" alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="h6" sx={{ flex: 1 }}>{t('website.pages')}</Typography>
             <Button startIcon={<AddIcon />} variant="contained" disabled={busy}
-              onClick={() => setEditing({ id: '', path: '', title: pages.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true, heroDocumentId: null, heroText: '', parentId: null, seoTitle: '', seoDescription: '' })}>
+              onClick={() => setEditing({ id: '', language, translationOf: null, path: '', title: inLanguage.length ? '' : t('website.page.homeTitle'), body: '', inMenu: true, heroDocumentId: null, heroText: '', parentId: null, seoTitle: '', seoDescription: '' })}>
               {t('website.page.new')}
             </Button>
           </Stack>
           {busy && <LinearProgress />}
+          {languages.length > 1 && (
+            <Tabs value={language ?? ''} onChange={(_, v: string) => { setShownLanguage(v ? v as SiteLanguage : null); setAllRows(false); }} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 1 }}>
+              {languages.map((l) => (
+                <Tab key={l ?? ''} value={l ?? ''} icon={<TranslateIcon fontSize="small" />} iconPosition="start" sx={{ minHeight: 40 }}
+                  label={`${languageName(l ?? mainLanguage, locale)} (${pages.filter((p) => (p.language ?? null) === l).length})`} />
+              ))}
+            </Tabs>
+          )}
+          {inLanguage.length > ROWS_AT_FIRST / 2 && (
+            <TextField size="small" fullWidth label={t('website.pages.find')} value={find} onChange={(e) => setFind(e.target.value)} sx={{ mb: 1 }} />
+          )}
           {pages.length === 0 ? (
             <Typography color="text.secondary">{t('website.page.none')}</Typography>
           ) : (
@@ -456,19 +488,20 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {tree.map(({ page: p, level, first, last }) => (
+                  {rows.map(({ page: p, level, first, last }) => (
                     <TableRow key={p.id} hover>
                       <TableCell sx={{ pl: level ? 5 : undefined }}>
                         {level ? '↳ ' : ''}{p.title}
                         {p.path === '' && <Chip size="small" label={t('website.page.home')} sx={{ ml: 1 }} />}
                         {!p.inMenu && p.path !== '' && <Chip size="small" variant="outlined" label={t('website.page.hidden')} sx={{ ml: 1 }} />}
-                        {dead.some((d) => d.pageId === p.id) && (
-                          <Tooltip title={t('website.deadLinksHint', { links: dead.filter((d) => d.pageId === p.id).map((d) => d.link).join(', ') })}>
+                        {language && !p.translationOf && <Chip size="small" variant="outlined" label={t('website.page.untranslated')} sx={{ ml: 1 }} />}
+                        {dead.has(p.id) && (
+                          <Tooltip title={t('website.deadLinksHint', { links: dead.get(p.id)!.join(', ') })}>
                             <Chip size="small" color="warning" variant="outlined" label={t('website.deadLinks')} sx={{ ml: 1 }} />
                           </Tooltip>
                         )}
                       </TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace' }}>/{p.path}</TableCell>
+                      <TableCell sx={{ fontFamily: 'monospace' }}>/{sitePath(p.language, p.path)}</TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                         <Tooltip title={t('website.page.up')}><span><IconButton size="small" aria-label={t('website.page.up')} disabled={busy || first} onClick={() => void move(p, -1)}>↑</IconButton></span></Tooltip>
                         <Tooltip title={t('website.page.down')}><span><IconButton size="small" aria-label={t('website.page.down')} disabled={busy || last} onClick={() => void move(p, 1)}>↓</IconButton></span></Tooltip>
@@ -480,6 +513,9 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 </TableBody>
               </Table>
             </TableContainer>
+          )}
+          {matches.length > rows.length && (
+            <Button size="small" sx={{ mt: 1 }} onClick={() => setAllRows(true)}>{t('website.pages.showAll', { n: String(matches.length) })}</Button>
           )}
         </Paper>
       )}
@@ -519,7 +555,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
 
       {data?.site && (
         <ImportPanel state={data.import ?? null} drafts={drafts} livePages={pages.length} tidies={!!data.importTidies} busy={busy}
-          onStart={(address) => send(`${base}/import`, 'POST', { address })}
+          mainLanguage={mainLanguage} maxPages={data.maxPages ?? MAX_PAGES}
+          onStart={(address, options) => send(`${base}/import`, 'POST', { address, ...options })}
           onPublish={(replace) => send(`${base}/import/publish`, 'POST', { replace })}
           onDiscard={() => send(`${base}/import`, 'DELETE')}
           onEdit={setEditing} onRemove={(p) => void removePage(p)} />
@@ -538,6 +575,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
           blocks={data.blocks}
           base={base}
           authHeaders={authHeaders}
+          mainLanguage={mainLanguage}
           isFirst={pages.length === 0}
           address={data.site?.url ?? null}
           onClose={() => setEditing(null)}
@@ -546,6 +584,19 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
       )}
     </Stack>
   );
+}
+
+/** The rows a list of pages shows at first (an imported site may have hundreds). */
+const ROWS_AT_FIRST = 60;
+
+/** The languages of some pages, the site's main one (null) first. */
+function languagesOf(pages: readonly SitePage[]): (SiteLanguage | null)[] {
+  return [null, ...SITE_LANGUAGES.filter((l) => pages.some((p) => p.language === l))];
+}
+
+/** A language's name as the app's language writes it. */
+function languageName(language: SiteLanguage, locale: string): string {
+  return new Intl.DisplayNames([locale], { type: 'language' }).of(language) ?? language;
 }
 
 /** Where a page stands: under another (1) or on its own (0), as the site's menu takes it (`siteMenu`). */
@@ -574,38 +625,47 @@ function treeOrder(pages: SitePage[]): { page: SitePage; level: number; first: b
  * (each opens like a page), what could not be brought along, publishing them (in place of the pages or beside them)
  * or discarding them.
  */
-function ImportPanel({ state, drafts, livePages, tidies, busy, onStart, onPublish, onDiscard, onEdit, onRemove }: {
-  state: ImportState | null; drafts: SitePage[]; livePages: number; tidies: boolean; busy: boolean;
-  onStart: (address: string) => Promise<boolean>; onPublish: (replace: boolean) => Promise<boolean>; onDiscard: () => Promise<boolean>;
+function ImportPanel({ state, drafts, livePages, tidies, busy, mainLanguage, maxPages, onStart, onPublish, onDiscard, onEdit, onRemove }: {
+  state: ImportState | null; drafts: SitePage[]; livePages: number; tidies: boolean; busy: boolean; mainLanguage: SiteLanguage; maxPages: number;
+  onStart: (address: string, options: { languages: boolean; tidy: boolean }) => Promise<boolean>; onPublish: (replace: boolean) => Promise<boolean>; onDiscard: () => Promise<boolean>;
   onEdit: (p: SitePage) => void; onRemove: (p: SitePage) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [withLanguages, setWithLanguages] = useState(true);
+  const [tidy, setTidy] = useState(true);
+  const [allRows, setAllRows] = useState(false);
   const [address, setAddress] = useState(state?.address ?? '');
   const [publishing, setPublishing] = useState(false);
   const [replace, setReplace] = useState(true);
   const running = state?.status === 'running';
-  const tree = treeOrder(drafts);
+  // Each language's drafts together, the main one's first.
+  const tree = useMemo(() => languagesOf(drafts).flatMap((l) => treeOrder(drafts.filter((p) => (p.language ?? null) === l))), [drafts]);
+  const rows = allRows ? tree : tree.slice(0, ROWS_AT_FIRST);
   const progress = !state || !running ? null
     : state.step === 'read' ? { text: t('website.import.reading', { done: state.pagesDone, found: Math.max(state.pagesFound, state.pagesDone) }), value: null }
     : state.step === 'pictures' ? { text: t('website.import.pictures', { n: state.pictures }), value: null }
     : { text: t('website.import.tidying', { done: state.pagesDone, total: drafts.length }), value: drafts.length ? (100 * state.pagesDone) / drafts.length : 0 };
   const problemText = (code: string) => {
     const key = `website.error.${code}`;
-    return t(key) === key ? errorText(t, { error: code }) : t(key);
+    return t(key) === key ? errorText(t, { error: code }) : t(key, { max: String(maxPages) });
   };
   return (
     <Paper sx={{ p: 2 }}>
       <Stack spacing={2}>
         <Box>
           <Typography variant="h6">{t('website.import.title')}</Typography>
-          <Typography variant="body2" color="text.secondary">{t('website.import.hint')} {tidies ? t('website.import.ai') : t('website.import.noAi')}</Typography>
+          <Typography variant="body2" color="text.secondary">{t('website.import.hint', { max: String(maxPages) })} {tidies ? t('website.import.ai') : t('website.import.noAi')}</Typography>
         </Box>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-start' }}>
           <TextField size="small" fullWidth label={t('website.import.address')} placeholder="www.mein-verein.ch" value={address} disabled={running}
             onChange={(e) => setAddress(e.target.value)} slotProps={{ htmlInput: { inputMode: 'url', spellCheck: false, maxLength: 2000 } }}
             helperText={drafts.length && !running ? t('website.import.again') : ' '} />
           <Button variant={drafts.length ? 'outlined' : 'contained'} startIcon={<DownloadIcon />} disabled={busy || running || !address.trim()}
-            onClick={() => void onStart(address.trim())} sx={{ flexShrink: 0, mt: { sm: '4px' } }}>{t('website.import.start')}</Button>
+            onClick={() => void onStart(address.trim(), { languages: withLanguages, tidy })} sx={{ flexShrink: 0, mt: { sm: '4px' } }}>{t('website.import.start')}</Button>
+        </Stack>
+        <Stack direction="row" flexWrap="wrap" useFlexGap sx={{ mt: '0 !important' }}>
+          <FormControlLabel control={<Switch checked={withLanguages} disabled={running} onChange={(e) => setWithLanguages(e.target.checked)} />} label={t('website.import.languages')} />
+          {tidies && <FormControlLabel control={<Switch checked={tidy} disabled={running} onChange={(e) => setTidy(e.target.checked)} />} label={t('website.import.tidy')} />}
         </Stack>
         {progress && (
           <Box>
@@ -617,8 +677,9 @@ function ImportPanel({ state, drafts, livePages, tidies, busy, onStart, onPublis
         {state?.status === 'done' && !drafts.length && <Alert severity="info">{t('website.import.nothing')}</Alert>}
         {!running && drafts.length > 0 && (
           <>
-            <Alert severity={state?.tidied || !tidies ? 'success' : 'warning'}>
+            <Alert severity="success">
               {t('website.import.done', { pages: drafts.length, pictures: state?.pictures ?? 0 })} {state && !state.tidied && tidies ? t('website.import.notTidied') : ''}
+              {languagesOf(drafts).length > 1 ? ` ${t('website.import.inLanguages', { languages: languagesOf(drafts).map((l) => `${languageName(l ?? mainLanguage, locale)} ${drafts.filter((p) => (p.language ?? null) === l).length}`).join(', ') })}` : ''}
             </Alert>
             <TableContainer>
               <Table size="small">
@@ -631,14 +692,14 @@ function ImportPanel({ state, drafts, livePages, tidies, busy, onStart, onPublis
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {tree.map(({ page: p, level }) => (
+                  {rows.map(({ page: p, level }) => (
                     <TableRow key={p.id} hover>
                       <TableCell sx={{ pl: level ? 5 : undefined }}>
                         {level ? '↳ ' : ''}{p.title}
                         {p.path === '' && <Chip size="small" label={t('website.page.home')} sx={{ ml: 1 }} />}
                         {!p.inMenu && p.path !== '' && <Chip size="small" variant="outlined" label={t('website.page.hidden')} sx={{ ml: 1 }} />}
                       </TableCell>
-                      <TableCell sx={{ fontFamily: 'monospace' }}>/{p.path}</TableCell>
+                      <TableCell sx={{ fontFamily: 'monospace' }}>/{sitePath(p.language, p.path)}</TableCell>
                       <TableCell sx={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'text.secondary' }} title={p.importedFrom ?? ''}>
                         {p.importedFrom?.replace(/^https?:\/\/(www\.)?/, '')}
                       </TableCell>
@@ -651,6 +712,7 @@ function ImportPanel({ state, drafts, livePages, tidies, busy, onStart, onPublis
                 </TableBody>
               </Table>
             </TableContainer>
+            {tree.length > rows.length && <Button size="small" onClick={() => setAllRows(true)}>{t('website.pages.showAll', { n: String(tree.length) })}</Button>}
             <Stack direction="row" spacing={1} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
               <Button color="error" startIcon={<DeleteIcon />} disabled={busy}
                 onClick={() => { if (window.confirm(t('website.import.confirmDiscard', { n: drafts.length }))) void onDiscard(); }}>{t('website.import.discard')}</Button>
@@ -858,8 +920,8 @@ function previewHtml(body: string, blockName: (id: string) => string): string {
   return draw(pageTree(body));
 }
 
-function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, onClose, onSaved }: {
-  page: SitePage; pages: SitePage[]; blocks: BlockInfo[]; base: string; authHeaders: () => Promise<Record<string, string>>; isFirst: boolean;
+function PageDialog({ page, pages: every, mainLanguage, blocks, base, authHeaders, isFirst, address, onClose, onSaved }: {
+  page: SitePage; /** The site's pages (or an import's drafts) in every language. */ pages: SitePage[]; mainLanguage: SiteLanguage; blocks: BlockInfo[]; base: string; authHeaders: () => Promise<Record<string, string>>; isFirst: boolean;
   /** The site's address (the search result's line under the title). */
   address: string | null;
   onClose: () => void; onSaved: () => void;
@@ -889,6 +951,12 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
   const previewRef = useRef<HTMLDivElement>(null);
   const lang = locale.slice(0, 2);
   const blockName = (id: string) => (id === 'subpages' ? t('website.block.subpages') : blocks.find((b) => b.id === id)?.names[lang] ?? blocks.find((b) => b.id === id)?.names.en ?? id);
+  // The other pages of its language, and the main language's it may be the translation of.
+  const pages = every.filter((p) => (p.language ?? null) === (draft.language ?? null));
+  const translates = every.filter((p) => !p.language && !every.some((q) => q.id !== draft.id && q.translationOf === p.id && q.language === draft.language));
+  // Where a new button leads to begin with: the first other page.
+  const other = pages.find((p) => p.path && p.id !== draft.id);
+  const firstTarget = `/${other ? sitePath(other.language, other.path) : ''}`;
   // The pages it may stand under: on their own, not the home page, not itself; none when pages stand under it.
   const tree = pages.map((p) => ({ id: p.id, path: p.path, parentId: p.parentId }));
   const parents = pages.filter((p) => p.id !== draft.id && parentProblem({ id: draft.id || null, path: draft.path }, p.id, tree) === null);
@@ -1019,7 +1087,7 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
     setBusy(true);
     setError(null);
     try {
-      const body = { title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText, parentId: draft.parentId, seoTitle: draft.seoTitle, seoDescription: draft.seoDescription };
+      const body = { language: draft.language ?? null, translationOf: draft.translationOf ?? null, title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText, parentId: draft.parentId, seoTitle: draft.seoTitle, seoDescription: draft.seoDescription };
       const res = await apiRequest<{ ok: true; id?: string }>(draft.id ? `${base}/pages/${draft.id}` : `${base}/pages`, { method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
       if (!res.ok) {
         const key = `website.error.${res.error}`;
@@ -1039,7 +1107,7 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
   /** A picture: the page is saved first (pictures belong to it), then it goes in at the cursor or becomes the title picture. */
   /** A section's lines: a band (with a picture behind it: `picture`), a box or a button to another page. */
   function sectionLines(kind: 'band' | 'box' | 'button', picture?: string): string {
-    const button = blockLine('button', [['text', t('website.button.text')], ['link', `/${pages.find((p) => p.path && p.id !== draft.id)?.path ?? ''}`]]);
+    const button = blockLine('button', [['text', t('website.button.text')], ['link', firstTarget]]);
     if (kind === 'button') return `\n\n${button}\n\n`;
     if (kind === 'box') return `\n\n[[box]]\n\n${t('website.box.text')}\n\n[[end]]\n\n`;
     return `\n\n${picture ? '[[band align="center"]]' : '[[band]]'}\n\n${picture ? `${picture}\n\n` : ''}## ${t('website.band.title')}\n\n${t('website.band.text')}\n\n${button}\n\n[[end]]\n\n`;
@@ -1087,7 +1155,19 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
           <TextField label={t('website.page.path')} value={draft.path} disabled={home && !!page.id && page.path === ''}
             onChange={(e) => { setPathTouched(true); setDraft({ ...draft, path: e.target.value.toLowerCase() }); }}
             error={!pathOk} helperText={home ? t('website.page.homeHint') : !pathOk ? t('website.page.pathHint') : ' '}
-            slotProps={{ input: { startAdornment: <InputAdornment position="start">/</InputAdornment> } }} sx={{ flex: 1 }} />
+            slotProps={{ input: { startAdornment: <InputAdornment position="start">/{draft.language ? `${draft.language}/` : ''}</InputAdornment> } }} sx={{ flex: 1 }} />
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField select size="small" label={t('website.language')} value={draft.language ?? ''} sx={{ flex: 1 }} helperText={t('website.page.languageHint')}
+            onChange={(e) => setDraft({ ...draft, language: (e.target.value || null) as SiteLanguage | null, parentId: null, translationOf: null })}>
+            {[null, ...SITE_LANGUAGES.filter((l) => l !== mainLanguage)].map((l) => <MenuItem key={l ?? ''} value={l ?? ''}>{languageName(l ?? mainLanguage, locale)}</MenuItem>)}
+          </TextField>
+          {draft.language && (
+            <Autocomplete size="small" sx={{ flex: 2 }} options={translates} value={every.find((p) => p.id === draft.translationOf) ?? null}
+              getOptionLabel={(p) => `${p.title} (/${p.path})`} isOptionEqualToValue={(a, b) => a.id === b.id} getOptionKey={(p) => p.id}
+              onChange={(_, p) => setDraft({ ...draft, translationOf: p?.id ?? null })}
+              renderInput={(params) => <TextField {...params} label={t('website.page.translationOf')} helperText={t('website.page.translationHint')} />} />
+          )}
         </Stack>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
           {draft.heroDocumentId && draft.id ? (
@@ -1127,7 +1207,7 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
             <MenuItem divider={false} onClick={() => { setBlockMenu(null); setSection({ kind: 'band', params: [], range: null }); }}>{t('website.block.band')}</MenuItem>
             <MenuItem disabled={!draft.title.trim()} onClick={() => { setBlockMenu(null); bandRef.current?.click(); }}>{t('website.block.pictureBand')}</MenuItem>
             <MenuItem onClick={() => { setBlockMenu(null); insert(sectionLines('box')); }}>{t('website.block.box')}</MenuItem>
-            <MenuItem onClick={() => { setBlockMenu(null); setSection({ kind: 'button', params: [['link', `/${pages.find((p) => p.path && p.id !== draft.id)?.path ?? ''}`]], range: null }); }}>{t('website.block.button')}</MenuItem>
+            <MenuItem onClick={() => { setBlockMenu(null); setSection({ kind: 'button', params: [['link', firstTarget]], range: null }); }}>{t('website.block.button')}</MenuItem>
           </Menu>
           <input ref={bandRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f, 'band'); }} />
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void addImage(f); }} />
@@ -1148,7 +1228,7 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
               {/* As a search engine lists it: the title, the address, the description (its first 160 characters). */}
               <Box sx={{ p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1, fontFamily: 'Arial, sans-serif' }} aria-hidden>
                 <Typography sx={{ color: '#1a0dab', fontSize: 18, lineHeight: 1.3, fontFamily: 'inherit' }}>{draft.seoTitle.trim() || draft.title}</Typography>
-                <Typography sx={{ color: '#006621', fontSize: 13, fontFamily: 'inherit' }}>{(address ?? '').replace(/\/+$/, '')}/{draft.path}</Typography>
+                <Typography sx={{ color: '#006621', fontSize: 13, fontFamily: 'inherit' }}>{(address ?? '').replace(/\/+$/, '')}/{sitePath(draft.language, draft.path)}</Typography>
                 <Typography sx={{ color: '#4d5156', fontSize: 14, fontFamily: 'inherit' }}>
                   {(() => {
                     const d = draft.seoDescription.trim() || pageDescription(draft.body, draft.heroText);
@@ -1271,13 +1351,13 @@ function PageDialog({ page, pages, blocks, base, authHeaders, isFirst, address, 
 /** Where a link or button leads: a page of the site, or another address typed in. */
 function TargetField({ value, pages, onChange }: { value: string; pages: SitePage[]; onChange: (href: string) => void }) {
   const { t } = useI18n();
-  const paths = pages.map((p) => `/${p.path}`);
+  const paths = pages.map((p) => `/${sitePath(p.language, p.path)}`);
   const [other, setOther] = useState(!!value && !paths.includes(value));
   return (
     <Stack spacing={2}>
       <TextField select label={t('website.link.target')} value={other ? '\u0000' : value}
         onChange={(e) => { if (e.target.value === '\u0000') { setOther(true); onChange(''); } else { setOther(false); onChange(e.target.value); } }}>
-        {pages.map((p) => <MenuItem key={p.id} value={`/${p.path}`}>{p.title} (/{p.path})</MenuItem>)}
+        {pages.map((p) => <MenuItem key={p.id} value={`/${sitePath(p.language, p.path)}`}>{p.title} (/{sitePath(p.language, p.path)})</MenuItem>)}
         <MenuItem value={'\u0000'}>{t('website.link.other')}</MenuItem>
       </TextField>
       {other && (
@@ -1293,7 +1373,7 @@ function TargetField({ value, pages, onChange }: { value: string; pages: SitePag
 function LinkDialog({ label, pages, onClose, onDone }: { label: string; pages: SitePage[]; onClose: () => void; onDone: (label: string, href: string) => void }) {
   const { t } = useI18n();
   const [text, setText] = useState(label);
-  const [href, setHref] = useState(pages.find((p) => p.path)?.path !== undefined ? `/${pages.find((p) => p.path)!.path}` : '/');
+  const [href, setHref] = useState(() => { const p = pages.find((x) => x.path); return p ? `/${sitePath(p.language, p.path)}` : '/'; });
   const ok = !!href.trim() && buttonHref(href, '') !== null;
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>

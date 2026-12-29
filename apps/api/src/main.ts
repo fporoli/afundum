@@ -1,16 +1,19 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { RequestMethod } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { NextFunction, Request, Response } from 'express';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module';
 import { verifySmtp } from './mailer';
 import { corsOrigins, corsOriginsFor } from './cors';
 import { WELL_KNOWN } from './mcp-oauth';
+import { devSiteAddress } from './website.controller';
 
 async function bootstrap() {
   // forceCloseConnections: on a stop, open keep-alive connections (the edge Caddy holds some) and WebSockets are
   // closed at once, so app.close() does not wait for them.
-  const app = await NestFactory.create(AppModule, { forceCloseConnections: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { forceCloseConnections: true });
   // A stop (docker stop at a deploy: SIGTERM; Ctrl-C: SIGINT) ends the API cleanly in well under a second: the
   // services stop their timers (onModuleDestroy), then the process exits. Without it Docker waited its full 10 s
   // and killed it. In a container this needs `init: true` (compose), as Node as PID 1 ignores SIGTERM.
@@ -19,6 +22,14 @@ async function bootstrap() {
   const origins = corsOrigins();
   app.enableCors((req: { url?: string }, done: (err: Error | null, options: object) => void) =>
     done(null, { origin: corsOriginsFor(req.url, origins), exposedHeaders: ['X-Document-Encryption', 'X-Document-Id', 'Content-Disposition', 'WWW-Authenticate', 'Mcp-Session-Id', 'Mcp-Protocol-Version'] }));
+  // A website's redirects (an imported one has hundreds) are more than Express's 100 kB.
+  app.useBodyParser('json', { limit: '1mb' });
+  // In development a website is reached without its path of the API: http://<name>.localhost:8001/kontakt.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const to = req.method === 'GET' ? devSiteAddress(req.headers.host, req.originalUrl) : null;
+    if (to) res.redirect(302, to);
+    else next();
+  });
   // The OAuth metadata AI clients look for (MCP, mcp-oauth.controller.ts) lives at the origin's root.
   app.setGlobalPrefix('api/v1', { exclude: WELL_KNOWN.map((path) => ({ path, method: RequestMethod.GET })) });
   // Notifications' WebSocket gateway (path '/ws/notifications') shares this same HTTP

@@ -1008,7 +1008,7 @@ erDiagram
         text heading_font "the titles' typeface, nullable: the design's"
         boolean members_menu "the members' page in the menu (204)"
         text members_title "its entry's own title, nullable: the language's"
-        jsonb redirects "the old site's addresses and where they lead (from, to; at most 500, 205)"
+        jsonb redirects "the old site's addresses and where they lead (from, to; at most 3000, 205)"
         text language "de | fr | it | en"
         text contact_email "the contact form's; none: no form"
         text custom_css "after the design's"
@@ -1020,7 +1020,7 @@ erDiagram
     website_pages {
         uuid id PK
         uuid organization_id FK
-        text path "'' = home; unique per organization among the live pages and among the drafts (206)"
+        text path "'' = home; unique per language (222) among the live pages and among the drafts (206)"
         text title
         text body "Markdown, pictures doc:<id>, blocks [[id]]"
         boolean in_menu
@@ -1033,6 +1033,8 @@ erDiagram
 
         boolean draft "an import's, not on the site until published (206)"
         text imported_from "the old address it was read from (206)"
+        text language "fr | it | en | de, nullable: the site's main language (222)"
+        uuid translation_of FK "the page of the main language it translates; SET NULL (222)"
     }
     website_imports {
         uuid organization_id PK
@@ -1040,6 +1042,7 @@ erDiagram
         text status "running | done | failed"
         uuid started_by FK
         text step "read | pictures | tidy | done"
+        jsonb footer "what the old site's footer said, for the drafts' publishing (222)"
         integer pages_found
         integer pages_done
         integer pictures
@@ -1066,7 +1069,7 @@ erDiagram
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
 unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
-its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206, the visitor counts (`website_views`) with 207, the background with 208, its photos with 209; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206, the pages in other languages with 222, the visitor counts (`website_views`) with 207, the background with 208, its photos with 209; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
 posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)

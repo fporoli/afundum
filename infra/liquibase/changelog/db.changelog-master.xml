@@ -236,6 +236,7 @@
     <include file="219-team-lists.sql" relativeToChangelogFile="true"/>
     <include file="220-drop-team-tables.sql" relativeToChangelogFile="true"/>
     <include file="221-rulebook-circumstances.sql" relativeToChangelogFile="true"/>
+    <include file="222-website-languages.sql" relativeToChangelogFile="true"/>
     <!-- Step 2 of 174, held back until every instance ran an API that writes the history's organization. -->
     <include file="175-versions-rls.sql" relativeToChangelogFile="true"/>
 

@@ -310,6 +310,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `BULK_SMTP_HOST/PORT/FROM/USER/SECURE`, `MAIL_BULK_PER_DAY_ORG`, `MAIL_BULK_PER_DAY`, `MAIL_BULK_PER_RUN`, `MAIL_OUTBOX` | Optional, bulk mail's own account and its limits (see Email) |
 | `SITES_DOMAIN` | Optional, the domain of the organizations' websites (`<name>.<SITES_DOMAIN>`, see "Organizations' websites"); empty = no websites on the instance |
 | `SITES_OWN_DOMAINS` | Optional, `on`: the websites' own domains (`www.<a club's domain>`) come to this instance (see "Organizations' websites"); only one instance per server. |
+| `WEBSITE_MAX_PAGES` | Optional: how many pages a website holds per language, and how many an import of an old site brings along (empty = 40, at most 5000); lowering it later takes no page away. |
 | `MAIL_PRIVATE_HOSTS` | Optional, `on` lets an organization's own SMTP host be on a private network (`public-host.ts`; development, Mailpit on localhost); unset, such hosts are refused |
 | `CONTACT_SITE_ORIGINS`, `CONTACT_EMAIL` | Optional, website contact form / newsletter allowed origins and recipient address |
 | `MAIL_SUB`, `MAILPIT_ADMIN_PASSWORD` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`, password `MAILPIT_ADMIN_PASSWORD` or default `admin`) |
