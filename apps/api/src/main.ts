@@ -9,6 +9,7 @@ import { verifySmtp } from './mailer';
 import { corsOrigins, corsOriginsFor } from './cors';
 import { WELL_KNOWN } from './mcp-oauth';
 import { devSiteAddress } from './website.controller';
+import { siteRobotsTag } from './website-limits';
 
 async function bootstrap() {
   // forceCloseConnections: on a stop, open keep-alive connections (the edge Caddy holds some) and WebSockets are
@@ -25,7 +26,10 @@ async function bootstrap() {
   // A website's redirects (an imported one has hundreds) are more than Express's 100 kB.
   app.useBodyParser('json', { limit: '1mb' });
   // In development a website is reached without its path of the API: http://<name>.localhost:8001/kontakt.
+  // A test instance's websites stay out of search engines (SITES_NOINDEX).
   app.use((req: Request, res: Response, next: NextFunction) => {
+    const robots = siteRobotsTag(req.originalUrl);
+    if (robots) res.set('X-Robots-Tag', robots);
     const to = req.method === 'GET' ? devSiteAddress(req.headers.host, req.originalUrl) : null;
     if (to) res.redirect(302, to);
     else next();

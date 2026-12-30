@@ -311,6 +311,7 @@ It resets the instance first (`vps.yml` `reset-seed`, the demo seed), then plays
 | `SITES_DOMAIN` | Optional, the domain of the organizations' websites (`<name>.<SITES_DOMAIN>`, see "Organizations' websites"); empty = no websites on the instance |
 | `SITES_OWN_DOMAINS` | Optional, `on`: the websites' own domains (`www.<a club's domain>`) come to this instance (see "Organizations' websites"); only one instance per server. |
 | `WEBSITE_MAX_PAGES` | Optional: how many pages a website holds per language, and how many an import of an old site brings along (empty = 40, at most 5000); lowering it later takes no page away. |
+| `SITES_NOINDEX` | Optional, `on`: every answer of the instance's websites tells search engines not to list it (`X-Robots-Tag: noindex, nofollow`; for a test instance); no protection, whoever knows an address still sees the page |
 | `MAIL_PRIVATE_HOSTS` | Optional, `on` lets an organization's own SMTP host be on a private network (`public-host.ts`; development, Mailpit on localhost); unset, such hosts are refused |
 | `CONTACT_SITE_ORIGINS`, `CONTACT_EMAIL` | Optional, website contact form / newsletter allowed origins and recipient address |
 | `MAIL_SUB`, `MAILPIT_ADMIN_PASSWORD` | Optional, publishes the instance's Mailpit inbox at `<MAIL_SUB>.<DOMAIN>` behind basic auth (user `admin`, password `MAILPIT_ADMIN_PASSWORD` or default `admin`) |

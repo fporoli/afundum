@@ -611,7 +611,8 @@ export function siteHtml(s: SiteShell): string {
   const entry = (m: SiteShell['menu'][number]) => (m.children?.length
     ? `<li class="has-sub${m.path === s.path || m.children.some((c) => c.path === s.path) ? ' open' : ''}">${link(m)}${submenu(m, m.children)}</li>`
     : `<li>${link(m)}</li>`);
-  const languages = (s.languages ?? []).map((l, i) => `<li class="lang${i ? '' : ' lang-first'}"><a href="${href(l.path)}" lang="${escapeHtml(l.language)}" hreflang="${escapeHtml(l.language)}" title="${escapeHtml(LANGUAGE_NAMES[l.language] ?? l.language)}"${l.current ? ' aria-current="true"' : ''}>${escapeHtml(l.language.toUpperCase())}</a></li>`).join('');
+  // The languages are one entry of the bar, so a narrow window never takes them apart.
+  const languages = s.languages?.length ? `<li class="langs">${s.languages.map((l) => `<a href="${href(l.path)}" lang="${escapeHtml(l.language)}" hreflang="${escapeHtml(l.language)}" title="${escapeHtml(LANGUAGE_NAMES[l.language] ?? l.language)}"${l.current ? ' aria-current="true"' : ''}>${escapeHtml(l.language.toUpperCase())}</a>`).join('')}</li>` : '';
   const menu = s.menu.length > 1 || s.menu.some((m) => m.children?.length) || languages
     ? `<nav><ul>${s.menu.map(entry).join('')}${languages}</ul></nav>`
     : '';
@@ -855,7 +856,7 @@ body.embed{background:transparent;margin:0}
 /* Links in its text stay above the title's, which covers the whole tile (so the title's own must not be positioned). */
 .tile-body>:not(h3) a{position:relative;z-index:1}
 nav li{position:relative}
-nav li.lang-first{margin-left:auto}nav li.lang a{padding-left:8px;padding-right:8px;font-size:.85em;letter-spacing:.04em}nav li.lang a[aria-current=true]{text-decoration:underline;text-underline-offset:4px}
+nav li.langs{display:flex;align-items:center;margin-left:auto}nav li.langs a{margin:0;padding-left:7px;padding-right:7px;font-size:.85em;letter-spacing:.04em}nav li.langs a[aria-current=true]{text-decoration:underline;text-underline-offset:4px}
 nav li>ul{display:none;position:absolute;top:100%;left:0;z-index:20;min-width:210px;flex-direction:column;flex-wrap:nowrap;gap:0;padding:6px;background:#fff;color:#1d232b;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);text-align:left}
 nav li:hover>ul,nav li:focus-within>ul{display:flex}
 @media (min-width:721px){nav li:hover>ul:has(>li:nth-child(11)),nav li:focus-within>ul:has(>li:nth-child(11)){display:grid;grid-template-columns:1fr 1fr;min-width:340px}}
@@ -1134,6 +1135,7 @@ nav li:hover>ul.groups,nav li:focus-within>ul.groups{flex-direction:column;width
 nav li>ul a{color:inherit;padding:6px 12px}
 nav li>ul a:hover,nav li>ul a[aria-current=page]{background:rgba(255,255,255,.2);color:inherit}
 nav .has-sub>a::after{display:none}
+nav li.langs{margin-left:0}
 .hero{margin:24px 24px 0;border-radius:16px}
 main.wrap{margin:24px;max-width:960px}
 footer .wrap{margin:0 24px;max-width:960px}

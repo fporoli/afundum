@@ -4,7 +4,7 @@ import { devSiteAddress, cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels
 import { contactAnswers, siteContactMail, siteLogo, subpageTiles } from '../../apps/api/src/public-site.controller';
 import { menuGroups, mergeFooter, MAX_REDIRECTS, cleanSitePath, sitePath, splitSitePath, DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, orgSiteFont, siteFontFaces, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
 import { tilesHtml, blockFormFields, blockFormValues, contactFormHtml, fontsCss, siteFontFile, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
-import { maxWebsitePages } from '../../apps/api/src/website-limits';
+import { maxWebsitePages, siteRobotsTag } from '../../apps/api/src/website-limits';
 
 const ctx = { db: null, orgId: 'o', slug: 'social', lang: 'de', appUrl: 'https://app.example.ch', base: '', timeZone: 'Europe/Zurich', today: '2026-12-09', path: '', query: {} } as unknown as WebsiteBlockContext;
 
@@ -559,6 +559,8 @@ test('a site in several languages: links to each in the menu, hreflang, its own 
   assert.match(html, /<html lang="fr">/);
   assert.match(html, /<a href="\/team" lang="de" hreflang="de" title="Deutsch">DE<\/a>/);
   assert.match(html, /<a href="\/fr\/equipe" lang="fr" hreflang="fr" title="Français" aria-current="true">FR<\/a>/);
+  // One entry of the bar, so a narrow window never takes them apart.
+  assert.match(html, /<li class="langs"><a [^>]*>DE<\/a><a [^>]*>FR<\/a><\/li>/);
   assert.match(html, /<link rel="alternate" hreflang="de" href="https:\/\/x.ch\/team">/);
   assert.match(html, /class="brand" href="\/fr"/);
   // A site in one language has none of it.
@@ -618,4 +620,13 @@ test('a linked tile leads there from anywhere on it: nothing positions the title
   assert.ok(css.includes('.tile h3 a::after{content:"";position:absolute;inset:0}'));
   assert.ok(css.includes('.tile-body>:not(h3) a{position:relative;z-index:1}'));
   assert.ok(!/\.tile(-body)?( h3)? a\{[^}]*position:/.test(css));
+});
+
+test('SITES_NOINDEX=on: every answer of the websites says so to search engines, nothing else does', () => {
+  for (const url of ['/api/v1/public/site', '/api/v1/public/site/', '/api/v1/public/site?x=1', '/api/v1/public/site/images/1', '/api/v1/public/site/robots.txt']) {
+    assert.equal(siteRobotsTag(url, 'on'), 'noindex, nofollow');
+    assert.equal(siteRobotsTag(url, ''), null);
+  }
+  assert.equal(siteRobotsTag('/api/v1/public/site-ask?domain=x', 'on'), null);
+  assert.equal(siteRobotsTag('/api/v1/health', 'on'), null);
 });
