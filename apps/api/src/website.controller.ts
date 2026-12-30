@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { NEWS_IMAGE_TYPES } from './news.controller';
-import { siteNameOfHost, siteLanguageOf, sitePath, type SiteLanguage, cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord, orgSiteFont } from '@apensum/shared/website';
+import { MAX_MENU_GROUP, mergeFooter, cleanSiteLook, readSiteDesign, type SiteDesign, siteNameOfHost, siteLanguageOf, sitePath, type SiteLanguage, cleanFooter, cleanPagePath, cleanSiteBackground, cleanSiteFont, MAX_REDIRECTS, oldAddress, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, parseRedirects, readRedirects, cleanSiteLanguage, MAX_MEMBERS_TITLE, cleanSiteName, cleanTemplate, frameProblem, readFooter, MAX_CUSTOM_CSS, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, parentProblem, RESERVED_PAGE_PATHS, siteUrl, cleanOwnDomain, ownDomainRecord, orgSiteFont } from '@apensum/shared/website';
 import { parseBranding } from '@apensum/shared/branding';
 import { isValidEmail } from './auth.controller';
 import { DbService, runInOrg, type Db } from './db.service';
@@ -20,13 +20,14 @@ import { siteReturnPath, siteTicket } from './site-session';
 import { checkOwnDomain, instanceDomain, newOwnDomainToken, ownDomainAllowed, ownDomainsOn, websiteAddress } from './own-domain';
 import { azureOpenAiAvailable } from './ai-budget.service';
 import { fetchableUrl } from './safe-fetch';
-import { WebsiteImportService } from './website-import.service';
+import { logoType } from './website-import';
+import { MAX_FOOTER_LOGO_BYTES, WebsiteImportService } from './website-import.service';
 import { maxWebsitePages } from './website-limits';
 import { viewsRange } from './website-views';
 import { WebsiteViewsService } from './website-views.service';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, seo_title, seo_description, draft, imported_from, language, translation_of`;
+const PAGE_COLUMNS = sql`id, path, title, body, in_menu, sort_order, hero_document_id, hero_text, parent_id, menu_group, seo_title, seo_description, draft, imported_from, language, translation_of`;
 const MAX_PAGE_IMAGES = 30;
 
 /**
@@ -66,9 +67,14 @@ export function ownHostLabels(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
-interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null; seo_title: string; seo_description: string; draft: boolean; imported_from: string | null; language: SiteLanguage | null; translation_of: string | null }
+interface PageRow { id: string; path: string; title: string; body: string; in_menu: boolean; sort_order: number; hero_document_id: string | null; hero_text: string; parent_id: string | null; menu_group: string; seo_title: string; seo_description: string; draft: boolean; imported_from: string | null; language: SiteLanguage | null; translation_of: string | null }
 
-export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string; language: SiteLanguage | null; translationOf: string | null }
+export interface PageInput { path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; /** Undefined: sent by a page opened before groups came, the stored one stays. */ menuGroup?: string; seoTitle: string; seoDescription: string; language: SiteLanguage | null; translationOf: string | null }
+
+/** A website's design as its row holds it. */
+function designOf(site: { template: string; font: string | null; heading_font: string | null; custom_css: string; custom_html: string; background: string | null; look: unknown }): SiteDesign {
+  return { template: cleanTemplate(site.template), font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), customCss: site.custom_css, customHtml: site.custom_html, background: cleanSiteBackground(site.background), look: cleanSiteLook(site.look) };
+}
 
 /** A page from the editor, checked. */
 export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: false; error: string } {
@@ -94,7 +100,10 @@ export function cleanPage(raw: unknown): { ok: true; value: PageInput } | { ok: 
   // Its language (none: the site's main one) and the page of the main language it translates.
   const language = siteLanguageOf(r.language);
   const translationOf = language && typeof r.translationOf === 'string' && UUID.test(r.translationOf) ? r.translationOf.toLowerCase() : null;
-  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText, parentId, seoTitle, seoDescription, language, translationOf } };
+  // The group it stands in only means something under a page.
+  const menuGroup = typeof r.menuGroup !== 'string' ? undefined : parentId ? line(r.menuGroup) : '';
+  if (menuGroup && menuGroup.length > MAX_MENU_GROUP) return { ok: false, error: 'website-title-too-long' };
+  return { ok: true, value: { path, title, body, inMenu: r.inMenu !== false, heroDocumentId, heroText, parentId, ...(menuGroup === undefined ? {} : { menuGroup }), seoTitle, seoDescription, language, translationOf } };
 }
 
 /** An album from the editor, checked: a title, a day, maybe a date (event) of the organization's. */
@@ -203,7 +212,7 @@ export class WebsiteController {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
-      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, redirects, own_domain, own_domain_token, own_domain_verified_at, background, background_document_id FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { background: string | null; background_document_id: string | null; name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; font: string | null; heading_font: string | null; members_menu: boolean; members_title: string | null; redirects: unknown; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
+      const [site] = (await tx.execute(sql`SELECT name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, redirects, own_domain, own_domain_token, own_domain_verified_at, background, background_document_id, look, look_before FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { look: unknown; look_before: unknown; background: string | null; background_document_id: string | null; name: string; title: string; published: boolean; members_only: boolean; template: string; language: string; contact_email: string | null; custom_css: string; custom_html: string; footer: unknown; font: string | null; heading_font: string | null; members_menu: boolean; members_title: string | null; redirects: unknown; own_domain: string | null; own_domain_token: string | null; own_domain_verified_at: string | null }[];
       const pages = (await tx.execute(sql`SELECT ${PAGE_COLUMNS} FROM website_pages WHERE organization_id = ${orgId}::uuid ORDER BY sort_order, title`)).rows as unknown as PageRow[];
       const org = await this.orgs.get(tx, orgId);
       const modules = await this.orgs.modules(tx, orgId);
@@ -222,7 +231,7 @@ export class WebsiteController {
       return {
         ok: true as const,
         site: site ? { name: site.name, title: site.title, published: site.published, membersOnly: site.members_only, template: cleanTemplate(site.template), language: cleanSiteLanguage(site.language), contactEmail: site.contact_email ?? '', customCss: site.custom_css, customHtml: site.custom_html, footer: readFooter(site.footer),
-          font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), membersMenu: site.members_menu, membersTitle: site.members_title ?? '', redirects: readRedirects(site.redirects), background: cleanSiteBackground(site.background), backgroundDocumentId: site.background_document_id, url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
+          font: cleanSiteFont(site.font), headingFont: cleanSiteFont(site.heading_font), membersMenu: site.members_menu, membersTitle: site.members_title ?? '', redirects: readRedirects(site.redirects), background: cleanSiteBackground(site.background), backgroundDocumentId: site.background_document_id, look: cleanSiteLook(site.look), hasDesignBefore: readSiteDesign(site.look_before) !== null, url: websiteAddress(site.name, site.own_domain_verified_at ? site.own_domain : null) } : null,
         domain: sitesDomain(),
         // The site's own domain (own-domain.ts): what DNS must say for it, whether it is verified.
         ownDomainsOn: ownDomainsOn(),
@@ -237,9 +246,9 @@ export class WebsiteController {
         // The organization's color, which the drawn backgrounds take, and its typeface, the text's where the site picks none (website.ts siteCss).
         ...(await (async () => {
           const branding = parseBranding(((await tx.execute(sql`SELECT settings -> 'branding' AS branding FROM organizations WHERE id = ${orgId}::uuid`)).rows[0] as { branding?: unknown } | undefined)?.branding);
-          return { accent: branding.headerColor ?? '#1a7f6e', orgFont: orgSiteFont(branding.font) };
+          return { accent: cleanSiteLook(site?.look)?.accent ?? branding.headerColor ?? '#1a7f6e', orgFont: orgSiteFont(branding.font) };
         })()),
-        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, seoTitle: p.seo_title, seoDescription: p.seo_description, draft: p.draft, importedFrom: p.imported_from, language: p.language, translationOf: p.translation_of })),
+        pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, body: p.body, inMenu: p.in_menu, heroDocumentId: p.hero_document_id, heroText: p.hero_text, parentId: p.parent_id, menuGroup: p.menu_group, seoTitle: p.seo_title, seoDescription: p.seo_description, draft: p.draft, importedFrom: p.imported_from, language: p.language, translationOf: p.translation_of })),
         // How many pages a language holds here (website-limits.ts).
         maxPages: maxWebsitePages(),
         // Bringing the old site along: the last import, whether the AI tidies the pages.
@@ -258,7 +267,7 @@ export class WebsiteController {
 
   /** Sets the name (subdomain), title and whether it is published. */
   @Put()
-  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; membersOnly?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown; font?: unknown; headingFont?: unknown; membersMenu?: unknown; membersTitle?: unknown; background?: unknown }, @Req() req: AuthenticatedRequest) {
+  async save(@Param('orgId') orgId: string, @Body() body: { name?: unknown; title?: unknown; published?: unknown; membersOnly?: unknown; template?: unknown; language?: unknown; contactEmail?: unknown; customCss?: unknown; customHtml?: unknown; footer?: unknown; font?: unknown; headingFont?: unknown; membersMenu?: unknown; membersTitle?: unknown; background?: unknown; look?: unknown }, @Req() req: AuthenticatedRequest) {
     const result = await runInOrg(this.db, orgId, async (tx) => {
       const callerId = await this.editor(tx, orgId, req);
       if (!callerId) return { ok: false as const, error: 'forbidden' };
@@ -282,6 +291,12 @@ export class WebsiteController {
       const keepFooter = body?.footer === undefined;
       const footer = cleanFooter(body?.footer);
       if (!footer) return { ok: false as const, error: 'website-invalid-footer' };
+      // A page opened before the logos came sends none (undefined; null takes them away): the stored ones stay.
+      if (!keepFooter && (body.footer as { logos?: unknown } | null)?.logos === undefined) {
+        const [stored] = (await tx.execute(sql`SELECT footer FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as { footer: unknown }[];
+        const { logos } = readFooter(stored?.footer);
+        if (logos) footer.logos = logos;
+      }
       // The typefaces and the members' entry: a page opened before they came sends none, and the stored ones stay.
       const keepFonts = body?.font === undefined && body?.headingFont === undefined;
       const font = cleanSiteFont(body?.font);
@@ -290,6 +305,9 @@ export class WebsiteController {
       // The background: a page opened before it came sends none, and the stored one stays.
       const keepBackground = body?.background === undefined;
       const background = cleanSiteBackground(body?.background);
+      // The website's own look (null: the organization's color and logo); sent whole, with its logo.
+      const keepLook = body?.look === undefined;
+      const look = cleanSiteLook(body?.look);
       const membersMenu = body?.membersMenu !== false;
       const membersTitle = typeof body?.membersTitle === 'string' ? body.membersTitle.replace(/\s+/g, ' ').trim().slice(0, MAX_MEMBERS_TITLE) : '';
       // The main language's pages have none of their own: no other pages may be in it.
@@ -299,20 +317,22 @@ export class WebsiteController {
       try {
         await tx.execute(sql`SAVEPOINT website_name`);
         await tx.execute(sql`
-          INSERT INTO websites (organization_id, name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, background)
+          INSERT INTO websites (organization_id, name, title, published, members_only, template, language, contact_email, custom_css, custom_html, footer, font, heading_font, members_menu, members_title, background, look)
           VALUES (${orgId}::uuid, ${name}, ${title}, ${published}, ${membersOnly}, ${template}, ${language}, ${contactEmail}, ${customCss}, ${customHtml.trim() ? customHtml : ''}, ${JSON.stringify(footer)}::jsonb,
-            ${font}, ${headingFont}, ${membersMenu}, ${membersTitle || null}, ${background})
+            ${font}, ${headingFont}, ${membersMenu}, ${membersTitle || null}, ${background}, ${look ? JSON.stringify(look) : null}::jsonb)
           ON CONFLICT (organization_id) DO UPDATE SET name = EXCLUDED.name, title = EXCLUDED.title, published = EXCLUDED.published,
             members_only = CASE WHEN ${keepMembers} THEN websites.members_only ELSE EXCLUDED.members_only END, template = EXCLUDED.template, language = EXCLUDED.language,
             contact_email = EXCLUDED.contact_email, custom_css = EXCLUDED.custom_css, custom_html = EXCLUDED.custom_html, footer = CASE WHEN ${keepFooter} THEN websites.footer ELSE EXCLUDED.footer END,
             font = CASE WHEN ${keepFonts} THEN websites.font ELSE EXCLUDED.font END, heading_font = CASE WHEN ${keepFonts} THEN websites.heading_font ELSE EXCLUDED.heading_font END,
             members_menu = CASE WHEN ${keepMembersEntry} THEN websites.members_menu ELSE EXCLUDED.members_menu END,
             members_title = CASE WHEN ${keepMembersEntry} THEN websites.members_title ELSE EXCLUDED.members_title END,
-            background = CASE WHEN ${keepBackground} THEN websites.background ELSE EXCLUDED.background END`);
+            background = CASE WHEN ${keepBackground} THEN websites.background ELSE EXCLUDED.background END,
+            look = CASE WHEN ${keepLook} THEN websites.look ELSE EXCLUDED.look END`);
       } catch {
         await tx.execute(sql`ROLLBACK TO SAVEPOINT website_name`);
         return { ok: false as const, error: 'website-name-taken' };
       }
+      await this.imports.dropUnused(tx, orgId);
       const storedHtml = customHtml.trim() ? customHtml : '';
       return {
         ok: true as const, callerId, name, title, published, membersOnly: keepMembers ? (before?.members_only ?? false) : membersOnly, template, language,
@@ -444,8 +464,8 @@ export class WebsiteController {
       const parent = parentProblem({ id: null, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId, c.value.language));
       if (parent) return { ok: false as const, error: parent };
       const [row] = (await tx.execute(sql`
-        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, parent_id, seo_title, seo_description, language, translation_of)
-        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}, ${c.value.parentId}::uuid, ${c.value.seoTitle}, ${c.value.seoDescription}, ${c.value.language}, ${c.value.translationOf}::uuid) RETURNING id`)).rows as { id: string }[];
+        INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, parent_id, menu_group, seo_title, seo_description, language, translation_of)
+        VALUES (${orgId}::uuid, ${c.value.path}, ${c.value.title}, ${c.value.body}, ${c.value.inMenu}, ${n.next}, ${c.value.heroText}, ${c.value.parentId}::uuid, ${c.value.menuGroup ?? ''}, ${c.value.seoTitle}, ${c.value.seoDescription}, ${c.value.language}, ${c.value.translationOf}::uuid) RETURNING id`)).rows as { id: string }[];
       return { ok: true as const, id: row.id, callerId, v: c.value };
     });
     if (!result) return { ok: true, offline: true };
@@ -476,7 +496,7 @@ export class WebsiteController {
       const parent = parentProblem({ id: row.id, path: c.value.path }, c.value.parentId, await this.tree(tx, orgId, c.value.language, row.draft));
       if (parent) return { ok: false as const, error: parent };
       await tx.execute(sql`UPDATE website_pages SET path = ${c.value.path}, title = ${c.value.title}, body = ${c.value.body}, in_menu = ${c.value.inMenu},
-        hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText}, parent_id = ${c.value.parentId}::uuid,
+        hero_document_id = ${c.value.heroDocumentId}::uuid, hero_text = ${c.value.heroText}, parent_id = ${c.value.parentId}::uuid, menu_group = ${c.value.menuGroup ?? sql`menu_group`},
         seo_title = ${c.value.seoTitle}, seo_description = ${c.value.seoDescription},
         language = ${c.value.language}, translation_of = ${c.value.translationOf}::uuid WHERE id = ${row.id}::uuid`);
       // Only a page of the main language has translations.
@@ -545,17 +565,17 @@ export class WebsiteController {
 
   /** The organization's last import of its old website, for the Website page; null without one. */
   private async importState(db: Db, orgId: string) {
-    const [row] = (await db.execute(sql`SELECT address, status, step, pages_found, pages_done, pictures, tidied, error, problems,
+    const [row] = (await db.execute(sql`SELECT address, status, step, pages_found, pages_done, pictures, tidied, error, problems, design,
         to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS started_at, to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at,
         heartbeat_at < now() - interval '5 minutes' AS stale -- real time: a process's sign of life
-      FROM website_imports WHERE organization_id = ${orgId}::uuid`)).rows as { address: string; status: string; step: string; pages_found: number; pages_done: number; pictures: number; tidied: boolean; error: string | null; problems: unknown; started_at: string; finished_at: string | null; stale: boolean }[];
+      FROM website_imports WHERE organization_id = ${orgId}::uuid`)).rows as { address: string; status: string; step: string; pages_found: number; pages_done: number; pictures: number; tidied: boolean; error: string | null; problems: unknown; design: unknown; started_at: string; finished_at: string | null; stale: boolean }[];
     if (!row) return null;
     const problems = Array.isArray(row.problems) ? (row.problems as { address?: unknown; error?: unknown }[])
       .filter((p) => typeof p?.address === 'string' && typeof p?.error === 'string').map((p) => ({ address: p.address as string, error: p.error as string })) : [];
     return {
       address: row.address, status: row.status === 'running' && row.stale ? 'failed' : row.status, step: row.step,
       pagesFound: row.pages_found, pagesDone: row.pages_done, pictures: row.pictures, tidied: row.tidied,
-      error: row.status === 'running' && row.stale ? 'website-import-interrupted' : row.error, problems, startedAt: row.started_at, finishedAt: row.finished_at,
+      error: row.status === 'running' && row.stale ? 'website-import-interrupted' : row.error, problems, design: readSiteDesign(row.design), startedAt: row.started_at, finishedAt: row.finished_at,
     };
   }
 
@@ -564,7 +584,7 @@ export class WebsiteController {
    * earlier ones; the live site stays as it is until they are published.
    */
   @Post('import')
-  async startImport(@Param('orgId') orgId: string, @Body() body: { address?: unknown; languages?: unknown; tidy?: unknown }, @Req() req: AuthenticatedRequest) {
+  async startImport(@Param('orgId') orgId: string, @Body() body: { address?: unknown; languages?: unknown; tidy?: unknown; design?: unknown }, @Req() req: AuthenticatedRequest) {
     const raw = typeof body?.address === 'string' ? body.address.trim().slice(0, 2000) : '';
     const url = raw ? fetchableUrl(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : null;
     if (!url) return { ok: false, error: 'website-import-address' };
@@ -578,7 +598,7 @@ export class WebsiteController {
     if (!ready) return { ok: true, offline: true };
     if (!ready.ok) return ready;
     // Given without http(s): https first, http when the site has no https.
-    const started = await this.imports.start(orgId, ready.callerId, url, { language: ready.language, fallbackHttp: !/^https?:\/\//i.test(raw), languages: body?.languages !== false, tidy: body?.tidy !== false });
+    const started = await this.imports.start(orgId, ready.callerId, url, { language: ready.language, fallbackHttp: !/^https?:\/\//i.test(raw), languages: body?.languages !== false, tidy: body?.tidy !== false, design: body?.design !== false });
     if (!started.ok) return started;
     this.log(orgId, ready.callerId, 'website.import', 'website', orgId);
     return { ok: true };
@@ -618,8 +638,8 @@ export class WebsiteController {
       }
       await tx.execute(sql`UPDATE website_pages SET draft = false WHERE organization_id = ${orgId}::uuid AND draft`);
       // The old addresses lead to the pages they became; a redirect already there (set by hand) stays.
-      const [site] = (await tx.execute(sql`SELECT w.redirects, w.footer, i.footer AS old_footer FROM websites w LEFT JOIN website_imports i ON i.organization_id = w.organization_id
-        WHERE w.organization_id = ${orgId}::uuid`)).rows as { redirects: unknown; footer: unknown; old_footer: unknown }[];
+      const [site] = (await tx.execute(sql`SELECT w.redirects, w.footer, i.footer AS old_footer, i.design, w.template, w.font, w.heading_font, w.custom_css, w.custom_html, w.background, w.look FROM websites w LEFT JOIN website_imports i ON i.organization_id = w.organization_id
+        WHERE w.organization_id = ${orgId}::uuid`)).rows as { redirects: unknown; footer: unknown; old_footer: unknown; design: unknown; template: string; font: string | null; heading_font: string | null; custom_css: string; custom_html: string; background: string | null; look: unknown }[];
       const redirects = readRedirects(site?.redirects);
       const known = new Set(redirects.map((r) => r.from));
       for (const d of drafts) {
@@ -631,13 +651,15 @@ export class WebsiteController {
       }
       // The old footer's text, links and legal notice, where the site's own has none.
       if (site?.old_footer) {
-        const mine = readFooter(site.footer);
-        const theirs = readFooter(site.old_footer);
-        const footer = { text: mine.text.trim() ? mine.text : theirs.text, links: { ...theirs.links, ...mine.links }, imprint: mine.imprint ?? theirs.imprint };
+        const footer = mergeFooter(readFooter(site.footer), readFooter(site.old_footer));
         await tx.execute(sql`UPDATE websites SET footer = ${JSON.stringify(footer)}::jsonb WHERE organization_id = ${orgId}::uuid`);
       }
       await tx.execute(sql`UPDATE websites SET redirects = ${JSON.stringify(redirects)}::jsonb WHERE organization_id = ${orgId}::uuid`);
+      // The old site's look in place of the website's design, which is kept to take back (`design/restore`).
+      const design = site ? readSiteDesign(site.design) : null;
+      if (site && design) await this.putDesign(tx, orgId, design, designOf(site));
       await tx.execute(sql`DELETE FROM website_imports WHERE organization_id = ${orgId}::uuid`);
+      await this.imports.dropUnused(tx, orgId);
       return { ok: true as const, callerId, drafts, gone, redirects: redirects.length };
     });
     if (!result) return { ok: true, offline: true };
@@ -651,6 +673,30 @@ export class WebsiteController {
     return { ok: true, pages: result.drafts.length, replaced: result.gone.length, redirects: result.redirects };
   }
 
+  /** Sets the website's design and keeps the one before (`websites.look_before`). */
+  private async putDesign(tx: Db, orgId: string, d: SiteDesign, before: SiteDesign): Promise<void> {
+    await tx.execute(sql`UPDATE websites SET template = ${d.template}, font = ${d.font}, heading_font = ${d.headingFont}, custom_css = ${d.customCss ?? ''}, custom_html = ${d.customHtml ?? ''},
+      background = ${d.background ?? null}, look = ${d.look ? JSON.stringify(d.look) : null}::jsonb, look_before = ${JSON.stringify(before)}::jsonb WHERE organization_id = ${orgId}::uuid`);
+  }
+
+  /** Takes back the design an import replaced; the one now is kept in its place, so it can be taken back too. */
+  @Post('design/restore')
+  async restoreDesign(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      const [site] = (await tx.execute(sql`SELECT template, font, heading_font, custom_css, custom_html, background, look, look_before FROM websites WHERE organization_id = ${orgId}::uuid`)).rows as (Parameters<typeof designOf>[0] & { look_before: unknown })[];
+      const before = readSiteDesign(site?.look_before);
+      if (!site || !before) return { ok: false as const, error: 'not-found' };
+      await this.putDesign(tx, orgId, before, designOf(site));
+      return { ok: true as const, callerId };
+    });
+    if (!result) return { ok: true, offline: true };
+    if (!result.ok) return result;
+    this.log(orgId, result.callerId, 'website.design', 'website', orgId);
+    return { ok: true };
+  }
+
   /** Discards the drafts of an import, with their pictures. */
   @Delete('import')
   async discardImport(@Param('orgId') orgId: string, @Req() req: AuthenticatedRequest) {
@@ -660,6 +706,7 @@ export class WebsiteController {
       if (await this.imports.running(tx, orgId)) return { ok: false as const, error: 'website-import-running' };
       const dropped = await this.imports.dropDrafts(tx, orgId);
       await tx.execute(sql`DELETE FROM website_imports WHERE organization_id = ${orgId}::uuid`);
+      await this.imports.dropUnused(tx, orgId);
       return { ok: true as const, callerId, dropped };
     });
     if (!result) return { ok: true, offline: true };
@@ -691,6 +738,22 @@ export class WebsiteController {
     if (!result.ok) return result;
     this.log(orgId, result.callerId, 'website.design', 'website', orgId);
     return { ok: true, documentId: result.documentId };
+  }
+
+  /** A partner's logo for the footer: the document, which the footer names once it is saved (else it goes with the next saving). */
+  @Post('footer/logos')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FOOTER_LOGO_BYTES, files: 1 } }))
+  async uploadFooterLogo(@Param('orgId') orgId: string, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthenticatedRequest) {
+    const result = await runInOrg(this.db, orgId, async (tx) => {
+      const callerId = await this.editor(tx, orgId, req);
+      if (!callerId) return { ok: false as const, error: 'forbidden' };
+      if (!(await tx.execute(sql`SELECT 1 FROM websites WHERE organization_id = ${orgId}::uuid`)).rows.length) return { ok: false as const, error: 'not-found' };
+      if (!file?.buffer?.length) return { ok: false as const, error: 'file-required' };
+      const mimeType = logoType(file.buffer);
+      if (!mimeType) return { ok: false as const, error: 'news-image-type' };
+      return { ok: true as const, documentId: await this.documents.store(tx, orgId, callerId, { name: file.originalname, mimeType, buffer: file.buffer }, { table: 'websites', id: orgId }) };
+    });
+    return result ?? { ok: true, offline: true };
   }
 
   /** Removes the site's own background picture (the background then is none). */

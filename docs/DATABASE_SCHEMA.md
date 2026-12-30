@@ -1013,9 +1013,11 @@ erDiagram
         text contact_email "the contact form's; none: no form"
         text custom_css "after the design's"
         text custom_html "own frame; '' = the design's"
-        jsonb footer "text, links {network: https URL}, imprint page; default {} (195)"
+        jsonb footer "text ([[next]]: a further column), links {network: https URL}, imprint page, partners' logos (documents of the website); default {} (195)"
         text background "drawn one in the organization's color, photo that comes with the sites (209), or picture; null: the design's ground (208)"
         uuid background_document_id FK "its own picture, a document of the website (208)"
+        jsonb look "own colors, titles, corners, buttons and logo over the design (SiteLook, 223); nullable"
+        jsonb look_before "the design an import replaced, to take back (SiteDesign, 223); nullable"
     }
     website_pages {
         uuid id PK
@@ -1028,6 +1030,7 @@ erDiagram
         uuid hero_document_id FK "title picture, one of its own"
         text hero_text
         uuid parent_id FK "the page it stands under, one level; null: on its own (198)"
+        text menu_group "the title it stands under in that page's submenu; '': none (224)"
         text seo_title "for search engines, at most 70; empty: its title (205)"
         text seo_description "for search engines, at most 300; empty: the start of its text"
 
@@ -1043,6 +1046,7 @@ erDiagram
         uuid started_by FK
         text step "read | pictures | tidy | done"
         jsonb footer "what the old site's footer said, for the drafts' publishing (222)"
+        jsonb design "the old site's look, for the drafts' publishing (SiteDesign, 223); nullable"
         integer pages_found
         integer pages_done
         integer pictures
@@ -1069,7 +1073,7 @@ erDiagram
 
 The organization's website (183, module `website`, `website.controller.ts`, `public-site.controller.ts`): its name is
 unique on the instance (`<name>.<SITES_DOMAIN>`); a page's pictures and an album's are core documents. Its design and the pages' title pictures came with 185,
-its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206, the pages in other languages with 222, the visitor counts (`website_views`) with 207, the background with 208, its photos with 209; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
+its language, the contact address and the albums with 186, its own CSS and frame with 187, the footer with 195 and the five further designs with 196, the import of an old site (drafts, `website_imports`) with 206, the pages in other languages with 222, the visitor counts (`website_views`) with 207, the background with 208, its photos with 209, its own look with 223; `events.on_website` (183) and `news_posts.on_website` (186) mark the dates and
 posts the site's `events` and `news` blocks show.
 
 ## Versioning (1 table)

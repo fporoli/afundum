@@ -1,5 +1,5 @@
 import {
-  buttonOf, cleanSocialLink, MAX_BUTTON_TEXT, MAX_FOOTER_TEXT, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, MEMBERS_PATHS, RESERVED_PAGE_PATHS, SEO_DESCRIPTION_SHOWN,
+  buttonOf, cleanSocialLink, MAX_BUTTON_TEXT, MAX_FOOTER_LOGO_NAME, MAX_FOOTER_LOGOS, MAX_FOOTER_TEXT, MAX_HERO_TEXT, MAX_MENU_GROUP, MAX_PAGE_BODY, MAX_PAGE_TITLE, MEMBERS_PATHS, RESERVED_PAGE_PATHS, SEO_DESCRIPTION_SHOWN,
   SITE_LANGUAGES, SOCIAL_NETWORKS, type SiteFooter, type SiteLanguage,
 } from '@apensum/shared/website';
 import type { ChildNode, Element } from 'domhandler';
@@ -34,7 +34,7 @@ export const MAX_IMPORT_PROBLEMS = 100;
 /** The Markdown given to the AI per page (characters); a longer page is tidied as read. */
 export const MAX_TIDY_INPUT = 24_000;
 
-export interface MenuEntry { url: string; label: string; children: MenuEntry[] }
+export interface MenuEntry { url: string; label: string; children: MenuEntry[]; /** Its group in the submenu: the title over it. */ group?: string; /** It opens a submenu the page does not hold (a script draws it). */ more?: true }
 
 /** What an old page shows at its top, before its text: a picture with a headline over it, one or several (a slider). */
 export interface Slide {
@@ -48,7 +48,7 @@ export interface Slide {
 }
 
 /** An old site's footer: its contact text (Markdown), social links and the addresses of its legal pages. */
-export interface ImportedFooter { text: string; links: SiteFooter['links']; imprint: string | null; legal: string[] }
+export interface ImportedFooter { text: string; links: SiteFooter['links']; imprint: string | null; legal: string[]; /** Its row of partners' logos: the pictures' addresses. */ logos: { title: string; gray: boolean; items: { name: string; link: string | null; picture: string }[] } | null }
 
 export interface ReadPage {
   title: string;
@@ -146,7 +146,14 @@ function hidden(el: Element): boolean {
 function textOf(n: ChildNode): string {
   if (n.type === 'text') return n.data;
   if (!isElement(n) || SKIP.has(n.name)) return '';
-  return n.children.map(textOf).join('');
+  if (n.name === 'br') return '\n';
+  const inner = n.children.map(textOf).join('');
+  return standsAlone(n) ? ` ${inner} ` : inner;
+}
+
+/** Whether an element starts a line of its own: a block, or a `<span>` a utility class makes one. */
+function standsAlone(el: Element): boolean {
+  return BLOCK.has(el.name) || /(^|\s)block(\s|$)/.test(attr(el, 'class'));
 }
 
 function words(s: string): string {
@@ -286,13 +293,22 @@ function inline(n: ChildNode, c: Converter): string {
       return `${t.match(/^\s*/)![0]}[${label.replace(/[[\]]/g, '')}](${target.replace(/[\s)]/g, (x) => encodeURIComponent(x))})${t.match(/\s*$/)![0]}`;
     }
     default:
-      if (BLOCK.has(n.name)) return ` ${inner()} `;
-      return inner();
+      return standsAlone(n) ? ` ${inner()} ` : inner();
   }
 }
 
 function hasBlockChild(el: Element): boolean {
   return el.children.some((k) => isElement(k) && !SKIP.has(k.name) && (BLOCK.has(k.name) || (k.name !== 'a' && k.name !== 'span' && hasBlockChild(k))));
+}
+
+/** A line of text that would start a list or a heading (`2. Liga`, `- 5 Grad`), escaped so that it stays the text it is. */
+function noMarker(line: string): string {
+  return line.replace(/^(\d+)([.)])(?=\s)/, '$1\\$2').replace(/^([-*>]|#{1,3})(?=\s)/, '\\$1');
+}
+
+/** Such a line as plain text again, for what is no Markdown (the line over a title picture). */
+function unmarked(line: string): string {
+  return line.replace(/^(\d+)\\([.)])(?=\s)/, '$1$2').replace(/^\\([-*>]|#{1,3})(?=\s)/, '$1');
 }
 
 /** A paragraph's text tidied: spaces collapsed, lines trimmed, empty lines dropped, pictures on lines of their own. */
@@ -301,7 +317,7 @@ function paragraph(s: string): string[] {
   const blocks: string[] = [];
   let current: string[] = [];
   const end = () => {
-    if (current.length) blocks.push(current.join('\n'));
+    if (current.length) blocks.push(current.map(noMarker).join('\n'));
     current = [];
   };
   for (const l of lines) {
@@ -323,7 +339,11 @@ function listItems(list: Element, c: Converter, depth: number): string[] {
     if (!isElement(li) || li.name !== 'li' || hidden(li)) continue;
     i++;
     const nested = li.children.filter((k): k is Element => isElement(k) && (k.name === 'ul' || k.name === 'ol'));
-    const own = li.children.filter((k) => !nested.includes(k as Element)).map((k) => inline(k, c)).join('').replace(/\s+/g, ' ').trim();
+    const parts = li.children.filter((k) => !nested.includes(k as Element) && (k.type !== 'text' || k.data.trim() !== ''));
+    // Lines one below the other in an item (a time, its place) are kept apart.
+    const lines = parts.length > 1 && parts.every((k) => isElement(k) && (k.name === 'p' || k.name === 'div') && !hasBlockChild(k));
+    const own = parts.length === 0 ? '' : lines ? parts.map((k) => inline(k, c).replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ')
+      : li.children.filter((k) => !nested.includes(k as Element)).map((k) => inline(k, c)).join('').replace(/\s+/g, ' ').trim();
     if (own) out.push(`${'  '.repeat(depth)}${ordered ? `${i}.` : '-'} ${own}`);
     for (const n of nested) out.push(...listItems(n, c, depth + 1));
   }
@@ -341,13 +361,22 @@ function headingLevel(el: Element): number {
 
 const BUTTON_CLASS = /(^|[\s_-])(btn|button|cta)([\s_-]|$)/i;
 
+/** How utility classes (Tailwind) draw a link as a button: round corners, room at its sides, and a ground ('full') or only a line ('outline'). */
+function drawnButton(el: Element): 'full' | 'outline' | null {
+  const has = (r: RegExp) => attr(el, 'class').split(/\s+/).some((k) => r.test(k));
+  if (!has(/^rounded(-|$)/) || !has(/^px-\d/) || findAll(el, (e) => headingLevel(e) > 0 || e.name === 'img').length) return null;
+  return has(/^bg-(?!transparent)/) ? 'full' : has(/^border(-|$)/) ? 'outline' : null;
+}
+
 /** A link that looks like a button (its class), as the site's own button line; null for any other. */
 function buttonLine(el: Element, c: Converter): string | null {
-  if (el.name !== 'a' || hidden(el) || !BUTTON_CLASS.test(attr(el, 'class'))) return null;
+  if (el.name !== 'a' || hidden(el)) return null;
+  const drawn = drawnButton(el);
+  if (!drawn && !BUTTON_CLASS.test(attr(el, 'class'))) return null;
   const href = attr(el, 'href');
   const link = href && !href.startsWith('#') && !/^(javascript|tel):/i.test(href) ? absolute(href, c.base) : null;
   const text = plain(words(textOf(el))).replace(/"/g, '\u201d');
-  return link && text && text.length <= MAX_BUTTON_TEXT ? `[[button text="${text}" link="${link.replace(/"/g, '%22').replace(/\]/g, '%5D').replace(/\[/g, '%5B')}"]]` : null;
+  return link && text && text.length <= MAX_BUTTON_TEXT ? `[[button text="${text}" link="${link.replace(/"/g, '%22').replace(/\]/g, '%5D').replace(/\[/g, '%5B')}"${drawn === 'outline' ? ' style="outline"' : ''}]]` : null;
 }
 
 /** The button lines of a node that holds nothing but such links, else null. */
@@ -445,6 +474,59 @@ function captionedPicture(el: Element, c: Converter): Card | null {
   return { title: cut, link: null, picture: inner[0], before: [], after: cut === text ? [] : [text.slice(cut.length).trim()] };
 }
 
+const NAMED = /(^|[\s_-])(name|title|titel|bold|semibold|extrabold|black|headline|heading)([\s_-]|$)/i;
+
+/**
+ * A person or a partner without a heading: a picture and a few short lines. The title is the line that names the picture
+ * (its `alt`) or stands out, else the first. Without a picture an address to write to makes a person; another picture with a link of its own (a person's sponsor) is that link.
+ */
+function personOf(el: Element, c: Converter): Card | null {
+  if (SKIP.has(el.name) || hidden(el) || findAll(el, (e) => headingLevel(e) > 0 || e.name === 'ul' || e.name === 'table').length) return null;
+  const text = words(textOf(el));
+  if (!text || text.length > 260) return null;
+  const pictures = findAll(el, (e) => e.name === 'img' && !hidden(e)).map((img) => {
+    let a: ChildNode | null = img;
+    while (a && a !== el && !(isElement(a) && a.name === 'a')) a = a.parent as ChildNode | null;
+    const target = a && isElement(a) && a.name === 'a' ? absolute(attr(a, 'href'), c.base) : null;
+    return { src: ONE_PICTURE.exec(inline(img, c).trim())?.[1] ?? '', alt: words(attr(img, 'alt')).replace(/[[\]]/g, ''), target, only: !!a && a !== el && isElement(a) && !words(textOf(a)) };
+  });
+  const [first, ...others] = pictures;
+  const mail = findAll(el, (e) => e.name === 'a' && /^mailto:/i.test(attr(e, 'href'))).length === 1 && text.length <= 160 && !inProse(find(el, (e) => e.name === 'a')!);
+  if (!(first ? first.src : mail) || others.some((p) => !p.target || !p.only)) return null;
+  const aside = new Set(others.map((p) => p.target));
+  const targets = new Set(findAll(el, (e) => e.name === 'a' && !hidden(e)).map((a) => attr(a, 'href')).filter((h) => h && !/^(#|javascript:|mailto:|tel:)/i.test(h))
+    .map((h) => absolute(h, c.base)).filter((h): h is string => !!h && !aside.has(h)));
+  if (targets.size > 1) return null;
+  const inner: string[] = [];
+  blocks(el, { ...c, title: '', titleDropped: true, cards: false }, inner);
+  const lines = inner.filter((b) => !ONE_PICTURE.test(b) && !b.startsWith('[['));
+  if (!lines.length) return null;
+  const bare = (b: string) => letters(b.replace(/\]\([^)]*\)/g, ']'));
+  const strong = findAll(el, (e) => (e.name === 'strong' || e.name === 'b' || NAMED.test(attr(e, 'class'))) && !hasBlockChild(e) && words(textOf(e)) !== '').map((e) => letters(textOf(e)));
+  const named = first?.alt ? lines.findIndex((b) => bare(b) === letters(first.alt)) : -1;
+  const at = Math.max(0, named >= 0 ? named : lines.findIndex((b) => strong.includes(bare(b))));
+  const title = lines[at].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[[\]*\\]/g, '').replace(/\s+/g, ' ').trim();
+  if (!title || title.length > 90) return null;
+  const partners = others.filter((p) => p.alt).map((p) => `[${p.alt}](${p.target!.replace(/[\s()]/g, (x) => (x === '(' ? '%28' : x === ')' ? '%29' : encodeURIComponent(x)))})`);
+  return { title, link: [...targets][0] ?? null, picture: first?.src ?? null, before: lines.slice(0, at), after: [...lines.slice(at + 1), ...partners] };
+}
+
+/** Terms and their values (`<dl>`): numbers the page shows large as tiles, others as a list; null for longer ones. */
+function termLines(dl: Element, c: Converter): string[] | null {
+  const parts = findAll(dl, (e) => e.name === 'dt' || e.name === 'dd');
+  if (parts.length < 2 || parts.length % 2 || parts.some((e, i) => e.name !== (i % 2 ? 'dd' : 'dt') || hasBlockChild(e))) return null;
+  const pairs: { term: string; value: string; large: boolean }[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const line = (e: Element) => e.children.map((k) => inline(k, c)).join('').replace(/\s+/g, ' ').trim();
+    const term = line(parts[i]).replace(/\*\*/g, '').replace(/\s*:$/, '');
+    const value = line(parts[i + 1]);
+    if (!term || !value || term.length > 80 || value.length > 200 || value.includes('![')) return null;
+    pairs.push({ term, value, large: value.length <= 14 && /(^|[\s_-])([3-9]xl|display|counter|number|stat|figure)([\s_-]|$)/i.test(attr(parts[i + 1], 'class')) });
+  }
+  if (pairs.length >= 2 && pairs.every((p) => p.large)) return tileLines(pairs.map((p) => ({ title: p.value.replace(/[[\]*]/g, ''), link: null, picture: null, before: [], after: [noMarker(p.term)] })));
+  return [pairs.map((p) => `- **${p.term}:** ${p.value}`).join('\n')];
+}
+
 const ONE_PICTURE = /^!\[[^\]]*\]\(([^)\s]+)\)$/;
 
 /** Cards as the site's tiles: the heading (leading to its page), the picture, the lines around the heading. */
@@ -464,21 +546,23 @@ function tileLines(cards: readonly Card[]): string[] {
 /** From `kids[at]` on, the cards that stand side by side (two or more, one alone when it is an `<article>`) and where they end. */
 function cardRun(kids: readonly ChildNode[], at: number, c: Converter): { lines: string[]; next: number } | null {
   if (!isElement(kids[at])) return null;
-  for (const read of [cardOf, captionedPicture]) {
+  for (const read of [cardOf, captionedPicture, personOf]) {
     const cards: Card[] = [];
     let next = at;
     for (let i = at; i < kids.length; i++) {
       const k = kids[i];
       if (k.type === 'text' ? !k.data.trim() : !isElement(k) || SKIP.has(k.name) || hidden(k)) continue;
       const card = isElement(k) ? read(k, c) : null;
-      if (!card) break;
-      cards.push(card);
+      // After the first card a box of nothing but cards (a large one beside four small ones).
+      const boxed = !card && cards.length && read === cardOf ? (k as Element).children.filter((x): x is Element => isElement(x) && !SKIP.has(x.name) && !hidden(x)).map((x) => cardOf(x, c)) : [];
+      if (!card && (boxed.length < 2 || boxed.some((x) => !x) || words(textOf(k)) === '')) break;
+      cards.push(...(card ? [card] : boxed as Card[]));
       next = i + 1;
     }
     const teasers = cards.every((k) => k.link);
     const alone = kids[at] as Element;
-    if (cards.length >= 2 && (teasers || cards.length >= 3 || read === cardOf)) return { lines: tileLines(cards), next };
-    if (cards.length === 1 && read === cardOf && alone.name === 'article' && cards[0].link && cards[0].picture && cards[0].after.join('').length < 400) return { lines: tileLines(cards), next };
+    if (cards.length >= 2 && (teasers || cards.length >= 3 || read === cardOf || (read === personOf && alone.name === 'article'))) return { lines: tileLines(cards), next };
+    if (cards.length === 1 && read === cardOf && (alone.name === 'article' || alone.name === 'a') && cards[0].link && cards[0].picture && cards[0].after.join('').length < 400) return { lines: tileLines(cards), next };
   }
   return null;
 }
@@ -552,6 +636,13 @@ function blocks(el: ChildNode, c: Converter, out: string[]): void {
         if (rows.length) out.push(rows.map((r) => `- ${r}`).join('\n'));
         break;
       }
+      case 'dl': {
+        flush();
+        const terms = termLines(n, c);
+        if (terms) out.push(...terms);
+        else blocks(n, c, out);
+        break;
+      }
       case 'hr':
         flush();
         break;
@@ -609,6 +700,8 @@ function withoutFrame(root: ChildNode, body: boolean): void {
 /** The site's menu: the first navigation with links to the site's pages, its list's entries and their sublists. */
 function menuOf(doc: ChildNode, base: string, siteHost: string): MenuEntry[] {
   const navs = findAll(doc, (e) => e.name === 'nav' || attr(e, 'role') === 'navigation' || /(^|[\s_-])(main-?menu|main-?nav|primary-?menu|navigation|navbar|menu)([\s_-]|$)/i.test(`${attr(e, 'id')} ${attr(e, 'class')}`));
+  // A control beside or around an entry that opens something.
+  const opens = (e: Element | null) => !!e && findAll(e, (x) => (attr(x, 'aria-expanded') !== '' && x.name !== 'nav') || /^(true|menu)$/.test(attr(x, 'aria-haspopup'))).length > 0;
   for (const nav of navs) {
     if (NOT_CONTENT.test(`${attr(nav, 'class')} ${attr(nav, 'id')}`) && !/menu/i.test(attr(nav, 'class'))) continue;
     const list = find(nav, (e) => e.name === 'ul' || e.name === 'ol');
@@ -616,17 +709,31 @@ function menuOf(doc: ChildNode, base: string, siteHost: string): MenuEntry[] {
       const a = find(li, (e) => e.name === 'a' || e.name === 'ul' || e.name === 'ol');
       const sub = li.children.find((k): k is Element => isElement(k) && (k.name === 'ul' || k.name === 'ol')) ??
         find(li, (e) => (e.name === 'ul' || e.name === 'ol'));
-      const children = sub ? sub.children.filter((k): k is Element => isElement(k) && k.name === 'li').map(entry).filter((x): x is MenuEntry => !!x).map((x) => ({ ...x, children: [] })) : [];
+      const children = sub ? sub.children.filter((k): k is Element => isElement(k) && k.name === 'li').flatMap((k): MenuEntry[] => {
+        const x = entry(k);
+        if (!x) return [];
+        // A title without a page of its own over a list: a group of the submenu.
+        const first = find(k, (e) => e.name === 'a' || e.name === 'ul' || e.name === 'ol');
+        const title = first && first.name !== 'a' ? words(k.children.filter((c) => !(isElement(c) && (c === first || findAll(c, (e) => e === first).length > 0))).map(textOf).join(' ')) : '';
+        if (title && title.length <= MAX_MENU_GROUP) {
+          return findAll(first!, (e) => e.name === 'a').map((a) => ({ url: pageKey(attr(a, 'href'), base, siteHost) ?? '', label: words(textOf(a)), children: [], group: title })).filter((e) => e.url && e.label);
+        }
+        return [{ ...x, children: [] }];
+      }) : [];
       const url = a && a.name === 'a' ? pageKey(attr(a, 'href'), base, siteHost) : null;
       const label = a && a.name === 'a' ? words(textOf(a)) : '';
-      if (url && label) return { url, label, children };
+      if (url && label) return { url, label, children, ...(!children.length && opens(li) ? { more: true as const } : {}) };
       // An entry without a page of its own whose sublist has pages: its first page stands for it.
       if (children.length) return { url: children[0].url, label: label || children[0].label, children: children.slice(1) };
       return null;
     };
     const entries = list
       ? list.children.filter((k): k is Element => isElement(k) && k.name === 'li').map(entry).filter((x): x is MenuEntry => !!x)
-      : findAll(nav, (e) => e.name === 'a').map((a) => ({ url: pageKey(attr(a, 'href'), base, siteHost) ?? '', label: words(textOf(a)), children: [] as MenuEntry[] })).filter((x) => x.url && x.label);
+      : findAll(nav, (e) => e.name === 'a').map((a): MenuEntry => {
+        const around = a.parent as Element | null;
+        const alone = around && around !== nav && findAll(around, (e) => e.name === 'a').length === 1;
+        return { url: pageKey(attr(a, 'href'), base, siteHost) ?? '', label: words(textOf(a)), children: [], ...(opens(alone ? around : a) ? { more: true as const } : {}) };
+      }).filter((x) => x.url && x.label);
     if (entries.length >= 2) {
       const seen = new Set<string>();
       return entries.filter((e) => !seen.has(e.url) && seen.add(e.url)).map((e) => ({ ...e, children: e.children.filter((k) => !seen.has(k.url) && seen.add(k.url)) }));
@@ -679,10 +786,18 @@ function stageOf(doc: ChildNode, root: ChildNode, body: boolean): Element[] {
     const kids: ChildNode[] = (at as { children?: ChildNode[] }).children ?? [];
     const first = kids.find((k): k is Element => isElement(k) && !SKIP.has(k.name) && !hidden(k) && (words(textOf(k)) !== '' || findAll(k, (e) => e.name === 'img').length > 0));
     if (!first) break;
-    if (STAGE.test(attr(first, 'class')) && words(textOf(first)).length < 1500 && isStage(first)) return [first];
+    if ((STAGE.test(attr(first, 'class')) || overPicture(first)) && words(textOf(first)).length < 1500 && isStage(first)) return [first];
     at = first;
   }
   return [];
+}
+
+/** Whether an element's headline and picture lie over each other: one of them is taken out of the flow (its style or a utility class). */
+function overPicture(el: Element): boolean {
+  const headline = find(el, (e) => headingLevel(e) === 1 && !hidden(e));
+  if (!headline) return false;
+  return findAll(el, (e) => /(^|\s)absolute(\s|$)/.test(attr(e, 'class')) || /position\s*:\s*absolute/i.test(attr(e, 'style')))
+    .some((e) => e.name === 'img' || findAll(e, (x) => x === headline || x.name === 'img').length > 0);
 }
 
 /** An element's picture for a page's top: of several (one for telephones, one for screens) the widest that is wider than high. */
@@ -721,7 +836,7 @@ function slidesOf(stage: readonly Element[], base: string): Slide[] {
       const b = buttonAt < 0 ? null : /text="([^"]+)" link="([^"]+)"/.exec(lines[buttonAt]);
       const button = b ? buttonOf([['text', b[1]], ['link', b[2]]]) : null;
       const slide: Slide = {
-        label: lines.slice(0, Math.max(0, at)).filter((l) => !l.startsWith('[[')).join(' ').replace(/\s+/g, ' ').trim().slice(0, MAX_HERO_TEXT),
+        label: lines.slice(0, Math.max(0, at)).filter((l) => !l.startsWith('[[')).map(unmarked).join(' ').replace(/\s+/g, ' ').trim().slice(0, MAX_HERO_TEXT),
         headline: headline.slice(0, MAX_HERO_TEXT),
         text: lines.slice(at + 1).filter((l, i) => i + at + 1 !== buttonAt).join('\n\n').trim(),
         button: button ? { text: button.text, link: button.link } : null,
@@ -761,9 +876,88 @@ const SOCIAL_HOSTS: Record<string, RegExp> = {
 const IMPRINT = /(impressum|imprint|legal-?notice|mentions-?legales|note-?legali)/i;
 const LEGAL = /(impressum|imprint|legal|datenschutz|privacy|disclaimer|mentions-?legales|protection-des-donnees|confidentialite|note-?legali|agb|statuten|statuts|statuto)/i;
 
+const isSocial = (href: string | null) => {
+  if (!href || !/^https?:/.test(href)) return false;
+  const host = new URL(href).hostname;
+  return SOCIAL_NETWORKS.some((n) => SOCIAL_HOSTS[n].test(host));
+};
+
+/** The partners' logos of a footer: two or more pictures alone in links to other sites, and the line over them; taken out of it. */
+function footerLogos(footer: Element, base: string): ImportedFooter['logos'] {
+  const host = new URL(base).hostname;
+  const links = findAll(footer, (e) => e.name === 'a' && !hidden(e) && !words(textOf(e)) && findAll(e, (x) => x.name === 'img').length === 1).flatMap((a) => {
+    const href = absolute(attr(a, 'href'), base);
+    const img = find(a, (x) => x.name === 'img')!;
+    const src = absolute(pictureSrc(img), base);
+    return href && /^https?:/.test(href) && src && !sameSite(new URL(href).hostname, host) && !isSocial(href)
+      ? [{ a, img, item: { name: words(attr(img, 'alt') || attr(a, 'title') || attr(a, 'aria-label') || new URL(href).hostname.replace(/^www\./, '')).slice(0, MAX_FOOTER_LOGO_NAME), link: href, picture: src } }] : [];
+  });
+  if (links.length < 2) return null;
+  // The smallest part around all of them, its short text the title.
+  let around: ChildNode | null = links[0].a;
+  while (around && around !== footer && findAll(around, (e) => links.some((l) => l.a === e)).length < links.length) around = around.parent as ChildNode | null;
+  let title = '';
+  for (let at = around; at && !title; at = at.parent as ChildNode | null) {
+    title = words(textOf(at));
+    if (at === footer) {
+      if (title.length > 60) title = '';
+      break;
+    }
+  }
+  if (title.length > 60) title = '';
+  const gray = links.filter((l) => /(^|[\s_-])gr[ae]yscale([\s_-]|$)/i.test(attr(l.img, 'class')) || /grayscale\(\s*(1|100%)/i.test(attr(l.img, 'style'))).length * 2 > links.length;
+  const seen = new Set<string>();
+  const items = links.map((l) => l.item).filter((i) => !seen.has(i.picture) && seen.add(i.picture)).slice(0, MAX_FOOTER_LOGOS);
+  for (const l of links) (l.a as { children: ChildNode[] }).children = [];
+  // The title stands over the logos, not in the text too.
+  if (title && around && around !== footer) (around as { children: ChildNode[] }).children = [];
+  return { title, gray, items };
+}
+
+/**
+ * A footer's columns as Markdown, `[[next]]` between them: the parts side by side that hold its text (two to six),
+ * short lines over a list as its title, the social links left out (the site shows its own signs); null without columns.
+ */
+function footerColumns(footer: Element, base: string, logos: boolean): string | null {
+  const size = (e: ChildNode) => words(textOf(e)).length;
+  const parts = (e: Element) => e.children.filter((k): k is Element => isElement(k) && !SKIP.has(k.name) && !hidden(k) && size(k) > 0);
+  let at = footer;
+  for (let depth = 0; depth < 8; depth++) {
+    const main = parts(at).find((k) => size(k) >= size(at) * 0.65);
+    if (!main || ['ul', 'ol', 'p'].includes(main.name)) break;
+    at = main;
+  }
+  const kids = parts(at);
+  if (at.name === 'ul' || kids.length < 2 || kids.length > 6 || kids.some((k) => !BLOCK.has(k.name) || /^(p|h\d|li|ul|ol)$/.test(k.name))) return null;
+  const columns: string[] = [];
+  for (const k of kids) {
+    const lines: string[] = [];
+    blocks(k, { base, title: '', titleDropped: true, cards: false }, lines);
+    const kept = lines.flatMap((l) => {
+      const button = /^\[\[button text="([^"]+)" link="([^"]+)"/.exec(l);
+      const line = button ? `[${button[1].replace(/[[\]]/g, '')}](${button[2]})` : l;
+      if (ONE_PICTURE.test(line) || line.startsWith('[[')) return [];
+      const text = line.split('\n').filter((x) => ![...x.matchAll(/\]\(([^)\s]+)\)/g)].some((m) => isSocial(m[1]))).join('\n').trim();
+      return text ? [text.replace(/^#{2,3} (.*)$/, '**$1**')] : [];
+    });
+    // A short line over a list is its title; one with nothing left under it (the social links') goes.
+    const shown = kept.flatMap((l, i) => {
+      const at2 = lines.findIndex((x) => x === l || x.replace(/^#{2,3} (.*)$/, '**$1**') === l);
+      const listNext = /^- /.test(lines[at2 + 1] ?? '');
+      const short = l.length <= 45 && !/^- |[\n\]@]|\d{3}/.test(l);
+      if (short && listNext && !/^- /.test(kept[i + 1] ?? '')) return [];
+      return [short && listNext && !l.startsWith('**') ? `**${l.replace(/\*/g, '')}**` : l];
+    });
+    if (shown.length) columns.push(shown.join('\n\n'));
+  }
+  // The line with the year and the owner's name the site writes itself.
+  const text = columns.filter((c) => !/^\s*(©|\(c\)|copyright)[^\n]*$/i.test(c));
+  return text.length >= 2 || (logos && text.length === 1) ? text.join('\n\n[[next]]\n\n') : null;
+}
+
 /** What the old site's footer says: the part with its address or contact, its social links, its legal pages. */
 function footerOf(doc: ChildNode, base: string, siteHost: string): ImportedFooter {
-  const out: ImportedFooter = { text: '', links: {}, imprint: null, legal: [] };
+  const out: ImportedFooter = { text: '', links: {}, imprint: null, legal: [], logos: null };
   const footers = findAll(doc, (e) => e.name === 'footer' || attr(e, 'role') === 'contentinfo' || /^(footer|site-footer|page-footer)$/i.test(attr(e, 'id')));
   const footer = footers[footers.length - 1];
   for (const a of findAll(footer ?? doc, (e) => e.name === 'a')) {
@@ -781,6 +975,14 @@ function footerOf(doc: ChildNode, base: string, siteHost: string): ImportedFoote
     if (key && !out.imprint && IMPRINT.test(named)) out.imprint = key;
   }
   if (!footer) return out;
+  // Its link lists are often navigations, which a page's text leaves out.
+  for (const n of findAll(footer, (e) => e.name === 'nav')) (n as { name: string }).name = 'div';
+  out.logos = footerLogos(footer, base);
+  const columns = footerColumns(footer, base, out.logos !== null);
+  if (columns && columns.length <= MAX_FOOTER_TEXT) {
+    out.text = columns;
+    return out;
+  }
   // The smallest part with a way to reach the club (a mail address, a telephone) and an address, without a menu in it.
   const reach = (e: Element) => findAll(e, (x) => x.name === 'a' && /^(mailto|tel):/i.test(attr(x, 'href'))).length > 0;
   let part: Element | null = null;
@@ -967,23 +1169,26 @@ export function pageLayout(read: ReadPage, home: boolean, menuLabel = '', langua
   const title = (label && label.length <= 60 ? label : home && read.title.length > 30 ? HOME_TITLES[language] : read.title).slice(0, MAX_PAGE_TITLE);
   const [first, ...more] = read.slides;
   const out: string[] = [];
-  const button = (s: Slide) => (s.button ? [`[[button text="${s.button.text}" link="${s.button.link}"]]`] : []);
+  // The first button before the further ones, which are part of the text.
+  const further = (s: Slide) => s.text.split('\n\n').filter((l) => l.startsWith('[[button '));
+  const words = (s: Slide) => s.text.split('\n\n').filter((l) => l && !l.startsWith('[[button '));
+  const button = (s: Slide) => (s.button ? [`[[button text="${s.button.text}" link="${s.button.link}"]]`, ...further(s)] : []);
   let hero: string | null = null;
   let heroText = '';
   const headline = first?.headline || read.title;
   const repeats = letters(headline) === letters(title);
   if (home && first?.picture) {
-    out.push('[[band color="dark"]]', pictureLine(first.picture), ...(first.label ? [first.label] : []), ...(first.headline ? [`## ${first.headline}`] : []), ...(first.text ? [first.text] : []), ...button(first), '[[end]]');
+    out.push('[[band color="dark"]]', pictureLine(first.picture), ...(first.label ? [noMarker(first.label)] : []), ...(first.headline ? [`## ${first.headline}`] : []), ...words(first), ...button(first), '[[end]]');
   } else {
     hero = first?.picture ?? null;
-    if (hero) heroText = repeats ? '' : headline.slice(0, MAX_HERO_TEXT);
+    if (hero) heroText = repeats ? first.label : headline.slice(0, MAX_HERO_TEXT);
     else if (!repeats) out.push(`## ${headline}`);
-    if (first?.text) out.push(first.text);
+    if (first) out.push(...words(first));
     if (first) out.push(...button(first));
   }
   const slides = more.filter((s) => s.headline);
   if (slides.length) {
-    out.push(...tileLines(slides.map((s) => ({ title: s.headline.replace(/[[\]]/g, ''), link: s.button?.link ?? null, picture: s.picture, before: s.label ? [s.label] : [], after: s.text ? [s.text] : [] }))));
+    out.push(...tileLines(slides.map((s) => ({ title: s.headline.replace(/[[\]]/g, ''), link: s.button?.link ?? null, picture: s.picture, before: s.label ? [noMarker(s.label)] : [], after: s.text ? [s.text] : [] }))));
   }
   // The headline again at the start of the text.
   const again = /^#{2,3} ([^\n]*)\n*/.exec(read.markdown);
@@ -1015,7 +1220,7 @@ const LANGUAGE_NAMES: Record<string, string> = { de: 'German', fr: 'French', it:
 /** Parts of a page the AI does not see (tiles, bands, the contact form): each a line `[[keep n]]` in its place. */
 export function holdBlocks(markdown: string): { text: string; held: string[] } {
   const held: string[] = [];
-  const text = markdown.replace(/^\[\[(?:tiles|band[^\]\n]*)\]\]$[\s\S]*?^\[\[end\]\]$|^\[\[contact[^\]\n]*\]\]$/gm, (m) => `[[keep ${held.push(m)}]]`);
+  const text = markdown.replace(/^\[\[(?:tiles[^\]\n]*|band[^\]\n]*)\]\]$[\s\S]*?^\[\[end\]\]$|^\[\[contact[^\]\n]*\]\]$/gm, (m) => `[[keep ${held.push(m)}]]`);
   return { text, held };
 }
 
@@ -1095,4 +1300,63 @@ export function checkTidied(answer: string, given: string): { markdown: string; 
 /** The output tokens a page's tidying may take: about its length again, within bounds. */
 export function tidyMaxTokens(markdown: string): number {
   return Math.min(8000, Math.max(800, Math.ceil(Math.min(markdown.length, MAX_TIDY_INPUT) / 2.5) + 300));
+}
+
+/** A picture's width and height from its first bytes (PNG, JPEG, GIF, WebP); null when they do not say. */
+export function pictureSize(b: Buffer): { width: number; height: number } | null {
+  const type = pictureType(b);
+  if (type === 'image/png' && b.length >= 24) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (type === 'image/gif' && b.length >= 10) return { width: b.readUInt16LE(6), height: b.readUInt16LE(8) };
+  if (type === 'image/webp' && b.length >= 30) {
+    const kind = b.toString('latin1', 12, 16);
+    if (kind === 'VP8X') return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 };
+    if (kind === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+    if (kind === 'VP8L') {
+      const n = b.readUInt32LE(21);
+      return { width: (n & 0x3fff) + 1, height: ((n >>> 14) & 0x3fff) + 1 };
+    }
+  }
+  if (type === 'image/jpeg') {
+    // From marker to marker up to the frame, which names the size; a phone's picture may lie on its side (Exif).
+    let sideways = false;
+    for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+      const marker = b[i + 1];
+      const length = b.readUInt16BE(i + 2);
+      if (marker === 0xe1 && b.toString('latin1', i + 4, i + 8) === 'Exif' && i + 2 + length <= b.length) sideways = exifSideways(b.subarray(i + 10, i + 2 + length));
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        const [height, width] = [b.readUInt16BE(i + 5), b.readUInt16BE(i + 7)];
+        return sideways ? { width: height, height: width } : { width, height };
+      }
+      i += 2 + length;
+    }
+  }
+  return null;
+}
+
+/** Whether a JPEG's Exif data turns it by a quarter (orientation 5 to 8). */
+function exifSideways(tiff: Buffer): boolean {
+  if (tiff.length < 14) return false;
+  const little = tiff.toString('latin1', 0, 2) === 'II';
+  const u16 = (at: number) => (little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at));
+  const start = little ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4);
+  if (start + 2 > tiff.length) return false;
+  for (let i = 0; i < u16(start); i++) {
+    const at = start + 2 + i * 12;
+    if (at + 10 > tiff.length) return false;
+    if (u16(at) === 0x0112) return u16(at + 8) >= 5;
+  }
+  return false;
+}
+
+/** Tiles whose pictures are mostly upright (people) show them upright, so no head is cut off. */
+export function uprightTiles(markdown: string, upright: (src: string) => boolean): string {
+  return markdown.replace(/\[\[tiles\]\]([\s\S]*?)(?=\[\[end\]\]|$)/g, (all, inner: string) => {
+    const pictures = [...inner.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]);
+    return pictures.length > 0 && pictures.filter(upright).length * 2 > pictures.length ? `[[tiles shape="upright"]]${inner}` : all;
+  });
+}
+
+/** A logo's type by its bytes: a picture's, or a drawing (SVG); null for anything else. */
+export function logoType(b: Buffer): string | null {
+  return pictureType(b) ?? (/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!doctype svg[^>]*>\s*)?<svg[\s>]/i.test(b.subarray(0, 4_000).toString('utf8')) ? 'image/svg+xml' : null);
 }

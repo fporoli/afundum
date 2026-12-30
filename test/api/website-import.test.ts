@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { pageDescription } from '@apensum/shared/website';
 import { test } from 'node:test';
 import { fetchableUrl, isPublicAddress } from '../../apps/api/src/safe-fetch';
-import { holdBlocks, importLimits, pageLayout, putBack,
+import { pictureSize, uprightTiles, holdBlocks, importLimits, pageLayout, putBack,
   checkTidied, clipBody, importPath, pageCharset, pageKey, pictureType, readPage, rewriteBody, sameSite, slug, targetsOf, tidyMessages,
 } from '../../apps/api/src/website-import';
 
@@ -241,4 +242,40 @@ test('a query that changes nothing is no page of its own', () => {
   // One that names another page (the start page on every page) is not believed.
   assert.equal(readPage(html('/'), `${U}/index.php?id=7`, 'www.verein.example').plain, null);
   assert.equal(readPage(html('/liste?seite=2'), `${U}/liste?seite=2`, 'www.verein.example').plain, null);
+});
+
+test('a page built with utility classes: people without headings, drawn buttons, numbers, a picture under the headline', () => {
+  const P = 'https://www.volley.example';
+  const person = (name: string, sponsor = '') => `<article class="rounded-2xl"><div><img src="/${name}.jpg" alt="${name} Muster"></div><div class="p-4"><p class="eyebrow">Libero</p><p class="font-extrabold">${name} Muster</p><p>190 cm</p>${sponsor}</div></article>`;
+  const read = (html: string) => readPage(`<html><body><main>${html}</main></body></html>`, `${P}/team`, 'www.volley.example');
+  const people = read(`<h1>Team</h1><h2>Kader</h2><div class="grid">${person('Anna', '<a href="https://partner.example/"><img src="/p.jpg" alt="Partner AG"></a>')}${person('Beat')}</div>`).markdown;
+  assert.equal(people, ['## Kader', '[[tiles]]', '### Anna Muster', `![](${P}/Anna.jpg)`, 'Libero', '190 cm', '[Partner AG](https://partner.example/)', '### Beat Muster', `![](${P}/Beat.jpg)`, 'Libero', '190 cm', '[[end]]'].join('\n\n'));
+  // The board without pictures: who has an address to write to.
+  const board = read(`<h1>Team</h1><ul class="x"></ul><div>${['Eva', 'Urs', 'Pia'].map((n) => `<div><p>${n}</p><p>Vorstand</p><a href="mailto:${n}@x.example">${n}@x.example</a></div>`).join('')}</div>`).markdown;
+  assert.ok(board.startsWith('[[tiles]]\n\n### Eva\n\nVorstand\n\n[Eva@x.example](mailto:'), board);
+  // A league is no numbered list.
+  assert.equal(read('<h1>Team</h1><p>2. Liga</p><p>- 5 Grad</p>').markdown, '2\\. Liga\n\n\\- 5 Grad');
+  const buttons = read('<h1>Team</h1><p>Text</p><div><a class="rounded-full bg-primary px-6" href="/a"><span>Swiss</span><span class="block">Tabelle</span></a><a class="rounded-full border px-6" href="/b">Mehr zum Team</a></div>').markdown;
+  assert.ok(buttons.includes(`[[button text="Swiss Tabelle" link="${P}/a"]]\n\n[[button text="Mehr zum Team" link="${P}/b" style="outline"]]`), buttons);
+  assert.equal(read('<h1>Team</h1><dl><div><dt>Mitglieder</dt><dd class="text-4xl">300+</dd></div><div><dt>Teams</dt><dd class="text-4xl">20+</dd></div></dl>').markdown, '[[tiles]]\n\n### 300+\n\nMitglieder\n\n### 20+\n\nTeams\n\n[[end]]');
+  assert.equal(read('<h1>Team</h1><dl><dt>Halle:</dt><dd>Schönenwegen</dd><dt>Trainer</dt><dd>Eva</dd></dl>').markdown, '- **Halle:** Schönenwegen\n- **Trainer:** Eva');
+  const top = read('<section class="relative"><img src="/team.jpg" class="w-full"><div class="absolute bottom-0"><p>Nationalliga A</p><h1>Herren 1</h1></div></section><p>Text</p>');
+  assert.equal(top.slides[0]?.picture, `${P}/team.jpg`);
+  assert.equal(top.markdown, 'Text');
+  const league = pageLayout(read('<section class="relative"><img src="/team.jpg"><div class="absolute"><p>1. Liga</p><h1>Herren 2</h1></div></section><p>Text</p>'), false);
+  assert.deepEqual([league.title, league.heroText], ['Herren 2', '1. Liga']);
+  assert.equal(pageDescription('2\\. Liga'), '2. Liga');
+});
+
+test('tiles with upright pictures say so, by the pictures\' size', () => {
+  const png = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
+  png.writeUInt32BE(400, 16);
+  png.writeUInt32BE(500, 20);
+  assert.deepEqual(pictureSize(png), { width: 400, height: 500 });
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x02, 0x58, 0x03, 0x20, 1, 0, 0, 0]);
+  assert.deepEqual(pictureSize(jpeg), { width: 800, height: 600 });
+  const body = '[[tiles]]\n\n### A\n\n![](doc:a)\n\n[[end]]\n\n[[tiles]]\n\n### B\n\n![](doc:b)\n\n[[end]]';
+  assert.equal(uprightTiles(body, (src) => src === 'doc:a'), body.replace('[[tiles]]', '[[tiles shape="upright"]]'));
+  assert.equal(holdBlocks(uprightTiles(body, () => true)).held.length, 2);
 });

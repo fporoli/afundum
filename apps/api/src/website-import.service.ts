@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
-import { MAX_SEO_DESCRIPTION, SITE_LANGUAGES, siteLanguageOf, sitePath, type SiteFooter, type SiteLanguage } from '@apensum/shared/website';
+import { MAX_SEO_DESCRIPTION, SITE_LANGUAGES, siteLanguageOf, sitePath, type FooterLogos, type SiteDesign, type SiteFooter, type SiteLanguage } from '@apensum/shared/website';
 import { sql } from 'drizzle-orm';
 import { AiBudgetService, azureOpenAiAvailable, chatParams, targetChf, targetClient, targetEstimateChf } from './ai-budget.service';
 import { chatErrorCode, retryStaleConnection } from './ai-client';
@@ -11,12 +11,18 @@ import { NotificationsService } from './notifications.service';
 import { FetchRefused, safeGet } from './safe-fetch';
 import {
   MAX_IMPORT_PAGE_BYTES, MAX_IMPORT_PROBLEMS, MAX_TIDY_PAGES,
-  checkTidied, clipBody, holdBlocks, importLimits, importPath, pageCharset, pageKey, pageLayout, pictureType, putBack, readPage, rewriteBody, sameKey, withoutQuery, tidyMaxTokens, tidyMessages, type ReadPage,
+  checkTidied, clipBody, holdBlocks, importLimits, importPath, pageCharset, pageKey, pageLayout, pictureType, pictureSize, putBack, readPage, rewriteBody, uprightTiles, sameKey, withoutQuery, tidyMaxTokens, tidyMessages, logoType, type MenuEntry, type ReadPage,
 } from './website-import';
 import { maxWebsitePages } from './website-limits';
+import { MAX_MENU_SCRIPT_BYTES, MAX_SUBMENU, menuScripts, submenusFrom } from './website-menu';
+import { MAX_LOOK_CSS_BYTES, MAX_STYLESHEETS, readDesign, stylesheetsOf, withLogo, type FoundLogo } from './website-look';
 
 /** The pictures one page brings along. */
 const MAX_PAGE_PICTURES = 60;
+/** The largest logo a website's own look takes (MAX_SITE_LOGO as a data: URL). */
+const MAX_LOGO_BYTES = 180_000;
+/** The largest logo of a partner in the footer. */
+export const MAX_FOOTER_LOGO_BYTES = 1024 * 1024;
 /** An import whose heartbeat is older than this was broken off (the API restarted): it is marked failed. */
 const STALE_MINUTES = 5;
 /** How many of the old site's pictures are asked for at once, and pages given to the AI. */
@@ -27,8 +33,8 @@ const PAGES_AT_ONCE = 2;
 const PAUSES_MS = [5_000, 15_000, 30_000];
 const BUSY = new Set([429, 502, 503, 504]);
 
-/** What an import is asked for: the site's main language, the old site's other languages too, the AI's tidying. */
-export interface ImportOptions { language: SiteLanguage; fallbackHttp?: boolean; languages?: boolean; tidy?: boolean }
+/** What an import is asked for: the site's main language, the old site's other languages too, the AI's tidying, its look. */
+export interface ImportOptions { language: SiteLanguage; fallbackHttp?: boolean; languages?: boolean; tidy?: boolean; design?: boolean }
 
 export interface ImportProblem { address: string; error: string }
 
@@ -46,6 +52,8 @@ interface Old {
   pages: Found[]; at: Map<string, number>; host: string;
   /** Pages whose query changes nothing (`ReadPage.plain`): any query leads to the same page. */
   plain: Set<string>;
+  /** The start page as it came, for the site's look. */
+  start?: { url: string; html: string };
 }
 
 /** The page an address of the old site belongs to; undefined for one not read. */
@@ -119,6 +127,14 @@ export class WebsiteImportService implements OnModuleInit {
     return drafts.length;
   }
 
+  /** Removes the website's own documents nothing names any more: neither its background nor its footer's logos, an import's included. */
+  async dropUnused(tx: Db, orgId: string): Promise<void> {
+    const rows = (await tx.execute(sql`SELECT d.id FROM documents d WHERE d.organization_id = ${orgId}::uuid AND d.source_table = 'websites'
+      AND NOT EXISTS (SELECT 1 FROM websites w WHERE w.organization_id = d.organization_id AND (w.background_document_id = d.id OR w.footer->'logos'->'items' @> jsonb_build_array(jsonb_build_object('picture', d.id::text))))
+      AND NOT EXISTS (SELECT 1 FROM website_imports i WHERE i.organization_id = d.organization_id AND i.footer->'logos'->'items' @> jsonb_build_array(jsonb_build_object('picture', d.id::text)))`)).rows as { id: string }[];
+    for (const d of rows) await this.documents.remove(tx, d.id);
+  }
+
   /**
    * Starts an import (the caller may edit the website, the address is checked): earlier drafts go, the import runs on
    * after the answer. `website-import-running` while one runs.
@@ -134,7 +150,8 @@ export class WebsiteImportService implements OnModuleInit {
           now()) -- real time: a process's sign of life
         ON CONFLICT (organization_id) DO UPDATE SET address = EXCLUDED.address, status = 'running', started_by = EXCLUDED.started_by,
           started_at = EXCLUDED.started_at, step = 'read', pages_found = 0, pages_done = 0, pictures = 0, tidied = false,
-          error = null, problems = '[]'::jsonb, footer = null, finished_at = null, heartbeat_at = EXCLUDED.heartbeat_at`);
+          error = null, problems = '[]'::jsonb, footer = null, design = null, finished_at = null, heartbeat_at = EXCLUDED.heartbeat_at`);
+      await this.dropUnused(tx, orgId);
       return { ok: true as const };
     });
     if (!started) return { ok: false, error: 'offline' };
@@ -175,11 +192,12 @@ export class WebsiteImportService implements OnModuleInit {
       const old = await this.read(orgId, callerId, start, options, problems, problem);
       if (!old.pages.length) return await this.finish(orgId, callerId, problems[0]?.error ?? 'website-import-nothing', problems);
       const drafts = await this.drafts(orgId, old, options.language);
+      if (options.design !== false && old.start) await this.design(orgId, old.start, problem);
       await this.progress(orgId, callerId, { step: 'pictures', pagesDone: old.pages.length, problems });
       const pictures = await this.pictures(orgId, callerId, drafts, problem);
       await this.progress(orgId, callerId, { step: 'tidy', pagesDone: 0, pictures: pictures.count, problems });
-      const tidied = await this.texts(orgId, callerId, old, drafts, pictures.byPage, options, problem);
-      await this.footer(orgId, old, drafts);
+      const tidied = await this.texts(orgId, callerId, old, drafts, pictures.byPage, pictures.upright, options, problem);
+      await this.footer(orgId, callerId, old, drafts, problem);
       await this.progress(orgId, callerId, { tidied, problems });
       await this.finish(orgId, callerId, null, problems);
       this.logger.log(`Import for org ${orgId}: ${old.pages.length} pages, ${pictures.count} pictures, ${tidied ? 'tidied' : 'as read'}, ${problems.length} problems`);
@@ -190,7 +208,7 @@ export class WebsiteImportService implements OnModuleInit {
   }
 
   /** One address of the old site, read: the page, null for what is no page of it (a problem noted where it is one). */
-  private async fetchPage(url: string, host: string, http: boolean, problem: (a: string, e: string) => void): Promise<{ url: string; read: ReadPage } | null> {
+  private async fetchPage(url: string, host: string, http: boolean, problem: (a: string, e: string) => void): Promise<{ url: string; read: ReadPage; html: string } | null> {
     const get = async (address: string) => {
       for (let n = 0; ; n++) {
         const answer = await safeGet(address, { maxBytes: MAX_IMPORT_PAGE_BYTES, timeoutMs: 20_000, accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5' });
@@ -218,8 +236,9 @@ export class WebsiteImportService implements OnModuleInit {
     const final = pageKey(answer.url, answer.url, host);
     if (!final) return null;
     try {
-      const read = readPage(new TextDecoder(pageCharset(answer.contentType, answer.body)).decode(answer.body), final, host);
-      return { url: read.plain ?? final, read };
+      const html = new TextDecoder(pageCharset(answer.contentType, answer.body)).decode(answer.body);
+      const read = readPage(html, final, host);
+      return { url: read.plain ?? final, read, html };
     } catch {
       problem(url, 'website-import-unreadable');
       return null;
@@ -238,6 +257,7 @@ export class WebsiteImportService implements OnModuleInit {
     const began = Date.now(); // real time: how long the import reads
     const opening = await this.fetchPage(first, host, options.fallbackHttp === true, problem);
     if (!opening) return old;
+    old.start = { url: opening.url, html: opening.html };
     const said = siteLanguageOf(opening.read.language);
     const inMain = options.languages ? opening.read.translations[options.language] : undefined;
     // The start page's language is the main one, unless the old site also has the main language itself.
@@ -290,6 +310,7 @@ export class WebsiteImportService implements OnModuleInit {
             old.at.set(sameKey(batch[i]), old.pages.length);
             old.pages.push({ url: page.url, read: page.read, language, home });
             if (page.read.form === 'other') problem(page.url, 'website-import-form');
+            if (home) page.read.menu = await this.submenus(page, host);
             if (home) for (const u of [...page.read.menu.flatMap((m) => [m.url, ...m.children.map((k) => k.url)]), ...page.read.footer.legal]) enqueue(q.menu, u);
             for (const u of page.read.links) enqueue(q.links, u);
           }
@@ -302,6 +323,22 @@ export class WebsiteImportService implements OnModuleInit {
       if (left) problem(left, 'website-import-too-many-pages');
     }
     return old;
+  }
+
+  /** A start page's menu, with the submenus only its scripts hold (website-menu.ts) where an entry opens one the page lacks. */
+  private async submenus(page: { url: string; read: ReadPage; html: string }, host: string): Promise<MenuEntry[]> {
+    const { menu } = page.read;
+    if (!menu.some((m) => m.more && !m.children.length)) return menu;
+    const scripts: string[] = [];
+    let bytes = 0;
+    for (const url of menuScripts(page.html, page.url)) {
+      if (bytes >= MAX_MENU_SCRIPT_BYTES) break;
+      const answer = await safeGet(url, { maxBytes: MAX_MENU_SCRIPT_BYTES, timeoutMs: 15_000, accept: 'text/javascript,*/*;q=0.1' }).catch(() => null);
+      if (!answer || answer.status >= 400 || /text\/html/.test(answer.contentType)) continue;
+      bytes += answer.body.length;
+      scripts.push(answer.body.toString('utf8'));
+    }
+    return submenusFrom(menu, scripts, page.url, host);
   }
 
   /**
@@ -322,23 +359,30 @@ export class WebsiteImportService implements OnModuleInit {
     const indexOf = (url: string | undefined) => (url ? oldPage(old, url) : undefined);
     const drafts: Draft[] = [];
     const taken = new Map<SiteLanguage | null, Set<string>>();
-    const place = new Map<number, { order: number; parent: number | null; label: string }>();
+    const place = new Map<number, { order: number; parent: number | null; label: string; group?: string }>();
     // The menu as each language's start page shows it: its entries in order, their subpages one level down.
     for (const [h, home] of old.pages.entries()) {
       if (!home.home) continue;
       let order = 1;
-      const put = (url: string, label: string, parent: number | null) => {
+      const put = (url: string, label: string, parent: number | null, group = '') => {
         const i = indexOf(url);
         if (i === undefined || old.pages[i].language !== home.language) return undefined;
         if (i === h) place.set(h, { order: 0, parent: null, label });
-        else if (!place.has(i)) place.set(i, { order: order++, parent, label });
+        else if (!place.has(i)) place.set(i, { order: order++, parent, label, group: parent === null ? '' : group });
         else return undefined;
         return i;
       };
       place.set(h, { order: 0, parent: null, label: '' });
-      for (const entry of home.read.menu) {
-        const i = put(entry.url, entry.label, null);
-        for (const child of entry.children) put(child.url, child.label, i === undefined || i === h ? null : i);
+      const under: { entry: MenuEntry; i: number | undefined }[] = [];
+      // The entries first: a page that is one of them does not stand under another.
+      for (const entry of home.read.menu) under.push({ entry, i: put(entry.url, entry.label, null) });
+      for (const { entry, i } of under) {
+        const parent = i === undefined || i === h ? null : i;
+        for (const child of entry.children) put(child.url, child.label, parent, child.group);
+        // A submenu that could not be read: the pages whose addresses stand under the entry's.
+        if (entry.children.length || !entry.more || parent === null) continue;
+        const start = `${sameKey(entry.url).replace(/\/$/, '')}/`;
+        for (const p of old.pages.filter((x) => sameKey(x.url).startsWith(start) && !sameKey(x.url).slice(start.length).replace(/\/$/, '').includes('/')).slice(0, MAX_SUBMENU)) put(p.url, '', parent);
       }
     }
     for (const [i, f] of old.pages.entries()) {
@@ -364,8 +408,8 @@ export class WebsiteImportService implements OnModuleInit {
       for (const [i, d] of drafts.entries()) {
         const at = place.get(i);
         const [row] = (await tx.execute(sql`
-          INSERT INTO website_pages (organization_id, path, title, body, in_menu, sort_order, hero_text, seo_title, seo_description, draft, imported_from, language)
-          VALUES (${orgId}::uuid, ${d.path}, ${d.layout.title || d.path || '–'}, '', ${!!at}, ${at ? at.order : 100_000 + i}, '', '',
+          INSERT INTO website_pages (organization_id, path, title, body, in_menu, menu_group, sort_order, hero_text, seo_title, seo_description, draft, imported_from, language)
+          VALUES (${orgId}::uuid, ${d.path}, ${d.layout.title || d.path || '–'}, '', ${!!at}, ${at?.group ?? ''}, ${at ? at.order : 100_000 + i}, '', '',
                   ${d.page.read.description.slice(0, MAX_SEO_DESCRIPTION)}, true, ${d.page.url.slice(0, 2000)}, ${d.language})
           RETURNING id`)).rows as { id: string }[];
         d.id = row.id;
@@ -411,7 +455,8 @@ export class WebsiteImportService implements OnModuleInit {
    * Brings each page's pictures along as its documents; which picture became which document, by page. A picture on
    * several pages is fetched once; each page has its own copy (a page goes with its pictures).
    */
-  private async pictures(orgId: string, callerId: string, drafts: readonly Draft[], problem: (a: string, e: string) => void): Promise<{ count: number; byPage: Map<string, string>[] }> {
+  private async pictures(orgId: string, callerId: string, drafts: readonly Draft[], problem: (a: string, e: string) => void): Promise<{ count: number; byPage: Map<string, string>[]; upright: Set<string> }> {
+    const upright = new Set<string>();
     const byPage: Map<string, string>[] = drafts.map(() => new Map());
     const limits = importLimits(maxWebsitePages(), new Set(drafts.map((d) => d.language)).size);
     const stored = new Map<string, string | null>();
@@ -438,12 +483,14 @@ export class WebsiteImportService implements OnModuleInit {
         if (!known) stored.set(src, id ?? null);
         if (!id || !file) return;
         byPage[i].set(src, id);
+        const size = pictureSize(file.buffer);
+        if (size && size.height > size.width * 1.1) upright.add(`doc:${id}`);
         count++;
         bytes += file.buffer.length;
       });
       await this.progress(orgId, callerId, { pictures: count });
     }
-    return { count, byPage };
+    return { count, byPage, upright };
   }
 
   /** Where an address of the old site leads on the new one: a page's path from the site's root; null for no page of it. */
@@ -460,7 +507,7 @@ export class WebsiteImportService implements OnModuleInit {
    * tidied by the AI where the instance has it (its tiles and bands stay as they were read). Whether the AI tidied
    * them (false when it is not there, not asked for or refused at the first page).
    */
-  private async texts(orgId: string, callerId: string, old: Old, drafts: readonly Draft[], pictures: Map<string, string>[], options: ImportOptions, problem: (a: string, e: string) => void): Promise<boolean> {
+  private async texts(orgId: string, callerId: string, old: Old, drafts: readonly Draft[], pictures: Map<string, string>[], upright: ReadonlySet<string>, options: ImportOptions, problem: (a: string, e: string) => void): Promise<boolean> {
     const pathOf = this.pathOf(old, drafts);
     let ai = options.tidy !== false && azureOpenAiAvailable();
     let tidied = false;
@@ -471,7 +518,7 @@ export class WebsiteImportService implements OnModuleInit {
     await inParallel(order, AT_ONCE, async (i) => {
       const d = drafts[i];
       const { url } = d.page;
-      let body = rewriteBody(d.layout.markdown, pathOf, (src) => pictures[i].get(src) ?? null);
+      let body = uprightTiles(rewriteBody(d.layout.markdown, pathOf, (src) => pictures[i].get(src) ?? null), (src) => upright.has(src));
       let description = '';
       const { text, held } = holdBlocks(body);
       if (ai && text.replace(/^\[\[keep \d+\]\]$/gm, '').trim()) {
@@ -509,13 +556,70 @@ export class WebsiteImportService implements OnModuleInit {
     return tidied;
   }
 
+  /**
+   * What the old site looks like (website-look.ts), for the drafts' preview and publishing: read from its start page's
+   * stylesheets, its logo fetched. Without one it can read the drafts keep the website's design (a problem noted).
+   */
+  private async design(orgId: string, start: { url: string; html: string }, problem: (a: string, e: string) => void): Promise<void> {
+    const css: string[] = [];
+    let bytes = 0;
+    const began = Date.now(); // real time: how long the stylesheets are waited for
+    for (const sheet of stylesheetsOf(start.html, start.url).slice(0, MAX_STYLESHEETS)) {
+      if (bytes >= MAX_LOOK_CSS_BYTES || Date.now() - began > 60_000) break; // real time: as above
+      let text = '';
+      if ('css' in sheet) text = sheet.css;
+      else {
+        const answer = await safeGet(sheet.url, { maxBytes: MAX_LOOK_CSS_BYTES, timeoutMs: 15_000, accept: 'text/css,*/*;q=0.1' }).catch(() => null);
+        if (answer && answer.status < 400 && !/text\/html/.test(answer.contentType)) text = answer.body.toString('utf8');
+      }
+      bytes += text.length;
+      css.push(text);
+    }
+    try {
+      const found = readDesign(start.html, css, start.url);
+      if (!found) return problem(start.url, 'website-import-design');
+      const logo = found.logo ? await this.logo(found.logo, problem) : null;
+      const design: SiteDesign = logo ? withLogo(found.design, logo.bytes, logo.mime) : found.design;
+      await runInOrg(this.db, orgId, (tx) => tx.execute(sql`UPDATE website_imports SET design = ${JSON.stringify(design)}::jsonb WHERE organization_id = ${orgId}::uuid`));
+    } catch (e) {
+      this.logger.warn(`Import for org ${orgId}: the look was not read: ${e instanceof Error ? e.message : e}`);
+      problem(start.url, 'website-import-design');
+    }
+  }
+
+  /** The old site's logo: drawn in its page, or fetched; null (a problem noted) for one too large or of another kind. */
+  private async logo(found: FoundLogo, problem: (a: string, e: string) => void): Promise<{ bytes: Buffer; mime: string } | null> {
+    if (found.svg) return { bytes: Buffer.from(found.svg, 'utf8'), mime: 'image/svg+xml' };
+    const url = found.url!;
+    const answer = await safeGet(url, { maxBytes: MAX_LOGO_BYTES, timeoutMs: 15_000, accept: 'image/svg+xml,image/webp,image/png,image/jpeg,*/*;q=0.5' }).catch(() => null);
+    const body = answer && answer.status < 400 ? answer.body : null;
+    const mime = body ? logoType(body) : null;
+    if (body && mime) return { bytes: body, mime };
+    problem(url, 'website-import-logo');
+    return null;
+  }
+
   /** Keeps what the old site's footer said, for the drafts' publishing (it fills what the site's footer leaves empty). */
-  private async footer(orgId: string, old: Old, drafts: readonly Draft[]): Promise<void> {
+  private async footer(orgId: string, callerId: string, old: Old, drafts: readonly Draft[], problem: (a: string, e: string) => void): Promise<void> {
     const f = old.pages.find((p) => p.home && !p.language)?.read.footer;
     if (!f) return;
     const pathOf = this.pathOf(old, drafts);
     const footer: SiteFooter = { text: rewriteBody(f.text, pathOf, () => null), links: f.links, imprint: f.imprint ? pathOf(f.imprint) || null : null };
-    await runInOrg(this.db, orgId, (tx) => tx.execute(sql`UPDATE website_imports SET footer = ${JSON.stringify(footer)}::jsonb WHERE organization_id = ${orgId}::uuid`));
+    // The partners' logos as documents of the website; one that cannot be fetched is shown by its name.
+    const files = await Promise.all((f.logos?.items ?? []).map(async (l) => {
+      const answer = await safeGet(l.picture, { maxBytes: MAX_FOOTER_LOGO_BYTES, timeoutMs: 15_000, accept: 'image/svg+xml,image/webp,image/png,image/jpeg,*/*;q=0.5' }).catch(() => null);
+      const mimeType = answer && answer.status < 400 ? logoType(answer.body) : null;
+      if (!mimeType) problem(l.picture, 'website-import-logo');
+      return mimeType ? { name: new URL(l.picture).pathname.split('/').pop() || 'logo', mimeType, buffer: answer!.body } : null;
+    }));
+    await runInOrg(this.db, orgId, async (tx) => {
+      const items: FooterLogos['items'] = [];
+      for (const [i, l] of (f.logos?.items ?? []).entries()) {
+        items.push({ name: l.name, link: l.link, picture: files[i] ? await this.documents.store(tx, orgId, callerId, files[i], { table: 'websites', id: orgId }) : null });
+      }
+      if (items.length) footer.logos = { title: f.logos!.title, gray: f.logos!.gray, items };
+      await tx.execute(sql`UPDATE website_imports SET footer = ${JSON.stringify(footer)}::jsonb WHERE organization_id = ${orgId}::uuid`);
+    });
   }
 
   /** One page tidied by the AI; null when its answer is unusable. Throws the refusal's code. */

@@ -5,7 +5,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/com
 import { sql, type SQL } from 'drizzle-orm';
 import { escapeHtml } from '@apensum/shared/markdown';
 import type { Request, Response } from 'express';
-import { SITE_LANGUAGES, sitePath, splitSitePath, cleanSitePath, orgSiteFont, siteFonts, cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, type MenuItem, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { mergeFooter, cleanSiteLook, readSiteDesign, type SiteLook, SITE_LANGUAGES, sitePath, splitSitePath, cleanSitePath, orgSiteFont, siteFonts, cleanPagePath, cleanSiteBackground, embedLookSegment, isSitePhoto, readEmbedLook, type EmbedLook, type SiteBackground, cleanSiteFont, findRedirect, readRedirects, type SiteRedirect, cleanSiteLanguage, cleanTemplate, contactSpec, MAX_MEMBERS_TITLE, MEMBERS_PATHS, MEMBERS_TITLES, membersPathLanguage, firstPicture, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, pageDescription, pageParts, plainHost, type ContactSpec, readFooter, siteMenu, type MenuItem, siteNameOfHost, type Tile, type SiteFont, type SiteFooter, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { DbService, type Db } from './db.service';
 import { DocumentsService } from './documents.service';
 import { OrganizationsService } from './organizations.service';
@@ -98,6 +98,8 @@ interface Site {
   orgId: string; slug: string; name: string; membersOnly: boolean; ownDomain: string | null; title: string; template: SiteTemplate; language: SiteLanguage; customCss: string; customHtml: string; footer: SiteFooter; orgName: string; branding: unknown;
   /** Its typefaces (null: the design's own). */
   font: SiteFont | null; headingFont: SiteFont | null;
+  /** Its own look (`websites.look`), already in `branding` (withLook); `orgBranding`: the organization's as it is. */
+  look: SiteLook | null; orgBranding: unknown;
   /** Its background (null: the design's ground) and its own picture for one. */
   background: SiteBackground | null; backgroundDocumentId: string | null;
   /** The members' page in the menu, under its own title ('' : the language's). */
@@ -136,7 +138,20 @@ export async function inlineFonts(css: string): Promise<string> {
   return out;
 }
 
-interface SitePageRow { id: string; language: SiteLanguage | null; translation_of: string | null; parent_id: string | null; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string; seo_title: string; seo_description: string }
+/** A site in its own look: its color and logo in place of the organization's, for all that is drawn of it. */
+export function withLook<S extends { branding: unknown; orgBranding?: unknown }>(site: S, look: SiteLook | null): S & { look: SiteLook | null; orgBranding: unknown } {
+  const orgBranding = site.orgBranding ?? site.branding;
+  const branding = { ...(orgBranding && typeof orgBranding === 'object' ? orgBranding : {}), ...(look?.accent ? { headerColor: look.accent } : {}), ...(look?.logo ? { logo: look.logo } : {}) };
+  return { ...site, look, orgBranding, branding: look ? branding : orgBranding };
+}
+
+/** The logo's address in a page: a look's own from the site (it may be large), the organization's as data; `base` null: as data, for a page shown away from its site. */
+function logoSource(site: Site, icon: { ext: string; version: string } | null, base: string | null, logo: unknown): string | null {
+  if (typeof logo !== 'string' || !logo.startsWith('data:image/')) return null;
+  return base !== null && site.look?.logo && icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : logo;
+}
+
+interface SitePageRow { id: string; language: SiteLanguage | null; translation_of: string | null; parent_id: string | null; menu_group: string; path: string; title: string; body: string; in_menu: boolean; hero_document_id: string | null; hero_text: string; seo_title: string; seo_description: string }
 
 /**
  * A page's subpages as tiles (`[[subpages]]`): those in the menu under it, each with its title picture (else its first
@@ -187,12 +202,12 @@ export class PublicSiteController {
   /** A website by a condition on `websites w`, while its organization has the module on. */
   private async siteWhere(db: Db, where: SQL): Promise<Site | null> {
     const [row] = (await db.execute(sql`
-      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", w.redirects, w.background, w.background_document_id AS "backgroundDocumentId", o.name AS "orgName", o.settings -> 'branding' AS branding,
+      SELECT w.organization_id AS "orgId", o.slug, w.name, w.members_only AS "membersOnly", w.title, w.template, w.language, w.custom_css AS "customCss", w.custom_html AS "customHtml", w.footer, w.font, w.heading_font AS "headingFont", w.members_menu AS "membersMenu", w.members_title AS "membersTitle", w.redirects, w.background, w.background_document_id AS "backgroundDocumentId", w.look, o.name AS "orgName", o.settings -> 'branding' AS branding,
         CASE WHEN w.own_domain_verified_at IS NOT NULL THEN w.own_domain END AS "ownDomain"
       FROM websites w JOIN organizations o ON o.id = w.organization_id
       WHERE ${where}`)).rows as unknown as Site[];
-    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? { ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer),
-      font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE), redirects: readRedirects(row.redirects), background: cleanSiteBackground(row.background), backgroundDocumentId: row.backgroundDocumentId ?? null } : null;
+    return row && (await this.orgs.moduleOn(db, row.orgId, 'website')) ? withLook({ ...row, ownDomain: ownDomainsOn() ? row.ownDomain : null, template: cleanTemplate(row.template), language: cleanSiteLanguage(row.language), footer: readFooter(row.footer),
+      font: cleanSiteFont(row.font), headingFont: cleanSiteFont(row.headingFont), membersMenu: row.membersMenu !== false, membersTitle: (row.membersTitle ?? '').trim().slice(0, MAX_MEMBERS_TITLE), redirects: readRedirects(row.redirects), background: cleanSiteBackground(row.background), backgroundDocumentId: row.backgroundDocumentId ?? null }, cleanSiteLook(row.look)) : null;
   }
 
   private host(req: Request): string | undefined {
@@ -201,8 +216,8 @@ export class PublicSiteController {
 
   /** The stylesheet's version: its design, and a hash of its typefaces and own CSS when it has either. */
   private styleVersion(site: Site): string {
-    const own = site.customCss.trim() || site.font || site.headingFont || site.background
-      ? `${site.font ?? ''}/${site.headingFont ?? ''}/${site.background ?? ''}/${site.backgroundDocumentId ?? ''}/${site.customCss}` : '';
+    const own = site.customCss.trim() || site.font || site.headingFont || site.background || site.look
+      ? `${site.font ?? ''}/${site.headingFont ?? ''}/${site.background ?? ''}/${site.backgroundDocumentId ?? ''}/${site.customCss}${site.look ? JSON.stringify({ ...site.look, logo: !!site.look.logo }) : ''}` : '';
     return own ? `${site.template}-${createHash('sha256').update(own).digest('hex').slice(0, 10)}` : site.template;
   }
 
@@ -228,7 +243,7 @@ export class PublicSiteController {
    * will make). Their texts only where another page may show them (a subpage's tile): a page's own is `bodyOf`.
    */
   private async pages(db: Db, orgId: string, drafts = false): Promise<SitePageRow[]> {
-    return (await db.execute(sql`SELECT id, language, translation_of, parent_id, path, title, CASE WHEN parent_id IS NULL THEN '' ELSE body END AS body, in_menu, hero_document_id, hero_text, seo_title, seo_description FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts} ORDER BY sort_order, title`))
+    return (await db.execute(sql`SELECT id, language, translation_of, parent_id, menu_group, path, title, CASE WHEN parent_id IS NULL THEN '' ELSE body END AS body, in_menu, hero_document_id, hero_text, seo_title, seo_description FROM website_pages WHERE organization_id = ${orgId}::uuid AND draft = ${drafts} ORDER BY sort_order, title`))
       .rows as unknown as SitePageRow[];
   }
 
@@ -291,7 +306,7 @@ export class PublicSiteController {
     const logo = (site.branding as { logo?: unknown } | null)?.logo;
     res.status(401).set({ 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' })
-      .send(siteHtml({ lang: site.language, siteTitle: site.title || site.orgName, menu: [], base, logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
+      .send(siteHtml({ lang: site.language, siteTitle: site.title || site.orgName, menu: [], base, logo: logoSource(site, icon, base, logo),
         template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: { text: '', links: {}, imprint: '' } as unknown as SiteFooter, paths: [],
         icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null, pageTitle: shown.title, path: '', bodyHtml: shown.bodyHtml }));
     return false;
@@ -319,7 +334,7 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
-    const css = typeof embed === 'string' ? this.embedCss(site, readEmbedLook(embed)) : siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site));
+    const css = typeof embed === 'string' ? this.embedCss(site, readEmbedLook(embed)) : siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site), site.look);
     res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' }).send(css);
   }
 
@@ -328,7 +343,7 @@ export class PublicSiteController {
     const branding = parseBranding(site.branding);
     const accent = look?.accent ?? branding.headerColor ?? '#1a7f6e';
     const fonts = look?.font ? { text: look.font, heading: look.font } : { text: site.font, heading: site.headingFont };
-    return siteCss(look?.accent ? { ...branding, headerColor: look.accent } : site.branding, site.template, site.customCss, fonts, null)
+    return siteCss(look?.accent ? { ...branding, headerColor: look.accent } : site.branding, site.template, site.customCss, fonts, null, look?.accent && site.look ? { ...site.look, accent: look.accent } : site.look)
       + (look ? embedLookCss(look, accent) : '');
   }
 
@@ -440,7 +455,8 @@ export class PublicSiteController {
     const linked = db && site
       ? (await db.execute(sql`SELECT 1 FROM documents d WHERE d.id = ${id}::uuid AND d.organization_id = ${site.orgId}::uuid AND (
             d.source_table = 'website_albums'
-            OR (d.source_table = 'websites' AND EXISTS (SELECT 1 FROM websites w WHERE w.organization_id = d.organization_id AND w.background_document_id = d.id))
+            OR (d.source_table = 'websites' AND EXISTS (SELECT 1 FROM websites w WHERE w.organization_id = d.organization_id AND (w.background_document_id = d.id
+              OR w.footer->'logos'->'items' @> jsonb_build_array(jsonb_build_object('picture', d.id::text)))))
             OR (d.source_table = 'website_pages' AND EXISTS (SELECT 1 FROM website_pages p WHERE p.id = d.source_table_id AND NOT p.draft))
             OR (d.source_table = 'news_posts' AND EXISTS (SELECT 1 FROM news_posts n WHERE n.id = d.source_table_id
               AND n.organization_id = ${site.orgId}::uuid AND n.on_website AND n.published_at IS NOT NULL)))`)).rows.length > 0
@@ -452,6 +468,8 @@ export class PublicSiteController {
       res.status(404).type('text/plain').send('');
       return;
     }
+    // A drawing (a footer's logo) opened by itself runs nothing.
+    if (doc.mime_type === 'image/svg+xml') res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     await this.documents.send(res, doc, { publicCache: site?.membersOnly ? 'private, max-age=3600' : 'public, max-age=3600' });
   }
 
@@ -694,7 +712,7 @@ export class PublicSiteController {
   }
 
   /** What every page of the site is drawn in: its menu (of these pages), logo, design, frame and footer. */
-  private shellOf(site: Site, req: Request, pages: readonly SitePageRow[], viewer: SiteViewer | null, members = false, language: SiteLanguage | null = null, page: SitePageRow | null = null) {
+  private shellOf(site: Site, req: Request, pages: readonly SitePageRow[], viewer: SiteViewer | null, members = false, language: SiteLanguage | null = null, page: SitePageRow | null = null, preview = false) {
     const base = this.base(req);
     const all = pages;
     pages = all.filter((p) => p.language === language);
@@ -702,7 +720,7 @@ export class PublicSiteController {
     const home = pages.find((p) => p.path === '') ?? pages[0];
     const logo = (site.branding as { logo?: unknown } | null)?.logo;
     const icon = siteLogo(site.branding);
-    const menu: (MenuItem & { away?: boolean })[] = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id })), home?.id ?? null)
+    const menu: (MenuItem & { away?: boolean })[] = siteMenu(pages.map((p) => ({ id: p.id, path: p.path, title: p.title, inMenu: p.in_menu, parentId: p.parent_id, group: p.menu_group })), home?.id ?? null)
       .map((m) => ({ ...m, path: sitePath(language, m.path), children: m.children.map((k) => ({ ...k, path: sitePath(language, k.path) })) }));
     // The members' page (members-page.ts) last, while a module on has one and the site shows its pages.
     // The site may leave it out of the menu (the page stays) or give it a title of its own.
@@ -713,7 +731,7 @@ export class PublicSiteController {
     return {
       lang: lang as string, siteTitle: site.title || site.orgName, base, homePath: sitePath(language, ''), languages: this.languagesOf(site, all, page, language),
       menu,
-      logo: typeof logo === 'string' && logo.startsWith('data:image/') ? logo : null,
+      logo: logoSource(site, icon, preview ? null : base, logo),
       template: site.template, styleVersion: this.styleVersion(site), frame: site.customHtml, footer: own ? { ...site.footer, imprint: sitePath(language, own.path) } : site.footer,
       paths: all.map((p) => sitePath(p.language, p.path)),
       icon: icon ? `${base}/logo.${icon.ext}?v=${icon.version}` : null, viewer,
@@ -1072,15 +1090,20 @@ export class PublicSiteController {
     if (!callerId || !(await isOrgMember(db, orgId, callerId)) || !(await can(db, orgId, callerId, 'nav.website', 'edit'))) return { ok: false, error: 'forbidden' };
     const c = cleanPage(body);
     if (!c.ok) return c;
-    const site = await this.siteWhere(db, sql`w.organization_id = ${orgId}::uuid`);
+    let site = await this.siteWhere(db, sql`w.organization_id = ${orgId}::uuid`);
     if (!site) return { ok: false, error: 'not-found' };
     // The draft in place of its page (a new one at the end), the menu as it would be.
     const id = typeof (body as { id?: unknown })?.id === 'string' && UUID.test((body as { id: string }).id) ? (body as { id: string }).id : 'draft';
     // A draft of an import is shown among the other drafts: the site they will make.
     const isDraft = id !== 'draft' && (await db.execute(sql`SELECT 1 FROM website_pages WHERE organization_id = ${orgId}::uuid AND id = ${id}::uuid AND draft`)).rows.length > 0;
+    // ... in the design the import found, which goes live with them.
+    const found = isDraft ? (await db.execute(sql`SELECT design, footer FROM website_imports WHERE organization_id = ${orgId}::uuid`)).rows[0] as { design?: unknown; footer?: unknown } | undefined : undefined;
+    const design = readSiteDesign(found?.design);
+    if (found?.footer) site = { ...site, footer: mergeFooter(site.footer, readFooter(found.footer)) };
+    if (design) site = withLook({ ...site, template: design.template, font: design.font, headingFont: design.headingFont, customCss: '', customHtml: '', background: null, backgroundDocumentId: null }, design.look);
     const stored = await this.pages(db, orgId, isDraft);
     const language = c.value.language === site.language ? null : c.value.language;
-    const draft: SitePageRow = { id, language, translation_of: language ? c.value.translationOf : null, parent_id: c.value.parentId, path: c.value.path, title: c.value.title, body: c.value.body, in_menu: c.value.inMenu,
+    const draft: SitePageRow = { id, language, menu_group: c.value.menuGroup ?? stored.find((p) => p.id === id)?.menu_group ?? '', translation_of: language ? c.value.translationOf : null, parent_id: c.value.parentId, path: c.value.path, title: c.value.title, body: c.value.body, in_menu: c.value.inMenu,
       hero_document_id: c.value.heroDocumentId, hero_text: c.value.heroText, seo_title: c.value.seoTitle, seo_description: c.value.seoDescription };
     const pages = stored.some((p) => p.id === id) ? stored.map((p) => (p.id === id ? draft : p)) : [...stored, draft];
     // Drawn from the site's root ('' like behind the proxy), with whoever edits as the viewer of a site for members.
@@ -1092,10 +1115,10 @@ export class PublicSiteController {
     const here = sitePath(language, draft === home ? '' : draft.path);
     const ctx = await this.blockContext(db, site, asSite, here, viewer, false, language ?? site.language);
     const bodyHtml = await pageBodyHtml(draft.body, ctx, websiteBlocksFor(await this.orgs.modules(db, orgId)), { subpages: subpageTiles(draft, pages, '') });
-    const shell = this.shellOf(site, asSite, pages, viewer, await this.hasMembersPage(db, site), language, draft);
+    const shell = this.shellOf(site, asSite, pages, viewer, await this.hasMembersPage(db, site), language, draft, true);
     const html = siteHtml({ ...shell, pageTitle: draft.title, headTitle: draft.seo_title || undefined, path: here, bodyHtml,
       hero: draft.hero_document_id ? { src: `/images/${draft.hero_document_id}`, text: draft.hero_text } : null });
-    return { ok: true, html, css: await inlineFonts(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site))) };
+    return { ok: true, html, css: await inlineFonts(siteCss(site.branding, site.template, site.customCss, { text: site.font, heading: site.headingFont }, this.backgroundOf(site), site.look)) };
   }
 
   /**

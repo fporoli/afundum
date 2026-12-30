@@ -25,3 +25,10 @@ test('inline marks and escaping', () => {
   assert.equal(md('<script>x</script>'), '<p>&lt;script&gt;x&lt;/script&gt;</p>');
   assert.equal(markdownPlain('## T\n- **a** ~~b~~\n1) c'), 'T a b c');
 });
+
+test('a numbered list starts at its number; an escaped marker is text', () => {
+  assert.equal(md('4. vier\n5. fünf'), '<ol start="4"><li>vier</li><li>fünf</li></ol>');
+  assert.equal(md('2\\. Liga'), '<p>2. Liga</p>');
+  assert.equal(md('\\- 5 Grad'), '<p>- 5 Grad</p>');
+  assert.equal(markdownPlain('2\\. Liga'), '2. Liga');
+});

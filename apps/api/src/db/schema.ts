@@ -2007,6 +2007,7 @@ export const website_pages = pgTable("website_pages", {
 	imported_from: text(),
 	language: text(),
 	translation_of: uuid(),
+	menu_group: text().default('').notNull(),
 }, (table) => [
 	index("idx_website_pages_translation").using("btree", table.translation_of.asc().nullsLast()).where(sql`(translation_of IS NOT NULL)`),
 	uniqueIndex("uq_website_pages_draft_path").using("btree", sql`organization_id`, sql`COALESCE(language, ''::text)`, sql`path`).where(sql`draft`),
@@ -2246,6 +2247,7 @@ export const website_imports = pgTable("website_imports", {
 	error: text(),
 	problems: jsonb().default([]).notNull(),
 	footer: jsonb(),
+	design: jsonb(),
 }, (table) => [
 	foreignKey({
 			columns: [table.organization_id],
@@ -2309,52 +2311,6 @@ export const event_signups = pgTable("event_signups", {
 		}).onDelete("cascade"),
 	pgPolicy("event_signups_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("event_signups_status_check", sql`status = ANY (ARRAY['pending'::text, 'confirmed'::text, 'waiting'::text, 'cancelled'::text])`),
-]);
-
-export const websites = pgTable("websites", {
-	organization_id: uuid().primaryKey().notNull(),
-	name: text().notNull(),
-	title: text().default('').notNull(),
-	published: boolean().default(false).notNull(),
-	template: text().default('classic').notNull(),
-	language: text().default('de').notNull(),
-	contact_email: text(),
-	custom_css: text().default('').notNull(),
-	custom_html: text().default('').notNull(),
-	footer: jsonb().default({}).notNull(),
-	members_only: boolean().default(false).notNull(),
-	own_domain: text(),
-	own_domain_token: text(),
-	own_domain_verified_at: timestamp({ withTimezone: true, mode: 'string' }),
-	font: text(),
-	heading_font: text(),
-	members_menu: boolean().default(true).notNull(),
-	members_title: text(),
-	redirects: jsonb().default([]).notNull(),
-	background: text(),
-	background_document_id: uuid(),
-}, (table) => [
-	uniqueIndex("idx_websites_own_domain").using("btree", table.own_domain.asc().nullsLast()).where(sql`(own_domain_verified_at IS NOT NULL)`),
-	foreignKey({
-			columns: [table.background_document_id],
-			foreignColumns: [documents.id],
-			name: "websites_background_document_id_fkey"
-		}).onDelete("set null"),
-	foreignKey({
-			columns: [table.organization_id],
-			foreignColumns: [organizations.id],
-			name: "websites_organization_id_fkey"
-		}).onDelete("cascade"),
-	unique("websites_name_key").on(table.name),
-	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
-	check("websites_background_check", sql`(background IS NULL) OR (background = ANY (ARRAY['mountains'::text, 'contours'::text, 'pitch'::text, 'dots'::text, 'waves'::text, 'confetti'::text, 'linen'::text, 'stripes'::text, 'alps'::text, 'peaks'::text, 'sunset'::text, 'snow'::text, 'clouds'::text, 'forest'::text, 'stadium'::text, 'floodlight'::text, 'picture'::text]))`),
-	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
-	check("websites_font_check", sql`(font IS NULL) OR (font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),
-	check("websites_heading_font_check", sql`(heading_font IS NULL) OR (heading_font = ANY (ARRAY['lato'::text, 'inter'::text, 'source-sans-3'::text, 'source-serif-4'::text, 'montserrat'::text]))`),
-	check("websites_language_check", sql`language = ANY (ARRAY['de'::text, 'fr'::text, 'it'::text, 'en'::text])`),
-	check("websites_members_title_check", sql`(members_title IS NULL) OR (length(members_title) <= 40)`),
-	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
-	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text, 'sporty'::text, 'journal'::text, 'dark'::text, 'sidebar'::text, 'playful'::text, 'bold'::text, 'landing'::text, 'elegant'::text])`),
 ]);
 
 export const sent_mails = pgTable("sent_mails", {
@@ -2528,6 +2484,54 @@ export const rulebook_circumstances = pgTable("rulebook_circumstances", {
 	unique("rulebook_circumstances_person").on(table.organization_id, table.user_id, table.rulebook_key),
 	pgPolicy("rulebook_circumstances_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
 	check("rulebook_circumstances_rulebook_key_check", sql`char_length(rulebook_key) <= 60`),
+]);
+
+export const websites = pgTable("websites", {
+	organization_id: uuid().primaryKey().notNull(),
+	name: text().notNull(),
+	title: text().default('').notNull(),
+	published: boolean().default(false).notNull(),
+	template: text().default('classic').notNull(),
+	language: text().default('de').notNull(),
+	contact_email: text(),
+	custom_css: text().default('').notNull(),
+	custom_html: text().default('').notNull(),
+	footer: jsonb().default({}).notNull(),
+	members_only: boolean().default(false).notNull(),
+	own_domain: text(),
+	own_domain_token: text(),
+	own_domain_verified_at: timestamp({ withTimezone: true, mode: 'string' }),
+	font: text(),
+	heading_font: text(),
+	members_menu: boolean().default(true).notNull(),
+	members_title: text(),
+	redirects: jsonb().default([]).notNull(),
+	background: text(),
+	background_document_id: uuid(),
+	look: jsonb(),
+	look_before: jsonb(),
+}, (table) => [
+	uniqueIndex("idx_websites_own_domain").using("btree", table.own_domain.asc().nullsLast()).where(sql`(own_domain_verified_at IS NOT NULL)`),
+	foreignKey({
+			columns: [table.background_document_id],
+			foreignColumns: [documents.id],
+			name: "websites_background_document_id_fkey"
+		}).onDelete("set null"),
+	foreignKey({
+			columns: [table.organization_id],
+			foreignColumns: [organizations.id],
+			name: "websites_organization_id_fkey"
+		}).onDelete("cascade"),
+	unique("websites_name_key").on(table.name),
+	pgPolicy("websites_org_isolation", { as: "permissive", for: "all", to: ["app_tenant"], using: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`, withCheck: sql`(organization_id = (NULLIF(current_setting('app.org_id'::text, true), ''::text))::uuid)`  }),
+	check("websites_background_check", sql`(background IS NULL) OR (background = ANY (ARRAY['mountains'::text, 'contours'::text, 'pitch'::text, 'dots'::text, 'waves'::text, 'confetti'::text, 'linen'::text, 'stripes'::text, 'alps'::text, 'peaks'::text, 'sunset'::text, 'snow'::text, 'clouds'::text, 'forest'::text, 'stadium'::text, 'floodlight'::text, 'picture'::text]))`),
+	check("websites_contact_email_check", sql`(contact_email IS NULL) OR (length(contact_email) <= 254)`),
+	check("websites_font_check", sql`font ~ '^[a-z0-9-]{2,40}$'::text`),
+	check("websites_heading_font_check", sql`heading_font ~ '^[a-z0-9-]{2,40}$'::text`),
+	check("websites_language_check", sql`language = ANY (ARRAY['de'::text, 'fr'::text, 'it'::text, 'en'::text])`),
+	check("websites_members_title_check", sql`(members_title IS NULL) OR (length(members_title) <= 40)`),
+	check("websites_name_check", sql`name ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'::text`),
+	check("websites_template_check", sql`template = ANY (ARRAY['classic'::text, 'modern'::text, 'friendly'::text, 'sporty'::text, 'journal'::text, 'dark'::text, 'sidebar'::text, 'playful'::text, 'bold'::text, 'landing'::text, 'elegant'::text])`),
 ]);
 
 export const role_permissions = pgTable("role_permissions", {

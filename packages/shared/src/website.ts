@@ -171,12 +171,18 @@ export const CARD_TEMPLATES: readonly SiteTemplate[] = ['classic', 'friendly', '
 
 /**
  * The typefaces a site may choose for its text and its titles (none: the design's own), served by the site itself
- * (`/_fonts/<font>-<400|700|400i>.woff2`, the Latin subset; nothing loads from elsewhere): the app's three and a
- * serif and a title face.
+ * (`/_fonts/<font>-<400|700|400i>.woff2`, the Latin subset; nothing loads from elsewhere): the app's three, a serif
+ * and a title face, and those many old sites are in (an import finds the nearest, website-look.ts).
  */
-export const SITE_FONTS = ['lato', 'inter', 'source-sans-3', 'source-serif-4', 'montserrat'] as const;
+export const SITE_FONTS = ['lato', 'inter', 'source-sans-3', 'source-serif-4', 'montserrat', 'archivo', 'merriweather', 'nunito', 'open-sans', 'oswald', 'playfair-display', 'poppins', 'raleway', 'roboto'] as const;
 export type SiteFont = (typeof SITE_FONTS)[number];
-export const SITE_FONT_NAMES: Readonly<Record<SiteFont, string>> = { lato: 'Lato', inter: 'Inter', 'source-sans-3': 'Source Sans 3', 'source-serif-4': 'Source Serif 4', montserrat: 'Montserrat' };
+export const SITE_FONT_NAMES: Readonly<Record<SiteFont, string>> = { lato: 'Lato', inter: 'Inter', 'source-sans-3': 'Source Sans 3', 'source-serif-4': 'Source Serif 4', montserrat: 'Montserrat',
+  archivo: 'Archivo', merriweather: 'Merriweather', nunito: 'Nunito', 'open-sans': 'Open Sans', oswald: 'Oswald', 'playfair-display': 'Playfair Display', poppins: 'Poppins', raleway: 'Raleway', roboto: 'Roboto' };
+
+/** The weight of very bold titles (`SiteLook.weight` heavy): 800, or the nearest a typeface has. */
+export function heavyWeight(font: SiteFont): '700' | '800' | '900' {
+  return font === 'oswald' ? '700' : font === 'lato' ? '900' : '800';
+}
 
 /** A typeface's id, else null (the design's own). */
 export function cleanSiteFont(v: unknown): SiteFont | null {
@@ -235,12 +241,72 @@ export const SITE_FONT_STACKS: Readonly<Record<SiteFont, string>> = {
   'source-sans-3': '"Source Sans 3",system-ui,sans-serif',
   'source-serif-4': '"Source Serif 4",Georgia,"Times New Roman",serif',
   montserrat: '"Montserrat",system-ui,sans-serif',
+  archivo: '"Archivo",system-ui,sans-serif',
+  merriweather: '"Merriweather",Georgia,"Times New Roman",serif',
+  nunito: '"Nunito",system-ui,sans-serif',
+  'open-sans': '"Open Sans",system-ui,sans-serif',
+  oswald: '"Oswald","Arial Narrow",system-ui,sans-serif',
+  'playfair-display': '"Playfair Display",Georgia,"Times New Roman",serif',
+  poppins: '"Poppins",system-ui,sans-serif',
+  raleway: '"Raleway",system-ui,sans-serif',
+  roboto: '"Roboto",system-ui,sans-serif',
 };
 
-/** The @font-face rules of a site's typefaces, their files at `base` (`_fonts/` on the site: `<font>-400.woff2`, `-700`, `-400i`). */
-export function siteFontFaces(fonts: readonly (SiteFont | null)[], base: string): string[] {
-  return [...new Set(fonts.filter((f): f is SiteFont => !!f))].flatMap((f) => [['400', ''], ['700', ''], ['400', 'i']].map(([w, i]) =>
-    `@font-face{font-family:"${SITE_FONT_NAMES[f]}";font-style:${i ? 'italic' : 'normal'};font-weight:${w};font-display:swap;src:url(${base}${f}-${w}${i}.woff2) format("woff2")}`));
+/**
+ * The @font-face rules of a site's typefaces, their files at `base` (`_fonts/` on the site: `<font>-400.woff2`, `-700`,
+ * `-400i`); `titles`: the titles' typeface also very bold (`heavy`) or bold and slanted (`italic`), as a look asks.
+ */
+export function siteFontFaces(fonts: readonly (SiteFont | null)[], base: string, titles: { font: SiteFont | null; heavy: boolean; italic: boolean } | null = null): string[] {
+  return [...new Set(fonts.filter((f): f is SiteFont => !!f))].flatMap((f) => {
+    // Oswald has no italic: the browser slants it.
+    const files = [['400', ''], ['700', ''], ...(f === 'oswald' ? [] : [['400', 'i']]), ...(f === titles?.font && titles.heavy && heavyWeight(f) !== '700' ? [[heavyWeight(f), '']] : []),
+      ...(f === titles?.font && titles.italic && f !== 'oswald' ? [['700', 'i']] : [])];
+    return files.map(([w, i]) => `@font-face{font-family:"${SITE_FONT_NAMES[f]}";font-style:${i ? 'italic' : 'normal'};font-weight:${w};font-display:swap;src:url(${base}${f}-${w}${i}.woff2) format("woff2")}`);
+  });
+}
+
+/**
+ * A website's own look (`websites.look`, taken from the old site by an import, website-look.ts): drawn over its design,
+ * for the website only (the app keeps the organization's colors and logo). What is missing is the design's.
+ */
+export interface SiteLook {
+  /** Colors (#rrggbb): the accent (buttons, details), the page's ground and text, the titles, the bar on top, the footer. */
+  accent?: string; ground?: string; ink?: string; title?: string; bar?: string; foot?: string;
+  /** The titles: their weight, in capitals, slanted, set tight. */
+  weight?: 'normal' | 'bold' | 'heavy'; caps?: boolean; italic?: boolean; tight?: boolean;
+  /** The corners of cards and pictures, and of buttons (999: round ends), in pixels; buttons in capitals. */
+  radius?: number; button?: number; buttonCaps?: boolean;
+  /** The logo (a data: URL); `logoOnly`: it names the site, so its title does not stand beside it. */
+  logo?: string; logoOnly?: boolean;
+}
+
+export const SITE_LOOK_COLORS = ['accent', 'ground', 'ink', 'title', 'bar', 'foot'] as const;
+export type SiteLookColor = (typeof SITE_LOOK_COLORS)[number];
+/** Longest logo of a website's own look, as a data: URL (about 180 KB; it stands in no page, the site serves it). */
+export const MAX_SITE_LOGO = 245_000;
+
+/** A look as stored or sent, its unusable parts left out; null when nothing is left. */
+export function cleanSiteLook(raw: unknown): SiteLook | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const out: SiteLook = {};
+  for (const k of SITE_LOOK_COLORS) if (typeof r[k] === 'string' && /^#[0-9a-f]{6}$/i.test(r[k])) out[k] = r[k].toLowerCase();
+  if (r.weight === 'normal' || r.weight === 'bold' || r.weight === 'heavy') out.weight = r.weight;
+  for (const k of ['caps', 'italic', 'tight', 'buttonCaps', 'logoOnly'] as const) if (typeof r[k] === 'boolean') out[k] = r[k];
+  for (const [k, max] of [['radius', 40], ['button', 999]] as const) if (typeof r[k] === 'number' && Number.isFinite(r[k])) out[k] = Math.round(Math.min(max, Math.max(0, r[k])));
+  if (typeof r.logo === 'string' && r.logo.length <= MAX_SITE_LOGO && /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/.test(r.logo)) out.logo = r.logo;
+  if (!out.logo) delete out.logoOnly;
+  return Object.keys(out).length ? out : null;
+}
+
+/** What an import found the old site to look like (`website_imports.design`), and what it replaced (`websites.look_before`). */
+export interface SiteDesign { template: SiteTemplate; font: SiteFont | null; headingFont: SiteFont | null; look: SiteLook | null; customCss?: string; customHtml?: string; background?: SiteBackground | null }
+
+export function readSiteDesign(raw: unknown): SiteDesign | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  return { template: cleanTemplate(r.template), font: cleanSiteFont(r.font), headingFont: cleanSiteFont(r.headingFont), look: cleanSiteLook(r.look),
+    customCss: typeof r.customCss === 'string' ? r.customCss.slice(0, MAX_CUSTOM_CSS) : '', customHtml: typeof r.customHtml === 'string' ? r.customHtml.slice(0, MAX_CUSTOM_HTML) : '', background: cleanSiteBackground(r.background) };
 }
 
 /** The menu entry of the members' page: its own title at most this long (empty: the language's, MEMBERS_TITLES). */
@@ -349,8 +415,8 @@ export const CORE_WEBSITE_BLOCKS: readonly string[] = ['events', 'news', 'librar
 
 /**
  * Lines that lay a page out rather than show something: `[[columns]]` starts two columns, `[[next]]` goes on in the
- * second, `[[end]]` ends them (an unended one ends with the page); `[[tiles]]` starts tiles (`splitTiles`), which
- * `[[end]]` ends too; `[[subpages]]` shows the page's subpages as tiles. No block may take these ids.
+ * second, `[[end]]` ends them (an unended one ends with the page); `[[tiles]]` starts tiles (`splitTiles`; `shape="upright"`
+ * for upright pictures), which `[[end]]` ends too; `[[subpages]]` shows the page's subpages as tiles. No block may take these ids.
  */
 export const LAYOUT_BLOCKS: readonly string[] = ['columns', 'next', 'end', 'tiles', 'subpages', 'band', 'box', 'button'];
 
@@ -397,7 +463,7 @@ export function buttonHref(link: string, base: string): string | null {
 export type PageNode =
   | { kind: 'text'; markdown: string }
   | { kind: 'block'; id: string; params: BlockParams }
-  | { kind: 'tiles'; markdown: string }
+  | { kind: 'tiles'; markdown: string; /** Its pictures upright (`shape="upright"`: people). */ upright?: true }
   | { kind: 'subpages' }
   | { kind: 'columns'; columns: PageNode[][] }
   | { kind: 'band'; options: BandOptions; picture: string | null; children: PageNode[] }
@@ -414,13 +480,14 @@ export function pageTree(body: string): PageNode[] {
   type Holder = Extract<PageNode, { kind: 'columns' | 'band' | 'box' }>;
   const open: Holder[] = [];
   let tiles: string[] | null = null;
+  let upright = false;
   const here = (): PageNode[] => {
     const top = open[open.length - 1];
     if (!top) return root;
     return top.kind === 'columns' ? top.columns[top.columns.length - 1] : top.children;
   };
   const closeTiles = () => {
-    if (tiles) here().push({ kind: 'tiles', markdown: tiles.join('\n\n') });
+    if (tiles) here().push({ kind: 'tiles', markdown: tiles.join('\n\n'), ...(upright ? { upright } : {}) });
     tiles = null;
   };
   // Ends the innermost open one of a kind and everything opened in it.
@@ -439,7 +506,10 @@ export function pageTree(body: string): PageNode[] {
     }
     if (part.kind === 'text') { here().push(part); continue; }
     switch (part.id) {
-      case 'tiles': tiles = []; break;
+      case 'tiles':
+        tiles = [];
+        upright = part.params.some(([k, v]) => k === 'shape' && v.trim().toLowerCase() === 'upright');
+        break;
       case 'subpages': here().push({ kind: 'subpages' }); break;
       case 'columns':
         if (open[open.length - 1]?.kind === 'columns') open.pop();
@@ -527,8 +597,22 @@ export function splitTiles(markdown: string): { intro: string; tiles: Tile[] } {
 }
 
 /** A page as the menu and the subpages' tiles see it. */
-export interface MenuPage { id: string; path: string; title: string; inMenu: boolean; parentId: string | null }
-export interface MenuItem { id: string; path: string; title: string; children: MenuItem[] }
+export interface MenuPage { id: string; path: string; title: string; inMenu: boolean; parentId: string | null; /** Its group in the submenu it stands in ('' or none: without). */ group?: string }
+export interface MenuItem { id: string; path: string; title: string; children: MenuItem[]; group?: string }
+/** The longest title of a submenu's group. */
+export const MAX_MENU_GROUP = 60;
+
+/** A submenu's pages by their groups, those without one first, each group where its first page stands. */
+export function menuGroups<P extends { group?: string }>(children: readonly P[]): { title: string; pages: P[] }[] {
+  const out: { title: string; pages: P[] }[] = [];
+  for (const c of children) {
+    const title = c.group ?? '';
+    const known = out.find((g) => g.title === title);
+    if (known) known.pages.push(c);
+    else out.push({ title, pages: [c] });
+  }
+  return [...out.filter((g) => !g.title), ...out.filter((g) => g.title)];
+}
 
 /**
  * The site's menu: the pages in the menu in their order (the home page always, at ''), each page with a parent in
@@ -541,7 +625,7 @@ export function siteMenu(pages: readonly MenuPage[], homeId: string | null): Men
   const out = shown.filter(top).map(item);
   for (const p of shown) {
     if (top(p)) continue;
-    out.find((m) => m.id === p.parentId)?.children.push(item(p));
+    out.find((m) => m.id === p.parentId)?.children.push({ ...item(p), ...(p.group ? { group: p.group } : {}) });
   }
   return out;
 }
@@ -605,18 +689,44 @@ export const SOCIAL_NETWORKS = ['instagram', 'facebook', 'youtube', 'tiktok', 'l
 export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
 export const SOCIAL_NAMES: Readonly<Record<SocialNetwork, string>> = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube', tiktok: 'TikTok', linkedin: 'LinkedIn' };
 
-/** The longest footer text and social link. */
-export const MAX_FOOTER_TEXT = 1000;
+/** The longest footer text and social link; the most logos in it and their longest name. */
+export const MAX_FOOTER_TEXT = 3000;
+export const MAX_FOOTER_LOGOS = 24;
+export const MAX_FOOTER_LOGO_NAME = 80;
 export const MAX_SOCIAL_LINK = 300;
 
 /**
- * A website's footer (`websites.footer`): a short Markdown text (address, contact), links to its social networks
+ * A website's footer (`websites.footer`): a short Markdown text (address, contact; a line `[[next]]` starts a further
+ * column), a row of partners' logos (each a document of the website), links to its social networks
  * (https only) and the path of its legal notice page (null: none).
  */
 export interface SiteFooter {
   text: string;
   links: Partial<Record<SocialNetwork, string>>;
   imprint: string | null;
+  /** Without any: left out. */
+  logos?: FooterLogos;
+}
+export interface FooterLogo { name: string; link: string | null; /** The document of its picture; null: its name is shown. */ picture: string | null }
+export interface FooterLogos { title: string; /** Drawn without their colors. */ gray: boolean; items: FooterLogo[] }
+
+/** The logos of a footer: names without markup, links http(s) only, at most MAX_FOOTER_LOGOS; undefined without any. */
+export function cleanFooterLogos(v: unknown): FooterLogos | undefined {
+  const r = (v && typeof v === 'object' ? v : {}) as { title?: unknown; gray?: unknown; items?: unknown };
+  const line = (x: unknown) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, MAX_FOOTER_LOGO_NAME) : '');
+  const items = (Array.isArray(r.items) ? r.items as unknown[] : []).slice(0, MAX_FOOTER_LOGOS).flatMap((x) => {
+    const i = (x && typeof x === 'object' ? x : {}) as { name?: unknown; link?: unknown; picture?: unknown };
+    const link = typeof i.link === 'string' && i.link.trim().length <= MAX_SOCIAL_LINK && /^https?:\/\/[^\s"'<>\\]+$/i.test(i.link.trim()) ? i.link.trim() : null;
+    const picture = typeof i.picture === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(i.picture) ? i.picture.toLowerCase() : null;
+    return line(i.name) || picture ? [{ name: line(i.name), link, picture }] : [];
+  });
+  return items.length ? { title: line(r.title), gray: r.gray === true, items } : undefined;
+}
+
+/** The site's own footer with what an old one says where it says nothing itself (an import's drafts and their publishing). */
+export function mergeFooter(mine: SiteFooter, theirs: SiteFooter): SiteFooter {
+  const logos = mine.logos ?? theirs.logos;
+  return { text: mine.text.trim() ? mine.text : theirs.text, links: { ...theirs.links, ...mine.links }, imprint: mine.imprint ?? theirs.imprint, ...(logos ? { logos } : {}) };
 }
 
 /** A social link: https, `instagram.com/x` taken as `https://instagram.com/x`; '' for none; null when unusable. */
@@ -637,7 +747,8 @@ export function cleanSocialLink(v: unknown): string | null {
 
 /** A footer as sent by the editor; null when a part is unusable (too long a text, a link that is not https). */
 export function cleanFooter(v: unknown): SiteFooter | null {
-  const r = (v && typeof v === 'object' ? v : {}) as { text?: unknown; links?: unknown; imprint?: unknown };
+  const r = (v && typeof v === 'object' ? v : {}) as { text?: unknown; links?: unknown; imprint?: unknown; logos?: unknown };
+  const logos = cleanFooterLogos(r.logos);
   const text = typeof r.text === 'string' ? r.text.trim() : '';
   if (text.length > MAX_FOOTER_TEXT) return null;
   const given = (r.links && typeof r.links === 'object' ? r.links : {}) as Record<string, unknown>;
@@ -649,12 +760,13 @@ export function cleanFooter(v: unknown): SiteFooter | null {
   }
   const path = r.imprint === null || r.imprint === undefined || r.imprint === '' ? '' : cleanPagePath(r.imprint);
   if (path === null) return null;
-  return { text, links, imprint: path || null };
+  return { text, links, imprint: path || null, ...(logos ? { logos } : {}) };
 }
 
 /** A stored footer, read leniently: what is unusable is left out. */
 export function readFooter(v: unknown): SiteFooter {
-  const r = (v && typeof v === 'object' ? v : {}) as { text?: unknown; links?: unknown; imprint?: unknown };
+  const r = (v && typeof v === 'object' ? v : {}) as { text?: unknown; links?: unknown; imprint?: unknown; logos?: unknown };
+  const logos = cleanFooterLogos(r.logos);
   const given = (r.links && typeof r.links === 'object' ? r.links : {}) as Record<string, unknown>;
   const links: SiteFooter['links'] = {};
   for (const n of SOCIAL_NETWORKS) {
@@ -662,7 +774,7 @@ export function readFooter(v: unknown): SiteFooter {
     if (link) links[n] = link;
   }
   const path = cleanPagePath(r.imprint);
-  return { text: typeof r.text === 'string' ? r.text.slice(0, MAX_FOOTER_TEXT) : '', links, imprint: path || null };
+  return { text: typeof r.text === 'string' ? r.text.slice(0, MAX_FOOTER_TEXT) : '', links, imprint: path || null, ...(logos ? { logos } : {}) };
 }
 
 /**
@@ -695,6 +807,8 @@ export function pageDescription(body: string, heroText = '', max = 160): string 
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
     .replace(/^\s*([-*_]\s*){3,}$/gm, ' ')
+    // An escaped marker (`2\. Liga`) is text.
+    .replace(/^(\s*\d*)\\(?=[-*>#.)])/gm, '$1')
     .replace(/[*_`~|]+/g, '');
   return cut(plain);
 }

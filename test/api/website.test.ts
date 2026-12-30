@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { devSiteAddress, cleanAlbum, cleanContactEmail, cleanPage, ownHostLabels, siteAddress, sitesDomain } from '../../apps/api/src/website.controller';
 import { contactAnswers, siteContactMail, siteLogo, subpageTiles } from '../../apps/api/src/public-site.controller';
-import { MAX_REDIRECTS, cleanSitePath, sitePath, splitSitePath, DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, orgSiteFont, siteFontFaces, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
+import { menuGroups, mergeFooter, MAX_REDIRECTS, cleanSitePath, sitePath, splitSitePath, DEFAULT_FRAME, SITE_TEMPLATES, blockLine, buttonHref, deadLinks, findRedirect, oldAddress, pageLinks, parseRedirects, readRedirects, redirectTarget, redirectsText, pageTree, siteFonts, orgSiteFont, siteFontFaces, cleanTemplate, contactParams, contactSpec, pageParts, parentProblem, siteMenu, splitTiles, cleanFooter, cleanSocialLink, fillFrame, firstPicture, frameProblem, pageDescription, readFooter } from '@apensum/shared/website';
 import { tilesHtml, blockFormFields, blockFormValues, contactFormHtml, fontsCss, siteFontFile, contactToken, contactTokenAge, footerHtml, notFoundPage, robotsTxt, sitemapXml, pageBodyHtml, pageTextHtml, registerWebsiteBlocks, siteCss, siteHtml, shade, tint, websiteBlocksFor, type WebsiteBlockContext } from '../../apps/api/src/website';
 import { maxWebsitePages } from '../../apps/api/src/website-limits';
 
@@ -238,7 +238,7 @@ test('a footer: https links only, a short text, a page for the legal notice', ()
   assert.deepEqual(cleanFooter({ text: ' Hauptstrasse 1 ', links: { instagram: 'instagram.com/fc', facebook: '', mastodon: 'https://m.ch' }, imprint: 'impressum' }),
     { text: 'Hauptstrasse 1', links: { instagram: 'https://instagram.com/fc' }, imprint: 'impressum' });
   assert.deepEqual(cleanFooter(undefined), { text: '', links: {}, imprint: null });
-  assert.equal(cleanFooter({ text: 'x'.repeat(1001) }), null);
+  assert.equal(cleanFooter({ text: 'x'.repeat(3001) }), null);
   assert.equal(cleanFooter({ links: { youtube: 'ftp://x.ch' } }), null);
   assert.equal(cleanFooter({ imprint: '../x' }), null);
   // A stored one is read leniently.
@@ -442,7 +442,7 @@ test('a button leads to a page of the site, a place on the page, another website
   assert.equal(buttonHref('a b', ''), null);
 });
 
-test('typefaces: the site\'s own, else the organization\'s, else its design\'s; files only of the five, from the site itself', () => {
+test('typefaces: the site\'s own, else the organization\'s, else its design\'s; files only of those the site has, from the site itself', () => {
   assert.deepEqual(siteFonts('classic', null, null), { text: null, heading: null });
   assert.deepEqual(siteFonts('elegant', null, null), { text: 'source-sans-3', heading: 'source-serif-4' });
   assert.deepEqual(siteFonts('elegant', 'lato', null), { text: 'lato', heading: 'source-serif-4' });
@@ -468,7 +468,7 @@ test('typefaces: the site\'s own, else the organization\'s, else its design\'s; 
   // The members' page loads the same files from the site itself.
   assert.ok(siteFontFaces(['lato', 'lato', null], '/_fonts/').every((f) => f.includes('url(/_fonts/lato-')));
   assert.equal(siteFontFaces(['lato'], '/_fonts/').length, 3);
-  assert.equal(siteFontFile('roboto-400.woff2'), null);
+  assert.equal(siteFontFile('comic-sans-400.woff2'), null);
   assert.equal(siteFontFile('../../etc/passwd'), null);
   assert.equal(siteFontFile('lato-300.woff2'), null);
   // A design whose page is a card: bands span the card.
@@ -594,4 +594,21 @@ test('how many pages a website holds is the installation\'s to say', () => {
   assert.equal(maxWebsitePages('0'), 40);
   assert.equal(maxWebsitePages('viele'), 40);
   assert.equal(maxWebsitePages('999999'), 5000);
+});
+
+test('a footer in columns with partners\' logos', () => {
+  const pic = '00000000-0000-0000-0000-000000000001';
+  const footer = cleanFooter({ text: 'Weg 1\n\n[[next]]\n\n**Verein**\n\n- [Teams](/teams)', logos: { title: 'Partner', gray: true, items: [{ name: 'A <b>', link: 'https://a.example', picture: pic }, { name: 'B', link: 'javascript:x', picture: 'x' }, {}] } })!;
+  assert.deepEqual(footer.logos, { title: 'Partner', gray: true, items: [{ name: 'A <b>', link: 'https://a.example', picture: pic }, { name: 'B', link: null, picture: null }] });
+  const html = footerHtml(footer, 'FC', '/x', 'de');
+  assert.ok(html.includes('<div class="footer-columns"><div class="footer-text"><p>Weg 1</p></div><div class="footer-text"><p><strong>Verein</strong></p>'), html);
+  assert.ok(html.includes(`<img src="/x/images/${pic}" alt="A &lt;b&gt;"`) && html.includes('<li><span>B</span></li>') && !html.includes('javascript'), html);
+  assert.deepEqual(mergeFooter({ text: '', links: {}, imprint: null }, footer).logos, footer.logos);
+});
+
+test('a submenu in groups: each under its title, the pages without one first', () => {
+  assert.deepEqual(menuGroups([{ n: 1, group: 'A' }, { n: 2 }, { n: 3, group: 'B' }, { n: 4, group: 'A' }]).map((g) => [g.title, ...g.pages.map((p) => p.n)]), [['', 2], ['A', 1, 4], ['B', 3]]);
+  const page = (group?: string) => siteHtml({ lang: 'de', siteTitle: 'FC', pageTitle: 'p', path: '', base: '', logo: null, bodyHtml: '', menu: [{ path: 'teams', title: 'Teams', children: [{ path: 'd1', title: 'D1', ...(group ? { group } : {}) }] }] });
+  assert.ok(page('Da<men').includes('<ul class="groups mid"><li class="group"><span>Da&lt;men</span><ul><li><a href="/d1">D1</a></li></ul></li></ul>'));
+  assert.ok(page().includes('<ul><li><a href="/d1">D1</a></li></ul>'));
 });

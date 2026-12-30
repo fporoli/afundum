@@ -17,6 +17,7 @@ export const INFORMAL: Partial<Record<Locale, Record<string, string>>> = {
     'errors.ai-org-limit-reached': "das monatliche KI-Limit deiner Organisation ist erreicht",
     'errors.ai-user-busy': "deine vorherige Frage an die KI läuft noch",
     "website.import.hint": "Gib die Adresse eurer bisherigen Website an: Deren Seiten (höchstens {{max}} pro Sprache) und Bilder werden gelesen und zu Entwürfen, mit dem Menü. Eure Website bleibt, wie sie ist, bis du die Entwürfe veröffentlichst.",
+    "website.error.website-import-design": "Das Aussehen der alten Website liess sich nicht lesen; die Entwürfe haben das Design eurer Website.",
     "website.import.ai": "Die KI räumt die Seiten auf (Überbleibsel weg, Überschriften und Listen in Ordnung); das zählt zum KI-Limit eurer Organisation.",
     "website.import.noAi": "Ohne KI auf dieser Installation kommen die Seiten so, wie sie gelesen wurden: Prüfe sie vor dem Veröffentlichen.",
     "website.error.website-import-form": "hat ein Formular, das nicht mitkommt: Ergänze auf der Seite ein Kontaktformular.",

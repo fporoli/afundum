@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -37,7 +37,7 @@ import {
 } from '@mui/material';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId } from '@apensum/shared/news';
-import { DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, MAX_PAGES, sitePath, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, embedLookSegment, type EmbedLook, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
+import { MAX_FOOTER_LOGO_NAME, MAX_FOOTER_LOGOS, MAX_MENU_GROUP, type FooterLogo, type FooterLogos, SITE_LOOK_COLORS, type SiteDesign, type SiteLook, DEFAULT_FRAME, FRAME_PLACEHOLDERS, MAX_FOOTER_TEXT, MAX_SOCIAL_LINK, SOCIAL_NAMES, SOCIAL_NETWORKS, cleanSocialLink, MAX_PAGES, sitePath, type SiteFooter, MAX_CUSTOM_CSS, MAX_CUSTOM_HTML, frameProblem, MAX_ALBUM_PICTURES, MAX_PICTURE_CAPTION, MAX_HERO_TEXT, MAX_PAGE_BODY, MAX_PAGE_TITLE, SITE_LANGUAGES, SITE_TEMPLATES, MAX_CONTACT_LABEL, blockLine, cleanPagePath, contactParams, contactSpec, type ContactSpec, cleanSiteName, embedLookSegment, type EmbedLook, MEMBERS_PATHS, MEMBERS_TITLES, MAX_MEMBERS_TITLE, SITE_FONTS, SITE_FONT_NAMES, MAX_SEO_DESCRIPTION, MAX_SEO_TITLE, SEO_DESCRIPTION_SHOWN, BAND_COLORS, MAX_BUTTON_TEXT, bandOptions, buttonHref, buttonOf, pageDescription, type BandColor, type BlockParams, deadLinks, parseRedirects, redirectsText, type SiteRedirect, pageParts, pageTree, parentProblem, pathFromTitle, splitTiles, type PageNode, type SiteBackground, type SiteFont, type SiteLanguage, type SiteTemplate } from '@apensum/shared/website';
 import { Button } from './Button';
 import { EmbedCode } from './EmbedCode';
 import { OwnDomainPanel, type OwnDomainInfo } from './OwnDomainPanel';
@@ -58,13 +58,13 @@ import { formatLocaleDate, orgTimeZone } from './localeFormat';
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:8001/api/v1';
 
-interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; seoTitle: string; seoDescription: string; draft?: boolean; importedFrom?: string | null; /** null: the site's main language. */ language?: SiteLanguage | null; /** The page of the main language it translates. */ translationOf?: string | null }
+interface SitePage { id: string; path: string; title: string; body: string; inMenu: boolean; heroDocumentId: string | null; heroText: string; parentId: string | null; menuGroup?: string; seoTitle: string; seoDescription: string; draft?: boolean; importedFrom?: string | null; /** null: the site's main language. */ language?: SiteLanguage | null; /** The page of the main language it translates. */ translationOf?: string | null }
 interface BlockInfo { id: string; names: Record<string, string> }
 interface Album { id: string; title: string; day: string; eventId: string | null; pictures: string[]; /** A text per picture (by its id), optional. */ captions?: Record<string, string> }
 interface EventInfo { id: string; title: string; startsAt: string }
 interface WebsiteData {
   ok: true;
-  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; redirects?: SiteRedirect[]; url: string | null; background?: SiteBackground | null; backgroundDocumentId?: string | null } | null;
+  site: { name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; redirects?: SiteRedirect[]; url: string | null; background?: SiteBackground | null; backgroundDocumentId?: string | null; look?: SiteLook | null; hasDesignBefore?: boolean } | null;
   /** The organization's color, which the drawn backgrounds take. */
   accent?: string;
   domain: string | null;
@@ -90,6 +90,8 @@ interface WebsiteData {
   maxPages?: number;
 }
 interface ImportState {
+  /** What the old site looks like, once read. */
+  design?: SiteDesign | null;
   address: string; status: 'running' | 'done' | 'failed'; step: 'read' | 'pictures' | 'tidy' | 'done';
   pagesFound: number; pagesDone: number; pictures: number; tidied: boolean; error: string | null;
   problems: { address: string; error: string }[]; startedAt: string; finishedAt: string | null;
@@ -192,7 +194,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   const { t, locale } = useI18n();
   const base = `${API}/organizations/${orgId}/website`;
   const { data, error, errorRef, loading, reload, clearError } = useApi<WebsiteData>(base, authHeaders, { live: ['website_imports'] });
-  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; background: SiteBackground | null } | null>(null);
+  const [settings, setSettings] = useState<{ name: string; title: string; published: boolean; membersOnly: boolean; template: SiteTemplate; language: SiteLanguage; contactEmail: string; customCss: string; customHtml: string; footer: SiteFooter; font: SiteFont | null; headingFont: SiteFont | null; membersMenu: boolean; membersTitle: string; background: SiteBackground | null; look: SiteLook | null } | null>(null);
   // The own background picture: uploaded at once, kept here so the unsaved settings stay.
   const [backgroundPicture, setBackgroundPicture] = useState<string | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
@@ -204,8 +206,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
   // The form starts from what is stored (or a proposal from the organization's slug and name).
   useEffect(() => {
     if (!data) return;
-    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, membersOnly: data.site.membersOnly ?? false, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer, font: data.site.font ?? null, headingFont: data.site.headingFont ?? null, membersMenu: data.site.membersMenu ?? true, membersTitle: data.site.membersTitle ?? '', background: data.site.background ?? null }
-      : { name: data.suggestedName, title: data.orgName, published: false, membersOnly: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null }, font: null, headingFont: null, membersMenu: true, membersTitle: '', background: null });
+    setSettings(data.site ? { name: data.site.name, title: data.site.title, published: data.site.published, membersOnly: data.site.membersOnly ?? false, template: data.site.template, language: data.site.language, contactEmail: data.site.contactEmail, customCss: data.site.customCss, customHtml: data.site.customHtml, footer: data.site.footer, font: data.site.font ?? null, headingFont: data.site.headingFont ?? null, membersMenu: data.site.membersMenu ?? true, membersTitle: data.site.membersTitle ?? '', background: data.site.background ?? null, look: data.site.look ?? null }
+      : { name: data.suggestedName, title: data.orgName, published: false, membersOnly: false, template: 'classic', language: (SITE_LANGUAGES as readonly string[]).includes(locale.slice(0, 2)) ? locale.slice(0, 2) as SiteLanguage : 'de', contactEmail: '', customCss: '', customHtml: '', footer: { text: '', links: {}, imprint: null }, font: null, headingFont: null, membersMenu: true, membersTitle: '', background: null, look: null });
     setBackgroundPicture(data.site?.backgroundDocumentId ?? null);
   }, [data]);
 
@@ -228,7 +230,7 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
 
   async function saveSettings() {
     if (!settings) return;
-    if (await send(base, 'PUT', settings)) {
+    if (await send(base, 'PUT', { ...settings, footer: { ...settings.footer, logos: settings.footer.logos ?? null } })) {
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     }
@@ -383,8 +385,12 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                 </TextField>
               ))}
             </Stack>
+            {(settings.look || data.site?.hasDesignBefore) && (
+              <LookPanel look={settings.look} onChange={(look) => setSettings({ ...settings, look })} busy={busy}
+                onRestore={data.site?.hasDesignBefore ? () => { if (window.confirm(t('website.look.confirmRestore'))) void send(`${base}/design/restore`, 'POST', {}); } : null} />
+            )}
             <BackgroundPicker value={settings.background} onChange={(background) => setSettings({ ...settings, background })}
-              accent={data.accent ?? '#1a7f6e'} dark={settings.template === 'dark'} picture={backgroundPicture} onPicture={setBackgroundPicture}
+              accent={settings.look?.accent ?? data.accent ?? '#1a7f6e'} dark={settings.template === 'dark'} picture={backgroundPicture} onPicture={setBackgroundPicture}
               base={data.site ? base : null} authHeaders={authHeaders} disabled={busy} />
             <Accordion variant="outlined" disableGutters>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -396,6 +402,8 @@ export default function Website({ orgId, authHeaders }: { orgId: string; authHea
                   <TextField label={t('website.footer.text')} multiline minRows={3} maxRows={10} value={settings.footer.text}
                     onChange={(e) => setFooter({ text: e.target.value })} helperText={t('website.footer.textHint')}
                     slotProps={{ htmlInput: { maxLength: MAX_FOOTER_TEXT } }} />
+                  <FooterLogosPanel value={settings.footer.logos ?? null} base={data.site ? base : null} authHeaders={authHeaders}
+                    onChange={(logos) => setFooter({ logos: logos ?? undefined })} />
                   <Typography variant="subtitle2">{t('website.footer.links')}</Typography>
                   <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 2, rowGap: 0.5 }}>
                     {SOCIAL_NETWORKS.map((n) => {
@@ -627,12 +635,13 @@ function treeOrder(pages: SitePage[]): { page: SitePage; level: number; first: b
  */
 function ImportPanel({ state, drafts, livePages, tidies, busy, mainLanguage, maxPages, onStart, onPublish, onDiscard, onEdit, onRemove }: {
   state: ImportState | null; drafts: SitePage[]; livePages: number; tidies: boolean; busy: boolean; mainLanguage: SiteLanguage; maxPages: number;
-  onStart: (address: string, options: { languages: boolean; tidy: boolean }) => Promise<boolean>; onPublish: (replace: boolean) => Promise<boolean>; onDiscard: () => Promise<boolean>;
+  onStart: (address: string, options: { languages: boolean; tidy: boolean; design: boolean }) => Promise<boolean>; onPublish: (replace: boolean) => Promise<boolean>; onDiscard: () => Promise<boolean>;
   onEdit: (p: SitePage) => void; onRemove: (p: SitePage) => void;
 }) {
   const { t, locale } = useI18n();
   const [withLanguages, setWithLanguages] = useState(true);
   const [tidy, setTidy] = useState(true);
+  const [design, setDesign] = useState(true);
   const [allRows, setAllRows] = useState(false);
   const [address, setAddress] = useState(state?.address ?? '');
   const [publishing, setPublishing] = useState(false);
@@ -661,10 +670,11 @@ function ImportPanel({ state, drafts, livePages, tidies, busy, mainLanguage, max
             onChange={(e) => setAddress(e.target.value)} slotProps={{ htmlInput: { inputMode: 'url', spellCheck: false, maxLength: 2000 } }}
             helperText={drafts.length && !running ? t('website.import.again') : ' '} />
           <Button variant={drafts.length ? 'outlined' : 'contained'} startIcon={<DownloadIcon />} disabled={busy || running || !address.trim()}
-            onClick={() => void onStart(address.trim(), { languages: withLanguages, tidy })} sx={{ flexShrink: 0, mt: { sm: '4px' } }}>{t('website.import.start')}</Button>
+            onClick={() => void onStart(address.trim(), { languages: withLanguages, tidy, design })} sx={{ flexShrink: 0, mt: { sm: '4px' } }}>{t('website.import.start')}</Button>
         </Stack>
         <Stack direction="row" flexWrap="wrap" useFlexGap sx={{ mt: '0 !important' }}>
           <FormControlLabel control={<Switch checked={withLanguages} disabled={running} onChange={(e) => setWithLanguages(e.target.checked)} />} label={t('website.import.languages')} />
+          <FormControlLabel control={<Switch checked={design} disabled={running} onChange={(e) => setDesign(e.target.checked)} />} label={t('website.import.design')} />
           {tidies && <FormControlLabel control={<Switch checked={tidy} disabled={running} onChange={(e) => setTidy(e.target.checked)} />} label={t('website.import.tidy')} />}
         </Stack>
         {progress && (
@@ -681,6 +691,7 @@ function ImportPanel({ state, drafts, livePages, tidies, busy, mainLanguage, max
               {t('website.import.done', { pages: drafts.length, pictures: state?.pictures ?? 0 })} {state && !state.tidied && tidies ? t('website.import.notTidied') : ''}
               {languagesOf(drafts).length > 1 ? ` ${t('website.import.inLanguages', { languages: languagesOf(drafts).map((l) => `${languageName(l ?? mainLanguage, locale)} ${drafts.filter((p) => (p.language ?? null) === l).length}`).join(', ') })}` : ''}
             </Alert>
+            {state?.design && <DesignFound design={state.design} />}
             <TableContainer>
               <Table size="small">
                 <TableHead>
@@ -747,6 +758,7 @@ function ImportPanel({ state, drafts, livePages, tidies, busy, mainLanguage, max
                 label={t('website.import.replace', { n: livePages })} />
             )}
             {livePages > 0 && <Typography variant="body2" color="text.secondary">{replace ? t('website.import.replaceHint') : t('website.import.besideHint')}</Typography>}
+            {state?.design && <Typography variant="body2" color="text.secondary">{t('website.import.designHint')}</Typography>}
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setPublishing(false)}>{t('common.cancel')}</Button>
@@ -759,6 +771,65 @@ function ImportPanel({ state, drafts, livePages, tidies, busy, mainLanguage, max
 }
 
 /** The old site's addresses and where they lead now: a line each, checked as it is typed (`parseRedirects`). */
+function LookSwatch({ color, label }: { color: string; label: string }) {
+  return (
+    <Stack direction="row" spacing={0.75} alignItems="center">
+      <Box sx={{ width: 20, height: 20, borderRadius: '50%', bgcolor: color, border: 1, borderColor: 'divider' }} aria-hidden />
+      <Typography variant="body2">{label}</Typography>
+    </Stack>
+  );
+}
+
+/** A look's logo on the bar it stands on. */
+function LookLogo({ look }: { look: SiteLook }) {
+  if (!look.logo) return null;
+  return (
+    <Box sx={{ bgcolor: look.bar ?? '#ffffff', border: 1, borderColor: 'divider', borderRadius: 1, px: 1.5, py: 0.75, lineHeight: 0 }}>
+      <Box component="img" src={look.logo} alt="Logo" sx={{ height: 36, maxWidth: 160, objectFit: 'contain' }} />
+    </Box>
+  );
+}
+
+/** What an import read of the old site's look; the drafts' preview shows it on the pages. */
+function DesignFound({ design }: { design: SiteDesign }) {
+  const { t } = useI18n();
+  const fonts = [design.font, design.headingFont].filter((f): f is SiteFont => !!f).map((f) => SITE_FONT_NAMES[f]);
+  return (
+    <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+      <Typography variant="body2" color="text.secondary">{t('website.import.designFound')}</Typography>
+      {design.look && <LookLogo look={design.look} />}
+      {SITE_LOOK_COLORS.map((k) => design.look?.[k] && <LookSwatch key={k} color={design.look[k]!} label={t(k === 'title' ? 'website.look.title.color' : `website.look.${k}`)} />)}
+      {fonts.length > 0 && <Typography variant="body2">{fonts.join(', ')}</Typography>}
+    </Stack>
+  );
+}
+
+/** The website's own look, taken from the old site: its colors to change, back to the organization's, or the design before the import. */
+function LookPanel({ look, onChange, onRestore, busy }: { look: SiteLook | null; onChange: (look: SiteLook | null) => void; onRestore: (() => void) | null; busy: boolean }) {
+  const { t } = useI18n();
+  return (
+    <Box>
+      <Typography variant="subtitle2">{t('website.look.title')}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{look ? t('website.look.hint') : t('website.look.none')}</Typography>
+      {look && (
+        <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+          <LookLogo look={look} />
+          {SITE_LOOK_COLORS.filter((k) => look[k]).map((k) => (
+            <Stack key={k} component="label" direction="row" spacing={0.75} alignItems="center" sx={{ cursor: 'pointer' }}>
+              <Box component="input" type="color" value={look[k]} onChange={(e: ChangeEvent<HTMLInputElement>) => onChange({ ...look, [k]: e.target.value })} sx={{ width: 36, height: 28, p: 0, border: 0, bgcolor: 'transparent', cursor: 'pointer' }} />
+              <Typography variant="body2">{t(k === 'title' ? 'website.look.title.color' : `website.look.${k}`)}</Typography>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+        {look && <Button size="small" disabled={busy} onClick={() => onChange(null)}>{t('website.look.reset')}</Button>}
+        {onRestore && <Button size="small" disabled={busy} onClick={onRestore}>{t('website.look.restore')}</Button>}
+      </Stack>
+    </Box>
+  );
+}
+
 function RedirectsPanel({ redirects, busy, onSave }: { redirects: SiteRedirect[]; busy: boolean; onSave: (text: string) => Promise<boolean> }) {
   const { t } = useI18n();
   const stored = useMemo(() => redirectsText(redirects), [redirects]);
@@ -897,7 +968,7 @@ function previewHtml(body: string, blockName: (id: string) => string): string {
     if (n.kind === 'text') return text(n.markdown);
     if (n.kind === 'tiles') {
       const { intro, tiles } = splitTiles(n.markdown);
-      return (intro ? text(intro) : '') + `<div class="tiles">${tiles.map((x) => `<div class="tile">${x.picture ? `<img data-site-image="${x.picture}" alt="">` : ''}`
+      return (intro ? text(intro) : '') + `<div class="tiles${n.upright ? ' upright' : ''}">${tiles.map((x) => `<div class="tile">${x.picture ? `<img data-site-image="${x.picture}" alt="">` : ''}`
         + `<div class="tile-body"><strong>${escapeHtml(x.title)}</strong>${x.href ? ` <small>→ ${escapeHtml(x.href)}</small>` : ''}${x.text ? text(x.text) : ''}</div></div>`).join('')}</div>`;
     }
     if (n.kind === 'subpages') return `<div class="block">▦ ${escapeHtml(blockName('subpages'))}</div>`;
@@ -960,6 +1031,8 @@ function PageDialog({ page, pages: every, mainLanguage, blocks, base, authHeader
   // The pages it may stand under: on their own, not the home page, not itself; none when pages stand under it.
   const tree = pages.map((p) => ({ id: p.id, path: p.path, parentId: p.parentId }));
   const parents = pages.filter((p) => p.id !== draft.id && parentProblem({ id: draft.id || null, path: draft.path }, p.id, tree) === null);
+  // The groups its siblings stand in, to choose from.
+  const groups = [...new Set(pages.filter((p) => p.parentId && p.parentId === draft.parentId && p.id !== draft.id).map((p) => p.menuGroup ?? '').filter(Boolean))];
   const hasSubpages = !!draft.id && pages.some((p) => p.parentId === draft.id);
   const html = useMemo(() => previewHtml(draft.body, blockName), [draft.body, blocks, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const home = draft.path === '';
@@ -1087,7 +1160,7 @@ function PageDialog({ page, pages: every, mainLanguage, blocks, base, authHeader
     setBusy(true);
     setError(null);
     try {
-      const body = { language: draft.language ?? null, translationOf: draft.translationOf ?? null, title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText, parentId: draft.parentId, seoTitle: draft.seoTitle, seoDescription: draft.seoDescription };
+      const body = { language: draft.language ?? null, translationOf: draft.translationOf ?? null, title: draft.title, path: draft.path, body: draft.body, inMenu: draft.inMenu, heroDocumentId: draft.heroDocumentId, heroText: draft.heroText, parentId: draft.parentId, menuGroup: draft.menuGroup ?? '', seoTitle: draft.seoTitle, seoDescription: draft.seoDescription };
       const res = await apiRequest<{ ok: true; id?: string }>(draft.id ? `${base}/pages/${draft.id}` : `${base}/pages`, { method: draft.id ? 'PUT' : 'POST', headers: await authHeaders(), body });
       if (!res.ok) {
         const key = `website.error.${res.error}`;
@@ -1191,6 +1264,7 @@ function PageDialog({ page, pages: every, mainLanguage, blocks, base, authHeader
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <FormControlLabel control={<Switch checked={draft.inMenu || home} disabled={home} onChange={(e) => setDraft({ ...draft, inMenu: e.target.checked })} />} label={t('website.page.inMenu')} />
           {!home && (
+            <>
             <TextField select size="small" label={t('website.page.parent')} value={draft.parentId ?? ''} sx={{ minWidth: 220 }}
               disabled={hasSubpages} helperText={hasSubpages ? t('website.page.parentHasSubpages') : t('website.page.parentHint')}
               onChange={(e) => setDraft({ ...draft, parentId: e.target.value || null })}>
@@ -1198,6 +1272,11 @@ function PageDialog({ page, pages: every, mainLanguage, blocks, base, authHeader
               {parents.map((p) => <MenuItem key={p.id} value={p.id}>{p.title}</MenuItem>)}
               {draft.parentId && !parents.some((p) => p.id === draft.parentId) && <MenuItem value={draft.parentId}>{pages.find((p) => p.id === draft.parentId)?.title ?? '—'}</MenuItem>}
             </TextField>
+            {draft.parentId && (
+              <Autocomplete freeSolo size="small" options={groups} inputValue={draft.menuGroup ?? ''} onInputChange={(_, menuGroup) => setDraft((d) => ({ ...d, menuGroup }))} sx={{ minWidth: 220 }}
+                renderInput={(params) => <TextField {...params} label={t('website.page.group')} helperText={t('website.page.groupHint')} inputProps={{ ...params.inputProps, maxLength: MAX_MENU_GROUP }} />} />
+            )}
+            </>
           )}
           <Menu anchorEl={blockMenu} open={!!blockMenu} onClose={() => setBlockMenu(null)}>
             {blocks.map((b) => <MenuItem key={b.id} onClick={() => { setBlockMenu(null); if (b.id === 'contact') openContact(); else insert(`\n\n[[${b.id}]]\n\n`); }}>{blockName(b.id)}</MenuItem>)}
@@ -1287,6 +1366,7 @@ function PageDialog({ page, pages: every, mainLanguage, blocks, base, authHeader
             '& .tiles': { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 2, my: 2 },
             '& .tile': { border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' },
             '& .tile img': { display: 'block', width: '100%', aspectRatio: '16 / 10', objectFit: 'cover', borderRadius: 0 },
+            '& .upright .tile img': { aspectRatio: '4 / 5' },
             '& .tile-body': { p: 1.5 },
             '& .block': { border: 1, borderStyle: 'dashed', borderColor: 'primary.main', borderRadius: 1, p: 1.5, my: 2, color: 'primary.main' },
             '& blockquote': { m: 0, my: 1.5, pl: 2, borderLeft: 3, borderColor: 'primary.main' },
@@ -1430,6 +1510,59 @@ function SectionDialog({ kind, params, editing, pages, onClose, onDone }: {
         <Button variant="contained" disabled={!ok} onClick={done}>{editing ? t('website.contact.apply') : t('website.link.insert')}</Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+/** The footer's row of partners' logos: a title, each with its name and link; a new one is uploaded and shown once the page is saved. */
+function FooterLogosPanel({ value, base, authHeaders, onChange }: { value: FooterLogos | null; base: string | null; authHeaders: () => Promise<Record<string, string>>; onChange: (v: FooterLogos | null) => void }) {
+  const { t } = useI18n();
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const items = value?.items ?? [];
+  const put = (next: FooterLogo[], more: Partial<FooterLogos> = {}) => onChange(next.length ? { title: value?.title ?? '', gray: value?.gray ?? false, ...more, items: next } : null);
+  const edit = (at: number, change: Partial<FooterLogo>) => put(items.map((x, i) => (i === at ? { ...x, ...change } : x)));
+  async function add(f: File) {
+    setBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append('file', f, f.name);
+      const res = await fetch(`${base}/footer/logos`, { method: 'POST', headers: await authHeaders(), body: form });
+      const answer = await res.json().catch(() => ({ ok: false, error: `http-${res.status}` }));
+      if (answer?.ok && answer.documentId) put([...items, { name: f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, MAX_FOOTER_LOGO_NAME), link: null, picture: answer.documentId }]);
+      else setError(errorText(t, { error: answer?.error ?? 'unknown' }));
+    } catch {
+      setError(t('common.cannotReachApi'));
+    } finally {
+      setBusy(false);
+      if (file.current) file.current.value = '';
+    }
+  }
+  return (
+    <Stack spacing={1.5}>
+      <Typography variant="subtitle2">{t('website.footer.logos')}</Typography>
+      {items.length > 0 && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+          <TextField size="small" label={t('website.footer.logosTitle')} value={value?.title ?? ''} onChange={(e) => put(items, { title: e.target.value })}
+            slotProps={{ htmlInput: { maxLength: MAX_FOOTER_LOGO_NAME } }} sx={{ flex: 1 }} />
+          <FormControlLabel control={<Switch checked={value?.gray ?? false} onChange={(e) => put(items, { gray: e.target.checked })} />} label={t('website.footer.logosGray')} />
+        </Stack>
+      )}
+      {items.map((x, i) => (
+        <Stack key={x.picture ?? `${i}`} direction="row" spacing={1} alignItems="center">
+          <TextField size="small" label={t('website.footer.logoName')} value={x.name} onChange={(e) => edit(i, { name: e.target.value })} slotProps={{ htmlInput: { maxLength: MAX_FOOTER_LOGO_NAME } }} sx={{ flex: 1 }} />
+          <TextField size="small" label={t('website.footer.logoLink')} value={x.link ?? ''} placeholder="https://…" onChange={(e) => edit(i, { link: e.target.value || null })}
+            error={!!x.link && !/^https?:\/\/[^\s"'<>\\]+$/i.test(x.link.trim())} slotProps={{ htmlInput: { maxLength: MAX_SOCIAL_LINK, inputMode: 'url', spellCheck: false } }} sx={{ flex: 1.5 }} />
+          <IconButton size="small" aria-label={t('website.footer.logoRemove', { name: x.name })} onClick={() => put(items.filter((_, k) => k !== i))}><DeleteIcon fontSize="small" /></IconButton>
+        </Stack>
+      ))}
+      {error && <Alert severity="error">{error}</Alert>}
+      <Box>
+        <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" onChange={(e) => { const f = e.target.files?.[0]; if (f) void add(f); }} />
+        <Button size="small" startIcon={<AddIcon />} disabled={!base || busy || items.length >= MAX_FOOTER_LOGOS} onClick={() => file.current?.click()}>{t('website.footer.logoAdd')}</Button>
+      </Box>
+    </Stack>
   );
 }
 

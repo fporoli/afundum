@@ -3,7 +3,7 @@
  * page and the news mails, so a post looks the same everywhere.
  *
  * Supported: `#` / `##` / `###` headings, paragraphs, `-` / `*` and `1.` / `1)` lists (an indented line continues an
- * item), `>` quotes, a picture alone on its line (a figure), `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``,
+ * item; `2\. Liga` with a backslash is text), `>` quotes, a picture alone on its line (a figure), `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``,
  * `[links](url)` and `![pictures](src)`; read line by line, so a heading, list or quote needs no empty line before it. Everything else is text: every character is escaped, so
  * the output is safe to put into a page as HTML.
  *
@@ -36,9 +36,14 @@ export function safeHref(href: string): boolean {
 const IMAGE_MD = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
 const LINK_MD = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 
+/** A line's escaped marker (`2\. Liga`, `\- 5`) as the text it is. */
+function unescapeMarker(text: string): string {
+  return text.replace(/^(\s*\d+)\\([.)])(?=\s)/, '$1$2').replace(/^(\s*)\\([-*>]|#{1,3})(?=\s)/, '$1$2');
+}
+
 function inline(text: string, opts: MarkdownOptions): string {
   const codes: string[] = [];
-  let s = text.replace(/`([^`]+)`/g, (_, c: string) => `\u0000${codes.push(c) - 1}\u0000`);
+  let s = unescapeMarker(text).replace(/`([^`]+)`/g, (_, c: string) => `\u0000${codes.push(c) - 1}\u0000`);
   s = escapeHtml(s);
   s = s.replace(IMAGE_MD, (_, alt: string, src: string) => opts.image(src, alt));
   s = s.replace(LINK_MD, (_, label: string, href: string) => opts.link(href, label));
@@ -93,7 +98,9 @@ export function renderMarkdown(md: string, opts: MarkdownOptions): string {
       const items: string[] = [];
       while (i < lines.length && (list.marker.test(lines[i]) || (items.length > 0 && /^\s{2,}\S/.test(lines[i])))) items.push(lines[i++]);
       i--;
-      out.push(`<${list.tag}>${joinItems(items, list.marker).map((it) => `<li>${inline(it, opts)}</li>`).join('')}</${list.tag}>`);
+      // A numbered list starts at its first number.
+      const first = list.tag === 'ol' ? parseInt(items[0], 10) : 1;
+      out.push(`<${list.tag}${first === 1 ? '' : ` start="${first}"`}>${joinItems(items, list.marker).map((it) => `<li>${inline(it, opts)}</li>`).join('')}</${list.tag}>`);
       continue;
     }
     if (line.startsWith('>')) {
@@ -128,6 +135,7 @@ export function markdownPlain(md: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*([-*]|\d+[.)])\s+/gm, '')
     .replace(/^>\s?/gm, '')
+    .replace(/^.*$/gm, unescapeMarker)
     .replace(/\*\*|\*|`|~~/g, '')
     .replace(/\s+/g, ' ')
     .trim();

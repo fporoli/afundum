@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { escapeHtml, renderMarkdown, safeHref, unescapeHtml } from '@apensum/shared/markdown';
 import { newsImageId, newsTextFor, type NewsTexts } from '@apensum/shared/news';
 import { isDarkColor, parseBranding } from '@apensum/shared/branding';
-import { CARD_TEMPLATES, type EmbedLook, siteBackgroundRules, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, orgSiteFont, SITE_FONT_STACKS, siteFontFaces, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
+import { menuGroups, CARD_TEMPLATES, heavyWeight, type SiteLook, type EmbedLook, siteBackgroundRules, siteBackgroundStyle, type SiteBackground, CORE_WEBSITE_BLOCKS, DEFAULT_FRAME, LAYOUT_BLOCKS, MAX_CONTACT_ANSWER, MAX_CONTACT_MESSAGE, buttonHref, contactSpec, type BlockParams, type ContactSpec, SOCIAL_NAMES, SOCIAL_NETWORKS, fillFrame, frameProblem, pageTree, orgSiteFont, SITE_FONT_STACKS, siteFontFaces, siteFonts, splitTiles, type MenuItem, type PageNode, type SiteFont, type SiteFooter, type SiteTemplate, type Tile } from '@apensum/shared/website';
 import { PRODUCT } from '@apensum/shared/product';
 import type { Db } from './db.service';
 import { clock } from './clock';
@@ -409,7 +409,7 @@ export async function pageBodyHtml(body: string, ctx: WebsiteBlockContext, block
       else if (n.kind === 'tiles') {
         const { intro, tiles } = splitTiles(n.markdown);
         if (intro) out.push(pageTextHtml(intro, ctx.base));
-        out.push(tilesHtml(tiles, ctx.base, picture));
+        out.push(tilesHtml(tiles, ctx.base, picture, n.upright ? 'tiles upright' : 'tiles'));
       } else if (n.kind === 'subpages') out.push(tilesHtml(extras.subpages ?? [], ctx.base, picture, 'tiles subpages'));
       else if (n.kind === 'columns') {
         const columns: string[] = [];
@@ -452,7 +452,7 @@ export interface SiteShell {
   /** The path of the language's home page ('' in the main language, else its code). */
   homePath?: string;
   /** The menu (`siteMenu`): its pages, each maybe with pages under it. */
-  menu: (Pick<MenuItem, 'path' | 'title'> & { children?: Pick<MenuItem, 'path' | 'title'>[]; away?: boolean })[];
+  menu: (Pick<MenuItem, 'path' | 'title'> & { children?: Pick<MenuItem, 'path' | 'title' | 'group'>[]; away?: boolean })[];
   base: string;
   logo: string | null;
   bodyHtml: string;
@@ -496,17 +496,26 @@ const SOCIAL_ICONS: Record<string, string> = {
 };
 
 /**
- * The footer ({{footer}}): its text (Markdown, links only, no pictures), its social links, then the site's title, the
+ * The footer ({{footer}}): its partners' logos, its text (Markdown, links only, no pictures; `[[next]]` between columns), its social links, then the site's title, the
  * legal notice (when that page is there) and the product.
  */
 export function footerHtml(footer: SiteFooter | null | undefined, siteTitle: string, base: string, lang: string, paths: readonly string[] = [], viewer?: SiteViewer | null): string {
   const words = FOOTER_TEXTS[lang] ?? FOOTER_TEXTS.en;
   const out: string[] = [];
+  if (footer?.logos) {
+    const { title, gray, items } = footer.logos;
+    out.push(`<div class="footer-logos${gray ? ' gray' : ''}">${title ? `<p>${escapeHtml(title)}</p>` : ''}<ul>${items.map((i) => {
+      const shown = i.picture ? `<img src="${escapeHtml(`${base}/images/${i.picture}`)}" alt="${escapeHtml(i.name)}" loading="lazy" decoding="async">` : `<span>${escapeHtml(i.name)}</span>`;
+      return `<li>${i.link ? `<a href="${escapeHtml(i.link)}" rel="noopener" title="${escapeHtml(i.name)}">${shown}</a>` : shown}</li>`;
+    }).join('')}</ul></div>`);
+  }
   if (footer?.text.trim()) {
-    out.push(`<div class="footer-text">${renderMarkdown(footer.text, {
+    const columns = footer.text.replace(/\r\n?/g, '\n').split(/^\s*\[\[next\]\]\s*$/m).filter((c) => c.trim()).map((c) => `<div class="footer-text">${renderMarkdown(c, {
       image: (_src, alt) => alt,
       link: (href, label) => (safeHref(unescapeHtml(href)) ? `<a href="${fromRoot(href, base)}" rel="noopener">${label}</a>` : label),
     })}</div>`);
+    if (columns.length > 1) out.push(`<div class="footer-columns">${columns.join('')}</div>`);
+    else out.push(...columns);
   }
   const links = SOCIAL_NETWORKS.filter((n) => footer?.links[n]);
   if (links.length) {
@@ -585,8 +594,22 @@ export function siteHtml(s: SiteShell): string {
   // A page with pages under it: a submenu (shown on hover or focus; on a narrow screen open in the page's own part).
   // `away`: a page outside the site (the members' page), an arrow after its title says so.
   const link = (m: { path: string; title: string; away?: boolean }) => `<a href="${href(m.path)}"${m.path === s.path ? ' aria-current="page"' : ''}${m.away ? ' class="away"' : ''}>${escapeHtml(m.title)}${m.away ? AWAY_ARROW : ''}</a>`;
+  // Where an entry stands in the bar, by the length of the titles: its submenu's groups gather on that side.
+  const side = (m: SiteShell['menu'][number]) => {
+    const width = (e: { title: string }) => e.title.length + 4;
+    const before = s.menu.slice(0, s.menu.indexOf(m)).reduce((n, e) => n + width(e), 0);
+    const at = (before + width(m) / 2) / s.menu.reduce((n, e) => n + width(e), 0);
+    return at < 1 / 3 ? '' : at < 0.6 ? ' mid' : ' end';
+  };
+  // With groups each is a list of its own under its title, side by side.
+  const submenu = (m: SiteShell['menu'][number], children: NonNullable<SiteShell['menu'][number]['children']>) => {
+    const list = (pages: typeof children) => pages.map((c) => `<li>${link(c)}</li>`).join('');
+    const groups = menuGroups(children);
+    if (!groups.some((g) => g.title)) return `<ul>${list(children)}</ul>`;
+    return `<ul class="groups${side(m)}">${groups.map((g) => `<li class="group">${g.title ? `<span>${escapeHtml(g.title)}</span>` : ''}<ul>${list(g.pages)}</ul></li>`).join('')}</ul>`;
+  };
   const entry = (m: SiteShell['menu'][number]) => (m.children?.length
-    ? `<li class="has-sub${m.path === s.path || m.children.some((c) => c.path === s.path) ? ' open' : ''}">${link(m)}<ul>${m.children.map((c) => `<li>${link(c)}</li>`).join('')}</ul></li>`
+    ? `<li class="has-sub${m.path === s.path || m.children.some((c) => c.path === s.path) ? ' open' : ''}">${link(m)}${submenu(m, m.children)}</li>`
     : `<li>${link(m)}</li>`);
   const languages = (s.languages ?? []).map((l, i) => `<li class="lang${i ? '' : ' lang-first'}"><a href="${href(l.path)}" lang="${escapeHtml(l.language)}" hreflang="${escapeHtml(l.language)}" title="${escapeHtml(LANGUAGE_NAMES[l.language] ?? l.language)}"${l.current ? ' aria-current="true"' : ''}>${escapeHtml(l.language.toUpperCase())}</a></li>`).join('');
   const menu = s.menu.length > 1 || s.menu.some((m) => m.children?.length) || languages
@@ -819,6 +842,7 @@ body.embed{background:transparent;margin:0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px;margin:20px 0 40px}
 .tile{position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid #e3e8f0;border-radius:10px;overflow:hidden;transition:transform .15s,box-shadow .15s}
 .tile img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:0}
+.tiles.upright .tile img{aspect-ratio:4/5;object-position:center 20%}
 .tile.logo img{aspect-ratio:12/5;object-fit:contain;padding:16px 20px;background:#fff}
 .tile-body{padding:14px 18px 18px}
 .tile h3{margin:0 0 6px;font-size:1.1rem;line-height:1.3}
@@ -833,8 +857,14 @@ nav li{position:relative}
 nav li.lang-first{margin-left:auto}nav li.lang a{padding-left:8px;padding-right:8px;font-size:.85em;letter-spacing:.04em}nav li.lang a[aria-current=true]{text-decoration:underline;text-underline-offset:4px}
 nav li>ul{display:none;position:absolute;top:100%;left:0;z-index:20;min-width:210px;flex-direction:column;flex-wrap:nowrap;gap:0;padding:6px;background:#fff;color:#1d232b;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);text-align:left}
 nav li:hover>ul,nav li:focus-within>ul{display:flex}
+@media (min-width:721px){nav li:hover>ul:has(>li:nth-child(11)),nav li:focus-within>ul:has(>li:nth-child(11)){display:grid;grid-template-columns:1fr 1fr;min-width:340px}}
 nav li>ul a{color:#1d232b;margin:0;padding:8px 12px;border:none;border-radius:6px;transform:none;white-space:nowrap;text-transform:none;letter-spacing:normal;font-size:.95rem;font-style:normal;background:none;box-shadow:none}
 nav li>ul a:hover,nav li>ul a[aria-current=page]{background:#eef1f5;color:#1d232b}
+nav li.group{position:static}
+nav li.group>span{display:block;padding:8px 12px 4px;font-size:.74rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;opacity:.65}
+nav li.group>ul,nav li.group:hover>ul,nav li.group:focus-within>ul{position:static;display:flex;min-width:0;padding:0;background:none;box-shadow:none;color:inherit}
+/* As wide as the menu, right under the entry's line: it never leaves the window, and the way down from the entry leads into it. */
+@media (min-width:721px){nav>ul{position:relative}nav li:has(>ul.groups){position:static}nav li>ul.groups{top:auto;right:0}nav li:hover>ul.groups,nav li:focus-within>ul.groups{flex-direction:row;align-items:flex-start;gap:10px 18px;padding:10px;flex-wrap:wrap}nav li>ul.mid{justify-content:center}nav li>ul.end{justify-content:flex-end}}
 nav .has-sub>a::after{content:"";display:inline-block;margin-left:6px;vertical-align:.2em;border:4px solid transparent;border-top-color:currentColor;border-bottom-width:0}
 @media (max-width:720px){nav li>ul{position:static;display:none;min-width:0;padding:0 0 4px 14px;background:none;box-shadow:none;color:inherit}nav li.open>ul{display:flex}nav li>ul a{color:inherit}nav li>ul a:hover,nav li>ul a[aria-current=page]{background:rgba(127,127,127,.15);color:inherit}}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
@@ -850,6 +880,21 @@ nav .has-sub>a::after{content:"";display:inline-block;margin-left:6px;vertical-a
 footer{color:#5b6573;font-size:.9rem;padding:8px 0 32px}
 .footer-text>:first-child{margin-top:0}
 .footer-text p{margin:0 0 6px}
+.footer-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:28px 48px;margin:0 0 20px;text-align:left}
+.footer-columns ul{list-style:none;margin:0 0 16px;padding:0}
+.footer-columns li{margin:0 0 6px}
+.footer-columns a{color:inherit;text-decoration:none}
+.footer-columns a:hover{text-decoration:underline}
+.footer-columns strong{display:block;margin-bottom:4px;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;opacity:.75}
+.footer-logos{margin:0 0 28px;padding:0 0 28px;border-bottom:1px solid rgba(127,127,127,.3)}
+.footer-logos p{margin:0 0 14px;font-size:.78rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;opacity:.75}
+.footer-logos ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,45%),1fr));gap:12px}
+.footer-logos li,.footer-logos a{display:flex;align-items:center;justify-content:center}
+.footer-logos li{height:72px;padding:8px 14px;background:#fff;color:#1d232b;border-radius:10px}
+.footer-logos a{width:100%;height:100%;color:inherit;text-decoration:none;font-weight:600;text-align:center}
+.footer-logos img{max-width:100%;max-height:56px;width:auto;object-fit:contain;border-radius:0}
+.footer-logos.gray img{filter:grayscale(1);opacity:.75}
+.footer-logos.gray li:hover img{filter:none;opacity:1}
 footer .social{list-style:none;padding:0;margin:12px 0;display:flex;flex-wrap:wrap;gap:10px}
 footer .social a{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:rgba(127,127,127,.16);color:inherit;transition:background .15s}
 footer .social a:hover{background:rgba(127,127,127,.3)}
@@ -882,7 +927,7 @@ function sectionsCss(accent: string, onAccent: string): string {
 .band-accent .button.outline,.band-dark .button.outline,.band.picture .button.outline{color:inherit}
 .band-light{background:${light};color:#1d232b}
 .band-dark{background:${deep};color:#fff}
-.band.picture{display:flex;align-items:center;min-height:clamp(280px,38vw,480px);background:#2b3138;color:#fff;overflow:hidden}
+.band.picture{isolation:isolate;display:flex;align-items:center;min-height:clamp(280px,38vw,480px);background:#2b3138;color:#fff;overflow:hidden}
 .band.picture .band-picture{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
 .band.picture::before{content:"";position:absolute;inset:0;z-index:1;background:rgba(0,0,0,.46)}
 .band.picture .band-inner{position:relative;z-index:2;width:100%;text-shadow:0 1px 3px rgba(0,0,0,.4)}
@@ -906,16 +951,16 @@ main .column .band,main .box .band{margin-left:0;margin-right:0;padding:24px}
 /** The typefaces the site is drawn in (the font files from the site itself, `/_fonts/...`). */
 const FONT_STACKS = SITE_FONT_STACKS;
 
-/** The font files a site serves: `<font>-400.woff2`, `-700`, `-400i` (italic), each of `@fontsource/<font>`, Latin. */
+/** The font files a site serves: `<font>-400.woff2`, `-700`, `-800`/`-900` (very bold titles), `-400i` (italic), each of `@fontsource/<font>`, Latin. */
 export function siteFontFile(file: string): { pkg: string; path: string } | null {
-  const m = /^([a-z0-9-]+)-(400|700)(i?)\.woff2$/.exec(file);
+  const m = /^([a-z0-9-]+)-(400|700|800|900)(i?)\.woff2$/.exec(file);
   const font = m && (Object.keys(FONT_STACKS) as SiteFont[]).find((f) => f === m[1]);
   return font ? { pkg: `@fontsource/${font}`, path: `files/${font}-latin-${m[2]}-${m[3] ? 'italic' : 'normal'}.woff2` } : null;
 }
 
 /** The fonts' faces and where they apply: the text everywhere, the titles in headings and the site's name. */
-export function fontsCss(text: SiteFont | null, heading: SiteFont | null): string {
-  const faces = siteFontFaces([text, heading], '_fonts/');
+export function fontsCss(text: SiteFont | null, heading: SiteFont | null, look: SiteLook | null = null): string {
+  const faces = siteFontFaces([text, heading], '_fonts/', { font: heading ?? text, heavy: look?.weight === 'heavy', italic: look?.italic === true });
   return [
     ...faces,
     ...(text ? [`body,input,textarea,select,button{font-family:${FONT_STACKS[text]}}`] : []),
@@ -1084,6 +1129,7 @@ nav ul{flex-direction:column;gap:2px}
 nav a{padding:9px 14px}
 nav a[aria-current=page]{font-weight:700}
 nav li>ul{position:static;display:flex;min-width:0;padding:2px 0 6px 14px;background:none;box-shadow:none;color:inherit}
+nav li:hover>ul.groups,nav li:focus-within>ul.groups{flex-direction:column;width:auto;padding:2px 0 6px 14px;gap:0}
 nav li>ul a{color:inherit;padding:6px 12px}
 nav li>ul a:hover,nav li>ul a[aria-current=page]{background:rgba(255,255,255,.2);color:inherit}
 nav .has-sub>a::after{display:none}
@@ -1214,22 +1260,75 @@ footer .social{justify-content:center}
   },
 };
 
+/** The designs whose dark text stands on the page's own ground, not on a card: a dark ground would hide it. */
+const lightOnly = (template: SiteTemplate) => template !== 'dark' && !CARD_TEMPLATES.includes(template);
+
+/** The contrast of white on a color (`#rrggbb`), as WCAG counts it. */
+function whiteContrast(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+
+/**
+ * A website's own look over its design (`SiteLook`, taken from the old site by an import): ground, text and titles, the
+ * bar on top, the footer, corners, buttons and the logo. With a drawn background the ground and footer are that one's.
+ */
+export function lookCss(look: SiteLook, template: SiteTemplate, heading: SiteFont | null, background = false): string {
+  const css: string[] = [];
+  const on = (color: string) => (isDarkColor(color) ? '#ffffff' : '#16181d');
+  const darkGround = !!look.ground && isDarkColor(look.ground);
+  const groundFits = darkGround ? !lightOnly(template) : template !== 'dark';
+  if (look.ground && groundFits && !background) css.push(`body{background:${look.ground}}`);
+  // The text stands on the design's cards too: a light one only where those are dark.
+  const fits = (color: string | undefined) => !!color && isDarkColor(color) === (template !== 'dark');
+  if (fits(look.ink)) css.push(`body{color:${look.ink}}`);
+  if (fits(look.title)) css.push(`h1,h2,h3,h4{color:${look.title}}`);
+  if (look.bar) {
+    const ink = on(look.bar);
+    css.push(`header{background:${look.bar};color:${ink};border-bottom-color:${isDarkColor(look.bar) ? look.bar : shade(look.bar, 0.1)}}`,
+      'nav>ul>li>a,nav>ul>li>a:hover,nav>ul>li>a[aria-current=page]{color:inherit}');
+  }
+  if (look.foot && !background) {
+    const dark = isDarkColor(look.foot);
+    css.push(`footer{background:${look.foot};color:${dark ? 'rgba(255,255,255,.82)' : '#3b4350'};border-top-color:${dark ? 'transparent' : shade(look.foot, 0.1)};padding-top:32px}`, 'footer a{color:inherit}');
+    if (dark) css.push(`.band-dark{background:${look.foot}}`);
+  }
+  if (look.weight) css.push(`h1,h2,h3,h4,.brand{font-weight:${look.weight === 'heavy' ? (heading ? heavyWeight(heading) : '800') : look.weight === 'bold' ? '700' : '400'}}`);
+  if (look.caps !== undefined) css.push(`h1,h2{text-transform:${look.caps ? 'uppercase' : 'none'}}`);
+  if (look.italic !== undefined) css.push(`h1,h2,h3,h4{font-style:${look.italic ? 'italic' : 'normal'}}`);
+  if (look.tight) css.push('h1,h2,h3{letter-spacing:-.03em}h1{line-height:1.05}');
+  if (look.radius !== undefined) css.push(`img,.tile,.events li,.board div,.list-card,.box,.gallery .pictures a{border-radius:${look.radius}px}`);
+  if (look.button !== undefined) css.push(`.button{border-radius:${look.button}px}`);
+  if (look.buttonCaps !== undefined) css.push(look.buttonCaps ? '.button{text-transform:uppercase;letter-spacing:.08em;font-size:.86rem}' : '.button{text-transform:none;letter-spacing:normal}');
+  // Pictures in the text end within the window, in line with it; heavy titles stand as large as such sites show them.
+  css.push('main figure{margin:24px 0}main figure img{max-height:min(80vh,720px);width:auto}.hero img{object-position:center 25%}');
+  // A home page's opening band lies right under the bar.
+  if (!background && !CARD_TEMPLATES.includes(template)) css.push('main.wrap:has(>h1.sr+.band){padding-top:0}main>h1.sr+.band{margin-top:0}');
+  if (look.weight === 'heavy') css.push('h1,.band.picture h2{font-size:clamp(2.1rem,5vw,3.6rem)}');
+  if (look.logo) css.push('.brand img{height:54px;max-width:260px;object-fit:contain;border-radius:0;background:none}');
+  if (look.logo && look.logoOnly) css.push('.brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}');
+  return css.length ? `${css.join('\n')}\n` : '';
+}
+
 /**
  * The site's stylesheet: the design, in the organization's colors (its header color, else the product's), its
- * typefaces (its own choice, else the organization's for the text, else the design's: `siteFonts`), then its own CSS.
+ * typefaces (its own choice, else the organization's for the text, else the design's: `siteFonts`), the website's own look
+ * over it (`lookCss`), then its own CSS.
  */
 export function siteCss(brandingRaw: unknown, template: SiteTemplate = 'classic', customCss = '', fonts: { text: SiteFont | null; heading: SiteFont | null } = { text: null, heading: null },
-  background: { kind: SiteBackground; picture: string | null } | null = null): string {
+  background: { kind: SiteBackground; picture: string | null } | null = null, look: SiteLook | null = null): string {
   const b = parseBranding(brandingRaw);
-  const accent = b.headerColor ?? '#1a7f6e';
-  const onAccent = isDarkColor(accent) ? '#ffffff' : '#111111';
+  const accent = look?.accent ?? b.headerColor ?? '#1a7f6e';
+  // On an old site's own accent white as long as it is readable, as such sites have it (a bright red).
+  const onAccent = isDarkColor(accent) || (look?.accent && whiteContrast(accent) >= 3.5) ? '#ffffff' : '#111111';
   const own = customCss.trim() ? `\n/* The organization's own CSS */\n${customCss}\n` : '';
   // The site's own typefaces, else the organization's (Organization settings), else the design's.
   const used = siteFonts(template, fonts.text, fonts.heading, orgSiteFont(b.font));
   // With a background the page is a card in every design, so a band spans the card.
   return baseCss(accent, onAccent) + (DESIGNS[template] ?? DESIGNS.classic)(accent, onAccent, b.backgroundColor ?? null)
     + (background ? backgroundCss(template, background, accent) : '')
-    + (CARD_TEMPLATES.includes(template) || background ? CARD_BANDS_CSS : '') + fontsCss(used.text, used.heading) + own;
+    + (CARD_TEMPLATES.includes(template) || background ? CARD_BANDS_CSS : '') + fontsCss(used.text, used.heading, look)
+    + (look ? lookCss(look, template, used.heading ?? used.text, !!background) : '') + own;
 }
 
 /**
