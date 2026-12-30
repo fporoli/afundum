@@ -852,7 +852,8 @@ body.embed{background:transparent;margin:0}
 .tile-body>:last-child{margin-bottom:0}
 .tile.linked:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(0,0,0,.12)}
 .tile.linked:focus-within{outline:2px solid ${accent};outline-offset:2px}
-.tile-body a{position:relative;z-index:1}
+/* Links in its text stay above the title's, which covers the whole tile (so the title's own must not be positioned). */
+.tile-body>:not(h3) a{position:relative;z-index:1}
 nav li{position:relative}
 nav li.lang-first{margin-left:auto}nav li.lang a{padding-left:8px;padding-right:8px;font-size:.85em;letter-spacing:.04em}nav li.lang a[aria-current=true]{text-decoration:underline;text-underline-offset:4px}
 nav li>ul{display:none;position:absolute;top:100%;left:0;z-index:20;min-width:210px;flex-direction:column;flex-wrap:nowrap;gap:0;padding:6px;background:#fff;color:#1d232b;border-radius:8px;box-shadow:0 10px 28px rgba(0,0,0,.18);text-align:left}

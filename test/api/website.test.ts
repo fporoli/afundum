@@ -612,3 +612,10 @@ test('a submenu in groups: each under its title, the pages without one first', (
   assert.ok(page('Da<men').includes('<ul class="groups mid"><li class="group"><span>Da&lt;men</span><ul><li><a href="/d1">D1</a></li></ul></li></ul>'));
   assert.ok(page().includes('<ul><li><a href="/d1">D1</a></li></ul>'));
 });
+
+test('a linked tile leads there from anywhere on it: nothing positions the title\'s link, whose ::after covers the tile', () => {
+  const css = siteCss(null, 'modern');
+  assert.ok(css.includes('.tile h3 a::after{content:"";position:absolute;inset:0}'));
+  assert.ok(css.includes('.tile-body>:not(h3) a{position:relative;z-index:1}'));
+  assert.ok(!/\.tile(-body)?( h3)? a\{[^}]*position:/.test(css));
+});
